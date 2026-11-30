@@ -36,6 +36,8 @@ everyone: every change is backed by a field run or a control, not a guess.
 Every issue and every PR gets a thank-you reply within one working day that shows it was understood (we say back what
 you found). When its fix lands, you get a second reply that links the change and credits you. The changelog credits
 outside reporters by handle.
+The landed-fix thank-you is posted automatically by `.github/workflows/thank-reporters.yml`, so always write
+`Fixes #N` in the PR body.
 
 ## What a good contribution looks like
 

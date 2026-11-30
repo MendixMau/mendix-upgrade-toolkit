@@ -10282,6 +10282,16 @@ ctl doctor-podman-with-docker-shim-pass 0 'ok    docker +podman daemon up' '!FAI
 # Darwin arm64, DOCKER_HOST unset: the old ${DOCKER_HOST#unix://} died with "unbound variable"; now the Rosetta check runs and says it cannot tell (WARN)
 UND=$T/darwin-arm64; mkdir -p $UND; printf '#!/bin/sh\n[ "$1" = "-sm" ] && { echo "Darwin arm64"; exit 0; }\nexec /usr/bin/env uname "$@"\n' > $UND/uname; sed -i.sedi 's|exec /usr/bin/env uname|exec "$(PATH=${PATH#*:} command -v uname)"|' $UND/uname; rm -f $UND/uname.sedi; cp $PDK/docker $UND/docker; chmod +x $UND/uname $UND/docker
 ctl doctor-darwin-arm64-docker-host-unset-pass 0 'WARN  rosetta +cannot tell whether amd64 runs through Rosetta' '!unbound variable' -- sh -c "env -u DOCKER_HOST PATH=$UND:\$PATH bash $B/doctor.sh; exit 0"
+# doctor.sh on Windows (lessons from the mxcli project toolkit): Git Bash and WSL1 FAIL with the WSL2 route; WSL2 with the
+# runs on /mnt/c FAILs (Windows disk + Defender on every file), low WSL memory and a OneDrive folder WARN; a clean WSL2 passes them all
+WD=$T/winfacts; mkdir -p $WD; printf 'Linux version 5.15.167.4-microsoft-standard-WSL2\n' > $WD/pv2; printf 'Linux version 4.4.0-19041-Microsoft\n' > $WD/pv1; printf 'MemTotal:        8029384 kB\n' > $WD/mem8; printf 'MemTotal:       16029384 kB\n' > $WD/mem16
+ctl doctor-gitbash-refused-catch 1 'FAIL  platform +Git Bash or MSYS' 'fix: run it in WSL2' -- env UPG_UNAME_S=MINGW64_NT-10.0 DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh
+ctl doctor-wsl1-refused-catch 1 'FAIL  platform +WSL1' 'wsl --set-version' -- env -u WSL_INTEROP UPG_UNAME_S=Linux UPG_PROC_VERSION=$WD/pv1 DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh
+ctl doctor-wsl2-windows-disk-catch 1 'ok    platform +WSL2' 'FAIL  wsl-path +/mnt/c/' 'WARN  wsl-memory' 'WARN  sync-path' 'FAIL  docker .*\(WSL2\)' -- env UPG_UNAME_S=Linux UPG_PROC_VERSION=$WD/pv2 UPG_MEMINFO=$WD/mem8 UPG_ROOT=/mnt/c/OneDrive/runs DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh
+printf 'Linux version 4.19.128-microsoft-standard (oe-user@oe-host) #1 SMP\n' > $WD/pv2old
+ctl doctor-wsl2-old-kernel-pass 0 'ok    platform +WSL2' '!FAIL  platform' -- sh -c "env -u WSL_INTEROP UPG_UNAME_S=Linux UPG_PROC_VERSION=$WD/pv2old UPG_MEMINFO=$WD/mem16 UPG_ROOT=$WD DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh; exit 0"
+ctl doctor-wsl2-clean-pass 0 'ok    platform +WSL2' '!wsl-path' '!wsl-memory' '!sync-path' -- sh -c "env UPG_UNAME_S=Linux UPG_PROC_VERSION=$WD/pv2 UPG_MEMINFO=$WD/mem16 UPG_ROOT=$WD DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh; exit 0"
+ctl doctor-slow-spawn-warns-pass 0 'WARN  spawn +[0-9]+ ms per process start' 'Defender exclusion' -- sh -c "env UPG_SPAWN_WARN_MS=-1 DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh; exit 0"
 ctl cockpit-flag-regenerates-only-pass 0 'COCKPIT\.html written' -- $CK cockpit-flag
 ctl decisions-add-last-wins-pass 0 'P-1 = o2 by Ana via chat' 'P-1 = rec by Ben via chat' '"by": "Ana"' '"by": "Ben"' -- $CK add
 ctl decisions-add-unknown-item-catch 2 'unknown item' -- $CK add-bad
