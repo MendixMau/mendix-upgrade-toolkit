@@ -11,6 +11,10 @@ the same report as one that passes. Before this, bin/harvest.py only ran when a 
 The issue summary holds metadata only (versions, step, exit code, the headings of NEEDS-JUDGMENT.md), never log text,
 and goes through the same denylist as harvest.py; a hit leaves the summary out and says so.
 
+The report also holds a prefilled issue link (issues/new?title=&body=&labels=field-report, URL-encoded, at most URL_MAX
+characters; a longer summary is cut and says so) and stdout carries it as one line, "Hit something? <url>". A denylist hit
+writes no link and says so. The agent shows the summary and the link in chat and asks before filing (SKILL.md).
+
 usage: feedback_report.py --work DIR --exit N [--step STEP] [--code CODE] [--source V] [--target V]
 Never fails the run: exit 0 always, except 2 for a bad call. UPG_HARVEST=0 skips the harvest (the report still comes).
 """
@@ -20,6 +24,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import urllib.parse
 
 B = pathlib.Path(__file__).resolve().parent
 TK = B.parent
@@ -53,6 +58,26 @@ def issues_url():
     r = subprocess.run(["git", "-C", str(TK), "remote", "get-url", "origin"], capture_output=True, text=True)
     m = re.match(r"(?:https://|git@)github\.com[:/]([^/]+/[^/.]+?)(?:\.git)?$", r.stdout.strip())
     return f"https://github.com/{m.group(1)}/issues/new" if m else "the toolkit's GitHub issues page (Issues > New issue)"
+
+
+URL_MAX = 6000
+
+
+def issue_link(base, title, text):
+    """Prefilled new-issue URL for TEXT, at most URL_MAX characters: the summary is cut (and says so) until it fits."""
+    if not base.startswith("https://"):
+        return ""
+    def build(body):
+        q = urllib.parse.urlencode({"title": title, "body": body, "labels": "field-report"}, quote_via=urllib.parse.quote)
+        return f"{base}?{q}"
+    body = "Summary from FEEDBACK-REPORT.md (read for customer, host and person names before sending):\n\n```\n" + text + "\n```\n"
+    url = build(body)
+    cut = "\n```\n\n(summary cut to fit the link; the full text is in FEEDBACK-REPORT.md)\n"
+    while len(url) > URL_MAX and len(text) > 40:
+        text = text[: int(len(text) * 0.8)]
+        body = "Summary from FEEDBACK-REPORT.md (read for customer, host and person names before sending):\n\n```\n" + text + cut
+        url = build(body)
+    return url if len(url) <= URL_MAX else ""
 
 
 def main():
@@ -96,8 +121,12 @@ def main():
         issue += ["needs judgment:"] + [f"  {h[3:]}" for h in heads]
     issue_text = "\n".join(issue)
     deny = deny_pattern()
-    if deny and re.search(deny, issue_text, re.I):
+    title = f"Field report: exit {a.exit} at {a.step or 'end of run'} (toolkit {toolkit_rev()})"
+    if deny and re.search(deny, issue_text + "\n" + title, re.I):
         issue_text = "(left out: it matches the private denylist; write the issue by hand)"
+        link = ""
+    else:
+        link = issue_link(issues_url(), title, issue_text)
 
     rel_learn = "learnings"
     out = [
@@ -128,8 +157,13 @@ def main():
         "```",
         "",
     ]
+    if link:
+        out += ["## Prefilled issue link", "", "Open it, read the text for names, then submit:", "", link, ""]
+    else:
+        out += ["## Prefilled issue link", "", "None: the summary was left out (private denylist) or no GitHub address was found. Write the issue by hand.", ""]
     (work / "FEEDBACK-REPORT.md").write_text("\n".join(out))
     print(f"feedback: {work / 'FEEDBACK-REPORT.md'} ({len(drafts)} draft(s))")
+    print(f"Hit something? {link}" if link else "feedback: no issue link (the summary matches the private denylist, or no GitHub address); write the issue by hand")
     return 0
 
 
