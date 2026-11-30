@@ -25,6 +25,13 @@ if [[ ${1:-} == --host ]]; then
     echo "toolcheck: REFUSED, bash $bv is too old (macOS ships 3.2; the scripts need 4.4 or newer). Install it with: brew install bash, then put it first on PATH: export PATH=\"\$(brew --prefix)/bin:\$PATH\" (add that line to ~/.zshrc), open a new terminal and check that 'bash --version' says 5.x" >&2
     exit 2
   fi
+  # GH-219: proposal.py and the cockpit need Python 3.10 or newer; macOS ships 3.9, where they fail at import. The python the scripts use
+  # (UPG_PYTHON or python3) is the one asked. UPG_ASSUME_PY=M.N stands in for its version (controls).
+  pv=${UPG_ASSUME_PY:-$($py -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null)}
+  if [[ $pv == <->.<-> ]] && (( ${pv%%.*} < 3 || (${pv%%.*} == 3 && ${pv#*.} < 10) )); then
+    echo "toolcheck: REFUSED, python $pv is too old (the proposal and the cockpit need 3.10 or newer; macOS ships 3.9). Install a newer one (brew install python@3.12), put it first on PATH or set UPG_PYTHON to it, and rerun." >&2
+    exit 2
+  fi
   # GF-14: the app port (8080+PORT_OFF) and the admin port (8090+PORT_OFF) must be free before a run builds anything. Warning only:
   # a resumed run may hold them itself; the baseline step names the holder and stops before its build (runapp.py ports).
   for p in $(( 8080 + ${PORT_OFF:-0} )) $(( 8090 + ${PORT_OFF:-0} )); do
