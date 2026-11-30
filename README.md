@@ -1,5 +1,7 @@
 # Mendix upgrade toolkit
 
+Ran it? [Tell us](https://github.com/MendixMau/mendix-upgrade-toolkit/issues/new/choose): even a one-line issue helps.
+
 Upgrades a Mendix app to a newer Mendix version, then tells you in plain words whether anything broke for your users.
 
 **You need:** your app (an `.mpk` or project zip) and the Mendix version it runs on now and the one you want;
