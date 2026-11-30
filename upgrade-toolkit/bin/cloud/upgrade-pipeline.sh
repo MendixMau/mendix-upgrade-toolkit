@@ -2161,8 +2161,10 @@ widget_routes_ok() { # end of build: what the test build applied, one OK per rou
 # this stop: the findings are recorded and the mxbuild-failed block that follows still runs with its own error lines and flushes
 # them together; when mxbuild passed this stop flushes (and exits) itself.
 stub_check() {
-  local orev src=0; orev=$(original_rev)
-  [ "$DRY" != 1 ] && [ -n "$orev" ] || return 0
+  local orev src=0
+  [ "$DRY" != 1 ] || return 0   # before original_rev: a dry run's app may be no git repository, and git log fails under pipefail
+  orev=$(original_rev || true)
+  [ -n "$orev" ] || return 0
   xo "$WORK/stubcheck.out" python3 "$B/stubcheck.py" "$APP" --baseline "git:$orev" --md "$WORK/stubcheck.md" || src=$?
   if [ "$src" -ge 2 ]; then
     note "stubcheck exit $src: the action stubs were not compared with the run start ($WORK/stubcheck.out)"
@@ -2327,7 +2329,8 @@ Work the list with steps/repair.md (rows 4, 7-10 and own-document fixes; one com
   commit_app "build: regenerated stubs" config build-stubs || note "stub commit refused and undone (storage format)"
   # (own exit variable inside stub_check: rc is mxbuild's and is read just below)
   local bf=0
-  if [ "$DRY" != 1 ] && { [ "$rc" != 0 ] || [ "$n" != 0 ] || [ ! -f "$(mda_new)" ]; }; then bf=1; fi
+  # (not written as the stop's own `if` line below: build_stop_image_control.sh cuts that block out by its first line)
+  [ "$DRY" = 1 ] || { [ "$rc" = 0 ] && [ "$n" = 0 ] && [ -f "$(mda_new)" ]; } || bf=1
   stub_check "$bf"
   change_ledger "$bf"   # LC-2 / backlog 163 (defined above step_build)
   if [ "$DRY" != 1 ] && { [ "$rc" != 0 ] || [ "$n" != 0 ] || [ ! -f "$(mda_new)" ]; }; then
