@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Not sure which form? Open a blank issue
+    url: https://github.com/MendixMau/mendix-upgrade-toolkit/issues/new
+    about: Even a one-line issue helps. Leave out customer, host and person names.
