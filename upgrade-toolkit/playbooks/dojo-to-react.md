@@ -126,10 +126,10 @@ their deck showed.
    conversion on top, one commit per converted document. The owner can then diff a page instead of trusting the
    whole conversion, and the Dojo branch is a working 11 app while the React work is reviewed (LC-3).
 4. **Every removal in one table.** Building blocks, unused templates, dropped widgets and dropped validations go into
-   one owner-facing table with page, what left and why, not only into the decision log (LC-2, backlog 157).
+   one owner-facing table with page, what left and why, not only into the decision log (LC-2, backlog 163).
 5. **The bridge is a stopgap.** Bridged snippet scripts still use jQuery and timers (`setInterval` polling the DOM).
    List them with `jquery_classify.py` so the owner can plan which ones become React widgets or nanoflows.
 6. **Parallel development.** When the owner keeps working on 10.24, say in the pack that the conversion was a
-   one-off and every later change to a converted page is a manual port until backlog 158 lands.
+   one-off and every later change to a converted page is a manual port until backlog 164 lands.
 7. **Sign-in.** A held OIDC or SSO module is not "yours to validate": the owner's top risk was a blocked login.
-   Until backlog 159 lands, name it as an untested risk in the report's first screen, not in a closing list.
+   Until backlog 165 lands, name it as an untested risk in the report's first screen, not in a closing list.
