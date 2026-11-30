@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""changeledger.py: what left the model and what was swapped, per document, original against final (LC-2, backlog 157).
+"""changeledger.py: what left the model and what was swapped, per document, original against final (LC-2, backlog 163).
 
 Why: the LineApp owner read a 10.24 -> 11.12 React hand-over as "the tool silently removes many elements", although every
 removal was in the run's decision log. An owner reads one table, not a decision log: which page lost which widget, which
@@ -17,8 +17,9 @@ by its name (Studio Pro keeps names unique per document); a pluggable widget's t
   ADDED     documents only, counted per type
 Who: "update" when the module is a Marketplace module whose version changed (the module update did it), "run" otherwise.
 --decisions: the run's decision files (AGENT-DECISIONS.md, DECISIONS.md, PROPOSAL.md). A run removal is EXPLAINED when its
-document's qualified name appears in one of them (the first decision id on that line, D12 or D-12, is cited), else
-UNEXPLAINED.
+document's qualified name appears in one of them, a removed widget when a line names it as <qn>/<widget> or names the widget
+on a line that also names the page (a line that names the page alone does not explain its widgets); the first decision id
+on that line, D12 or D-12, is cited, else UNEXPLAINED.
 Exit: 0 no UNEXPLAINED run removal (or no --decisions given: everything listed, nothing judged), 1 UNEXPLAINED run
 removals, 2 input error.
 """
@@ -70,12 +71,25 @@ def load_decisions(paths):
     return lines
 
 
-def explain(qn, lines):
+def explain(qn, lines, widget=""):
+    """The first decision line that explains the removal, or None.
+    A whole document: a line naming its qualified name (or, for a distinctive bare name, the bare name).
+    A widget of a document that stays: only a line naming the widget, as `<qn>/<widget>` or as the widget name on a line that
+    also names the page. A line that names the page alone explains the page's own removal, not every widget lost from it."""
     pat = re.compile(r"(?<![\w.])" + re.escape(qn) + r"(?![\w])")
     bare = qn.split(".", 1)[-1]
     short = re.compile(r"(?<![\w.])" + re.escape(bare) + r"(?![\w])")
     # the bare name alone only for distinctive names: "Home" or "Login" would match unrelated decision lines
-    for want in (pat, short) if len(bare) >= 8 else (pat,):
+    page = (pat, short) if len(bare) >= 8 else (pat,)
+    if widget:
+        path = re.compile(r"(?<![\w.])" + re.escape(qn + "/" + widget) + r"(?![\w])")
+        wname = re.compile(r"(?<![\w.])" + re.escape(widget) + r"(?![\w])")
+        for ln in lines:
+            if path.search(ln) or (wname.search(ln) and any(w.search(ln) for w in page)):
+                m = DECISION.search(ln)
+                return m.group(1) if m else "logged"
+        return None
+    for want in page:
         for ln in lines:
             if want.search(ln):
                 m = DECISION.search(ln)
@@ -111,7 +125,7 @@ def ledger(o, n, lines):
         a, b = widgets(d.data, {}), widgets(nd[(qn, t)].data, {})
         for name, wt in sorted(a.items()):
             if name not in b:
-                rows.append(("REMOVED", who(qn), qn, name, wt, explain(qn, lines) if lines else None))
+                rows.append(("REMOVED", who(qn), qn, name, wt, explain(qn, lines, name) if lines else None))
             elif b[name] != wt:
                 pairs[(wt, b[name])] += 1
                 where[(wt, b[name])].add(qn)

@@ -1,0 +1,23 @@
+name: Missing step
+description: Your upgrade needed something the toolkit does not do or does not say
+labels: ["missing-step"]
+body:
+  - type: markdown
+    attributes:
+      value: "Leave out customer, host and person names, and anything from your app. Versions, steps and exit codes are enough."
+  - type: textarea
+    id: needed
+    attributes:
+      label: What you had to do by hand
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Where in the run it came up
+      placeholder: "after convert, before build"
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: "toolkit abc1234, 10.24.26 -> 11.15.0"

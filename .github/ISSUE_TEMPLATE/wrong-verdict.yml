@@ -1,0 +1,32 @@
+name: Wrong verdict
+description: A gate rung or check said PASS, FAIL or INVALID and you know it was wrong
+labels: ["wrong-verdict"]
+body:
+  - type: markdown
+    attributes:
+      value: "Leave out customer, host and person names, and anything from your app. Versions, steps and exit codes are enough."
+  - type: input
+    id: rung
+    attributes:
+      label: Rung or check
+      placeholder: "gate: journeys"
+    validations:
+      required: true
+  - type: dropdown
+    id: said
+    attributes:
+      label: It said
+      options: ["PASS", "PASS*", "FAIL", "INVALID", "Other"]
+    validations:
+      required: true
+  - type: textarea
+    id: truth
+    attributes:
+      label: What was true instead, and how you know
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: "toolkit abc1234, 10.24.26 -> 11.15.0"
