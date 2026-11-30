@@ -33,7 +33,7 @@ if have "$PY"; then
   ok python "$("$PY" -c 'import sys; print(sys.version.split()[0])') ($PY)"
   if out=$(bash "$B/toolcheck.sh" --host 2>&1); then ok host-tools "$(echo "$out" | grep -m1 'host OK' | cut -c1-90)"
   else fail host-tools "$(echo "$out" | grep -m1 -E 'REFUSED|missing' | cut -c1-120)" \
-    "on macOS make a venv (PEP 668): python3 -m venv ~/upg-venv && ~/upg-venv/bin/pip install pymongo bcrypt, then export UPG_PYTHON=~/upg-venv/bin/python"; fi
+    "on macOS make a venv (PEP 668) from python 3.10 or newer (brew install python@3.12; the system python3 is 3.9 and builds a 3.9 venv): python3.12 -m venv ~/upg-venv && ~/upg-venv/bin/pip install pymongo bcrypt, then export UPG_PYTHON=~/upg-venv/bin/python"; fi
   echo "$out" | grep WARNING | sed 's/^toolcheck: //' | while IFS= read -r l; do printf 'WARN  %-11s %s\n' host-tools "$l"; done
 else fail python "no $PY" "install python3, or set UPG_PYTHON"; fi
 
