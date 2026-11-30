@@ -1,0 +1,8 @@
+# Keep scripts LF on every clone. A Windows clone with git's default core.autocrlf=true rewrites them to CRLF, and bash
+# then fails on line 1 of each one ($'\r': command not found) before doctor.sh can say anything. Lesson from the mxcli
+# project toolkit (verified 2026-08-18). WSL2 and Git Bash both run LF scripts natively.
+*.sh   text eol=lf
+*.zsh  text eol=lf
+*.py   text eol=lf
+*.js   text eol=lf
+*.mdl  text eol=lf
