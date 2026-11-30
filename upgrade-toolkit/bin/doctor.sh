@@ -37,7 +37,8 @@ case $uname_s in
   Linux)
     procv=${UPG_PROC_VERSION:-/proc/version}
     if grep -qi microsoft "$procv" 2> /dev/null; then
-      if grep -qi wsl2 "$procv"; then wsl=2; ok platform "WSL2 (${WSL_DISTRO_NAME:-distro unknown})"
+      # 4.19.x WSL2 kernels read ...-microsoft-standard; WSL1 reads 4.4.0-NNNNN-Microsoft
+      if grep -qiE "wsl2|microsoft-standard" "$procv" || [ -n "${WSL_INTEROP:-}" ]; then wsl=2; ok platform "WSL2 (${WSL_DISTRO_NAME:-distro unknown})"
       else fail platform "WSL1: it has no Linux kernel, so Docker and the toolkit images cannot run" "in PowerShell: wsl --set-version ${WSL_DISTRO_NAME:-<distro>} 2"; fi
     fi ;;
 esac
