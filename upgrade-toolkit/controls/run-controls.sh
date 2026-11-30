@@ -10588,14 +10588,15 @@ ctl feedback-report-nocode-says-pass 0 'skipped: no app code name' '^Exit 13 at 
 fbr --work $FB/deny --exit 13 --code HV1 > /dev/null 2>&1 || true
 ctl feedback-report-deny-catch 0 'left out: it matches the private denylist' '!Acmecorp' -- cat $FB/deny/FEEDBACK-REPORT.md
 # the prefilled issue link: written to the report and printed as one stdout line; none on a denylist hit; capped in length
-cp -R $HV/run $FB/link; cp -R $HV/run $FB/long
+cp -R $HV/run $FB/link; cp -R $HV/run $FB/deny2; cp -R $HV/run $FB/long
 for i in 1 2 3 4 5 6 7 8 9 10 11 12; do printf '## Heading %s %s\n' "$i" "$(head -c 900 /dev/zero | tr '\0' 'w')"; done > $FB/long/NEEDS-JUDGMENT.md
 fbdec() { python3 -I -c 'import sys,re,urllib.parse as u; t=open(sys.argv[1]).read(); m=re.search(r"^https://\S+$", t, re.M); q=u.parse_qs(u.urlparse(m.group(0)).query); print("title="+q["title"][0]); print("labels="+q["labels"][0]); print(q["body"][0])' "$1"; }
 ctl feedback-link-pass 0 '^Hit something\? https://github\.com/[^ ]+/issues/new\?title=[^ ]+&body=[^ ]+&labels=field-report$' -- fbr --work $FB/link --exit 4 --step build --code HV1 --source 9.24.0 --target 10.24.0
 ctl feedback-link-decodes-pass 0 '^title=Field report: exit 4 at build' '^labels=field-report$' 'stopped at step: build' 'upgrade 9\.24\.0 -> 10\.24\.0' 'exit 4: a fixed step failed' -- fbdec $FB/link/FEEDBACK-REPORT.md
 ctl feedback-link-deny-catch 0 '^feedback: no issue link' '!Hit something' '!issues/new' -- fbr --work $FB/deny --exit 13 --code HV1
+ctl feedback-link-deny-step-catch 0 '^feedback: no issue link' '!Hit something' '!Acmecorp' -- fbr --work $FB/deny2 --exit 4 --step Acmecorp-build --code HV1
 ctl feedback-link-deny-report-catch 0 'None: the summary was left out' '!^https://' '!Acmecorp' -- cat $FB/deny/FEEDBACK-REPORT.md
-fblen() { fbr --work $FB/long --exit 13 --code HV1 | awk '/^Hit something\? /{print "len=" (length($0) - 14 <= 6000 ? "ok" : "over")}'; fbdec $FB/long/FEEDBACK-REPORT.md | grep -c 'summary cut to fit'; }
+fblen() { fbr --work $FB/long --exit 13 --code HV1 | awk '/^Hit something\? /{print "len=" (length($0) - 15 <= 6000 ? "ok" : "over")}'; fbdec $FB/long/FEEDBACK-REPORT.md | grep -c 'summary cut to fit'; }
 ctl feedback-link-length-cap-catch 0 '^len=ok$' '^1$' -- fblen
 { awk '/^app_code\(\) \{/,/^}$/;/^feedback_finish\(\) \{/,/^}$/' $B/cloud/upgrade-pipeline.sh; awk '/^cleanup\(\) \{/,/^}$/' $B/cloud/upgrade-pipeline.sh
   printf '%s\n' 'timing_close() { :; }' "B=$B; WORK=$FB/trap; DRY=0; STEP=build; UPG_APP_CODE=HV1; APPS_UP=()" 'trap cleanup EXIT' 'exit 4'; } > $FB/trap.sh

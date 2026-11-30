@@ -152,7 +152,7 @@ then one `learnings/` branch and one PR. A single finding by hand: copy `contrib
 to toolkit table rows, is `bin/brain_mine.py`. Details: [contrib/inbox/README.md](contrib/inbox/README.md).
 
 At every run end and every exit 3 or 4, say in chat how many findings `$WORK/FEEDBACK-REPORT.md` drafted, show its issue
-summary, and ask "File this as a GitHub issue on the toolkit?". On yes: `gh issue create` if `gh auth status` passes, else give
+summary, and ask "File this as a GitHub issue on the toolkit?". On yes: `gh issue create -R <owner/repo of the link>` if `gh auth status` passes, else give
 the report's prefilled link. Never file without that yes.
 
 ## Run done

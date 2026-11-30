@@ -36,8 +36,8 @@ coverage and the human handoff. Keep the machine verdict as evidence; explain th
    (leak checks, one branch, one PR each). Internal brain text never goes to the toolkit; the submit refuses it.
    **Ask in chat.** At every run end and at every exit 3 or 4 (a stalled run included), tell the user how many findings were
    drafted, show the leak-checked issue summary from `FEEDBACK-REPORT.md` and ask "File this as a GitHub issue on the
-   toolkit?". Yes: `gh issue create --label field-report` with that title and body if `gh auth status` passes, else give the
-   report's prefilled "Hit something?" link. No link in the report means the denylist hit: say so, write nothing. Never file
+   toolkit?". Yes: `gh issue create -R <owner/repo of the link>` with that title and body if `gh auth status` passes, else give the
+   report's prefilled "Hit something?" link. Read the summary for module or entity names first (NEEDS-JUDGMENT headings can carry them). No link in the report: say why (the report says), write nothing. Never file
    without the yes.
 4. **Metadata only.** The history holds no app content, screenshots or logs.
 5. **Open and pending work.** `grade.py` lists every rung that is not done with an owner: `person` (a decision or a look),

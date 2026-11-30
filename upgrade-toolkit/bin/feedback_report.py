@@ -54,10 +54,13 @@ def toolkit_rev():
     return r.stdout.strip() or "unknown"
 
 
+DEFAULT_REPO = "MendixMau/mendix-upgrade-toolkit"  # when the checkout has no GitHub origin
+
+
 def issues_url():
     r = subprocess.run(["git", "-C", str(TK), "remote", "get-url", "origin"], capture_output=True, text=True)
     m = re.match(r"(?:https://|git@)github\.com[:/]([^/]+/[^/.]+?)(?:\.git)?$", r.stdout.strip())
-    return f"https://github.com/{m.group(1)}/issues/new" if m else "the toolkit's GitHub issues page (Issues > New issue)"
+    return f"https://github.com/{m.group(1) if m else DEFAULT_REPO}/issues/new"
 
 
 URL_MAX = 6000
@@ -160,10 +163,10 @@ def main():
     if link:
         out += ["## Prefilled issue link", "", "Open it, read the text for names, then submit:", "", link, ""]
     else:
-        out += ["## Prefilled issue link", "", "None: the summary was left out (private denylist) or no GitHub address was found. Write the issue by hand.", ""]
+        out += ["## Prefilled issue link", "", "None: the summary was left out (private denylist) or the link could not be built. Write the issue by hand.", ""]
     (work / "FEEDBACK-REPORT.md").write_text("\n".join(out))
     print(f"feedback: {work / 'FEEDBACK-REPORT.md'} ({len(drafts)} draft(s))")
-    print(f"Hit something? {link}" if link else "feedback: no issue link (the summary matches the private denylist, or no GitHub address); write the issue by hand")
+    print(f"Hit something? {link}" if link else "feedback: no issue link (the summary matches the private denylist, or it is too long to cut); write the issue by hand")
     return 0
 
 
