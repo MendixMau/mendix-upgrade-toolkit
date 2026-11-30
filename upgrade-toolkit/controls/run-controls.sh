@@ -3761,6 +3761,17 @@ STG=$T/stubcheck-git; rm -rf $STG; cp -R $SC/base $STG
 ( cd $STG && git init -q && git -c user.name=t -c user.email=t@t add -A && git -c user.name=t -c user.email=t@t commit -qm original && rm -rf javascriptsource javasource && cp -R $SC/lost/. . ) > /dev/null 2>&1
 ctl stubcheck-git-rev-catch 1 '2 LOST, 1 MISSING' -- python3 $B/stubcheck.py $STG --baseline git:HEAD
 ctl stubcheck-bad-baseline-error 2 'is not a folder, a zip/.mpk or git:REV' -- python3 $B/stubcheck.py $SC/ok --baseline $SC/nothing
+# The pipeline wiring (stub_check in upgrade-pipeline.sh, extracted with sed; xo runs the real stubcheck on a fixture): only a LOST
+# action stops (flush), a MISSING one is an info line, and a failed mxbuild is never hidden: with BUILD_FAILED=1 the findings are
+# recorded and nothing flushes, so the mxbuild-failed block that follows still runs with its own exit code and error lines.
+SCM=$T/stubcheck-missing; rm -rf $SCM; cp -R $SC/ok $SCM; rm -f $SCM/javascriptsource/bridge/actions/JS_Page_snippet2.js
+SCH="eval \"\$(sed -n '/^stub_check() {/,/^}/p' \${PIPE:-$B/cloud/upgrade-pipeline.sh})\"; DRY=0; B=$B; WORK=$T; APP=\$SCAPP; original_rev() { echo abc; }; note() { echo \"NOTE \$*\"; }; xo() { local f=\$1; python3 $B/stubcheck.py \$SCAPP --baseline $SC/base > \$f; return \$?; }; nj_meta() { echo \"META \$1\"; }; nj_file() { echo \"NJ \$2 :: \$5\"; }; nj_flush() { echo FLUSH; }"
+ctl pipeline-stubcheck-lost-stops-catch 0 '^META agent$' '^NJ Action code lost.* :: \^ \+LOST$' '^META info$' '^NJ Actions the model no longer has.* :: \^ \+MISSING$' '^FLUSH$' -- bash -c "$SCH; SCAPP=$SC/lost; stub_check 0"
+ctl pipeline-stubcheck-lost-with-failed-build-keeps-block-catch 0 '^NJ Action code lost' '!FLUSH' -- bash -c "$SCH; SCAPP=$SC/lost; stub_check 1"
+ctl pipeline-stubcheck-missing-only-is-info-pass 0 '^NOTE stubcheck: 1 action\(s\) with code at the run start are no longer in the model' '!^NJ' '!FLUSH' -- bash -c "$SCH; SCAPP=$SCM; stub_check 0"
+ctl pipeline-stubcheck-intact-silent-pass 0 '!NJ' '!FLUSH' '!NOTE' -- bash -c "$SCH; SCAPP=$SC/ok; stub_check 0"
+ctl pipeline-stubcheck-tool-error-noted-catch 0 '^NOTE stubcheck exit 2: the action stubs were not compared' '!FLUSH' -- bash -c "$SCH; SCAPP=$SC/nothing; stub_check 0"
+ctl pipeline-stubcheck-wired-before-mxbuild-block-pass 0 '^  stub_check "\$bf"$' -- sed -n '/^step_build() {/,/^}/p' $B/cloud/upgrade-pipeline.sh
 if [ -d "$LAB/f1/runs/e4/work" ] && [ -d "$LAB/e5/run2/work" ]; then
   # field: replay the real refusal output (E4 ExcelImporter local edits, E5b NanoflowCommons pre-9.18 baseline)
   newapp fe4 '1 1.0 ExcelImporter\n'
@@ -10598,6 +10609,17 @@ ctl feedback-report-nocode-pass 0 '^feedback: .*\(0 draft' -- fbr --work $FB/noc
 ctl feedback-report-nocode-says-pass 0 'skipped: no app code name' '^Exit 13 at the end of the run' -- cat $FB/nocode/FEEDBACK-REPORT.md
 fbr --work $FB/deny --exit 13 --code HV1 > /dev/null 2>&1 || true
 ctl feedback-report-deny-catch 0 'left out: it matches the private denylist' '!Acmecorp' -- cat $FB/deny/FEEDBACK-REPORT.md
+# the prefilled issue link: written to the report and printed as one stdout line; none on a denylist hit; capped in length
+cp -R $HV/run $FB/link; cp -R $HV/run $FB/deny2; cp -R $HV/run $FB/long
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do printf '## Heading %s %s\n' "$i" "$(head -c 900 /dev/zero | tr '\0' 'w')"; done > $FB/long/NEEDS-JUDGMENT.md
+fbdec() { python3 -I -c 'import sys,re,urllib.parse as u; t=open(sys.argv[1]).read(); m=re.search(r"^https://\S+$", t, re.M); q=u.parse_qs(u.urlparse(m.group(0)).query); print("title="+q["title"][0]); print("labels="+q["labels"][0]); print(q["body"][0])' "$1"; }
+ctl feedback-link-pass 0 '^Hit something\? https://github\.com/[^ ]+/issues/new\?title=[^ ]+&body=[^ ]+&labels=field-report$' -- fbr --work $FB/link --exit 4 --step build --code HV1 --source 9.24.0 --target 10.24.0
+ctl feedback-link-decodes-pass 0 '^title=Field report: exit 4 at build' '^labels=field-report$' 'stopped at step: build' 'upgrade 9\.24\.0 -> 10\.24\.0' 'exit 4: a fixed step failed' -- fbdec $FB/link/FEEDBACK-REPORT.md
+ctl feedback-link-deny-catch 0 '^feedback: no issue link' '!Hit something' '!issues/new' -- fbr --work $FB/deny --exit 13 --code HV1
+ctl feedback-link-deny-step-catch 0 '^feedback: no issue link' '!Hit something' '!Acmecorp' -- fbr --work $FB/deny2 --exit 4 --step Acmecorp-build --code HV1
+ctl feedback-link-deny-report-catch 0 'None: the summary was left out' '!^https://' '!Acmecorp' -- cat $FB/deny/FEEDBACK-REPORT.md
+fblen() { fbr --work $FB/long --exit 13 --code HV1 | awk '/^Hit something\? /{print "len=" (length($0) - 15 <= 6000 ? "ok" : "over")}'; fbdec $FB/long/FEEDBACK-REPORT.md | grep -c 'summary cut to fit'; }
+ctl feedback-link-length-cap-catch 0 '^len=ok$' '^1$' -- fblen
 { awk '/^app_code\(\) \{/,/^}$/;/^feedback_finish\(\) \{/,/^}$/' $B/cloud/upgrade-pipeline.sh; awk '/^cleanup\(\) \{/,/^}$/' $B/cloud/upgrade-pipeline.sh
   printf '%s\n' 'timing_close() { :; }' "B=$B; WORK=$FB/trap; DRY=0; STEP=build; UPG_APP_CODE=HV1; APPS_UP=()" 'trap cleanup EXIT' 'exit 4'; } > $FB/trap.sh
 ctl pipeline-feedback-on-exit-pass 0 '^rc=4$' '^Exit 4 at build' -- sh -c "env -u UPG_BRAIN bash $FB/trap.sh > /dev/null 2>&1; echo rc=\$?; cat $FB/trap/FEEDBACK-REPORT.md"
@@ -10916,6 +10938,9 @@ ctl gf8-pipeline-bash43-refused-catch 3 'bash 4\.3 is too old' -- env UPG_ASSUME
 ctl gf8-pipeline-bash44-pass 2 '!too old' 'unknown argument' -- env UPG_ASSUME_BASH=4.4 bash $GFP --nope
 ctl gf8-toolcheck-host-bash32-refused-catch 2 'REFUSED, bash 3\.2 is too old' 'brew install bash' 'first on PATH' -- env UPG_ASSUME_BASH=3.2 UPG_PYTHON=$T/py-ok zsh $B/toolcheck.sh --host
 ctl gf8-toolcheck-host-bash44-pass 0 'host OK' '!too old' -- env UPG_ASSUME_BASH=4.4 UPG_PYTHON=$T/py-ok zsh $B/toolcheck.sh --host
+printf '#!/bin/sh\ncase "$*" in *version_info*) echo 3.9;; *) echo /fake/python3;; esac\nexit 0\n' > $T/py-39; chmod +x $T/py-39
+ctl gh219-toolcheck-host-python39-warning-catch 0 'WARNING, python 3\.9 is older than 3\.10' 'UPG_PYTHON' 'host OK' '!REFUSED' -- env -u UPG_ASSUME_PY UPG_ASSUME_BASH=4.4 UPG_PYTHON=$T/py-39 zsh $B/toolcheck.sh --host
+ctl gh219-toolcheck-host-python310-pass 0 'host OK' '!older than' -- env UPG_ASSUME_PY=3.10 UPG_ASSUME_BASH=4.4 UPG_PYTHON=$T/py-ok zsh $B/toolcheck.sh --host
 ctl gf8-doctor-bash-threshold-is-44-pass 0 'ok' -- bash -c "grep -q 'BASH_VERSINFO\[1\]\}\" -ge 4' $B/doctor.sh && echo ok"
 # GF-34: bounded.sh kills a hung probe and says 124; every way of bounding it (timeout, perl, bash watchdog) is tried
 for bm in timeout perl watchdog; do
