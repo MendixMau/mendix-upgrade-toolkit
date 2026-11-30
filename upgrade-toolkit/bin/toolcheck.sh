@@ -25,6 +25,13 @@ if [[ ${1:-} == --host ]]; then
     echo "toolcheck: REFUSED, bash $bv is too old (macOS ships 3.2; the scripts need 4.4 or newer). Install it with: brew install bash, then put it first on PATH: export PATH=\"\$(brew --prefix)/bin:\$PATH\" (add that line to ~/.zshrc), open a new terminal and check that 'bash --version' says 5.x" >&2
     exit 2
   fi
+  # GH-219: a Python older than 3.10 is a WARNING only: a scan of every .py file found no syntax that needs 3.10 (all parse as 3.9),
+  # and macOS's system python3 is 3.9. The reporter saw proposal.py and the cockpit fail on 3.9; no traceback yet. Turn this into a
+  # refusal only with a real 3.9 traceback (cite its file:line here). UPG_ASSUME_PY=M.N stands in for the version (controls).
+  pv=${UPG_ASSUME_PY:-$($py -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null)}
+  if [[ $pv == <->.<-> ]] && (( ${pv%%.*} < 3 || (${pv%%.*} == 3 && ${pv#*.} < 10) )); then
+    echo "toolcheck: WARNING, python $pv is older than 3.10: one field run saw the proposal and the cockpit fail on 3.9 (macOS system python3). If they do, install a newer one (brew install python@3.12) and set UPG_PYTHON to it." >&2
+  fi
   # GF-14: the app port (8080+PORT_OFF) and the admin port (8090+PORT_OFF) must be free before a run builds anything. Warning only:
   # a resumed run may hold them itself; the baseline step names the holder and stops before its build (runapp.py ports).
   for p in $(( 8080 + ${PORT_OFF:-0} )) $(( 8090 + ${PORT_OFF:-0} )); do

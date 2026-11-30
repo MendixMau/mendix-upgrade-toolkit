@@ -709,7 +709,7 @@ Add new items at the end with status open; the next triage round gives each one 
 | GH-219 | Issue #219: setup on macOS with Docker Desktop: port 8090 held (needs PORT_OFF), Docker address pools exhausted (hand-made network on a fixed subnet), system Python 3.9 breaks proposal.py and the cockpit, bash 3 too old. Already handled: ports (GF-13, GF-14), bash (GF-8). Python older than 3.10: warning only, no refusal until a real 3.9 traceback is seen (PR #227, not merged yet). Subnet env var: backlog | backlog #162 | bin/toolcheck.sh (PR #227); BACKLOG.md item 162 (Docker subnet) | gh219-toolcheck-host-python39-warning-catch, gh219-toolcheck-host-python310-pass (PR #227) |
 | GH-220 | Issue #220: journeys and smoke tests that do not log out use up the trial runtime's 6 sessions; later logins fail confusingly. Same as E5-F10 and E2E-3 (fixed: `UPG_SESSION_TIMEOUT`, smoke users clears sessions); asked the reporter which flow left sessions open and whether the timeout was set | doc (known: E5-F10, E2E-3; question back to the reporter) | bin/runapp.py `UPG_SESSION_TIMEOUT`; becomes a backlog item if the answer shows a gap in the default or the failure message | |
 | GH-221 | Issue #221: `mx module-import` and `mx check` segfault (rc 139) now and then; a retry always works. Same family as AM-M1, NR2-15, FM-2, APPE-9 (mxrun.sh retries and preloads libs; first-check retry is backlog #106); asked which command and host crashed | backlog #106 | BACKLOG.md item 106; question back to the reporter | |
-| GH-222 | Issue #222: three small findings: refs under `refs/remotes/<name>` for a remote that does not exist crash Studio Pro's LibGit2; a pre-5.12 `System.FileDocument` row without contents that Mendix 11 accepted; encryption keys after a database restore look like an upgrade bug | open (PR #228, docs in playbooks/10-to-11.md; doc when merged) | playbooks/10-to-11.md tooling list | none (docs) |
+| GH-222 | Issue #222: three small findings: refs under `refs/remotes/<name>` for a remote that does not exist crash Studio Pro's LibGit2; a pre-5.12 `System.FileDocument` row without contents that Mendix 11 accepted; encryption keys after a database restore look like an upgrade bug | doc (PR #228, docs in playbooks/10-to-11.md) | playbooks/10-to-11.md tooling list | none (docs) |
 
 ## Counts
 | TC-1 | Silent mock fallback: two of five Teamcenter demo apps show mock data when the external call fails, so a rendered connector page proves nothing | fixed (the gate side; marking steps in generated journeys is backlog #45) | bin/run_journeys.py `proof_problems` (a `connector` step needs a `proof` that its ui.textPresent asserts, else INVALID, exit 2), steps/journeys.md "Connector pages", steps/gate.md 11b | journeys-connector-noproof-catch, journeys-connector-proof-not-asserted-catch, journeys-connector-proof-pass |
@@ -1070,15 +1070,15 @@ CW-1 added after that (fixed, route only): the block below counts it (fixed +1, 
 | open | 64 |
 | total | 787 |
 
-GH-212 to GH-222 added after that (all triaged on the day: backlog 9, doc 1, open 1 because its PR is not merged; the block below is the previous block plus these 11 rows, not a fresh parse of the table).
+GH-212 to GH-222 added after that (all triaged on the day: backlog 9, doc 2 (GH-220 and GH-222, the latter by PR #228); the block below is the previous block plus these 11 rows, not a fresh parse of the table).
 
 | status | count |
 |---|---|
 | fixed | 421 |
-| doc (closed by guidance) | 98 |
+| doc (closed by guidance) | 99 |
 | closed | 14 |
 | won't fix | 7 |
 | unproved | 8 |
 | backlog | 185 |
-| open | 65 |
+| open | 64 |
 | total | 798 |
