@@ -2193,10 +2193,7 @@ change_ledger() {
   elif [ "$src" = 1 ] && [ "${1:-0}" = 1 ]; then
     nj_meta info; nj_file 10 "Also: removed by the run, no decision names it (bin/changeledger.py; table: $WORK/changeledger.md; name them once the build is green)" "$WORK/changeledger.out" 30 'UNEXPLAINED'
   elif [ "$src" = 1 ]; then
-    nj_meta person "The run removed model elements no decision names. Keep them out, or put them back?" "explain" \
-      "explain|Name the removal in DECISIONS.md, then rerun from build|The owner reads the change ledger; a removal without a reason reads as silent." \
-      "restore|Put the element back|It was removed by the run, not by a module update."
-    nj_file 12 "Removed by the run, no decision names it (bin/changeledger.py; table: $WORK/changeledger.md)" "$WORK/changeledger.out" 30 'UNEXPLAINED'
+    nj_meta person "The run removed model elements no decision names. Keep them out, or put them back?" "explain" "explain|Name the removal in DECISIONS.md, then rerun from build|The owner reads the change ledger; a removal without a reason reads as silent." "restore|Put the element back|It was removed by the run, not by a module update."; nj_file 12 "Removed by the run, no decision names it (bin/changeledger.py; table: $WORK/changeledger.md)" "$WORK/changeledger.out" 30 'UNEXPLAINED'
     nj_park
   fi
 }
