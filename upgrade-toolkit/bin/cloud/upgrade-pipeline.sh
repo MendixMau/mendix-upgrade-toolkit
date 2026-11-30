@@ -2155,6 +2155,29 @@ widget_routes_ok() { # end of build: what the test build applied, one OK per rou
   nj_sections 10 "$WORK/widgetroute-ok.md"
   nj_park
 }
+# LC-7: the theme compiled with the strict Sass Studio Pro uses, no time limit. mx check's own theme compile timed out at 30 s
+# in the container (CE6093 "took longer than the allowed time") or printed nothing, and mxbuild compiled `and(min-width`
+# without a word: the owner's Studio Pro showed CE6093 on first open. No Sass to run is a stop too: an unproven theme is not a pass.
+# Only a Sass compile error (themecheck exit 1) is a theme stop; a Sass that crashed (rc 139 through the container) is exit 2, and
+# mxrun.sh retries a crash twice (UPG_RETRY_CRASH=2). UPG_THEMECHECK=skip: the override for a false FAIL (a guard never blocks its own
+# remedy): no stop, and a run note that says the check was skipped by override.
+theme_compile_check() {
+  [ "$DRY" != 1 ] || return 0
+  if [ "${UPG_THEMECHECK:-}" = skip ]; then
+    note "theme compile check skipped by override (UPG_THEMECHECK=skip): the theme was NOT compiled with Studio Pro's Sass"
+    return 0
+  fi
+  local sass=() src=0 tb="$UPG_TOOLS/mxbuild-$TARGET/modeler/tools/sass/linux-x64/sass"
+  [ -n "${UPG_SASS:-}" ] || [ ! -x "$tb" ] || sass=(--sass "env UPG_RETRY_CRASH=2 $B/mxrun.sh ${UPG_IMAGE10:-mig-mx10} $tb")
+  xo "$WORK/themecheck.out" python3 "$B/themecheck.py" "$APP" --mpr "$MPR" --version "$TARGET" --tmp "$WORK" ${sass[@]+"${sass[@]}"} --md "$WORK/themecheck.md" || src=$?
+  if [ "$src" = 1 ]; then
+    nj_meta agent; nj_file 10 "The web theme does not compile with Studio Pro's Sass (CE6093 on open; bin/themecheck.py; a false FAIL: UPG_THEMECHECK=skip, recorded in the run notes)" "$WORK/themecheck.out" 20 'Error|FILE|│'
+    nj_flush
+  elif [ "$src" != 0 ]; then
+    nj_meta agent; nj_add 10 "The theme compile is unproven: Sass did not run cleanly (bin/themecheck.py exit $src)" "Summary file: $WORK/themecheck.out (set UPG_SASS to a Dart Sass command, or give the toolset its modeler/tools/sass; UPG_THEMECHECK=skip records an override)"
+    nj_flush
+  fi
+}
 step_build() {
   local n=0 rc=0
   # cold rfq: an update with --port-java replaced Java files that carried a local edit; mxbuild would pass without it
@@ -2292,21 +2315,7 @@ Work the list with steps/repair.md (rows 4, 7-10 and own-document fixes; one com
       nj_flush
     fi
   fi
-  # LC-7: the theme compiled with the strict Sass Studio Pro uses, no time limit. mx check's own theme compile timed out at 30 s
-  # in the container (CE6093 "took longer than the allowed time") or printed nothing, and mxbuild compiled `and(min-width`
-  # without a word: the owner's Studio Pro showed CE6093 on first open. No Sass to run is a stop too: an unproven theme is not a pass.
-  if [ "$DRY" != 1 ]; then
-    local sass=() tb="$UPG_TOOLS/mxbuild-$TARGET/modeler/tools/sass/linux-x64/sass"
-    [ -n "${UPG_SASS:-}" ] || [ ! -x "$tb" ] || sass=(--sass "$B/mxrun.sh ${UPG_IMAGE10:-mig-mx10} $tb")
-    src=0; xo "$WORK/themecheck.out" python3 "$B/themecheck.py" "$APP" --mpr "$MPR" --version "$TARGET" --tmp "$WORK" ${sass[@]+"${sass[@]}"} --md "$WORK/themecheck.md" || src=$?
-    if [ "$src" = 1 ]; then
-      nj_meta agent; nj_file 10 "The web theme does not compile with Studio Pro's Sass (CE6093 on open; bin/themecheck.py)" "$WORK/themecheck.out" 20 'Error|FILE|│'
-      nj_flush
-    elif [ "$src" != 0 ]; then
-      nj_meta agent; nj_add 10 "The theme compile is unproven: no Sass ran (bin/themecheck.py exit $src)" "Summary file: $WORK/themecheck.out (set UPG_SASS to a Dart Sass command, or give the toolset its modeler/tools/sass)"
-      nj_flush
-    fi
-  fi
+  theme_compile_check   # LC-7 (defined above step_build)
   # LC-2 / backlog 157: what left the model and what was swapped, per document, for the owner's report (bin/changeledger.py).
   # A removal no decision names is a question for a person (parked in Interview mode auto); the hand-over shows the table.
   if [ "$DRY" != 1 ] && [ -f "$WORK/original.mpr" ]; then

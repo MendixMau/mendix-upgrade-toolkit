@@ -19,7 +19,8 @@ theme/web/main.scss. A generated order can differ from Studio Pro's; the output 
 (default the system temp; a Sass that runs in a container needs a folder the container sees, such as the run's work folder).
 Sass (first that runs): --sass (then only that one), $UPG_SASS, Studio Pro <version> (macOS), $UPG_TOOLS/mxbuild-<version> and
 ~/.mxcli/mxbuild/<version> (tools/sass/<host platform>/sass), any Studio Pro, `sass` on PATH.
-Exit: 0 PASS, 1 FAIL (the theme does not compile; the Sass error is printed), 2 input error or no Sass to run.
+Exit: 0 PASS, 1 FAIL (the theme does not compile: Sass exit 65, the Sass error is printed), 2 input error, no Sass to run, or
+a Sass that did not run cleanly (a crash such as rc 139, a time out: not a verdict on the theme).
 """
 import argparse, glob, os, platform, re, shlex, subprocess, sys, tempfile
 
@@ -91,6 +92,8 @@ def root_lines(app, mpr):
         mods = sorted(have)
         how = "generated from every themesource folder (no --mpr; order may differ from Studio Pro)"
     rel = []
+    if os.path.isfile(os.path.join(app, "deployment", "sass", "custom-icons.scss")):   # Studio Pro's root starts with it
+        rel.append("deployment/sass/custom-icons.scss")
     if os.path.isfile(os.path.join(app, "theme", "web", "custom-variables.scss")):
         rel.append("theme/web/custom-variables.scss")
     rel += [f"themesource/{n}/web/main.scss" for n in mods]
@@ -131,6 +134,10 @@ def main():
         err = (r.stderr or r.stdout).replace(tmp + os.sep, "").replace(app + os.sep, "").strip()
     print(f"sass:  {sv}")
     print(f"root:  {how}, {len(rel)} stylesheets")
+    if r.returncode not in (0, 65):   # Dart Sass: 65 = a compile error in the stylesheets; anything else is the tool, not the theme
+        print(f"themecheck: Sass did not run cleanly (rc {r.returncode}): this is not a verdict on the theme", file=sys.stderr)
+        print("\n".join("  " + ln for ln in err.splitlines()[:10]), file=sys.stderr)
+        return 2
     status = "PASS" if r.returncode == 0 else "FAIL"
     print(f"{status} the web theme {'compiles' if status == 'PASS' else 'does not compile'}")
     if status == "FAIL":
