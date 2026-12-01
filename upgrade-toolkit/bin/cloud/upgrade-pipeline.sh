@@ -2178,6 +2178,25 @@ stub_check() {
     note "stubcheck: $(grep -cE '^ +MISSING' "$WORK/stubcheck.out") action(s) with code at the run start are no longer in the model (a module update dropped them): not a stop ($WORK/stubcheck.out)"
   fi
 }
+# LC-2 / backlog 163: what left the model and what was swapped, per document, for the owner's report (bin/changeledger.py).
+# A removal no decision names is a question for a person (parked in Interview mode auto); the hand-over shows the table.
+# change_ledger BUILD_FAILED (1 when mxbuild failed): a failed mxbuild keeps its own exit 10 and error lines, the same pattern as
+# stub_check: the unexplained removals are carried into the mxbuild-failed stop as an info item (changeledger.md is written either
+# way), never a person stop of their own that would exit 12 and hide the build. A tool exit of 2 (input error) is a run note.
+change_ledger() {
+  [ "$DRY" != 1 ] && [ -f "$WORK/original.mpr" ] || return 0
+  local dec=() d src=0
+  for d in "$WORK/DECISIONS.md" "$WORK/PROPOSAL.md" "$WORK/../AGENT-DECISIONS.md"; do [ ! -f "$d" ] || dec+=("$d"); done
+  xo "$WORK/changeledger.out" python3 "$B/changeledger.py" "$WORK/original.mpr" "$MPR" ${dec[@]+--decisions "${dec[@]}"} --md "$WORK/changeledger.md" || src=$?
+  if [ "$src" -ge 2 ]; then
+    note "changeledger exit $src: the removals were not compared with the run start ($WORK/changeledger.out)"
+  elif [ "$src" = 1 ] && [ "${1:-0}" = 1 ]; then
+    nj_meta info; nj_file 10 "Also: removed by the run, no decision names it (bin/changeledger.py; table: $WORK/changeledger.md; name them once the build is green)" "$WORK/changeledger.out" 30 'UNEXPLAINED'
+  elif [ "$src" = 1 ]; then
+    nj_meta person "The run removed model elements no decision names. Keep them out, or put them back?" "explain" "explain|Name the removal in DECISIONS.md, then rerun from build|The owner reads the change ledger; a removal without a reason reads as silent." "restore|Put the element back|It was removed by the run, not by a module update."; nj_file 12 "Removed by the run, no decision names it (bin/changeledger.py; table: $WORK/changeledger.md)" "$WORK/changeledger.out" 30 'UNEXPLAINED'
+    nj_park
+  fi
+}
 step_build() {
   local n=0 rc=0
   # cold rfq: an update with --port-java replaced Java files that carried a local edit; mxbuild would pass without it
@@ -2310,6 +2329,7 @@ Work the list with steps/repair.md (rows 4, 7-10 and own-document fixes; one com
   # (not written as the stop's own `if` line below: build_stop_image_control.sh cuts that block out by its first line)
   [ "$DRY" = 1 ] || { [ "$rc" = 0 ] && [ "$n" = 0 ] && [ -f "$(mda_new)" ]; } || bf=1
   stub_check "$bf"
+  change_ledger "$bf"   # LC-2 / backlog 163 (defined above step_build)
   if [ "$DRY" != 1 ] && { [ "$rc" != 0 ] || [ "$n" != 0 ] || [ ! -f "$(mda_new)" ]; }; then
     disk_cause "$WORK/build-$TARGET.log"
     nj_meta agent; nj_add 10 "mxbuild failed (exit $rc, $n ERROR at lines)" "Summary file: $WORK/build-$TARGET.log (a 30 s theme-compile timeout is not a model error: retry when the machine is quiet; javac errors: javafinal.py, kept-module API removals)"

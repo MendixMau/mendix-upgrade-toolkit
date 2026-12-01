@@ -3772,6 +3772,37 @@ ctl pipeline-stubcheck-missing-only-is-info-pass 0 '^NOTE stubcheck: 1 action\(s
 ctl pipeline-stubcheck-intact-silent-pass 0 '!NJ' '!FLUSH' '!NOTE' -- bash -c "$SCH; SCAPP=$SC/ok; stub_check 0"
 ctl pipeline-stubcheck-tool-error-noted-catch 0 '^NOTE stubcheck exit 2: the action stubs were not compared' '!FLUSH' -- bash -c "$SCH; SCAPP=$SC/nothing; stub_check 0"
 ctl pipeline-stubcheck-wired-before-mxbuild-block-pass 0 '^  stub_check "\$bf"$' -- sed -n '/^step_build() {/,/^}/p' $B/cloud/upgrade-pipeline.sh
+
+# --- changeledger: what left the model, per document, and which decision says why (LC-2, backlog 163) -------------
+LO=$(model ledger-old); LN=$(model ledger-new); CLD=$FX/changeledger
+ctl changeledger-list-pass 0 '^  RENAMED +run +MyOwn\.ACT_Pick \(Nanoflow -> MyOwn\.ACT_PickItem\)' \
+    'REPLACED +1 +StaticImageViewer -> com\.mendix\.widget\.web\.image\.Image' \
+    'REPLACED +1 +HTMLSnippet\.widget\.HTMLSnippet -> com\.mendix\.widget\.web\.events\.Events' \
+    '^  REMOVED +run +MyOwn\.Home/textBox1 \(TextBox\)' '^  REMOVED +run +MyOwn\.BB_Card \(BuildingBlock\)' \
+    '0 documents added; 2 removals by the run, 1 by module updates \(Atlas_Core\)' '!grid1' 'NOTE: no --decisions' \
+    -- python3 $B/changeledger.py $LO $LN
+ctl changeledger-explained-pass 0 'BB_Card \(BuildingBlock\) EXPLAINED D4' 'textBox1 \(TextBox\) EXPLAINED D3' 'PASS: every removal' \
+    -- python3 $B/changeledger.py $LO $LN --decisions $CLD/decisions-all.md
+ctl changeledger-page-only-line-leaves-widget-unexplained-catch 1 'MyOwn\.Home/textBox1 \(TextBox\) UNEXPLAINED' 'BB_Card \(BuildingBlock\) EXPLAINED D4' 'FAIL: 1 removal' \
+    -- python3 $B/changeledger.py $LO $LN --decisions $CLD/decisions-pageonly.md
+ctl changeledger-unexplained-catch 1 'BB_Card \(BuildingBlock\) UNEXPLAINED' 'FAIL: 1 removal' \
+    -- python3 $B/changeledger.py $LO $LN --decisions $CLD/decisions-part.md --md $T/out/ledger.md
+ctl changeledger-md-pass 0 '^\| `MyOwn\.BB_Card` \| \(whole document\) \| BuildingBlock \| \*\*no decision\*\* \|' \
+    '^\| `Atlas_Core\.Atlas_Old_Block` .* module update \|' -- cat $T/out/ledger.md
+ctl changeledger-same-pass 0 '0 documents removed, 0 widgets removed, 0 widgets replaced, 0 documents added' 'PASS: every removal' \
+    -- python3 $B/changeledger.py $LO $LO --decisions $CLD/decisions-part.md
+ctl changeledger-missing-input-error 2 'does not exist' -- python3 $B/changeledger.py $LO $T/nowhere
+# The pipeline wiring (change_ledger in upgrade-pipeline.sh, extracted with sed; xo runs the real tool on the fixture models): an
+# unexplained removal is a person question (exit 12, parked in auto mode) only when mxbuild passed; with BUILD_FAILED=1 it is carried
+# as an info item with exit 10 so the mxbuild-failed block keeps its own exit code and error lines; a tool exit of 2 is a run note.
+CLW=$T/clwork; mkdir -p $CLW; : > $CLW/original.mpr
+CLH="eval \"\$(sed -n '/^change_ledger() {/,/^}/p' \${PIPE:-$B/cloud/upgrade-pipeline.sh})\"; DRY=0; B=$B; WORK=$CLW; MPR=\$CLFINAL; note() { echo \"NOTE \$*\"; }; xo() { local f=\$1; python3 $B/changeledger.py $LO \$CLFINAL --decisions $CLD/decisions-part.md > \$f; return \$?; }; nj_meta() { echo \"META \$1\"; }; nj_file() { echo \"NJ \$1 \$2\"; }; nj_park() { echo PARK; }"
+ctl pipeline-changeledger-unexplained-person-park-catch 0 '^META person$' '^NJ 12 Removed by the run, no decision names it' '^PARK$' -- bash -c "$CLH; CLFINAL=$LN; change_ledger 0"
+ctl pipeline-changeledger-failed-build-keeps-exit-10-catch 0 '^META info$' '^NJ 10 Also: removed by the run, no decision names it' '!^NJ 12' '!PARK' '!META person' -- bash -c "$CLH; CLFINAL=$LN; change_ledger 1"
+ctl pipeline-changeledger-tool-error-noted-catch 0 '^NOTE changeledger exit 2: the removals were not compared' '!^NJ' '!PARK' -- bash -c "$CLH; CLFINAL=$T/nowhere; change_ledger 0"
+ctl pipeline-changeledger-explained-silent-pass 0 '!^NJ' '!PARK' '!NOTE' -- bash -c "$CLH; CLFINAL=$LO; change_ledger 0"
+ctl pipeline-changeledger-wired-after-stubcheck-pass 0 '^  stub_check "\$bf"$' '^  change_ledger "\$bf"' -- sed -n '/^step_build() {/,/^}/p' $B/cloud/upgrade-pipeline.sh
+
 if [ -d "$LAB/f1/runs/e4/work" ] && [ -d "$LAB/e5/run2/work" ]; then
   # field: replay the real refusal output (E4 ExcelImporter local edits, E5b NanoflowCommons pre-9.18 baseline)
   newapp fe4 '1 1.0 ExcelImporter\n'
