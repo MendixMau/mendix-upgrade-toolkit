@@ -34,7 +34,8 @@ screens rung reads that as content lost. diff prints, after the clash lines:
 Values are READ from the two Atlas trees (the default of a "$x: v !default;" line, first definition wins; a default that is
 a chain of other variables is shown as written and, when every link is a plain value, resolved). Nothing is typed in here.
 A variable counts as changed when its resolved default differs between the two Atlas trees; one whose written default uses
-another changed variable ("derived") is counted, not listed: restoring the changed one restores it.
+another changed variable ("derived") is counted, not listed ONLY when that written default is identical in both trees: restoring
+the changed variable restores it. A variable whose own formula or reference changed (darken(..., 10%) -> 30%, $a -> $b) is listed.
   --restore-out FILE   writes the Atlas <old> values of the listed variables as a custom-variables snippet FOR THE OWNER TO
                        APPLY (copy the lines into theme/web/custom-variables.scss). Never applied by this tool. A value that
                        needs a variable only Atlas defines is written as a comment, not as a guess. Only variables the app
@@ -246,7 +247,7 @@ def analyse(text):
         else:
             vm = VALUE_RE.match(p) if term == ";" else None
             if vm:
-                f["var_values"].append((vm.group(1), clean_value(text[off:off + len(pre)].split(":", 1)[1]), ln(base)))
+                f["var_values"].append((vm.group(1), clean_value(COMMENT_RE.sub(" ", text[off:off + len(pre)]).split(":", 1)[1]), ln(base)))   # comments off first: one before the first variable may hold a colon
             if p.startswith("@extend"):
                 for m in EXT_RE.finditer(p[len("@extend"):]):
                     key = m.group(1) + (m.group(2) if m.group(1) == "." else norm(m.group(2)))
@@ -559,7 +560,7 @@ def default_changes(old, new):
     changed, overridden, derived = [], [], 0
     for key, (ov, nv) in sorted(diffs.items()):
         refs = {norm(r) for r in re.findall(r"\$([\w-]+)", ov["value"] + " " + nv["value"])}
-        if refs & set(diffs):   # explained by a changed variable it uses: restoring that one restores this one
+        if ov["value"] == nv["value"] and refs & set(diffs):   # same text, only a changed variable it uses moved: restoring that one restores this one
             derived += 1
             continue
         row = {"name": ov["name"], "key": key, "old": ov["value"], "old_resolved": resolve(oa["values"], key), "new": nv["value"],
@@ -637,6 +638,17 @@ def write_causes(path, say):
         fh.write("\n".join(keep + [f"* # {say} {TAG}"]) + "\n")
 
 
+def drop_causes(path):
+    try:
+        lines = open(path).read().splitlines()
+    except OSError:
+        return
+    keep = [ln for ln in lines if TAG not in ln]
+    if len(keep) != len(lines):
+        with open(path, "w") as fh:
+            fh.write("\n".join(keep) + ("\n" if keep else ""))
+
+
 def fmt_clash(kind, name, locs, where, vendor_hint=None):
     if kind == "react-wrapper":
         mod = "own styling" if vendor_hint == "own" else f"{vendor_hint} module"
@@ -709,6 +721,8 @@ def cmd_diff(a):
     if a.restore_out:
         n = write_restore(a.restore_out, d, ov, nv)
         print(f"restore file: {a.restore_out} ({n} of {len(d['changed'])} variables written, for you to apply; not applied)")
+    if a.causes and not d["changed"]:
+        drop_causes(a.causes)   # a line left by an earlier run would claim changed defaults that are no longer there
     if a.causes and d["changed"]:
         cats = ", ".join(c for c in CATS if any(r["cat"] == c for r in d["changed"]))
         write_causes(a.causes, f"Atlas {ov} -> {nv} changed {len(d['changed'])} default variables this app's theme does not set ({cats}): "

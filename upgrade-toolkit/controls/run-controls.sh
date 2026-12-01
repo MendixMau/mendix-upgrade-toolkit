@@ -8292,6 +8292,17 @@ ctl theme-defaults-assigned-elsewhere-note-catch 1 '^DEFAULT radius \$border-rad
 # no changed default and no new external request: exit 0 (the clash-free case)
 D=$TH9/def-same; rm -rf "$D"; mkdir -p "$D/old" "$D/new"; cp -R $FX/theme/atlas3-defaults/. "$D/old/"; cp -R $FX/theme/atlas3-defaults/. "$D/new/"; cp -R $FX/theme/app-defaults-none/. "$D/new/"
 ctl theme-defaults-no-change-pass 0 '^atlas defaults: 0 changed and not set by the app, 0 changed and set by the app' '!^DEFAULT ' '!^EXTERNAL ' -- python3 $TC diff $D/old $D/new
+# a variable whose own formula or reference changed is listed even when it uses a variable the app sets or one that changed
+# (hiding it as "derived" lost the visible change), and its old value is in the restore file; a same-text one stays counted only
+D=$TH9/def-formula; rm -rf "$D"; mkdir -p "$D/old" "$D/new"; cp -R $FX/theme/atlas3-formula/. "$D/old/"; cp -R $FX/theme/atlas4-formula/. "$D/new/"; cp -R $FX/theme/app-formula-primary/. "$D/new/"
+ctl theme-defaults-formula-changed-listed-catch 1 '^DEFAULT colour \$link-color: Atlas 3\.0\.0 darken\(\$brand-primary, 10%\) .*-> Atlas 4\.0\.0 darken\(\$brand-primary, 30%\)' '^DEFAULT colour \$btn-bg: Atlas 3\.0\.0 \$x-sec \(= #88aacc\) -> Atlas 4\.0\.0 \$brand-primary' '^atlas defaults: 2 changed and not set by the app \(colour 2\), 1 changed and set by the app \(not listed\), 1 follow another changed one \(not listed\)' '!^DEFAULT colour \$btn-border' -- python3 $TC diff $D/old $D/new
+ctl theme-defaults-formula-changed-restore-catch 0 '^\$btn-bg: #88aacc;$' '^\$link-color: darken\(#264ae5, 10%\);$' '!btn-border' -- sh -c "python3 $TC diff $D/old $D/new --restore-out $D/restore.scss > /dev/null; cat $D/restore.scss"
+# a later run that finds no changed default removes this tool's line from the causes file and leaves the other lines alone
+D=$(mkd none)
+printf '%s\n' '* # another tool line [other]' > $D/causes.txt
+python3 $TC diff $D/old $D/new --causes $D/causes.txt > /dev/null
+D2=$TH9/def-same
+ctl theme-defaults-causes-stale-line-removed-pass 0 '^\* # another tool line \[other\]$' '!theme_clash' -- sh -c "python3 $TC diff $D2/old $D2/new --causes $D/causes.txt > /dev/null; cat $D/causes.txt"
 # the external Google Fonts request is its own line, with where it is defined; an app that sets $font-family-import: false says so
 D=$(mkd none)
 ctl theme-defaults-google-fonts-line-catch 1 '^EXTERNAL fonts\.googleapis\.com: Atlas 4\.0\.0 defines an external font request at themesource/atlas_core/web/_variables\.scss:4: https://fonts\.googleapis\.com/css2\?family=Poppins&display=swap \(Atlas 3\.0\.0: none\); the browser fetches the font from that host: a privacy or CSP matter' 'skips the import when \$font-family-import is false \(themesource/atlas_core/web/main\.scss:2\)' '!^DEFAULT .*googleapis' -- python3 $TC diff $D/old $D/new
