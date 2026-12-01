@@ -57,4 +57,5 @@ git -C "$app" add -- "${paths[@]}" || die "git add failed"
 git -C "$app" diff --cached --quiet -- "${paths[@]}" && { echo "appcommit: nothing changed in the given paths; no commit"; exit 0; }
 git -C "$app" -c "user.name=${GIT_AUTHOR_NAME:-$by}" -c "user.email=${GIT_AUTHOR_EMAIL:-$by@localhost}" \
   commit -q -m "$why" -m "$trailers" -- "${paths[@]}" || die "git commit failed"
+bash "$(dirname "$0")/mxnote.sh" write --app "$app" || echo "appcommit: WARNING no mx_metadata note written (mxnote.sh write failed); the handover check will list this commit" >&2
 echo "appcommit: committed $(git -C "$app" rev-parse --short HEAD) ($by, $kind $rule${sid:+, step $sid}): $why"

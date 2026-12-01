@@ -1739,6 +1739,13 @@ ctl modplan-unresolved-writes-nothing-catch 3 'nothing written' -- bash -c "pyth
 ctl modplan-allow-unresolved-comments-catch 3 '^# NOT PICKED Gone: versions not cached' '^# NOT PICKED NoId: no content id' '^23513 4\.5\.0 Administration   # was 4\.4\.0$' -- bash -c "python3 -I $B/modplan.py $MP/le-bad.json --target 11.12.2 --versions-dir $MF --no-fetch --out $MP/plan-u2.txt --allow-unresolved > /dev/null; rc=\$?; cat $MP/plan-u2.txt; exit \$rc"
 printf '[{"name":"Beta","cid":23513,"version":"5.0.0-beta"},{"name":"Short","cid":23513,"version":"4.5"},{"name":"Administration","cid":23513,"version":"4.4.0"}]' > $MP/le-beta.json
 ctl modplan-installed-not-plain-catch 3 '^NOT PICKED Beta: installed version not comparable' '^CURRENT Short 4\.5: no newer version fits' '!^PICK Beta' -- python3 -I $B/modplan.py $MP/le-beta.json --target 11.12.2 --versions-dir $MF --no-fetch
+# GH-217 / backlog #154: --pre-target/--pre-out write plan-pre.txt in the same run; nothing before the convert is a comment-only file, never a missing one
+printf '[{"name":"Administration","cid":23513,"version":"4.1.0"},{"name":"DatabaseConnector","cid":2888,"version":"7.0.0"}]' > $MP/le-pre.json
+ctl modplan-pre-same-pick-pre-only-catch 0 '^PRE  Administration 4\.4\.0 -> 4\.5\.0' '^23513 4\.5\.0 Administration   # was 4\.4\.0$' '^# every update installs before the convert' -- bash -c "python3 -I $B/modplan.py $MP/le.json --target 11.12.2 --versions-dir $MF --no-fetch --out $MP/pp-same.txt --pre-target 10.24.26 --pre-out $MP/pp-same-pre.txt; cat $MP/pp-same-pre.txt $MP/pp-same.txt"
+ctl modplan-pre-differs-in-both-catch 0 '^23513 4\.3\.2 Administration   # was 4\.1\.0$' '^2888 7\.0\.1 DatabaseConnector   # was 7\.0\.0$' '^23513 4\.5\.0 Administration   # was 4\.3\.2$' '^2888 7\.0\.6 DatabaseConnector   # was 7\.0\.1$' -- bash -c "python3 -I $B/modplan.py $MP/le-pre.json --target 11.12.2 --versions-dir $MF --no-fetch --out $MP/pp-both.txt --jumps $MP/pp-both-j.txt --pre-target 10.21.0 --pre-out $MP/pp-both-pre.txt > /dev/null; cat $MP/pp-both-pre.txt $MP/pp-both.txt; grep -c -- '-> 4.5.0\|-> 7.0.6' $MP/pp-both-j.txt | sed 's/^/jumps /'"
+ctl modplan-pre-nothing-writes-comment-catch 0 '^# no update before the convert: no module has a newer version that installs on 10\.6\.0$' '!^[0-9]' -- bash -c "python3 -I $B/modplan.py $MP/le.json --target 11.12.2 --versions-dir $MF --no-fetch --out $MP/pp-none.txt --pre-target 10.6.0 --pre-out $MP/pp-none-pre.txt > /dev/null; test -e $MP/pp-none-pre.txt && cat $MP/pp-none-pre.txt"
+ctl modplan-pre-target-not-below-target-invalid 2 'must be a 10\.x version below --target' -- python3 -I $B/modplan.py $MP/le.json --target 11.12.2 --versions-dir $MF --no-fetch --pre-target 11.12.2 --pre-out $MP/pp-bad.txt
+ctl modplan-pre-needs-both-flags-invalid 2 'go together' -- python3 -I $B/modplan.py $MP/le.json --target 11.12.2 --versions-dir $MF --no-fetch --pre-target 10.24.26
 ctl modplan-existing-out-checked-before-any-write-catch 2 'exists; --force' '^plan-not-written$' -- bash -c "printf x > $MP/exists-j.txt; rm -f $MP/fresh-plan.txt; python3 -I $B/modplan.py $MP/le.json --target 11.12.2 --versions-dir $MF --no-fetch --out $MP/fresh-plan.txt --jumps $MP/exists-j.txt 2>&1; rc=\$?; test ! -e $MP/fresh-plan.txt && echo plan-not-written; exit \$rc"
 # field run RKT (10.5 -> 11.12): Administration 4.5.0 uses the Combo box widget that Atlas_Core 3.22.1 ships; modplan listed
 # Administration first and its step stopped with 7 CE0462. The order now follows the widgets the planned packages use and ship
@@ -3265,9 +3272,11 @@ SH
 ctl pipeline-nj-quotes-this-run-pass 0 '^FAIL new walk$' '!old walk' '!old role' '^FAIL in another file$' -- bash $T/nj-quote.sh
 # F13: a 10.x to 11 run with a plan.txt and no plan-pre.txt stops before the convert (Mendix 11 refuses packages made before 10.21)
 mkdir -p $NJ/w13; printf '1 1.0 Administration\n' > $NJ/w13/plan.txt
-ctl pipeline-no-plan-pre-catch 0 'needs judgment \(exit 13\)' 'plan-pre.txt missing on a 10.x to 11 run' '!mx convert exit' -- bash -c "MXCLI= bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/w13 --from convert --only convert; cat $NJ/w13/NEEDS-JUDGMENT.md"
+ctl pipeline-no-plan-pre-catch 0 'needs judgment \(exit 13\)' '--pre-target <source> --pre-out' 'plan-pre.txt missing on a 10.x to 11 run' '!mx convert exit' -- bash -c "MXCLI= bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/w13 --from convert --only convert; cat $NJ/w13/NEEDS-JUDGMENT.md"
 mkdir -p $NJ/w13b; printf '1 1.0 Administration\n' > $NJ/w13b/plan.txt; printf '# nothing before the convert\n' > $NJ/w13b/plan-pre.txt
 ctl pipeline-plan-pre-stated-pass 0 '!plan-pre.txt missing' 'convert' -- bash -c "MXCLI= bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/w13b --from convert --only convert; cat $NJ/w13b/NEEDS-JUDGMENT.md 2>/dev/null; true"
+# GH-217: the plan-pre.txt modplan writes when nothing installs before the convert is a stated plan: the convert does not stop with exit 13
+ctl pipeline-modplan-empty-plan-pre-pass 0 '!plan-pre.txt missing' 'convert' -- bash -c "mkdir -p $NJ/w13c; python3 -I $B/modplan.py $MP/le.json --target 11.12.2 --versions-dir $MF --no-fetch --pre-target 10.6.0 --pre-out $NJ/w13c/plan-pre.txt > /dev/null; printf '1 1.0 Administration\n' > $NJ/w13c/plan.txt; MXCLI= bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/w13c --from convert --only convert; cat $NJ/w13c/NEEDS-JUDGMENT.md 2>/dev/null; true"
 # WK-6 (WKS, ERRH): on a ladder the plan of each rung holds picks that fit THAT rung (11 picks at 10.24 / 10.24 picks at 10.21 kept every module)
 mkdir -p $NJ/rf/modvers $NJ/rfw/modvers
 printf 'VERSION  MIN MENDIX  PUBLISHED   NAME\n4.7.1    11.0.0      2026-11-20  Atlas Core\n3.22.1    10.24.0      2026-10-01  Atlas Core\n' > $NJ/rf/modvers/versions-117187.txt
@@ -11365,6 +11374,64 @@ ctl gf51-start-noise-unmeasured-catch 1 '^start noise not measured: no restart c
 ctl gf51-no-flag-unchanged-pass 1 'FAIL \| db\.attr\.Administration\.Account\.Email \| values changed' '!START-NOISE [|]' '!start noise' -- python3 $B/diff.py $T/sb.json $T/sa.json
 ctl gf51-gate-passes-restart-pass 0 'CMD\+=\(--restart "\$V_WORK/restart\.json"\)' -- grep -o 'CMD+=(--restart "$V_WORK/restart.json")' $B/gate.sh
 ctl gf51-baseline-runs-twin-pass 0 '^ok$' -- awk '/^step_baseline\(\)/ {f=1} f && /^  baseline_twin$/ {print "ok"; exit} /^baseline_twin\(\)/ {exit}' $B/cloud/upgrade-pipeline.sh
+
+# --- Studio Pro version notes (issue #212, backlog #157): bin/mxnote.sh, the one writer; appcommit.sh and commit_app call it ---------
+# The portal reads each commit's Studio Pro version from refs/notes/mx_metadata. Fixture repos hold a tiny sqlite .mpr (the _MetaData row
+# bin/mxversion.py reads) and fake commits; the note shape is the one issue #212 gives. Not a Team Server: that proof is a real push.
+MN=$T/mxn; rm -rf "$MN"; mkdir -p "$MN"
+mn_mpr() { python3 -c 'import os, sqlite3, sys
+if os.path.exists(sys.argv[1]): os.remove(sys.argv[1])
+c = sqlite3.connect(sys.argv[1]); c.execute("create table _MetaData (_ProductVersion text)"); c.execute("insert into _MetaData values (?)", (sys.argv[2],)); c.commit()' "$1" "$2"; }
+mn_git() { local r=$1; shift; git -C "$r" -c user.name=fixture -c user.email=fixture@localhost "$@"; }
+mn_repo() { local r=$MN/$1; mkdir -p "$r"; git -C "$r" init -q; git -C "$r" symbolic-ref HEAD refs/heads/work; mn_mpr "$r/App.mpr" 10.24.24.119653; echo a > "$r/a.txt"
+  mn_git "$r" add -A; mn_git "$r" commit -qm "before the run"; mn_git "$r" commit -q --allow-empty -m original; }
+mn_raw() { local r=$MN/$1; echo "$2" >> "$r/a.txt"; mn_git "$r" add -A; mn_git "$r" commit -qm "$2"; }   # a commit with no note, as before this fix
+mn_convert() { local r=$MN/$1 mode=$2; mn_mpr "$r/App.mpr" 11.12.8.5678   # mode commit_app: the pipeline's own commit function; raw: a bare git commit
+  if [ "$mode" = raw ]; then mn_git "$r" add -A; mn_git "$r" commit -qm "convert 11.12.8" -m "$(printf 'Changed-By: toolkit\nUpgrade-Change: convert mx-convert')"
+  else bash -c 'DRY=0; APP=$1; B=$2; LOG=$3; storage_ok() { return 0; }; die4() { echo "$*"; exit 4; }; git_app() { git -C "$APP" -c user.name=f -c user.email=f@localhost "$@"; }
+    eval "$(sed -n "/^commit_app() {/,/^}/p" $4)"; commit_app "convert 11.12.8" convert mx-convert' _ "$r" "$B" "$MN/pipeline.log" "$B/cloud/upgrade-pipeline.sh"; fi; }
+# A: every commit made through the toolkit's writers: one appcommit before the convert, the convert through commit_app, one appcommit after
+mn_repo a; echo x >> $MN/a/a.txt; bash $B/appcommit.sh --app $MN/a --by agent --kind repair --rule repair-row-9 --why "fix a before" -- a.txt > /dev/null
+mn_convert a commit_app; echo y >> $MN/a/a.txt; bash $B/appcommit.sh --app $MN/a --by agent --kind repair --rule repair-row-9 --why "fix a after" -- a.txt > /dev/null
+MNJ='{"BranchName":"work","ModelerVersion":"VER","ModelChanges":[],"RelatedStories":[],"SolutionVersion":"","MPRFormatVersion":"Version2","HasModelerVersion":true}'
+ctl mxnote-note-before-convert-source-version-pass 0 '^same$' -- bash -c '[ "$(git -C $1/a notes --ref=mx_metadata show HEAD~2)" = "${2/VER/10.24.24.119653}" ] && echo same' _ $MN "$MNJ"
+ctl mxnote-note-convert-commit-target-version-pass 0 '^same$' -- bash -c '[ "$(git -C $1/a notes --ref=mx_metadata show HEAD~1)" = "${2/VER/11.12.8}" ] && echo same' _ $MN "$MNJ"
+ctl mxnote-note-after-convert-target-version-pass 0 '^same$' -- bash -c '[ "$(git -C $1/a notes --ref=mx_metadata show HEAD)" = "${2/VER/11.12.8}" ] && echo same' _ $MN "$MNJ"
+ctl mxnote-note-target-is-plain-not-build-number-pass 0 '"ModelerVersion":"11\.12\.8"' '!11\.12\.8\.5678' -- git -C $MN/a notes --ref=mx_metadata show HEAD
+ctl mxnote-handover-all-notes-pass 0 '^handover: 3 commit\(s\) after the base [0-9a-f]+, 0 without a usable mx_metadata note$' '!MISSING' -- bash $B/mxnote.sh check --app $MN/a
+# B: commits made the way the toolkit did before this fix (no note): a hand commit, the convert, another hand commit
+mn_repo b; mn_raw b "fix b before"; mn_convert b raw; mn_raw b "fix b after"
+ctl mxnote-handover-missing-catch 1 '^MISSING [0-9a-f]+ fix b before$' '^MISSING [0-9a-f]+ convert 11\.12\.8$' '^MISSING [0-9a-f]+ fix b after$' '^handover: 3 commit\(s\) after the base [0-9a-f]+, 3 without a usable mx_metadata note$' 'mxnote\.sh backfill' -- bash $B/mxnote.sh check --app $MN/b
+# one commit missing among noted ones: only that one is listed
+mn_raw a "fix a bare"
+ctl mxnote-handover-one-missing-catch 1 '^MISSING [0-9a-f]+ fix a bare$' '^handover: 4 commit\(s\).* 1 without' '!MISSING [0-9a-f]+ fix a (before|after)' -- bash $B/mxnote.sh check --app $MN/a
+echo '{"nope"' | git -C $MN/a notes --ref=mx_metadata add -f -F - HEAD
+ctl mxnote-handover-unusable-note-catch 1 '^MISSING [0-9a-f]+ fix a bare$' -- bash $B/mxnote.sh check --app $MN/a
+ctl mxnote-backfill-needs-target-catch 2 '--target' -- bash $B/mxnote.sh backfill --app $MN/b --source 10.24.24.119653
+ctl mxnote-backfill-pass 0 '^mxnote: backfilled 3 note\(s\)' -- bash $B/mxnote.sh backfill --app $MN/b --source 10.24.24.119653 --target 11.12.8
+ctl mxnote-backfill-then-check-pass 0 '^handover: 3 commit\(s\).* 0 without' -- bash $B/mxnote.sh check --app $MN/b
+ctl mxnote-backfill-versions-split-at-convert-pass 0 '^HEAD~2 10\.24\.24\.119653$' '^HEAD~1 11\.12\.8$' '^HEAD 11\.12\.8$' -- bash -c 'for r in HEAD~2 HEAD~1 HEAD; do echo "$r $(git -C $1/b notes --ref=mx_metadata show $r | python3 -c "import json,sys; print(json.load(sys.stdin)[\"ModelerVersion\"])")"; done' _ $MN
+# a project whose version cannot be read gets no note (never a guess), and says so
+mn_repo c; rm $MN/c/App.mpr; mn_raw c "no mpr"
+ctl mxnote-write-no-version-no-guess-pass 0 'NO note written' -- bash $B/mxnote.sh write --app $MN/c
+ctl mxnote-write-no-version-left-missing-catch 1 '^MISSING [0-9a-f]+ no mpr$' -- bash $B/mxnote.sh check --app $MN/c
+# push: the branch AND refs/notes/mx_metadata reach the remote; with a missing note nothing is pushed
+git init -q --bare $MN/remote.git; git -C $MN/a remote add origin $MN/remote.git; git -C $MN/b remote add origin $MN/remote.git
+ctl mxnote-push-refused-when-missing-catch 1 'push refused' -- bash $B/mxnote.sh push --app $MN/a
+ctl mxnote-push-refused-pushes-nothing-pass 0 '^0$' -- sh -c "git -C $MN/remote.git for-each-ref | wc -l | tr -d ' '"
+ctl mxnote-push-includes-notes-ref-pass 0 '^mxnote: pushed work and refs/notes/mx_metadata to origin$' -- bash $B/mxnote.sh push --app $MN/b
+ctl mxnote-push-remote-has-notes-ref-pass 0 'refs/heads/work$' 'refs/notes/mx_metadata$' -- git -C $MN/remote.git for-each-ref --format='%(refname)'
+ctl mxnote-push-remote-note-readable-pass 0 '"ModelerVersion":"11\.12\.8"' -- git -C $MN/remote.git notes --ref=mx_metadata show work
+# a remote that already has refs/notes/mx_metadata (any repo Studio Pro committed to): the push merges it, never fails after the branch went up
+mn_repo d; mn_raw d "d work"; bash $B/mxnote.sh write --app $MN/d > /dev/null
+git init -q --bare $MN/remote2.git; git -C $MN/d remote add origin $MN/remote2.git
+mn_git $MN/d notes --ref=seed add -m '{"ModelerVersion":"10.0.0.1","from":"studio-pro"}' HEAD~2; git -C $MN/d push -q origin refs/notes/seed:refs/notes/mx_metadata; git -C $MN/d update-ref -d refs/notes/seed
+ctl mxnote-push-remote-has-notes-pass 0 '^mxnote: pushed work and refs/notes/mx_metadata to origin$' -- bash $B/mxnote.sh push --app $MN/d
+ctl mxnote-push-remote-has-notes-old-note-kept-pass 0 'studio-pro' -- git -C $MN/remote2.git notes --ref=mx_metadata show work~2
+ctl mxnote-push-remote-has-notes-new-note-there-pass 0 '"ModelerVersion":"10\.24\.24\.119653"' -- git -C $MN/remote2.git notes --ref=mx_metadata show work
+ctl mxnote-push-remote-has-notes-no-temp-ref-pass 0 '!remote' -- git -C $MN/d for-each-ref --format='%(refname)' refs/notes
+# the pipeline and the other committers call the one writer
+ctl mxnote-wired-pipeline-gate-and-stepupdate-pass 0 '^upgrade-pipeline.sh:mxnote.sh write$' '^upgrade-pipeline.sh:mxnote.sh check$' '^stepupdate.sh:mxnote.sh write$' '^appcommit.sh:mxnote.sh write$' -- bash -c 'cd $1; for f in cloud/upgrade-pipeline.sh stepupdate.sh appcommit.sh; do grep -o "mxnote.sh\"\? \(write\|check\)" $f | sed "s/\"//" | sort -u | sed "s|^|$(basename $f):|"; done' _ $B
 
 echo
 echo "controls: $npass passed, $nfail failed, $nskip skipped"

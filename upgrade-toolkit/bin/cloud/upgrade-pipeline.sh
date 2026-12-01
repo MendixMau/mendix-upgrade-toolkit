@@ -814,7 +814,9 @@ commit_app() { # commit_app "subject" KIND RULE: commit all changes in the app r
   # callers run commit_app under `||`, which switches errexit and the ERR trap off in here: a real git failure must die by hand,
   # so that `return 1` above means a storage refusal and nothing else
   git_app add -A > /dev/null || die4 "git add failed for '$1' (not a storage refusal), see $LOG"
-  git_app diff --cached --quiet || git_app commit -q -m "$1" -m "$(printf 'Changed-By: toolkit\nUpgrade-Change: %s %s' "$2" "$3"; t=$(python3 "$B/steps.py" trailer --kind "$2" 2> /dev/null); [ -z "$t" ] || printf '\n%s' "$t")" >> "$LOG" 2>&1 || die4 "git commit '$1' failed (not a storage refusal), see $LOG"
+  git_app diff --cached --quiet && return 0
+  git_app commit -q -m "$1" -m "$(printf 'Changed-By: toolkit\nUpgrade-Change: %s %s' "$2" "$3"; t=$(python3 "$B/steps.py" trailer --kind "$2" 2> /dev/null); [ -z "$t" ] || printf '\n%s' "$t")" >> "$LOG" 2>&1 || die4 "git commit '$1' failed (not a storage refusal), see $LOG"
+  bash "$B/mxnote.sh" write --app "$APP" >> "$LOG" 2>&1 || true   # #212: the Studio Pro version note the portal reads (the project's own version: source before the convert, target from it on)
 }
 resolve_app() {
   if [ -f "$WORK/state/app-dir" ]; then APP=$(cat "$WORK/state/app-dir")
@@ -1208,7 +1210,7 @@ Decide, in writing: (a) wrap it in a host app (an app with a home page, a theme 
   # judgment: the plan
   if [ "$DRY" != 1 ] && [ ! -f "$WORK/plan.txt" ]; then
     modplan_stop_meta   # nj_meta person when modplan leaves modules NOT PICKED, else nj_meta agent
-    nj_add 13 "Module plan missing: write $WORK/plan.txt" "${MODPLAN_HEAD}Pick them with \`python3 "$B/modplan.py" "$WORK/localedits.json" --target <target> --app <app> --out "$WORK/plan.txt" --jumps "$WORK/module-jumps.txt"\` (newest version whose min Mendix fits the target; steps/triage.md item 3), then read its NOT PICKED and STRANDED lines and the release notes, and run planbuild.py, atlascap.py and absentmods.py on the plan.
+    nj_add 13 "Module plan missing: write $WORK/plan.txt" "${MODPLAN_HEAD}Pick them with \`python3 "$B/modplan.py" "$WORK/localedits.json" --target <target> --app <app> --out "$WORK/plan.txt" --jumps "$WORK/module-jumps.txt"\` (newest version whose min Mendix fits the target; steps/triage.md item 3; on a 10.x source add \`--pre-target <source> --pre-out "$WORK/plan-pre.txt"\`: the updates that install before the convert, or a comment when there are none), then read its NOT PICKED and STRANDED lines and the release notes, and run planbuild.py, atlascap.py and absentmods.py on the plan.
 The plan is \`$WORK/plan.txt\`: one line per module, \`<content id> <version> <Module>\`, a cross-module association target before its owner (modplan --app and planorder.py do this). An empty plan (comments only) is allowed and means no module updates.
 \`$WORK/module-jumps.txt\` (modplan --jumps, or \`<Module> <installed> -> <target>\` lines) feeds the release-impact rows. Optional: \`$WORK/plan-pre.txt\` (updates BEFORE the convert, 10.x sources only), \`$WORK/localedits.args\` (\`--cid Module=ID\` or \`--proxy Module=VER\` arguments; each line is split into words, so \`--cid Module=ID\` on one line works), \`$WORK/env-values.json\` (the environment's constants, same for old and new)."
     nj_meta info; nj_file 13 "localedits result" "$WORK/localedits.md" 40
@@ -1692,7 +1694,7 @@ The convert has not run and the app is unchanged. Answering means the named pers
   # refused every package (made before Studio Pro 10.21). A 10.x to 11 run states its pre-convert plan, even an empty one.
   if [ "$DRY" != 1 ] && [ "$(major "$SOURCE")" = 10 ] && [ "$(major "$TARGET")" -ge 11 ] && [ ! -e "$WORK/plan-pre.txt" ] \
      && [ -f "$WORK/plan.txt" ] && grep -qvE '^[[:space:]]*(#|$)' "$WORK/plan.txt"; then
-    nj_meta agent; nj_add 13 "plan-pre.txt missing on a 10.x to 11 run" "Mendix 11 imports no package made before Studio Pro 10.21, so those updates must run before the convert. Split $WORK/plan.txt: lines whose package was made before 10.21 go to $WORK/plan-pre.txt (steps/triage.md, ORDER). Nothing to run before the convert: write $WORK/plan-pre.txt with only a comment."
+    nj_meta agent; nj_add 13 "plan-pre.txt missing on a 10.x to 11 run" "Mendix 11 imports no package made before Studio Pro 10.21, so those updates must run before the convert. Split $WORK/plan.txt: lines whose package was made before 10.21 go to $WORK/plan-pre.txt (steps/triage.md, ORDER). Nothing to run before the convert: write $WORK/plan-pre.txt with only a comment. Or let modplan write both: python3 \"$B/modplan.py\" \"$WORK/localedits.json\" --target <target> --pre-target <source> --pre-out \"$WORK/plan-pre.txt\" --out \"$WORK/plan.txt\" --force (a comment-only plan-pre.txt when nothing installs before the convert)."
     nj_flush
   fi
   if [ "$(major "$SOURCE")" -ge 10 ] && [ -s "$WORK/plan-pre.txt" ]; then
@@ -2907,8 +2909,22 @@ step_gate() {
     nj_meta person "The upgrade is complete except held replays: their local edits are NOT in the app. What should we do?" "" "fix|Fix the replay and rerun from upgrade|Its log is named per line." "ack|Acknowledge the loss in writing|Copy replay-held.txt to replay-held-ack.txt with a reason per line."; nj_add 13 "Decision" "Fix the replay (its log is named per line) and rerun --from upgrade, or acknowledge the loss in writing: copy $WORK/replay-held.txt to $WORK/replay-held-ack.txt with a reason per line."
     nj_park
   fi
+  handover_notes || true
   parked_any || write_summary   # auto: a parked item is never a PASS; park_finish asks them at the end
   record_runlog || true
+}
+
+# handover check (#212, backlog #157): every commit after the run-start marker has a Studio Pro version note under refs/notes/mx_metadata,
+# or the Mendix portal refuses the pushed branch. Information only: never changes the verdict or the exit code; the list goes to
+# $WORK/handover-notes.txt and the console, with the backfill command. Push with: bash $B/mxnote.sh push --app APP (branch and notes ref).
+handover_notes() {
+  [ "$DRY" != 1 ] || return 0
+  git_app rev-parse --git-dir > /dev/null 2>&1 || return 0
+  local rc=0
+  bash "$B/mxnote.sh" check --app "$APP" > "$WORK/handover-notes.txt" 2>&1 || rc=$?
+  if [ "$rc" = 0 ]; then say "handover: every commit after the base has an mx_metadata note; push with: bash $B/mxnote.sh push --app $APP"
+  else echo "WARN    handover: commits without an mx_metadata note (the Mendix portal would refuse the pushed branch), see $WORK/handover-notes.txt"; sed 's/^/  /' "$WORK/handover-notes.txt"; fi
+  return 0
 }
 
 write_summary() {
