@@ -73,7 +73,7 @@ if [[ ${UPG_RETRY_CRASH:-0} -gt 0 ]]; then
   done
   cat $o; cat $e >&2; rm -f $o $e
   if [[ $crashed == 1 ]]; then
-    print -u2 "mxrun.sh: tool crash (rc $rc) on all $((i + 1)) tries: the tool itself crashed, this is not a model error"
+    print -u2 "mxrun.sh: tool crash (rc $rc) on all $((i + 1)) tries: the tool itself crashed, most likely not a model error"
     case ${UPG_HOST_ARCH:-$(uname -m)} in arm64|aarch64) print -u2 "mxrun.sh: this host is arm64 running the amd64 tools under emulation, a known cause of rc 139 crashes; a rerun a minute later usually passes (UPG_RETRY_CRASH_SLEEP sets the wait between tries)";; esac
   fi
   exit $rc
