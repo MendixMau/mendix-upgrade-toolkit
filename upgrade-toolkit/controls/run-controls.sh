@@ -1483,6 +1483,13 @@ ctl modroles-grant-by-name-pass 0 '^mdl: ALTER USER ROLE Administrator ADD MODUL
 ctl modroles-guest-held-catch 0 '^GUEST Atlas_Core.User' '!ALTER USER ROLE Anonymous' -- $MR
 ctl modroles-unmatched-catch 0 '^UNMATCHED Atlas_Core.Designer' '^UNMATCHED Widgets.Reader' -- $MR
 ctl modroles-keeps-old-and-unmoved-pass 0 '!Legacy.Viewer' '!Other.User' -- $MR
+# GH-216: each UNMATCHED role prints what it grants, the held role that already grants the same, whether a page that uses
+# it is reachable, and a VERDICT; a missing input says unknown, never safe (fixtures/models/modroles-ctx*.json, synthetic)
+ctl modroles-context-covered-pass 0 '^  grants: 1 page: Atlas_Core\.PgA' '^  covered: yes, a subset of Shop\.Clerk' '^VERDICT Atlas_Core\.Reader: covered by Shop\.Clerk$' -- $MR ctx modroles-ctx
+ctl modroles-context-unreachable-layout-pass 0 '^  grants: 1 snippet: Atlas_Core\.AppInfo' '^  reachable: no \(1 using document' '^VERDICT Atlas_Core\.Designer: no reachable use: safe to leave unmapped$' -- $MR ctx modroles-ctx
+ctl modroles-context-reachable-page-pass 0 '^  reachable: yes, Atlas_Core\.Review is reached from navigation' '^VERDICT Atlas_Core\.Reviewer: reachable: map it$' -- $MR ctx modroles-ctx
+ctl modroles-context-no-navigation-unknown-catch 0 '^  reachable: unknown \(the model has no navigation document\)' '^VERDICT Atlas_Core\.Designer: unknown' '^VERDICT Atlas_Core\.Reviewer: unknown' '!safe to leave' '!reachable: map it' -- $MR ctx modroles-ctx-nonav
+ctl modroles-context-unreadable-model-unknown-catch 0 '^VERDICT Atlas_Core\.Designer: unknown, model not readable' '^VERDICT Widgets\.Reader: unknown' '!safe to leave' -- $MR
 ctl pipeline-runs-modroles-pass 0 '^1$' -- bash -c "grep -c 'repair/modroles.py\" \"\\\$MPR\" --original' $B/cloud/upgrade-pipeline.sh"
 # WM1 rerun 6: the build repair ran jardedupe without --updated-from-git; pdfbox 2 stayed next to pdfbox 3, javac failed
 ctl pipeline-jardedupe-updated-from-git-pass 0 '^2$' -- bash -c "grep -c 'jardedupe.py\" \"\\\$APP\" --updated-from-git' $B/cloud/upgrade-pipeline.sh"

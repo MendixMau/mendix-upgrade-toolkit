@@ -1,0 +1,10 @@
+{"modules": [
+  {"name": "Shop", "module_roles": ["Clerk", "Admin"],
+   "pages": [{"name": "Home", "allowed": ["Shop.Clerk", "Shop.Admin"]}]},
+  {"name": "Atlas_Core", "appstore": [117187, "4.1.0"], "module_roles": ["Reader", "Designer", "Reviewer"],
+   "pages": [{"name": "PgA", "allowed": ["Atlas_Core.Reader", "Shop.Clerk"]},
+             {"name": "Review", "allowed": ["Atlas_Core.Reviewer"]}],
+   "docs": [{"type": "Forms$Snippet", "name": "AppInfo", "data": {"Guard": ["Atlas_Core.Designer"]}},
+            {"type": "Forms$Layout", "name": "Atlas_Default", "refs": {"Snippet": "Atlas_Core.AppInfo"}}]}],
+ "security": {"user_roles": {"Clerk": ["Shop.Clerk"], "Admin": ["Shop.Admin", "Shop.Clerk"]}, "admin": "Admin"},
+ "navigation": {"homes": [{"role": "*", "page": "Shop.Home"}], "menu": [{"caption": "Review", "page": "Atlas_Core.Review"}]}}

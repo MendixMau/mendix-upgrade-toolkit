@@ -10,12 +10,15 @@ UI modules' user/administrator module roles must be mapped to the app's user rol
 Rule: only roles that are NEW in this run (absent from the original model) of a module with a 'step: <Module> <version>'
 commit, and held by no user role. Such a role Mod.R goes to every user role that already holds a module role named R in
 another module (Administrator holds Administration.Administrator, so it gets Atlas_Core.Administrator). No name match:
-UNMATCHED, nothing granted, a person decides. The guest (anonymous) user role is never granted: GUEST, a person decides. A role the app left unmapped on purpose is never new, so never touched.
+UNMATCHED, nothing granted, a person decides (GH-216: each UNMATCHED role then prints what it grants, which held role
+already grants the same, whether a page that uses it is reachable, and one VERDICT line; see context() below). The guest (anonymous) user role is never granted: GUEST, a person decides. A role the app left unmapped on purpose is never new, so never touched.
 
   modroles.py APP.mpr --original ORIGINAL.mpr [--mdl OUT.mdl] [--mxcli CMD]
     prints GRANT / GUEST / UNMATCHED lines and a summary; --mdl writes the ALTER USER ROLE statements (no grants: no file)
 """
 import argparse, os, re, shlex, subprocess, sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 
 def mx(cmd, mpr, q):
@@ -50,6 +53,121 @@ def updated_modules(app_dir):
     return {m.group(1) for m in re.finditer(r"^step: (\w+) \S+", r.stdout, re.M)}
 
 
+KIND = (("$Page", "page"), ("$Snippet", "snippet"), ("$Layout", "layout"), ("$Microflow", "microflow"),
+        ("$Nanoflow", "microflow"), ("$Rule", "microflow"))
+ROOT_TYPES = ("ScheduledEvents$ScheduledEvent", "Rest$PublishedRestService", "Rest$PublishedODataService",
+              "WebServices$PublishedWebService")
+
+
+def load_model(mpr):
+    """(Model, '') or (None, why). A model that cannot be read gives 'unknown', never a guess."""
+    try:
+        from mprmodel import Model
+        return Model.load(mpr), ""
+    except (Exception, SystemExit) as e:
+        return None, f"model not readable ({str(e).splitlines()[0][:80] if str(e) else type(e).__name__})"
+
+
+def kind_of(t):
+    return next((k for suf, k in KIND if t.endswith(suf)), "other")
+
+
+def grant_sets(m, roles):
+    """GH-216 fact 1: role -> {(kind, name[, rule])}: every document that names the role (page allowed roles, microflow
+    allowed roles, a widget's visibility roles inside a page, snippet or layout) and every entity access rule that lists it."""
+    from mprmodel import strings
+    g = {r: set() for r in roles}
+    for qn, d in m.docs.items():
+        if "$" in qn.split(".", 1)[-1]:
+            if d.type == "DomainModels$DomainModel":
+                for e in d.data.get("Entities") or []:
+                    for rule in [x for x in (e.get("AccessRules") or []) if isinstance(x, dict)] if isinstance(e, dict) else []:
+                        sig = (bool(rule.get("AllowCreate")), bool(rule.get("AllowDelete")), rule.get("DefaultMemberAccessRights"),
+                               rule.get("XPathConstraint") or "",
+                               tuple(sorted((x.get("Attribute") or x.get("Association") or "", x.get("AccessRights") or "")
+                                            for x in rule.get("MemberAccesses") or [] if isinstance(x, dict))))
+                        for r in rule.get("AllowedModuleRoles") or []:
+                            if r in g:
+                                g[r].add(("entity", f"{d.module}.{e.get('Name')}", sig))
+            continue
+        for r in {s for s in strings(d.data) if s in g}:
+            g[r].add((kind_of(d.type), qn))
+    return g
+
+
+def reach(m):
+    """GH-216 fact 3: {qn: how it is reached} over the documents reachable from the navigation (home pages, login page,
+    menu items), from every document of an app (non-Marketplace) module, and from the entry points that run without a menu
+    (after startup, scheduled events, published services), following name references. None when the model has no
+    navigation document: that input is missing, so the answer is unknown."""
+    nav = m.singletons.get("Navigation$NavigationDocument")
+    if not nav:
+        return None
+    roots = []
+    for pr in m.navigation().values():
+        roots += [("navigation", t) for t in [h["page"] or h["microflow"] for h in pr["homes"]] + [pr["login_page"]]
+                  + [x["target"] for x in pr["menu"]] if t]
+    roots += [("an app module", qn) for qn, d in sorted(m.docs.items())
+              if not (m.modules.get(d.module) or {}).get("from_appstore") and "$" not in qn.split(".", 1)[-1]]
+    roots += [("an entry point", qn) for qn, d in sorted(m.docs.items()) if d.type in ROOT_TYPES]
+    roots += [("an entry point", v) for v in m.after_startup().values() if v]
+    seen, queue = {}, []
+    for how, qn in roots:
+        if qn not in seen:
+            seen[qn] = how; queue.append(qn)
+    while queue:
+        q = queue.pop(0)
+        for r in m.refs(q):
+            if r not in seen and r in m.docs and "$" not in r.split(".", 1)[-1]:
+                seen[r] = seen[q]; queue.append(r)
+    return seen
+
+
+def names(items, n=5):
+    items = sorted(items)
+    return ", ".join(items[:n]) + (f" (+{len(items) - n} more)" if len(items) > n else "")
+
+
+def context(r, m, why, gs, held_roles, seen):
+    """Print the three GH-216 facts for the unmatched role r and one VERDICT line. Never says 'safe' without the inputs."""
+    if m is None:
+        print(f"  grants: unknown ({why})\n  covered: unknown ({why})\n  reachable: unknown ({why})")
+        print(f"VERDICT {r}: unknown, {why}: decide by hand")
+        return
+    g = gs[r]
+    by = {}
+    for k, n, *_ in g:
+        by.setdefault(k, []).append(n)
+    print("  grants: " + ("; ".join(f"{len(v)} {k}{'' if len(v) == 1 else 's' if k != 'entity' else ' access rules'}: {names(set(v))}"
+                                   for k, v in sorted(by.items())) or "nothing: no page, snippet, layout, microflow or entity access names it"))
+    sup = sorted([c for c in held_roles if c != r and g and g <= gs[c]], key=lambda c: (len(gs[c]), c))
+    cov = sup[0] if sup else None
+    print("  covered: " + (f"yes, {'equal to' if g == gs[cov] else 'a subset of'} {cov}, held by a user role" if cov
+                           else "no held role grants all of it" if g else "n/a (grants nothing)"))
+    ui = sorted({n for k, n, *_ in g if k != "entity"})
+    if seen is None:
+        rz = "unknown (the model has no navigation document)"
+    elif not ui:
+        rz = "no (it guards no page, snippet, layout or microflow)"
+    else:
+        hit = [(n, seen[n]) for n in ui if n in seen]
+        rz = (f"yes, {hit[0][0]} is reached from {hit[0][1]}" + (f" (+{len(hit) - 1} more)" if len(hit) > 1 else "")) if hit \
+            else f"no ({len(ui)} using document(s): {names(set(ui), 3)}; none is reached from navigation or an app module)"
+    print(f"  reachable: {rz}")
+    ent = any(k == "entity" for k, *_ in g)
+    if cov:
+        v = f"covered by {cov}"
+    elif seen is None:
+        v = "unknown, the model has no navigation document, so reachability cannot be answered: decide by hand"
+    elif rz.startswith("yes"):
+        v = "reachable: map it"
+    elif ent:
+        v = "unknown, it grants entity access and data reach is not analysed: decide by hand"
+    else:
+        v = "no reachable use: safe to leave unmapped"
+    print(f"VERDICT {r}: {v}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("mpr"); ap.add_argument("--original", required=True)
@@ -62,6 +180,10 @@ def main():
     m = re.search(r"Guest User Role:\s*(\w+)", mx(a.mxcli, a.mpr, "describe app security"))
     guest = m.group(1) if m else None
     grants, unmatched = [], []
+    mdl_m, why = load_model(a.mpr)
+    gs = grant_sets(mdl_m, now) if mdl_m else None
+    seen = reach(mdl_m) if mdl_m else None
+    held_roles = sorted(held & now)
     for r in sorted(now - orig - held):
         mod, name = r.split(".", 1)
         if mod not in moved:
@@ -79,6 +201,8 @@ def main():
         else:
             unmatched.append(r)
             gu or print(f"UNMATCHED {r}: new in the {mod} update, no user role holds a '{name}' role elsewhere; map it by hand")
+    for r in unmatched:
+        context(r, mdl_m, why, gs, held_roles, seen)
     if grants and a.mdl:
         with open(a.mdl, "w") as f:
             f.write("mdl 1;\n" + "".join(f"ALTER USER ROLE {u} ADD MODULE ROLES ({r});\n" for u, r in grants))
