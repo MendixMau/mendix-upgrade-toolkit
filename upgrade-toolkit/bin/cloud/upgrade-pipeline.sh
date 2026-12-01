@@ -1676,7 +1676,7 @@ step_convert() {
   # refused every package (made before Studio Pro 10.21). A 10.x to 11 run states its pre-convert plan, even an empty one.
   if [ "$DRY" != 1 ] && [ "$(major "$SOURCE")" = 10 ] && [ "$(major "$TARGET")" -ge 11 ] && [ ! -e "$WORK/plan-pre.txt" ] \
      && [ -f "$WORK/plan.txt" ] && grep -qvE '^[[:space:]]*(#|$)' "$WORK/plan.txt"; then
-    nj_meta agent; nj_add 13 "plan-pre.txt missing on a 10.x to 11 run" "Mendix 11 imports no package made before Studio Pro 10.21, so those updates must run before the convert. Split $WORK/plan.txt: lines whose package was made before 10.21 go to $WORK/plan-pre.txt (steps/triage.md, ORDER). Nothing to run before the convert: write $WORK/plan-pre.txt with only a comment."
+    nj_meta agent; nj_add 13 "plan-pre.txt missing on a 10.x to 11 run" "Mendix 11 imports no package made before Studio Pro 10.21, so those updates must run before the convert. Split $WORK/plan.txt: lines whose package was made before 10.21 go to $WORK/plan-pre.txt (steps/triage.md, ORDER). Nothing to run before the convert: write $WORK/plan-pre.txt with only a comment. Or let modplan write both: python3 \"$B/modplan.py\" \"$WORK/localedits.json\" --target <target> --pre-target <source> --pre-out \"$WORK/plan-pre.txt\" --out \"$WORK/plan.txt\" --force (a comment-only plan-pre.txt when nothing installs before the convert)."
     nj_flush
   fi
   if [ "$(major "$SOURCE")" -ge 10 ] && [ -s "$WORK/plan-pre.txt" ]; then
@@ -1777,7 +1777,7 @@ run_stepupdate() { # run_stepupdate PLAN label
   fi
   # GF-44: stepupdate compares the widget settings with the run's first model; its reset (exit 1) is said in the run notes too
   if [ "$DRY" != 1 ] && grep -q '^stepupdate: WIDGET SETTINGS RESET' "$WORK/stepupdate-$2.out" 2> /dev/null; then
-    note "widget settings were reset to the package defaults by the $2 batch (compared with the run's first model), see $WORK/stepupdate-$2.out and $APP/.stepupdate/widgetvalues.txt"
+    note "widget settings were reset to the package defaults or changed by the $2 batch (compared with the run's first model), see $WORK/stepupdate-$2.out and $APP/.stepupdate/widgetvalues.txt"
   elif [ "$DRY" != 1 ] && grep -q '^stepupdate: WIDGET-VALUES NOT RUN' "$WORK/stepupdate-$2.out" 2> /dev/null; then
     note "widget settings comparison NOT RUN after the $2 batch (the comparison could not run), see $WORK/stepupdate-$2.out: do not read this as 'nothing was reset'"
   fi
@@ -2065,12 +2065,12 @@ widgetvalues_note() { # widgetvalues_note "after <what>"
   python3 "$B/widgetvalues.py" "$WORK/original.mpr" "$MPR" --cache "$WORK/widgetvalues-original.json" > "$out" 2>&1 || wrc=$?
   grep -E '^(MARKETPLACE-WIDGET-RESET|WIDGET-RESET|WIDGET-PROP-GONE|WIDGET-MISSING|widgetvalues:)' "$out" | sed 's/^/        /'
   if [ "$wrc" = 1 ]; then
-    wv_note "widgetvalues $1: configured widget settings were reset to the package defaults (compared with the run's first model), see $out; put them back before the build (steps/repair.md row 5)"
+    wv_note "widgetvalues $1: configured widget settings were reset to the package defaults or changed (compared with the run's first model), see $out; put them back before the build (steps/repair.md row 5)"
   elif [ "$wrc" -gt 1 ]; then
     wv_note "widgetvalues NOT RUN: could not compare the widget settings $1 (exit $wrc), see $out: do not read this as 'nothing was reset'; rerun bin/widgetvalues.py $WORK/original.mpr $MPR"
   fi
   g=$(grep -c '^MARKETPLACE-WIDGET-RESET' "$out" 2> /dev/null || true)
-  [ "${g:-0}" = 0 ] || wv_note "widgetvalues $1: $g widget setting(s) in Marketplace module documents differ from the first model: the module's new version changed its own default (field: Atlas_Core.FeedbackWidget app id to 1, DataGrid _WidgetsExporterSnippet filterOptions 2 to 0); vendor content, not written back, see $out"
+  [ "${g:-0}" = 0 ] || wv_note "widgetvalues $1: $g widget setting(s) in Marketplace module documents differ from the first model: the module's new version changed its own default (field: DataGrid _WidgetsExporterSnippet filterOptions 2 to 0); vendor content, not written back, see $out. The feedback widget's App ID (sprintrapp) is not in this list: it is the app's own value, reported as WIDGET-RESET above and put back by the owner (steps/repair.md row 5)"
   g=$(grep -c '^WIDGET-PROP-GONE' "$out" 2> /dev/null || true)
   [ "${g:-0}" = 0 ] || wv_note "widgetvalues $1: $g widget propert(ies) no longer exist in the new package, their configured values are gone, see $out (steps/repair.md row 5)"
   g=$(grep -c '^WIDGET-MISSING' "$out" 2> /dev/null || true)

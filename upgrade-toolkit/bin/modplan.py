@@ -195,6 +195,8 @@ def main():
         print("modplan: --pre-target and --pre-out go together", file=sys.stderr); return 2
     if a.pre_target and not VER.match(a.pre_target):
         print(f"modplan: --pre-target {a.pre_target}: not a Mendix version", file=sys.stderr); return 2
+    if a.pre_target and not (a.pre_target.startswith("10.") and tup(a.pre_target) < tup(a.target)):
+        print(f"modplan: --pre-target {a.pre_target}: must be a 10.x version below --target {a.target}", file=sys.stderr); return 2
     target = tup(a.target)
     pre_t = tup(a.pre_target) if a.pre_target else None
     pre_pick = {}

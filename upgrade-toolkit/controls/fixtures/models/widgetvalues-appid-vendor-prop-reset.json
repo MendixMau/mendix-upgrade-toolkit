@@ -1,0 +1,10 @@
+{
+ "from": "widgetvalues-appid-old.json",
+ "ops": [
+  [
+   "set",
+   "modules/1/docs/0/widgets/1/props/caption",
+   ""
+  ]
+ ]
+}
