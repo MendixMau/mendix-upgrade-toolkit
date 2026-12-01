@@ -22,6 +22,59 @@ bounded() { local s=$1; shift; perl -e 'alarm shift; exec @ARGV or exit 127' "$s
 
 [ -n "$TOOLS" ] || echo "note: UPG_TOOLS is not set; for a run folder made by setup, source <run dir>/env.sh first (toolsets and the run's mxcli are then checked too)"
 
+# platform: on Windows the toolkit runs inside WSL2, never in Git Bash. Field lessons from the mxcli project toolkit's
+# doctor (Windows 11 laptops, Sep-Oct 2026): under Git Bash with Defender a process start cost 100-150 ms against ~2 ms
+# on Linux, so script-heavy steps looked like hangs; a folder under /mnt/c pays the Windows filesystem bridge and the
+# Defender scan on every file git, mxbuild and docker touch; OneDrive (Windows' default home of Documents and Desktop)
+# syncs files while they are written. The project toolkit keeps Git Bash because it drives the Studio Pro window; this
+# pipeline never does, and it needs zsh, bash 4.4 and Linux containers with Linux paths, so WSL2 is its Windows lane.
+# Test hooks: UPG_UNAME_S (for uname -s), UPG_PROC_VERSION and UPG_MEMINFO (files standing in for /proc/version, /proc/meminfo).
+uname_s=${UPG_UNAME_S:-$(uname -s)}; wsl=0
+case $uname_s in
+  MINGW*|MSYS*|CYGWIN*)
+    fail platform "Git Bash or MSYS ($uname_s): the pipeline needs Linux (zsh, bash 4.4, Linux containers and paths)" \
+      "run it in WSL2: in PowerShell wsl --install -d Ubuntu, then clone the toolkit inside Ubuntu (under ~, not /mnt/c); SETUP.md > Windows" ;;
+  Linux)
+    procv=${UPG_PROC_VERSION:-/proc/version}
+    if grep -qi microsoft "$procv" 2> /dev/null; then
+      # 4.19.x WSL2 kernels read ...-microsoft-standard; WSL1 reads 4.4.0-NNNNN-Microsoft
+      if grep -qiE "wsl2|microsoft-standard" "$procv" || [ -n "${WSL_INTEROP:-}" ]; then wsl=2; ok platform "WSL2 (${WSL_DISTRO_NAME:-distro unknown})"
+      else fail platform "WSL1: it has no Linux kernel, so Docker and the toolkit images cannot run" "in PowerShell: wsl --set-version ${WSL_DISTRO_NAME:-<distro>} 2"; fi
+    fi ;;
+esac
+if [ "$wsl" = 2 ]; then
+  for p in "$(cd "$B/../.." && pwd)" "${UPG_ROOT:-$HOME}" ${TOOLS:+"$TOOLS"}; do
+    case $p in
+      /mnt/[a-z]/*) fail wsl-path "$p is on the Windows disk: every file git, mxbuild and docker touch crosses to Windows and gets scanned by Defender" \
+        "keep the clone and the runs in the WSL filesystem: git clone under ~, export UPG_ROOT=~/upgrade-runs" ;;
+    esac
+  done
+  case $(command -v docker 2> /dev/null) in
+    /mnt/*) warn wsl-docker "docker on PATH is the Windows docker.exe ($(command -v docker)), not the Linux CLI" \
+      "Docker Desktop > Settings > Resources > WSL integration: turn it on for ${WSL_DISTRO_NAME:-this distro}, then open a new shell" ;;
+  esac
+  memkb=$(awk '/^MemTotal:/{print $2}' "${UPG_MEMINFO:-/proc/meminfo}" 2> /dev/null)
+  # 12 GB: what SETUP.md gives the colima VM for mxbuild plus the runtimes of two Mendix versions. WSL2 takes half the
+  # Windows RAM by default, so a 16 GB laptop gets 8.
+  if [ -n "$memkb" ] && [ "$memkb" -lt $((11 * 1024 * 1024)) ]; then
+    warn wsl-memory "WSL2 has $((memkb / 1024 / 1024)) GB of memory; mxbuild and two Mendix runtimes want about 12" \
+      "in %UserProfile%\\.wslconfig put [wsl2] and memory=12GB on the next line, then in PowerShell: wsl --shutdown"
+  fi
+fi
+# a file-sync folder (OneDrive, Dropbox, iCloud) rewrites files while mxbuild and git write them
+case ${UPG_ROOT:-$HOME}/ in
+  */OneDrive/*|*/"OneDrive - "*/*|*/CloudStorage/*|*/Dropbox/*|*/"Mobile Documents"/*)
+    warn sync-path "UPG_ROOT ${UPG_ROOT:-$HOME} is inside a file-sync folder" "export UPG_ROOT=<a plain local folder>, e.g. ~/upgrade-runs" ;;
+esac
+# process start speed: the pipeline is thousands of short processes; an antivirus scanning each start (Defender under
+# Git Bash: 100-150 ms, Linux and macOS: 1-5 ms) turns minutes into hours. 30 ms is the mxcli project toolkit's warn line.
+tru=/bin/true; [ -x $tru ] || tru=/usr/bin/true
+spawn=$(perl -MTime::HiRes=time -e 'my $t = time; system($ARGV[0]) for 1 .. 50; printf "%d", (time - $t) * 1000 / 50' "$tru" 2> /dev/null)
+if [ -z "$spawn" ]; then :
+elif [ "$spawn" -le "${UPG_SPAWN_WARN_MS:-30}" ]; then ok spawn "$spawn ms per process start"
+else warn spawn "$spawn ms per process start (healthy is under 5): every pipeline step will be many times slower" \
+  "usually an antivirus scanning each start; on Windows run in WSL2 with the run folder under ~, or ask IT for a Defender exclusion of that folder"; fi
+
 # shell and git
 if [ "${BASH_VERSINFO[0]}" -gt 4 ] || { [ "${BASH_VERSINFO[0]}" = 4 ] && [ "${BASH_VERSINFO[1]}" -ge 4 ]; }; then ok bash "$BASH_VERSION"
 else warn bash "bash $BASH_VERSION (macOS ships 3.2; the pipeline and toolcheck refuse bash older than 4.4)" "brew install bash, then put it first on PATH: export PATH=\"\$(brew --prefix)/bin:\$PATH\""; fi
@@ -33,7 +86,7 @@ if have "$PY"; then
   ok python "$("$PY" -c 'import sys; print(sys.version.split()[0])') ($PY)"
   if out=$(bash "$B/toolcheck.sh" --host 2>&1); then ok host-tools "$(echo "$out" | grep -m1 'host OK' | cut -c1-90)"
   else fail host-tools "$(echo "$out" | grep -m1 -E 'REFUSED|missing' | cut -c1-120)" \
-    "on macOS make a venv (PEP 668): python3 -m venv ~/upg-venv && ~/upg-venv/bin/pip install pymongo bcrypt, then export UPG_PYTHON=~/upg-venv/bin/python"; fi
+    "on macOS make a venv (PEP 668) from python 3.10 or newer (brew install python@3.12; the system python3 is 3.9 and builds a 3.9 venv): python3.12 -m venv ~/upg-venv && ~/upg-venv/bin/pip install pymongo bcrypt, then export UPG_PYTHON=~/upg-venv/bin/python"; fi
   echo "$out" | grep WARNING | sed 's/^toolcheck: //' | while IFS= read -r l; do printf 'WARN  %-11s %s\n' host-tools "$l"; done
 else fail python "no $PY" "install python3, or set UPG_PYTHON"; fi
 
@@ -60,6 +113,8 @@ if [ -z "$RT" ]; then
 elif ! bounded 8 "$RT" info > /dev/null 2>&1; then
   if [ "$RT" = podman ]; then
     fail docker "podman is installed but not answering within 8 s" "podman machine init (first time only), then podman machine start"
+  elif [ "$wsl" = 2 ]; then
+    fail docker "the docker daemon does not answer within 8 s (WSL2)" "start Docker Desktop on Windows with Settings > Resources > WSL integration on for ${WSL_DISTRO_NAME:-this distro}, or install Docker Engine inside the distro (sudo apt install docker.io, then sudo usermod -aG docker \$USER)"
   else
     fail docker "the docker daemon does not answer within 8 s (DOCKER_HOST=${DOCKER_HOST:-unset})" "start it: Apple Silicon colima with Rosetta (colima start -p upgrade --vm-type vz --vz-rosetta, then export DOCKER_HOST=unix://\$HOME/.colima/upgrade/docker.sock), or Docker Desktop"
   fi

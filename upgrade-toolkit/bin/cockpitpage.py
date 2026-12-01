@@ -216,8 +216,10 @@ def gate_sentence(r, causes, heal_repairs, nreal):
     if rung == "screens":
         rv, iv = n(r"(\d+) REVIEW"), n(r"screens: .*?(\d+) INVALID")
         bits = []
+        cl = n(r"(\d+) content lost\)")
         if rv:
-            bits.append(f"{pl(rv, 'screen')} changed and {'needs' if rv == 1 else 'need'} a look")
+            bits.append(f"{pl(rv, 'screen')} changed and {'needs' if rv == 1 else 'need'} a look"
+                        + (f" ({cl} had content where the new screen is empty, open those first)" if cl else ""))
         if iv:
             bits.append(f"{pl(iv, 'screen')} could not be compared")
         return (", ".join(bits) + ".") if bits else "Screens are not measured yet."
@@ -604,7 +606,16 @@ def build_model(work):
     vm = re.search(r"(\d+(?:\.\d+)+)\s*(?:->|to)\s*(\d+(?:\.\d+)+)", P["title"] or "")
     if not vm:
         vm = re.search(r"--source (\S+) --target (\S+)", rd(os.path.join(work, "state", "cmdline.txt")) or "")
-    versions = f"{vm.group(1)} → {vm.group(2)}" if vm else ""
+    pair = vm.groups() if vm else ()
+    if not pair:   # before the proposal exists (triage done, the module plan not picked yet): the stop's own header, then triage's versions.txt
+        vm = re.search(r"^source (\d+(?:\.\d+)+) -> target (\d+(?:\.\d+)+)", nj, re.M)
+        pair = vm.groups() if vm else ()
+    if not pair:
+        vt = rd(os.path.join(work, "versions.txt")) or ""
+        va = re.search(r"^app: (\d+(?:\.\d+)+)", vt, re.M)
+        vs = [x for x in re.findall(r"^toolset (\d+(?:\.\d+)+):", vt, re.M) if va and x != va.group(1)]
+        pair = (va.group(1), vs[-1]) if va and vs else ()
+    versions = f"{pair[0]} → {pair[1]}" if pair else ""
     unknown_api = [e for e in inv if e.get("status") == "UNKNOWN"]
     mocked_api = [e for e in inv if e.get("status") == "MOCKED"]
     notes = parse_notes(rd(os.path.join(work, "gate-notes.txt")))
@@ -666,7 +677,10 @@ def build_model(work):
         seq = stop_seq(work, stopped[0])
         sid = f".{seq}" if seq > 1 else ""   # see stop_seq
     # exit 14 / 15 (the plan awaits sign-off, or is paused): the sign-off and the P-n items are the questions, no stop rows
-    if stopped and stopped[1] not in (14, 15) and not any(j.get("step") == stopped[0] for j in djo):
+    # SW-7: a person section with its own question and options (the module-update-added-errors stop, the widget-drop stop) is a
+    # decision the run waits on; an agent item of the same step in decisions-open.json (even a closed one) must not hide it
+    step_has_items = any(j.get("step") == stopped[0] for j in djo) if stopped else False
+    if stopped and stopped[1] not in (14, 15):
         for k, ((title, code, body), mt) in enumerate(zip(secs, meta), 1):
             if mt["owner"] in ("agent", "info"):
                 continue   # the agent's own task or a result listing: nothing for a person to answer
@@ -676,6 +690,8 @@ def build_model(work):
                      "problem": short(mt["body"], 400), "rec": mt["rec"], "rec_text": mt["rec_text"], "norec_why": mt["why"],
                      "options": [dict({"key": o[0], "label": o[1], "causes": o[2]}, **({"writes": [{"file": w[1], "line": w[2]} for w in mt["writes"] if w[0] == o[0]]} if any(w[0] == o[0] for w in mt["writes"]) else {})) for o in mt["options"]]})
                 continue
+            if step_has_items:
+                continue   # a plain section: the step's items in decisions-open.json already ask it (WM1)
             add({"id": f"stop:{stopped[0]}:{k}{sid}", "kind": "judgment", "dot": "bad", "title": title, "step": stopped[0],
                  "meta": f"The run stopped at {stopped[0]} (exit {code}) and waits for you",
                  "problem": short(re.sub(r"```.*?```", "", body, flags=re.S).strip() or body.strip(), 400),

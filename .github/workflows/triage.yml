@@ -46,6 +46,8 @@ jobs:
             fi
             cmd=pr
           else
+            # an issue form already typed it (field-report, missing-step, wrong-verdict)
+            case ",$(printf '%s' "$LABELS" | tr 'A-Z' 'a-z')," in *,field-report,*|*,missing-step,*|*,wrong-verdict,*) want="${want:- }";; esac
             [ -n "$want" ] || want=needs-triage
             cmd=issue
           fi

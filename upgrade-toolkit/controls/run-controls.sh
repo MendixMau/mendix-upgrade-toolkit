@@ -1192,6 +1192,124 @@ ctl widgetroute-charts6-missing-catch 1 '^ROUTE Shop: Any Chart 3\.x .*-> instal
   '^  Applied: will apply A on your OK: install Charts 6\.x' -- $WRP $(model widgetroute-nocharts6) --target 11.12.7
 ctl widgetroute-outside-data-view-catch 1 '^ROUTE Shop: Any Chart 3\.x used 1x outside a data view in SNIP_Total -> put a data view around each, then rerun.*\[ASK\]' '^  OUTSIDE-DATA-VIEW Shop\.SNIP_Total anyChart4$' \
   '^  Applied: not yet: the snippet has no object parameters' '!WOULD-(REPLACE|WRAP) Shop\.SNIP_Total' -- $WRP $(model widgetroute-bare) --target 11.12.7
+# widgetvalues.py (GF-44, a field run): two update-widgets passes put a widget's configured settings back to the package
+# defaults; mx check named only the two now-required ones and no rung compared values. The fixtures are built from widgets
+# captured verbatim from a starter app model (fixtures/models/widgetvalues-real-widgets.json, its header says how): an Image
+# widget, a Language selector, a data grid drop-down filter with an object list, and a real microflow action. The captures hold
+# no widget whose datasource or action IS a microflow, so those two are the captured microflow nodes spliced into a captured
+# widget (the -old model). A reset names document, widget and property; a list that lost or cleared items is a reset; a gone
+# property and a missing widget instance are named and are not exit codes; a model that cannot be read is exit 2, never 1.
+WVD=$T/wvd; mkdir -p $WVD
+echo 'widgets/DropdownFilter.mpk DropdownFilter 1.0.0 -> 2.0.0' > $WVD/changed.txt; echo 'widgets/Other.mpk Other 1.0.0 -> 2.0.0' > $WVD/other.txt
+WVO=$(model widgetvalues-real-old); WVS=$(model widgetvalues-real-same); WVR=$(model widgetvalues-real-reset); WVC=$(model widgetvalues-real-cleared)
+WVM=$(model widgetvalues-real-missing); WVG=$(model widgetvalues-real-gone)
+ctl widgetvalues-reset-catch 1 '^WIDGET-RESET Shop\.Home image1 \(.*Image\) imageObject: was Shop\.Layout\.logo, now empty$' \
+  '^WIDGET-RESET Shop\.Home image1 .* onClick: was Multi, now empty$' '^WIDGET-RESET Shop\.Home imgAct .* onClick: was Shop\.ACT_Save, now empty$' \
+  '^WIDGET-RESET Shop\.Home langMf .* languageOptions: was Shop\.ACT_Save, now empty$' '^WIDGET-RESET Shop\.Home languageSelector1 .* languageOptions: was System\.Language, now empty$' \
+  '^WIDGET-RESET Shop\.Home dataGridDrop_downFilter1 .* filterOptions: was 2 item\(s\), now 1$' '^widgetvalues: FAIL, 6 of 15 configured value\(s\) reset on 5 widget instance' -- python3 $B/widgetvalues.py $WVO $WVR
+ctl widgetvalues-list-cleared-catch 1 '^WIDGET-RESET Shop\.Home dataGridDrop_downFilter1 .* filterOptions: was 2 item\(s\), now 0$' '^widgetvalues: FAIL, 1 of 15 configured value' -- python3 $B/widgetvalues.py $WVO $WVC
+ctl widgetvalues-missing-instance-catch 0 '^WIDGET-MISSING Shop\.Home imgAct \(.*Image\): 3 configured value\(s\), no such widget instance in the new model$' \
+  '^WIDGET-MISSING Shop\.Home dataGridDrop_downFilter1 .*: 5 configured value\(s\), no such widget' '!WIDGET-RESET' '^widgetvalues: PASS, 0 of 7 .* 2 widget instance\(s\) with configured values missing in the new model' -- python3 $B/widgetvalues.py $WVO $WVM
+ctl widgetvalues-prop-gone-catch 0 '^WIDGET-PROP-GONE Shop\.Home image1 .* imageObject: was Shop\.Layout\.logo; the new package removed it$' \
+  '^WIDGET-PROP-GONE Shop\.Home languageSelector1 .* languageCaption: was \$currentObject/Description; renamed to captionExpr' '!WIDGET-RESET' '2 property\(ies\) gone' -- python3 $B/widgetvalues.py $WVO $WVG
+ctl widgetvalues-unchanged-pass 0 '!WIDGET-' '^widgetvalues: PASS, 0 of 15 configured value\(s\) reset on 5 widget instance' -- python3 $B/widgetvalues.py $WVO $WVS
+ctl widgetvalues-changed-package-catch 1 '^WIDGET-RESET Shop\.Home dataGridDrop_downFilter1 ' '!image1' '^widgetvalues: FAIL, 1 of ' -- python3 $B/widgetvalues.py $WVO $WVR --changed $WVD/changed.txt
+ctl widgetvalues-unrelated-package-pass 0 '!WIDGET-RESET' '^widgetvalues: PASS, 0 of 0 configured value\(s\) reset on 0 widget instance' -- python3 $B/widgetvalues.py $WVO $WVR --changed $WVD/other.txt
+# a direct WidgetValue.Microflow / Nanoflow (GF-44's getAdminOptionsMf shape: a widget property that IS a microflow, no Action
+# around it): the captured Image widget's WidgetValue node carries both keys (empty); the -flows-old model fills them in that
+# same node, the -flows-reset model empties them again. Dropping "Microflow" or "Nanoflow" from _full_value's key tuple makes it red.
+WVFO=$(model widgetvalues-real-flows-old); WVFR=$(model widgetvalues-real-flows-reset)
+ctl widgetvalues-direct-flow-value-catch 1 '^WIDGET-RESET Shop\.Home image1 .* imageObject: was Shop\.GetAdminOptions, now empty$' '^WIDGET-RESET Shop\.Home image1 .* onClick: was Shop\.NAN_Open, now empty$' \
+  '^widgetvalues: FAIL, 2 of 15 configured value\(s\) reset on 5 widget instance' -- python3 $B/widgetvalues.py $WVFO $WVFR
+ctl widgetvalues-direct-flow-value-pass 0 '!WIDGET-' '^widgetvalues: PASS, 0 of 15 configured' -- python3 $B/widgetvalues.py $WVFO $WVFO
+# Marketplace module documents (FromAppStore): a reset there is the module's own new default, reported apart and never an exit code
+WVMO=$(model widgetvalues-real-mkt-old); WVMV=$(model widgetvalues-real-mkt-vendor-reset); WVMW=$(model widgetvalues-real-mkt-own-reset)
+ctl widgetvalues-marketplace-reset-apart-catch 0 '^MARKETPLACE-WIDGET-RESET Atlas_Core\.Feedback image1 .* imageObject: was Shop\.Layout\.logo, now empty$' '!^WIDGET-RESET' \
+  '^widgetvalues: PASS, 0 of 4 .*1 reset\(s\) in Marketplace module documents reported apart, not counted' -- python3 $B/widgetvalues.py $WVMO $WVMV
+ctl widgetvalues-own-module-reset-still-fails-catch 1 '^WIDGET-RESET Shop\.Home image1 ' '!MARKETPLACE' '^widgetvalues: FAIL, 1 of 4 ' -- python3 $B/widgetvalues.py $WVMO $WVMW
+ctl widgetvalues-noproject-exit2-catch 2 'no such project' -- python3 $B/widgetvalues.py $WVO $WVD/none
+mkdir -p $WVD/junk; echo 'not a project' > $WVD/junk/App.mpr
+ctl widgetvalues-junk-model-exit2-catch 2 '!Traceback' '!^widgetvalues: PASS' -- python3 $B/widgetvalues.py $WVO $WVD/junk
+ctl widgetvalues-junk-old-model-exit2-catch 2 '!Traceback' '!^widgetvalues: PASS' -- python3 $B/widgetvalues.py $WVD/junk $WVR
+# the old side is parsed once and kept (--cache): the second run says the same, and a cache made for another old model is never trusted
+ctl widgetvalues-cache-pass 0 '^cache-written$' '^cache-same$' '^cache-not-stale$' -- bash -c "python3 $B/widgetvalues.py $WVO $WVR --cache $WVD/c.json > $WVD/c1.txt; python3 $B/widgetvalues.py $WVO $WVR --cache $WVD/c.json > $WVD/c2.txt; [ -s $WVD/c.json ] && echo cache-written; cmp -s $WVD/c1.txt $WVD/c2.txt && echo cache-same; python3 $B/widgetvalues.py $WVR $WVS --cache $WVD/c.json > $WVD/c3.txt; grep -q '^WIDGET-RESET' $WVD/c3.txt || echo cache-not-stale"
+# the pipeline's update_widgets compares with the RUN's first model (\$WORK/original.mpr), never the model one pass started from:
+# a value that went 12 -> 10 in one pass and back in the next is no change per pass. heavy() stands in for the update-widgets pass
+cat > $WVD/uw.sh <<'UWEOF'
+B=$1; PIPE=$2; WORK=$3; OLD=$4; shift 4
+APP=$WORK/app; mkdir -p "$APP"; cp "$OLD/App.mpr" "$WORK/original.mpr"; cp "$OLD/App.mpr" "$APP/App.mpr"
+MPR=$APP/App.mpr; DRY=${DRY:-0}; TARGET=11.12.7; NEWS=("$@"); PASS=0
+note() { echo "NOTE: $*"; }
+mpr_v2() { return 1; }
+mxcli_bin() { echo mxcli; }
+heavy() { [ "${HRC:-0}" = 0 ] || return "$HRC"; local n=${NEWS[$PASS]:-=}; [ "$n" = = ] || cp "$n/App.mpr" "$MPR"; return 0; }
+eval "$(sed -n '/^update_widgets() {/,/^}/p; /^wv_note() {/,/^}/p; /^widgetvalues_note() {/,/^}/p' "$PIPE")"
+for i in "${!NEWS[@]}"; do PASS=$i; echo "--- pass $((i + 1))"; update_widgets; echo "rc=$?"; done
+UWEOF
+UW() { local n=$1; shift; bash $WVD/uw.sh $B $B/cloud/upgrade-pipeline.sh $WVD/w-$n "$@"; }
+ctl pipeline-update-widgets-reset-catch 0 '^        WIDGET-RESET Shop\.Home image1 ' '^NOTE: widgetvalues after update-widgets: configured widget settings were reset to the package defaults' '^rc=0$' -- UW reset $WVO $WVR
+ctl pipeline-update-widgets-round-trip-catch 0 '^--- pass 2$' '^NOTE: widgetvalues after update-widgets: configured widget settings were reset' -- bash -c "$(declare -f UW); WVD=$WVD; B=$B; UW trip $WVO $WVR = | sed -n '/^--- pass 2/,\$p'"
+ctl pipeline-update-widgets-prop-gone-catch 0 '^NOTE: widgetvalues after update-widgets: 2 widget propert\(ies\) no longer exist in the new package' '!configured widget settings were reset' -- UW gone $WVO $WVG
+ctl pipeline-update-widgets-missing-instance-catch 0 '^NOTE: widgetvalues after update-widgets: 2 widget instance\(s\) with configured values are missing in the new model' -- UW missing $WVO $WVM
+ctl pipeline-update-widgets-could-not-compare-catch 0 '^NOTE: widgetvalues NOT RUN: could not compare the widget settings after update-widgets \(exit 2\)' '^NOTE: .*NOT RUN' '!configured widget settings were reset' '^rc=0$' -- UW junk $WVD/junk $WVR
+ctl pipeline-update-widgets-marketplace-note-catch 0 '^NOTE: widgetvalues after update-widgets: 1 widget setting\(s\) in Marketplace module documents differ from the first model: the module.s new version changed its own default \(field: Atlas_Core\.FeedbackWidget app id to 1, DataGrid _WidgetsExporterSnippet filterOptions 2 to 0\)' \
+  '!configured widget settings were reset' '!put them back' '^rc=0$' -- UW mkt $WVMO $WVMV
+ctl pipeline-update-widgets-clean-pass 0 '^rc=0$' '!NOTE' '!WIDGET-' -- UW clean $WVO $WVS
+ctl pipeline-update-widgets-failed-pass-passes-rc-pass 0 '^rc=3$' '!NOTE' '!WIDGET-' -- env HRC=3 bash $WVD/uw.sh $B $B/cloud/upgrade-pipeline.sh $WVD/w-fail $WVO $WVR
+ctl pipeline-update-widgets-no-copy-pass 0 '^no-copy$' -- bash -c "$(declare -f UW); WVD=$WVD; B=$B; UW nocopy $WVO $WVR > /dev/null; [ ! -e $WVD/w-nocopy/widgetvalues-before ] && [ -s $WVD/w-nocopy/widgetvalues-original.json ] && echo no-copy"
+# stepupdate: the old side is --baseline (the run's original.mpr) or, with none, a snapshot of the first step's start; every step is
+# compared (stepupdate never runs update-widgets itself: a step's own update does); the exit comes after the roles block
+wv_app() { mkdir -p $WVD/$1; cp -R $2/. $WVD/$1/; (cd $WVD/$1 && git init -q && git add . && git -c user.email=c@c -c user.name=ctl commit -qm base); }
+wv_app su-reset $WVO; wv_app su-clean $WVO; wv_app su-nobase $WVO; wv_app su-roles $WVO; wv_app su-snapclean $WVO
+printf '1 1.0.0 Dock\n' > $WVD/plan.txt
+WVRO=$(model widgetvalues-real-roles-old); WVRR=$(model widgetvalues-real-roles-reset); wv_app su-both $WVRO
+SU() { local app=$1 new=$2; shift 2; env UPG_UPDATE_CMD="cp $new/App.mpr {mpr}" bash ${SUB:-$B}/stepupdate.sh $WVD/$app $WVD/plan.txt "$@"; }
+ctl stepupdate-widgetvalues-reset-catch 1 '^   WIDGET-RESET Shop\.Home image1 .* imageObject: was Shop\.Layout\.logo, now empty$' '^stepupdate: WIDGET SETTINGS RESET by a step' \
+  '^   WIDGET-VALUES: Dock 1\.0\.0: 6 widget setting\(s\) reset to the package default \(compared with the run' -- SU su-reset $WVR --baseline $WVO/App.mpr
+ctl stepupdate-widgetvalues-first-snapshot-catch 1 '^   WIDGET-RESET Shop\.Home imgAct ' '^stepupdate: WIDGET SETTINGS RESET by a step' -- SU su-nobase $WVR
+ctl stepupdate-widgetvalues-clean-pass 0 '!WIDGET' '!stepupdate: WIDGET' -- SU su-clean $WVS --baseline $WVO/App.mpr
+ctl stepupdate-widgetvalues-and-new-roles-catch 1 '^stepupdate: WIDGET SETTINGS RESET by a step' '^stepupdate: NEW MODULE ROLES with no user role' -- SU su-both $WVRR --baseline $WVRO/App.mpr
+# a bin folder whose widgetvalues.py cannot read the models (exit 2): the comparison did not run, which is never "nothing reset"
+mkdir -p $WVD/bin-nowv; for f in $B/*; do ln -s $f $WVD/bin-nowv/$(basename $f); done; rm $WVD/bin-nowv/widgetvalues.py; printf 'import sys\nprint("widgetvalues: cannot read the project", file=sys.stderr)\nsys.exit(2)\n' > $WVD/bin-nowv/widgetvalues.py
+ctl stepupdate-widgetvalues-not-run-catch 1 '^   WIDGET-VALUES: widgetvalues\.py could not judge Dock' '^stepupdate: WIDGET-VALUES NOT RUN for: Dock' '!^stepupdate: WIDGET SETTINGS RESET' -- env SUB=$WVD/bin-nowv bash -c "$(declare -f SU); WVD=$WVD; B=$B; SU su-roles $WVR --baseline $WVO/App.mpr"
+ctl stepupdate-widgetvalues-first-snapshot-pass 0 '!WIDGET' -- SU su-snapclean $WVS
+# a two-step plan (GF-44 fix round): step A resets a value, step B leaves it as it is. Step B is compared with the RUN's first
+# model, so its own widgetvalues file still says FAIL (and the reset is said once, not again); against the model before step B
+# (wvold=$prevmpr) it would say PASS. A second invocation (the pipeline runs stepupdate once per batch) that changes nothing
+# must still exit 1: the reset is still there against the run baseline.
+mkdir -p $WVD/mods; ln -sfn $WVR $WVD/mods/StepA; ln -sfn $WVR $WVD/mods/StepB
+printf '1 1.0.0 StepA\n2 1.0.0 StepB\n' > $WVD/plan2.txt; printf '2 1.0.0 StepB\n' > $WVD/plan-b.txt
+wv_app su-two $WVO; wv_app su-two2 $WVO
+SU2() { local app=$1 plan=$2; shift 2; env UPG_UPDATE_CMD="cp $WVD/mods/{module}/App.mpr {mpr}" bash $B/stepupdate.sh $WVD/$app $WVD/$plan "$@"; }
+ctl stepupdate-widgetvalues-two-step-baseline-catch 1 '^stepupdate: WIDGET SETTINGS RESET by a step' '^   WIDGET-RESET Shop\.Home image1 .* imageObject' '^step2-StepB-says-FAIL$' '^said-once$' \
+  -- bash -c "$(declare -f SU2); WVD=$WVD; B=$B; SU2 su-two plan2.txt --baseline $WVO/App.mpr > $WVD/su-two.out 2>&1; rc=\$?; cat $WVD/su-two.out; grep -q '^widgetvalues: FAIL' $WVD/su-two/.stepupdate/step2-StepB.widgetvalues && echo step2-StepB-says-FAIL; [ \$(grep -c '^   WIDGET-RESET Shop.Home image1 .* imageObject' $WVD/su-two.out) = 1 ] && echo said-once; exit \$rc"
+ctl stepupdate-widgetvalues-second-batch-baseline-catch 1 '^stepupdate: WIDGET SETTINGS RESET by a step' '^   WIDGET-RESET Shop\.Home image1 .* imageObject' \
+  -- bash -c "$(declare -f SU2); WVD=$WVD; B=$B; SU2 su-two2 plan2.txt --baseline $WVO/App.mpr > /dev/null 2>&1; SU2 su-two2 plan-b.txt --baseline $WVO/App.mpr"
+# Marketplace module documents in stepupdate: labelled apart, exit 0 on their own; an own module's reset still exits 1
+wv_app su-mkt $WVMO; wv_app su-mktown $WVMO; wv_app su-mktold $WVMO
+ctl stepupdate-widgetvalues-marketplace-apart-catch 0 '^   MARKETPLACE-WIDGET-RESET Atlas_Core\.Feedback image1 ' '^stepupdate: MARKETPLACE WIDGET DEFAULTS changed by a module' '^   MARKETPLACE: Dock 1\.0\.0: 1 default' \
+  '!^stepupdate: WIDGET SETTINGS RESET' '!write the old values back' '!WIDGET-VALUES NOT RUN' -- SU su-mkt $WVMV --baseline $WVMO/App.mpr
+ctl stepupdate-widgetvalues-own-module-exits-1-catch 1 '^   WIDGET-RESET Shop\.Home image1 ' '^stepupdate: WIDGET SETTINGS RESET by a step' '!MARKETPLACE' -- SU su-mktown $WVMW --baseline $WVMO/App.mpr
+# the copied playbooks/ is replaced, not merged: a file a previous run left there is gone
+mkdir -p $WVD/su-mktold/.stepupdate/playbooks; echo old > $WVD/su-mktold/.stepupdate/playbooks/stale-from-last-run.txt
+ctl stepupdate-playbooks-copy-fresh-pass 0 '^stale-gone$' -- bash -c "$(declare -f SU); WVD=$WVD; B=$B; SU su-mktold $WVMV --baseline $WVMO/App.mpr > /dev/null 2>&1; [ ! -e $WVD/su-mktold/.stepupdate/playbooks/stale-from-last-run.txt ] && echo stale-gone"
+# the pipeline puts a stepupdate reset into the run notes (run_stepupdate), and a comparison that did not run too
+cat > $WVD/rs.sh <<'RSEOF'
+B=$1; PIPE=$2; WORK=$3; APP=$4; PLAN=$5; NEW=$6; BASE=$7; DRY=0; RUN=$WORK; LOG=$WORK/log; mkdir -p "$WORK"; : > "$LOG"
+note() { echo "NOTE: $*"; }
+die4() { echo "DIE4: $*"; exit 4; }
+stepcheck_stop() { :; }
+project_version() { echo 11.12.7; }
+nj_meta() { :; }; nj_add() { :; }; nj_flush() { :; }
+cp "$BASE" "$WORK/original.mpr"
+export UPG_NO_STEPCHECK=1 UPG_UPDATE_CMD="cp $NEW/App.mpr {mpr}"
+eval "$(sed -n '/^xo() {/,/^}/p; /^quoted() {/,/^}/p; /^run_stepupdate() {/,/^}/p' "$PIPE")"
+run_stepupdate "$PLAN" post-convert; echo "rc=$?"
+RSEOF
+RS() { local n=$1 app=$2 new=$3 base=$4 bd=${5:-$B}; wv_app rs-$n $app; bash $WVD/rs.sh $bd $B/cloud/upgrade-pipeline.sh $WVD/rw-$n $WVD/rs-$n $WVD/plan.txt $new $base; }
+ctl pipeline-stepupdate-widget-reset-noted-catch 0 '^NOTE: widget settings were reset to the package defaults by the post-convert batch' '^rc=0$' -- RS reset $WVO $WVR $WVO/App.mpr
+ctl pipeline-stepupdate-widget-clean-pass 0 '!^NOTE: widget' '^rc=0$' -- RS clean $WVO $WVS $WVO/App.mpr
+ctl pipeline-stepupdate-widget-not-compared-noted-catch 0 '^NOTE: widget settings comparison NOT RUN after the post-convert batch' '^rc=0$' -- RS notrun $WVO $WVR $WVO/App.mpr $WVD/bin-nowv
 # the item shape (owner's rule): every item a person sees says what was searched, the candidates with one recommended, and
 # what was applied; it never says only "no replacement"
 ctl widgetroute-item-shape-catch 1 '^## Any Chart 3\.x in Shop: 1 outside a data view, a data view by hand recommended$' '^Found: Any Chart 3\.x on 1 snippet \(1 use\) in module Shop' \
@@ -2624,6 +2742,13 @@ ctl remedy-apply-commit-all-kept-pass 0 '^hash=[0-9a-f]{7,}$' '^commits=2$' '!ST
 # a fixer that keeps the format is kept: v1 and v2 both commit as before
 rm -rf $F42/v2k; cp -R $F42/v2 $F42/v2k; printf '#!/bin/sh\necho edit >> "$(dirname "$1")/note.txt"\n' > $F42/keep.sh
 ctl pipeline-tryfix-storage-kept-pass 0 '^ +repair: keeper' '^commits=2$' '!STORAGE' -- bash -c "$F42F; $F42E; APP=$F42/v2k; CHECK_LOG=$F42/before.log; try_fix keeper repair-row-5 CE0463 sh $F42/keep.sh $F42/v2k/App.mpr; echo commits=\$(git -C $F42/v2k rev-list --count HEAD)"
+# GF-44: update_widgets's widgetvalues notes are written only when try_fix KEEPS the change; a fix undone as worse leaves no note about it
+printf '[error] [CE0463] x\n[error] [CE0999] y\nThe app contains: 200 errors.\n' > $F42/worse.log
+F42W="eval \"\$(sed -n '/^wv_note() {/,/^}/p' $B/cloud/upgrade-pipeline.sh)\"; fxw() { wv_note 'widgetvalues after update-widgets: configured widget settings were reset'; echo edit >> \$1/note.txt; }"
+rm -rf $F42/v2w; cp -R $F42/v2 $F42/v2w
+ctl pipeline-tryfix-widgetvalues-note-kept-catch 0 '^NOTE widgetvalues after update-widgets: configured widget settings were reset$' '^ +repair: fxw' -- bash -c "$F42F; $F42E; $F42W; APP=$F42/v2w; CHECK_LOG=$F42/before.log; try_fix fxw repair-row-5 CE0463 fxw $F42/v2w"
+rm -rf $F42/v2u; cp -R $F42/v2 $F42/v2u
+ctl pipeline-tryfix-widgetvalues-note-undone-catch 0 '^NOTE fix .fxw. made mx check WORSE' '!widgetvalues after update-widgets' -- bash -c "$F42F; $F42E; $F42W; mxcheck() { CHECK_LOG=$F42/worse.log; }; APP=$F42/v2u; CHECK_LOG=$F42/before.log; try_fix fxw repair-row-5 CE0463 fxw $F42/v2u"
 # routing: on MPR v2 row 5 runs mxcli fix widgets (not mx update-widgets) and row 6 the mxcli fix design-properties fixer; on v1 the mx tools as before
 printf '#!/bin/sh\necho "FAKE-MXCLI $*"\n' > $F42/fake-mxcli.sh; chmod +x $F42/fake-mxcli.sh
 F42R="$F42F; $F42E; heavy() { echo \"HEAVY \$*\"; }; mxw() { echo MXW; }; try_fix() { echo \"TRYFIX \$*\"; }; MXCLI=$F42/fake-mxcli.sh TARGET=11.6.3 UPG_LOCK=$F42/lock"
@@ -2643,7 +2768,7 @@ ctl stepupdate-storage-collapse-tree-pass 0 '^units=[1-9][0-9]*$' '^last=stepupd
 
 # the guard exits 2 (cannot tell) is not a collapse: the step is committed, nothing undone (mutating the test to `!= 0` makes this red)
 rm -rf $F42/su3 $F42/bin2; mkdir -p $F42/su3 $F42/bin2; cp -R $S2/base/. $F42/su3/; (cd $F42/su3 && git init -q && git add -A && git -c user.email=c@c -c user.name=ctl commit -qm base)
-for f in $B/*; do ln -s $f $F42/bin2/$(basename $f); done; rm $F42/bin2/mprstorage.sh; printf '#!/bin/sh\necho "mprstorage: no .mpr" >&2\nexit 2\n' > $F42/bin2/mprstorage.sh
+for f in $B/*; do ln -s $f $F42/bin2/$(basename $f); done; ln -s $B/../playbooks $F42/playbooks; rm $F42/bin2/mprstorage.sh; printf '#!/bin/sh\necho "mprstorage: no .mpr" >&2\nexit 2\n' > $F42/bin2/mprstorage.sh
 ctl stepupdate-storage-guard-unsure-not-undone-pass 0 'committed [0-9a-f]{7}' '!STORAGE FORMAT' '!Step undone' -- env UPG_UPDATE_CMD="cp $M/step1-adds/App.mpr {mpr}" bash $F42/bin2/stepupdate.sh $F42/su3 $F42/su.plan
 
 # GM-23 / A-1: the model check after the step, read BEFORE the commit. The stub check reports the after-worse log for the step1-adds
@@ -2652,6 +2777,18 @@ ctl stepupdate-storage-guard-unsure-not-undone-pass 0 'committed [0-9a-f]{7}' '!
 S5=$T/step-chk; mkdir -p $S5/app $S5/step1-adds; cp $M/base/App.mpr $S5/app/App.mpr; cp $M/step1-adds/App.mpr $S5/step1-adds/
 printf '120743 1.6.0 step1-adds\n' > $S5/plan.txt
 (cd $S5/app && git init -q && git add App.mpr && git -c user.email=c@c -c user.name=ctl commit -qm base)
+# SW-7: the module-update-added-errors stop is a decision item the owner is asked, also when decisions-open.json already holds an
+# agent item of the same step (a closed one hid the stop: "Nothing needed from you now" over a run blocked on the owner)
+SW7=$T/sw7; mkdir -p $SW7/w $SW7/w2
+printf '%s\n' 'nj_file() { nj_add "$1" "$2" "file: $3"; }' 'NJ_CODE=0; NJ_TMP='"$SW7"'/nj.tmp; : > $NJ_TMP; STEP=update' \
+  'nj_flush() { { printf "# NEEDS JUDGMENT: step update, exit 13\n\nrerun:\n\n    ./x --from update\n"; cat $NJ_TMP; } > $WORK/NEEDS-JUDGMENT.md; exit 13; }' > $SW7/stub.sh
+bash -c ". $SW7/stub.sh; . $SK/fns.sh; APP=$SK/app WORK=$SW7/w; stepcheck_stop x" > /dev/null 2>&1 || true
+cp $SW7/w/NEEDS-JUDGMENT.md $SW7/w2/; echo ModZ > $SW7/w2/step-keep.txt
+echo '{"items":[{"id":"mod-ModX","step":"update","question":"Update ModX?","options":[{"key":"keep","label":"keep"},{"key":"accept","label":"accept"}],"recommended":"keep","write_to":"step-keep.txt"}]}' > $SW7/w2/decisions-open.json
+ctl sw7-module-errors-stop-listed-pass 0 '^open items \(1\)' '^stop:update:[0-9]+  Updating ModX to 2\.0\.0 breaks the model: .*CE6085 x' 'keep \(recommended\)' 'accept: Carry on with the update' -- python3 $B/decisions.py pending --work $SW7/w
+ctl sw7-module-errors-stop-listed-with-closed-agent-item-catch 0 '^open items \(1\)' '^stop:update:[0-9]+  Updating ModX to 2\.0\.0 breaks the model' -- python3 $B/decisions.py pending --work $SW7/w2
+ctl sw7-module-errors-answer-writes-file-pass 0 '^ModX # \[item:stop:update:[0-9]+\] by Owner via chat: Keep ModX at the installed version' -- sh -c "python3 $B/decisions.py add --work $SW7/w --item \$(python3 $B/decisions.py pending --work $SW7/w | awk '/^stop:/{print \$1; exit}') --choice keep --by Owner --source chat > /dev/null && python3 $B/decisions.py apply --work $SW7/w; cat $SW7/w/step-keep.txt"
+
 printf '#!/bin/sh\nif cmp -s "$1" %s/step1-adds/App.mpr; then cp %s/after-worse.log "$2"; else cp %s/before.log "$2"; fi\n' $S5 $FX/check $FX/check > $S5/chk.sh
 printf '#!/bin/sh\ncp %s/before.log "$2"\n' $FX/check > $S5/chk-clean.sh
 printf '#!/bin/sh\nexit 0\n' > $S5/chk-none.sh
@@ -3613,6 +3750,81 @@ newapp se2 '997 1.0 JavaAct\n'; mkdir -p $S/se2/javasource/javaact/actions
 printf 'package javaact.actions;\npublic class StartLogin extends UserAction<Boolean> {\n\t// BEGIN USER CODE\n\t\tLog.info("x"); return Login.start(this.ctx);\n\t// END USER CODE\n\t}\n\t// BEGIN EXTRA CODE\n\t// END EXTRA CODE\n}\n' > $S/se2/javasource/javaact/actions/StartLogin.java
 ctl usercode-package-stray-end-extra-pass 0 'IDENTICAL: user code of 1 Java files of JavaAct 1\.0' -- env UPG_CACHE=$SE/cache python3 $B/usercode.py $S/se1 JavaAct --cid 997 --version 1.0
 ctl usercode-package-stray-end-extra-edit-catch 1 'DIFFERENT: Java code of JavaAct 1\.0' 'changed user code: javasource/javaact/actions/StartLogin\.java' -- env UPG_CACHE=$SE/cache python3 $B/usercode.py $S/se2 JavaAct --cid 997 --version 1.0
+# LC-1 / backlog 54: stubcheck.py, a JS or Java action stub where the baseline had code (the model moved without its
+# javascriptsource/javasource files; Studio Pro writes stubs, 0 errors). Baseline as folder, .mpk and git:REV.
+SC=$FX/stubcheck
+ctl stubcheck-intact-pass 0 '0 LOST, 0 MISSING, 2 STUB' 'STUB +javascriptsource/bridge/actions/JS_New\.js' '!FAIL' -- python3 $B/stubcheck.py $SC/ok --baseline $SC/base
+ctl stubcheck-lost-catch 1 '2 LOST, 1 MISSING' 'LOST +javascriptsource/bridge/actions/JS_Page_snippet1\.js' 'MISSING javascriptsource/bridge/actions/JS_Page_snippet2\.js' 'LOST +javasource/bridge/actions/Act\.java' '!LOST +javascriptsource/bridge/actions/JS_Empty' -- python3 $B/stubcheck.py $SC/lost --baseline $SC/base
+ctl stubcheck-mpk-baseline-catch 1 'against 4 in the baseline' '2 LOST, 1 MISSING' -- python3 $B/stubcheck.py $SC/lost --baseline $SC/base.mpk
+ctl stubcheck-no-baseline-pass 0 '0 LOST, 0 MISSING, 3 STUB' 'NOTE: 3 stub' -- python3 $B/stubcheck.py $SC/lost
+STG=$T/stubcheck-git; rm -rf $STG; cp -R $SC/base $STG
+( cd $STG && git init -q && git -c user.name=t -c user.email=t@t add -A && git -c user.name=t -c user.email=t@t commit -qm original && rm -rf javascriptsource javasource && cp -R $SC/lost/. . ) > /dev/null 2>&1
+ctl stubcheck-git-rev-catch 1 '2 LOST, 1 MISSING' -- python3 $B/stubcheck.py $STG --baseline git:HEAD
+ctl stubcheck-bad-baseline-error 2 'is not a folder, a zip/.mpk or git:REV' -- python3 $B/stubcheck.py $SC/ok --baseline $SC/nothing
+# The pipeline wiring (stub_check in upgrade-pipeline.sh, extracted with sed; xo runs the real stubcheck on a fixture): only a LOST
+# action stops (flush), a MISSING one is an info line, and a failed mxbuild is never hidden: with BUILD_FAILED=1 the findings are
+# recorded and nothing flushes, so the mxbuild-failed block that follows still runs with its own exit code and error lines.
+SCM=$T/stubcheck-missing; rm -rf $SCM; cp -R $SC/ok $SCM; rm -f $SCM/javascriptsource/bridge/actions/JS_Page_snippet2.js
+SCH="eval \"\$(sed -n '/^stub_check() {/,/^}/p' \${PIPE:-$B/cloud/upgrade-pipeline.sh})\"; DRY=0; B=$B; WORK=$T; APP=\$SCAPP; original_rev() { echo abc; }; note() { echo \"NOTE \$*\"; }; xo() { local f=\$1; python3 $B/stubcheck.py \$SCAPP --baseline $SC/base > \$f; return \$?; }; nj_meta() { echo \"META \$1\"; }; nj_file() { echo \"NJ \$2 :: \$5\"; }; nj_flush() { echo FLUSH; }"
+ctl pipeline-stubcheck-lost-stops-catch 0 '^META agent$' '^NJ Action code lost.* :: \^ \+LOST$' '^META info$' '^NJ Actions the model no longer has.* :: \^ \+MISSING$' '^FLUSH$' -- bash -c "$SCH; SCAPP=$SC/lost; stub_check 0"
+ctl pipeline-stubcheck-lost-with-failed-build-keeps-block-catch 0 '^NJ Action code lost' '!FLUSH' -- bash -c "$SCH; SCAPP=$SC/lost; stub_check 1"
+ctl pipeline-stubcheck-missing-only-is-info-pass 0 '^NOTE stubcheck: 1 action\(s\) with code at the run start are no longer in the model' '!^NJ' '!FLUSH' -- bash -c "$SCH; SCAPP=$SCM; stub_check 0"
+ctl pipeline-stubcheck-intact-silent-pass 0 '!NJ' '!FLUSH' '!NOTE' -- bash -c "$SCH; SCAPP=$SC/ok; stub_check 0"
+ctl pipeline-stubcheck-tool-error-noted-catch 0 '^NOTE stubcheck exit 2: the action stubs were not compared' '!FLUSH' -- bash -c "$SCH; SCAPP=$SC/nothing; stub_check 0"
+ctl pipeline-stubcheck-wired-before-mxbuild-block-pass 0 '^  stub_check "\$bf"$' -- sed -n '/^step_build() {/,/^}/p' $B/cloud/upgrade-pipeline.sh
+
+# --- themecheck: the web theme compiled with Studio Pro's strict Sass, no time limit (LC-7). SKIP without a Sass to run ----
+TC=$FX/themecheck
+if python3 -I $B/themecheck.py $TC/ok > /dev/null 2>&1 || [ $? = 1 ]; then
+  ctl themecheck-ok-pass 0 '^PASS the web theme compiles' 'generated from every themesource folder' '!FAIL' -- python3 -I $B/themecheck.py $TC/ok
+  ctl themecheck-and-paren-catch 1 '^FAIL the web theme does not compile' 'Expected whitespace' 'FILE theme/web/styles/_scrollBar\.scss line 2 ' -- python3 -I $B/themecheck.py $TC/bad
+  ctl themecheck-made-root-catch 1 'root: +deployment/sass/main\.scss .*11 stylesheets' 'Expected whitespace' -- python3 -I $B/themecheck.py $TC/madebad
+  ctl themecheck-md-catch 1 '^FAIL' -- sh -c "python3 -I $B/themecheck.py $TC/bad --md $T/themecheck.md; rc=\$?; grep -q '^FAIL: the web theme does not compile' $T/themecheck.md && exit \$rc || exit 9"
+else for c in themecheck-ok-pass themecheck-and-paren-catch themecheck-made-root-catch themecheck-md-catch; do skip $c 'no Sass'; done; fi
+# a Sass that did not run cleanly (a crash, rc 139) is exit 2 and "not a verdict", never a theme FAIL; a compile error (65) stays FAIL 1
+printf '#!/bin/bash\n[ "$1" = --version ] && { echo 1.0.0-fake; exit 0; }\nexit 139\n' > $T/fakesass-139.sh; chmod +x $T/fakesass-139.sh
+ctl themecheck-sass-crash-not-a-fail 2 'Sass did not run cleanly \(rc 139\)' 'not a verdict on the theme' '!^FAIL' -- python3 -I $B/themecheck.py $TC/ok --sass $T/fakesass-139.sh
+# the override for a false FAIL (a guard never blocks its own remedy): no stop, a run note says so; without it the check runs
+TCF="eval \"\$(sed -n '/^theme_compile_check() {/,/^}/p' \${PIPE:-$B/cloud/upgrade-pipeline.sh})\"; DRY=0; B=$B; WORK=$T; APP=$TC/bad; MPR=x.mpr; TARGET=11.12.6; UPG_TOOLS=/nonexistent; note() { echo \"NOTE \$*\"; }; xo() { echo XO-RAN; return 1; }; nj_meta() { :; }; nj_file() { echo NJ-STOP; }; nj_add() { echo NJ-STOP; }; nj_flush() { echo FLUSH; }"
+ctl themecheck-override-skip-pass 0 '^NOTE theme compile check skipped by override \(UPG_THEMECHECK=skip\)' '!NJ-STOP' '!XO-RAN' -- bash -c "$TCF; UPG_THEMECHECK=skip theme_compile_check"
+ctl themecheck-no-override-stops-catch 0 '^XO-RAN$' '^NJ-STOP$' '^FLUSH$' '!skipped by override' -- bash -c "$TCF; theme_compile_check"
+ctl themecheck-failed-build-keeps-block-catch 0 '^XO-RAN$' '^NJ-STOP$' '!FLUSH' -- bash -c "$TCF; theme_compile_check 1"
+# the three build stops compose (stub_check, theme_compile_check, change_ledger): called in this order, each with the build verdict,
+# all before the mxbuild-failed block (the first disk_cause), so none of them exits ahead of it and hides the mxbuild error lines
+ctl pipeline-build-stops-compose-pass 0 '^stub_check theme_compile_check change_ledger disk_cause $' -- bash -c "sed -n '/^step_build() {/,/^}/p' $B/cloud/upgrade-pipeline.sh | grep -oE '^  (stub_check|theme_compile_check|change_ledger) \"\\\$bf\"|disk_cause' | sed -E 's/^ +//; s/ .*//' | tr '\\n' ' '"
+ctl themecheck-no-sass-error 2 'no Sass compiler runs here' -- python3 -I $B/themecheck.py $TC/bad --sass /nonexistent/sass
+ctl themecheck-not-an-app-error 2 'has no theme/web folder' -- python3 -I $B/themecheck.py $TC
+
+# --- changeledger: what left the model, per document, and which decision says why (LC-2, backlog 163) -------------
+LO=$(model ledger-old); LN=$(model ledger-new); CLD=$FX/changeledger
+ctl changeledger-list-pass 0 '^  RENAMED +run +MyOwn\.ACT_Pick \(Nanoflow -> MyOwn\.ACT_PickItem\)' \
+    'REPLACED +1 +StaticImageViewer -> com\.mendix\.widget\.web\.image\.Image' \
+    'REPLACED +1 +HTMLSnippet\.widget\.HTMLSnippet -> com\.mendix\.widget\.web\.events\.Events' \
+    '^  REMOVED +run +MyOwn\.Home/textBox1 \(TextBox\)' '^  REMOVED +run +MyOwn\.BB_Card \(BuildingBlock\)' \
+    '0 documents added; 2 removals by the run, 1 by module updates \(Atlas_Core\)' '!grid1' 'NOTE: no --decisions' \
+    -- python3 $B/changeledger.py $LO $LN
+ctl changeledger-explained-pass 0 'BB_Card \(BuildingBlock\) EXPLAINED D4' 'textBox1 \(TextBox\) EXPLAINED D3' 'PASS: every removal' \
+    -- python3 $B/changeledger.py $LO $LN --decisions $CLD/decisions-all.md
+ctl changeledger-page-only-line-leaves-widget-unexplained-catch 1 'MyOwn\.Home/textBox1 \(TextBox\) UNEXPLAINED' 'BB_Card \(BuildingBlock\) EXPLAINED D4' 'FAIL: 1 removal' \
+    -- python3 $B/changeledger.py $LO $LN --decisions $CLD/decisions-pageonly.md
+ctl changeledger-unexplained-catch 1 'BB_Card \(BuildingBlock\) UNEXPLAINED' 'FAIL: 1 removal' \
+    -- python3 $B/changeledger.py $LO $LN --decisions $CLD/decisions-part.md --md $T/out/ledger.md
+ctl changeledger-md-pass 0 '^\| `MyOwn\.BB_Card` \| \(whole document\) \| BuildingBlock \| \*\*no decision\*\* \|' \
+    '^\| `Atlas_Core\.Atlas_Old_Block` .* module update \|' -- cat $T/out/ledger.md
+ctl changeledger-same-pass 0 '0 documents removed, 0 widgets removed, 0 widgets replaced, 0 documents added' 'PASS: every removal' \
+    -- python3 $B/changeledger.py $LO $LO --decisions $CLD/decisions-part.md
+ctl changeledger-missing-input-error 2 'does not exist' -- python3 $B/changeledger.py $LO $T/nowhere
+# The pipeline wiring (change_ledger in upgrade-pipeline.sh, extracted with sed; xo runs the real tool on the fixture models): an
+# unexplained removal is a person question (exit 12, parked in auto mode) only when mxbuild passed; with BUILD_FAILED=1 it is carried
+# as an info item with exit 10 so the mxbuild-failed block keeps its own exit code and error lines; a tool exit of 2 is a run note.
+CLW=$T/clwork; mkdir -p $CLW; : > $CLW/original.mpr
+CLH="eval \"\$(sed -n '/^change_ledger() {/,/^}/p' \${PIPE:-$B/cloud/upgrade-pipeline.sh})\"; DRY=0; B=$B; WORK=$CLW; MPR=\$CLFINAL; note() { echo \"NOTE \$*\"; }; xo() { local f=\$1; python3 $B/changeledger.py $LO \$CLFINAL --decisions $CLD/decisions-part.md > \$f; return \$?; }; nj_meta() { echo \"META \$1\"; }; nj_file() { echo \"NJ \$1 \$2\"; }; nj_park() { echo PARK; }"
+ctl pipeline-changeledger-unexplained-person-park-catch 0 '^META person$' '^NJ 12 Removed by the run, no decision names it' '^PARK$' -- bash -c "$CLH; CLFINAL=$LN; change_ledger 0"
+ctl pipeline-changeledger-failed-build-keeps-exit-10-catch 0 '^META info$' '^NJ 10 Also: removed by the run, no decision names it' '!^NJ 12' '!PARK' '!META person' -- bash -c "$CLH; CLFINAL=$LN; change_ledger 1"
+ctl pipeline-changeledger-tool-error-noted-catch 0 '^NOTE changeledger exit 2: the removals were not compared' '!^NJ' '!PARK' -- bash -c "$CLH; CLFINAL=$T/nowhere; change_ledger 0"
+ctl pipeline-changeledger-explained-silent-pass 0 '!^NJ' '!PARK' '!NOTE' -- bash -c "$CLH; CLFINAL=$LO; change_ledger 0"
+ctl pipeline-changeledger-wired-after-stubcheck-pass 0 '^  stub_check "\$bf"$' '^  change_ledger "\$bf"' -- sed -n '/^step_build() {/,/^}/p' $B/cloud/upgrade-pipeline.sh
+
 if [ -d "$LAB/f1/runs/e4/work" ] && [ -d "$LAB/e5/run2/work" ]; then
   # field: replay the real refusal output (E4 ExcelImporter local edits, E5b NanoflowCommons pre-9.18 baseline)
   newapp fe4 '1 1.0 ExcelImporter\n'
@@ -3693,6 +3905,38 @@ ctl shotdiff-text-lost-catch 1 '^REVIEW +shots-Administrator/overview.*visible t
 ctl shotdiff-text-doubled-catch 1 '^REVIEW +shots-Administrator/overview.*visible text changed: new currently, of, showing, to' -- python3 $B/shotdiff.py $SH/textold $SH/textdup
 ctl shotdiff-text-same-pass 0 '^PASS +shots-Administrator/overview.*text same' '!^REVIEW' -- python3 $B/shotdiff.py $SH/textold $SH/textsame
 ctl shotdiff-text-one-side-pass 0 '^PASS +shots-Administrator/overview' '!text same' -- python3 $B/shotdiff.py $SH/textold $SH/textnone
+# GF-54: content that vanished outranks a colour/tone change. The tone page (aaa-) sorts first by name, so only the
+# ranking puts the vanished page (zzz-) on the first REVIEW line; a tone-only pair is still a plain REVIEW (same word, exit 1).
+ctl shotdiff-content-lost-ranks-first-catch 1 '^FIRST-REVIEW: REVIEW +shots-Administrator/zzz-vanish.*CONTENT LOST .*empty now' '^CONTENT LOST: 1 open pair\(s\).*zzz-vanish' -- bash -c "python3 $B/shotdiff.py $SH/rank-old $SH/rank-new > $T/rank.out; r=\$?; cat $T/rank.out; echo \"FIRST-REVIEW: \$(grep -m1 '^REVIEW' $T/rank.out)\"; exit \$r"
+ctl shotdiff-content-lost-json-catch 1 '"severity": "content-lost"' -- bash -c "python3 $B/shotdiff.py $SH/rank-old $SH/rank-new --json $T/rank.json >/dev/null; r=\$?; cat $T/rank.json; exit \$r"
+ctl shotdiff-tone-only-not-escalated-pass 1 '^REVIEW +shots-Administrator/aaa-tone.*100% of the page changed' '!CONTENT LOST' '!severity' -- python3 $B/shotdiff.py $SH/rank-tone-old $SH/rank-tone-new
+# GF-54 review: a darkening backdrop scales the spread with the mean, so a light low-contrast texture (spread ~10) under
+# x0.3 / x0.25 is toned, not lost; the same texture replaced by a flat page of the same mean still is
+ctl shotdiff-tone-lowcontrast-f30-pass 1 '^REVIEW +shots-Administrator/tex.*100% of the page changed' '!CONTENT LOST' '!severity' '!content lost\)' -- python3 $B/shotdiff.py $SH/tex-old $SH/tex-f30
+ctl shotdiff-tone-lowcontrast-f25-pass 1 '^REVIEW +shots-Administrator/tex.*100% of the page changed' '!CONTENT LOST' '!content lost\)' -- python3 $B/shotdiff.py $SH/tex-old $SH/tex-f25
+ctl shotdiff-tone-lowcontrast-f50-pass 1 '^REVIEW +shots-Administrator/tex' '!CONTENT LOST' -- python3 $B/shotdiff.py $SH/tex-old $SH/tex-f50
+ctl shotdiff-texture-gone-catch 1 '^REVIEW +shots-Administrator/tex.*CONTENT LOST' '^screens: 0 PASS, 0 PASS\*, 1 REVIEW, 0 INVALID \(1 content lost\)$' -- python3 $B/shotdiff.py $SH/tex-old $SH/tex-gone
+# one of three charts removed measures ~6.7%: above LOST_SEVERE (5%), below the earlier 8%
+ctl shotdiff-one-chart-removed-catch 1 '^REVIEW +shots-Administrator/dashboard.*CONTENT LOST .*7% of the page had content before' -- python3 $B/shotdiff.py $SH/onechart-old $SH/onechart-new
+# the count line carries the content-lost number (the gate row and the cockpit read it); the plain tone-only line has none
+# GF-54 r2: a pure reflow (the same amount of content moved: ~17% lost and ~17% gained) is CONTENT MOVED?, not CONTENT LOST;
+# the vanished-chart pair and the table-as-list shape (gained 1.4x lost) keep CONTENT LOST; a moved pair is not counted
+ctl shotdiff-reflow-moved-not-lost-pass 1 '^REVIEW +shots-Administrator/reflow.*CONTENT MOVED\?' '!CONTENT LOST' '!content lost\)' '^screens: 0 PASS, 0 PASS\*, 1 REVIEW, 0 INVALID$' -- python3 $B/shotdiff.py $SH/reflow-old $SH/reflow-new
+ctl shotdiff-reflow-json-moved-pass 1 '"severity": "moved"' '!content-lost' -- bash -c "python3 $B/shotdiff.py $SH/reflow-old $SH/reflow-new --json $T/reflow.json >/dev/null; r=\$?; cat $T/reflow.json; exit \$r"
+ctl shotdiff-list-for-table-still-lost-catch 1 '^REVIEW +shots-Administrator/listtable.*CONTENT LOST' '^screens: 0 PASS, 0 PASS\*, 1 REVIEW, 0 INVALID \(1 content lost\)$' -- python3 $B/shotdiff.py $SH/listtable-old $SH/listtable-new
+# GF-54 r3: the moved rule counts only gained cells on the rows of the lost content (+-1 row): the same chart removal with an
+# unrelated banner added below stays CONTENT LOST (the global shares, 6.7 % lost / 6.4 % gained, used to read MOVED)
+ctl shotdiff-removed-plus-unrelated-banner-catch 1 '^REVIEW +shots-Administrator/banner.*CONTENT LOST' '!CONTENT MOVED' '^screens: 0 PASS, 0 PASS\*, 1 REVIEW, 0 INVALID \(1 content lost\)$' -- python3 $B/shotdiff.py $SH/banner-old $SH/banner-new
+# the band itself: 4.8 % apart is a reflow (MOVED_BAND=0.0 turns this red), 28.6 % apart is a loss (MOVED_BAND=0.30 turns this red)
+# GF-54 r4: the window is the rows that lost content +-1, not the span between two separate losses: a chart removed, a banner
+# added below it and a small footer item lost below the banner stays CONTENT LOST (the span used to open to the banner: 8.5 % lost / 8.3 % gained read MOVED?)
+ctl shotdiff-two-losses-banner-between-catch 1 '^REVIEW +shots-Administrator/twoloss.*CONTENT LOST' '!CONTENT MOVED' '^screens: 0 PASS, 0 PASS\*, 1 REVIEW, 0 INVALID \(1 content lost\)$' -- python3 $B/shotdiff.py $SH/twoloss-old $SH/twoloss-new
+# the lower side of the window: bars gained one grid row off the lost bars still read MOVED? (MOVED_ROWS=0 turns this red)
+ctl shotdiff-moved-rows-one-row-off-moved-pass 1 '^REVIEW +shots-Administrator/rowoff.*CONTENT MOVED\?' '!CONTENT LOST' -- python3 $B/shotdiff.py $SH/rowoff-old $SH/rowoff-new
+ctl shotdiff-moved-band-4pct-moved-pass 1 '^REVIEW +shots-Administrator/band4.*CONTENT MOVED\?' '!CONTENT LOST' -- python3 $B/shotdiff.py $SH/band4-old $SH/band4-new
+ctl shotdiff-moved-band-28pct-lost-catch 1 '^REVIEW +shots-Administrator/band28.*CONTENT LOST' '!CONTENT MOVED' -- python3 $B/shotdiff.py $SH/band28-old $SH/band28-new
+ctl shotdiff-counts-line-content-lost-catch 1 '^screens: 0 PASS, 0 PASS\*, 2 REVIEW, 0 INVALID \(1 content lost\)$' -- python3 $B/shotdiff.py $SH/rank-old $SH/rank-new
+ctl shotdiff-counts-line-tone-only-pass 1 '^screens: 0 PASS, 0 PASS\*, 1 REVIEW, 0 INVALID$' -- python3 $B/shotdiff.py $SH/rank-tone-old $SH/rank-tone-new
 ctl shotdiff-same-pass 0 'REVIEW 0' '!^REVIEW' -- python3 $B/shotdiff.py $SH/old $SH/same
 ctl shotdiff-missing-invalid 2 '^INVALID +shots-Administrator/dashboard.*no NEW screenshot' -- python3 $B/shotdiff.py $SH/old $SH/missing
 ctl shotdiff-notreached-invalid 2 '^INVALID .*NOT-REACHED' -- python3 $B/shotdiff.py $SH/old $SH/notreach
@@ -3819,6 +4063,11 @@ cp -R $SH/old/shots-Administrator $J/old/before/; cp -R $SH/empty/shots-Administ
 # both journeys carry a measured effect record (E2E-9): without one, a PASS on both runs is EFFECT INVALID (exit 3)
 for d in old/before new/after; do echo '{"journeys": {"dashboard-Administrator": {"role": "Administrator", "verdict": "PASS", "effects": [{"n": 1, "changed": {}}]}, "login-Administrator": {"role": "Administrator", "verdict": "PASS", "effects": [{"n": 1, "changed": {}}]}}, "roles": {}}' > $J/$d/summary.json; done
 ctl journeys-screen-catch 1 'PASS +dashboard-Administrator .*SCREEN REVIEW' '!login-Administrator .*SCREEN' '^screens: 1 PASS, 0 PASS\*, 1 REVIEW, 0 INVALID' -- python3 $B/run_journeys.py x --label after --work $J/new --compare $J/old --rejudge
+# GF-54: one journey with a tone-only screen (step1) and a content-lost screen (step2): the journey's SCREEN line is the lost one
+JLF=$T/rjlf; mkdir -p $JLF/old/before $JLF/new/after
+cp -R $SH/jr-old/shots-Administrator $JLF/old/before/; cp -R $SH/jr-new/shots-Administrator $JLF/new/after/
+for d in old/before new/after; do echo '{"journeys": {"j-Administrator": {"role": "Administrator", "verdict": "PASS", "effects": [{"n": 1, "changed": {}}]}}, "roles": {}}' > $JLF/$d/summary.json; done
+ctl journeys-screen-content-lost-first-catch 1 'PASS +j-Administrator .*SCREEN REVIEW\] screen REVIEW CONTENT LOST' '^screens: 0 PASS, 0 PASS\*, 2 REVIEW, 0 INVALID \(1 content lost\)$' -- python3 $B/run_journeys.py x --label after --work $JLF/new --compare $JLF/old --rejudge
 # T1-26 / T4-17: the screens line is printed when every pair passes too, so the gate can cite it
 J2=$T/rj2; mkdir -p $J2/old/before $J2/new/after
 cp -R $SH/old/shots-Administrator $J2/old/before/; cp -R $SH/same/shots-Administrator $J2/new/after/
@@ -4491,7 +4740,7 @@ ctl setup-check-after-install-pass 0 'host OK \(.*/py-state has pymongo/bson and
 ctl setup-check-installed-pass 0 'pip-bcrypt' 'pip-pymongo' 'rsync' -- ls $SC $SC/bin2
 ctl setup-check-no-rsync-catch 1 'NOT READY: rsync missing' '!done: source' -- setup home-nr PATH=$SC/bin3:$NR UPG_PYTHON=$T/py-ok UPG_SETUP_STEPS=host,check
 ctl setup-env-file-pass 0 '^export UPG_ROOT=.*/run-home-env UPG_TOOLS=' -- sh -c "env HOME=$SC/home-env UPG_SETUP_STEPS=env bash $B/setup-container.sh $SC/run-home-env 11.6.3 > /dev/null && cat $SC/run-home-env/env.sh"
-ctl fr2-env-file-brain-catch 0 '^export UPG_BRAIN=.*/company-brain-test/brain$' -- sh -c "env HOME=$SC/home-env UPG_SETUP_STEPS=env bash $B/setup-container.sh $SC/run-home-env 11.6.3 > /dev/null && cat $SC/run-home-env/env.sh"
+ctl fr2-env-file-brain-catch 0 '^export UPG_BRAIN=.*/brain$' '!company-brain-test' -- sh -c "env HOME=$SC/home-env UPG_SETUP_STEPS=env bash $B/setup-container.sh $SC/run-home-env 11.6.3 > /dev/null && cat $SC/run-home-env/env.sh"
 ctl fr2-env-file-brain-pass 0 '!UPG_BRAIN=/nonexistent' -- sh -c "env HOME=$SC/home-env UPG_BRAIN=/nonexistent UPG_SETUP_STEPS=env bash $B/setup-container.sh $SC/run-home-env 11.6.3 > /dev/null && cat $SC/run-home-env/env.sh"
 # S1-S3 (Apple Silicon / laptop): setup-container.sh through stubbed uname (Darwin/arm64), docker, make, npm and npx; no real
 # Docker or Mac. S1 mxcli is cross-built GOOS=linux GOARCH=amd64 and a Mac's own mxcli is never replaced; S2 every docker
@@ -5683,6 +5932,20 @@ ctl dojo-react-removal-note-pass 0 'Moving\.widget\.Moving \(1\) \[removing it r
 ctl dojo-react-clean-12-pass 0 '^dojo-react replace-clean: 0 packages, .* Dojo JS 0 files; ready for 12\.0$' -- $DR $M/replace-clean --to 12.0 --table $DRT
 ctl dojo-react-overview-pass 0 '^\| Moving\.mpk \| 1 \| 2 \| dojo-react: can move \|' '!Markdown\.mpk' -- sh -c "$DR $M/dojo-react $M/replace-clean --to 11.12.5 --table $DRT --out $T/dojo-out --overview $T/dojo-ov.md >/dev/null && test -f $T/dojo-out/replace-clean.md && cat $T/dojo-ov.md"
 ctl dojo-react-playbook-pass 0 'ADVISORY for 11\.12\.5$' -- $DR $M/replace-clean --to 11.12.5
+# RA-22: a widget source project in the app repo (package.json naming @mendix/pluggable-widgets-tools, outside node_modules) is reported at triage, read only
+rm -rf $T/wsrc $T/wsrc-none; cp -R $M/dojo-react $T/wsrc; cp -R $M/dojo-react $T/wsrc-none
+mkdir -p $T/wsrc/widgets-src/MyChart $T/wsrc/widgets-src/MyChart/node_modules/dep $T/wsrc-none/tools/helper
+printf '%s\n' '{"name": "mychart", "widgetName": "MyChart", "devDependencies": {"@mendix/pluggable-widgets-tools": "^8.0.0"}}' > $T/wsrc/widgets-src/MyChart/package.json
+printf '%s\n' '{"name": "decoy", "dependencies": {"@mendix/pluggable-widgets-tools": "^10.0.0"}}' > $T/wsrc/widgets-src/MyChart/node_modules/dep/package.json
+printf '%s\n' '{"name": "helper", "devDependencies": {"eslint": "^8.0.0"}}' > $T/wsrc-none/tools/helper/package.json
+ctl dojo-react-widget-source-found-catch 0 '^widget source found: widgets-src/MyChart \(MyChart\), route RA-22 \(a\)$' '!decoy' '!node_modules' -- $DR $T/wsrc --to 11.12.5 --table $DRT
+ctl dojo-react-widget-source-md-catch 0 '^## Widget source in the app repo' '^widget source found: widgets-src/MyChart \(MyChart\), route RA-22 \(a\)$' -- sh -c "$DR $T/wsrc --to 11.12.5 --table $DRT --out $T/wsrc.md >/dev/null && cat $T/wsrc.md"
+# a source under widgets/<name>/ is found (widgets/ is walked; its .mpk files are not read); a source in a dot-folder is a stated limit and is not found
+rm -rf $T/wsrc-w; cp -R $M/dojo-react $T/wsrc-w; mkdir -p $T/wsrc-w/widgets/MyGrid $T/wsrc-w/.hidden/Dot
+printf '%s\n' '{"name": "mygrid", "widgetName": "MyGrid", "dependencies": {"@mendix/pluggable-widgets-tools": "^10.0.0"}}' > $T/wsrc-w/widgets/MyGrid/package.json
+printf '%s\n' '{"name": "dot", "widgetName": "Dot", "dependencies": {"@mendix/pluggable-widgets-tools": "^10.0.0"}}' > $T/wsrc-w/.hidden/Dot/package.json
+ctl dojo-react-widget-source-under-widgets-catch 0 '^widget source found: widgets/MyGrid \(MyGrid\), route RA-22 \(a\)$' '!Dot' '!\.mpk \(' -- $DR $T/wsrc-w --to 11.12.5 --table $DRT
+ctl dojo-react-widget-source-absent-pass 0 '^dojo-react ' '!widget source found' -- $DR $T/wsrc-none --to 11.12.5 --table $DRT
 printf 'match\tcomponent\tinstalled\tstatus\treact_path\tmin_mendix\tsource\tverified\tnote\nX\tX\t-\tmaybe\t-\t-\t-\tno\t-\n' > $T/dojo-bad.tsv
 ctl dojo-react-badtable-catch 2 "status 'maybe' is not one of" -- $DR $M/replace-clean --to 11.12.5 --table $T/dojo-bad.tsv
 # NS-5: bin/vendorjava.py, Marketplace Java switched off by hand. DatadogConnector before and after 076dca76 (three
@@ -7999,14 +8262,53 @@ mkdir -p $BPH/h3/Mendix; cp -R $RB $BPH/h3/Mendix/acme-brain
 ctl brainpath-describe-tools-folder-pass 0 '^brain: .*/Mendix/acme-brain \(from tools folder\)$' -- env -u UPG_BRAIN HOME="$BPH/h3" python3 $B/brainpath.py --describe
 ctl brainpath-plain-order-unchanged-pass 1 '!brain' -- sh -c "env -u UPG_BRAIN UPG_BRAIN_SHIPPED=0 HOME=$BPH/empty python3 $B/brainpath.py 2>/dev/null"
 # GF-10: without UPG_BRAIN and with no brain under ~/Mendix, the brain this repo ships is found
-ctl brainpath-gf10-shipped-catch 0 '/company-brain-test/brain \(from this repo\)$' -- env -u UPG_BRAIN -u UPG_BRAIN_SHIPPED HOME="$BPH/empty" python3 $B/brainpath.py --describe
-ctl brainpath-gf10-shipped-plain-pass 0 '/company-brain-test/brain$' -- env -u UPG_BRAIN -u UPG_BRAIN_SHIPPED HOME="$BPH/empty" python3 $B/brainpath.py
+ctl brainpath-gf10-shipped-catch 0 '/brain \(from shipped toolkit brain\)$' '!company-brain-test' -- env -u UPG_BRAIN -u UPG_BRAIN_SHIPPED HOME="$BPH/empty" python3 $B/brainpath.py --describe
+ctl brainpath-gf10-shipped-plain-pass 0 '/brain$' '!company-brain-test' -- env -u UPG_BRAIN -u UPG_BRAIN_SHIPPED HOME="$BPH/empty" python3 $B/brainpath.py
 ctl brainpath-gf10-upg-brain-first-pass 0 "^brain: $RB \\(from UPG_BRAIN\\)\$" -- env -u UPG_BRAIN_SHIPPED HOME="$BPH/empty" UPG_BRAIN=$RB python3 $B/brainpath.py --describe
 ctl brainpath-gf10-home-brain-first-pass 0 '^brain: .*/Mendix/acme-brain \(from tools folder\)$' -- env -u UPG_BRAIN -u UPG_BRAIN_SHIPPED HOME="$BPH/h3" python3 $B/brainpath.py --describe
 gbr() ( export HOME="$BPH/empty" UPG_BRAIN_SHIPPED=0; unset UPG_BRAIN; gcase "$@" )
 gbrset() ( export HOME="$BPH/empty" UPG_BRAIN=$RB; gcase "$@" )
 ctl gate-summary-brain-none-catch 0 'Overall: \*\*PASS\*\*' '^brain: none found \(looked: UPG_BRAIN unset' -- gbr brn
 ctl gate-summary-brain-found-pass 0 "^brain: $RB \\(from UPG_BRAIN\\)\$" '!none found' -- gbrset brf
+# the shipped brain is found with nothing set, in a repo that holds it as <repo>/brain or (old name, one release) as company-brain-test/brain
+FR=$BPH/fr; mkdir -p $FR/upgrade-toolkit/bin $FR/brain/baseline/versions $FR/company-brain-test/brain/baseline/versions
+cp $B/brainpath.py $FR/upgrade-toolkit/bin/; : > $FR/brain/baseline/versions/studio-pro-upgrade-11.md; : > $FR/company-brain-test/brain/baseline/versions/studio-pro-upgrade-11.md
+ctl brainpath-shipped-repo-brain-first-catch 0 "^brain: $FR/brain \\(from shipped toolkit brain\\)\$" -- env -u UPG_BRAIN -u UPG_BRAIN_SHIPPED HOME="$BPH/empty" python3 $FR/upgrade-toolkit/bin/brainpath.py --describe
+ctl brainpath-shipped-old-name-pass 0 "^brain: $FR/company-brain-test/brain \\(from shipped toolkit brain\\)\$" -- sh -c "mv $FR/brain $FR/brain.off; env -u UPG_BRAIN -u UPG_BRAIN_SHIPPED HOME=$BPH/empty python3 $FR/upgrade-toolkit/bin/brainpath.py --describe; mv $FR/brain.off $FR/brain"
+# old path, one release: an UPG_BRAIN (env.sh written before the rename) naming <repo>/company-brain-test/brain is read as <repo>/brain
+FN=$BPH/fn; mkdir -p $FN/upgrade-toolkit/bin $FN/brain/baseline/versions; cp $B/brainpath.py $FN/upgrade-toolkit/bin/; : > $FN/brain/baseline/versions/studio-pro-upgrade-11.md
+ctl brainpath-old-upg-brain-path-renamed-catch 0 "^brain: $FN/brain \\(from UPG_BRAIN\\)\$" 'old path .*update UPG_BRAIN' -- sh -c "env -u UPG_BRAIN_SHIPPED HOME=$BPH/empty UPG_BRAIN=$FN/company-brain-test/brain python3 $FN/upgrade-toolkit/bin/brainpath.py --describe 2>&1"
+ctl brainpath-other-missing-path-not-renamed-pass 0 '^brain: none found \(looked: UPG_BRAIN .*/brainx has no' '!old path' -- sh -c "env UPG_BRAIN_SHIPPED=0 HOME=$BPH/empty UPG_BRAIN=$FN/company-brain-test/brainx python3 $FN/upgrade-toolkit/bin/brainpath.py --describe 2>&1"
+ctl brainpath-shipped-upg-brain-wins-pass 0 "^brain: $RB \\(from UPG_BRAIN\\)\$" '!from shipped' -- env -u UPG_BRAIN_SHIPPED HOME="$BPH/empty" UPG_BRAIN=$RB python3 $FR/upgrade-toolkit/bin/brainpath.py --describe
+ctl brainpath-shipped-local-env-wins-pass 0 "^brain: $RB \\(from local\\.env\\)\$" '!from shipped' -- env -u UPG_BRAIN -u UPG_BRAIN_SHIPPED HOME="$BPH/h2" python3 $FR/upgrade-toolkit/bin/brainpath.py --describe
+ctl brainpath-shipped-home-brain-wins-pass 0 '^brain: .*/Mendix/acme-brain \(from tools folder\)$' '!from shipped' -- env -u UPG_BRAIN -u UPG_BRAIN_SHIPPED HOME="$BPH/h3" python3 $FR/upgrade-toolkit/bin/brainpath.py --describe
+# brain notes at a person-facing stop: path + title of the top matches, "none matched", or nothing without a brain
+BNB=$T/bnbrain; mkdir -p $BNB; cp -r $FX/brain-evidence/baseline $BNB/; cp -r $FX/brain-notes/internal $BNB/
+ctl brainnotes-stop-lists-note-catch 0 '^brain notes:$' '^  - internal/upgrade/reason-phrase-http-responses\.md - Custom reason phrases in HTTP responses are no longer sent after the upgrade$' '!module-plan-order' -- env HOME="$BPH/empty" UPG_BRAIN=$BNB python3 $B/brainnotes.py --stop "10.1.0 removal custom reason phrases"
+ctl brainnotes-stop-none-matched-catch 0 '^brain notes: none matched$' '!^  - ' -- env HOME="$BPH/empty" UPG_BRAIN=$BNB python3 $B/brainnotes.py --stop "zzqqx unrelated words"
+ctl brainnotes-stop-no-brain-silent-catch 0 '^bytes=0$' -- sh -c "o=\$(env HOME=$BPH/empty UPG_BRAIN= UPG_BRAIN_SHIPPED=0 python3 $B/brainnotes.py --stop 'custom reason phrases' 2>&1); echo bytes=\${#o}"
+ctl brainnotes-stop-brain-without-notes-silent-catch 0 '^bytes=0$' -- sh -c "o=\$(env HOME=$BPH/empty UPG_BRAIN=$RB python3 $B/brainnotes.py --stop 'custom reason phrases' 2>&1); echo bytes=\${#o}"
+ctl brainnotes-stop-shipped-found-catch 0 '^brain notes:$' '^  - internal/upgrade/' -- env -u UPG_BRAIN -u UPG_BRAIN_SHIPPED HOME="$BPH/empty" python3 $B/brainnotes.py --stop "Community Commons update PDFBox JAR userlib"
+# a pipeline stop (the module plan is missing, exit 13) starts with the matching notes; without a brain it is unchanged
+mkdir -p $BPH/fakebin; printf '#!/bin/sh\nexit 0\n' > $BPH/fakebin/docker; chmod +x $BPH/fakebin/docker   # preflight asks `docker info`
+ctl pipeline-stop-brain-notes-catch 0 'needs judgment \(exit 13\)' '^brain notes:$' '^  - internal/upgrade/module-plan-order\.md - Write the module plan before the update step' -- bash -c "rm -rf $NJ/wbn; PATH=$BPH/fakebin:\$PATH MXCLI= UPG_BRAIN=$BNB bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/wbn --from update --only update; cat $NJ/wbn/NEEDS-JUDGMENT.md"
+ctl pipeline-stop-no-brain-unchanged-pass 0 'needs judgment \(exit 13\)' '^# NEEDS JUDGMENT: step update, exit 13$' '!brain notes' -- bash -c "rm -rf $NJ/wnb; PATH=$BPH/fakebin:\$PATH MXCLI= HOME=$BPH/empty UPG_BRAIN= UPG_BRAIN_SHIPPED=0 bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/wnb --from update --only update; cat $NJ/wnb/NEEDS-JUDGMENT.md"
+# park_finish under set -Eeuo pipefail: a parked item with no `question:` line and no `## ` heading (parked.py writes `### `) made the
+# note query's grep exit 1 and the run end rc=4 with no NEEDS-JUDGMENT.md; it must still exit 12 and write it
+PF=$T/parkfin; mkdir -p $PF/w/parked
+printf '<!-- park exit 12 step update -->\n### Release impact: one open row\n\nRow 1 is still open.\n' > $PF/w/parked/update.md
+{ for fn in nj_brain_notes park_finish; do awk -v n="$fn" '$0 ~ "^"n"\\(\\) \\{"{p=1} p{print} p&&/^}/{exit}' $B/cloud/upgrade-pipeline.sh; done
+  printf '%s\n' 'parked_any() { return 0; }' 'rerun_cmd() { echo rerun; }' 'cockpit_regen() { :; }' 'brief_say() { :; }' 'say() { echo "$*"; }' \
+    'set -Eeuo pipefail; trap "exit 4" ERR; DRY=0; STEP=""; STEPS=(update); WORK=$PF_WORK; park_finish'; } > $PF/fn.sh
+ctl pipeline-park-finish-no-question-line-catch 0 'rc=12' '^STOP    auto: 1 parked item' 'nj=present' -- sh -c "PF_WORK=$PF/w B=$B HOME=$BPH/empty UPG_BRAIN=$BNB bash $PF/fn.sh; echo rc=\$?; [ -s $PF/w/NEEDS-JUDGMENT.md ] && echo nj=present || echo nj=absent"
+# the release-impact page lists the notes under the open rows (row 1 of the evidence fixture stays open)
+ctl reln-brain-notes-open-row-catch 0 '^## Brain notes for the open rows \(1 of 1\)$' '^- row 1 \(10\.1\.0\): brain notes:$' '^  - internal/upgrade/reason-phrase-http-responses\.md - ' -- sh -c "python3 $B/release_impact.py --brain $BNB --from 10.0.0 --to 10.1.0 --auto --evidence --facts-from-mpr $T/m/reln-evidence/App.mpr --out $RI/bn.md > /dev/null; cat $RI/bn.md; python3 $B/release_impact.py --check $RI/bn.md | tail -1"
+ctl reln-brain-notes-no-notes-silent-pass 0 '!Brain notes' -- sh -c "python3 $B/release_impact.py --brain $FX/brain-evidence --from 10.0.0 --to 10.1.0 --auto --evidence --facts-from-mpr $T/m/reln-evidence/App.mpr --out $RI/bn2.md > /dev/null; cat $RI/bn2.md"
+# the notes the repo ships: INDEX.md lists every note under brain/internal/upgrade once, and links nothing that is not there
+SB=""; for d in "$here/../../brain"; do [ -f "$d/internal/upgrade/INDEX.md" ] && { SB=$d/internal/upgrade; break; }; done
+if [ -n "$SB" ]; then
+  ctl brain-index-lists-every-note-once-pass 0 '^notes=[1-9][0-9]* links=same$' '!listed' '!not a note' '!INDEX links' -- sh $here/brain-index-check.sh $SB
+else skip brain-index-lists-every-note-once-pass 'no brain/internal/upgrade in this checkout'; fi
 # a brainpath.py that crashes must not stop triage (the pipeline runs under set -Eeuo pipefail)
 TKB=$B; mkdir -p $BPH/crash; printf 'import sys\nsys.exit(3)\n' > $BPH/crash/brainpath.py
 ctl pipeline-triage-brain-crash-continues-catch 0 '^continued$' 'brain: not reported' -- bash -c "set -Eeuo pipefail; B=$BPH/crash; WORK=\$(mktemp -d); DRY=0; say() { printf '%s\n' \"\$*\"; }; eval \"\$(sed -n '/# DV-3: which company brain/,/brain.txt/p' \${PIPE:-$TKB/cloud/upgrade-pipeline.sh})\"; echo continued"
@@ -8095,6 +8397,16 @@ PY
 bash $PR/prop.sh $PR/ra > /dev/null
 ctl proposal-ra1-match-prefills-catch 0 '^- \[P-[0-9]+\] widget: com\.mendix\.widget\.custom\.mxtreetable' 'nested Data grid 2.*\[RA-1, idea, playbooks/rearchitecture\.md\]' 'replace by Data grid 2 with a parent-child expand' -- bash $PR/sec.sh $PR/ra 3
 ctl proposal-ra1-nonmatch-untouched-pass 0 '^- \[P-[0-9]+\] widget: Stuck\.mpk' '\[RA-10, ' '!RA-1,' -- sh -c "sed -n '/widget: Stuck.mpk/,/answer:/p' $PR/ra/PROPOSAL.md"
+# RA-22: the none-found widget's decision item names the custom-widget route on its "rebuild as pluggable" option
+ctl proposal-ra22-none-found-cites-catch 0 'rebuild as a pluggable widget \(L, RA-22: upgrade the source if the owner has it, else write a new one\)' -- sh -c "sed -n '/widget: Stuck.mpk/,/answer:/p' $PR/ra/PROPOSAL.md"
+# the [RA-22] suffix on the none-found widget's options comes from bin/proposal.py itself, not from rearchitecture.md RA-10: with a catalogue that has no RA-10, the item keeps its own options and they must still cite RA-22
+mkw ra22 kept; python3 - "$B/../playbooks/rearchitecture.md" "$PR/ra22-cat.md" <<'PY'
+import re, sys
+t = open(sys.argv[1]).read()
+open(sys.argv[2], "w").write(re.sub(r"(?ms)^### RA-10 .*?(?=^### )", "", t))
+PY
+bash $PR/prop.sh $PR/ra22 --ra-file $PR/ra22-cat.md > /dev/null
+ctl proposal-ra22-own-options-cite-catch 0 'rebuild as pluggable / native \[RA-22\] \|' '!\[RA-10' -- sh -c "sed -n '/widget: Stuck.mpk/,/answer:/p' $PR/ra22/PROPOSAL.md"
 # RA-19 (HTML/JavaScript Snippet) and RA-20 (OIDC version upgrade): the triage tools run over models that hold the Dojo snippet packages and OIDC 2.4.0 without UserCommons
 mkw sn kept
 python3 $B/dojo_report.py $M/replace-snippet --to 11.12.5 --table $B/../playbooks/dojo-successors.tsv --out $PR/sn/dojo-react.md > /dev/null
@@ -8684,7 +8996,7 @@ ctl pipeline-history-default-target-pass 0 '^\| .* \| 20260101000000 \| unnamed 
   -- sh -c ". $PW/fn.sh; WORK=$PW/work B=$B TK=$PW/tk RUN=$PW/RUN-APP-NAME SOURCE=a TARGET=b record_grade > /dev/null 2>&1; grep -E '^\| 20' $PW/work/history-row.md; echo toolkit-runs=\$(ls $PW/tk/runs | wc -l | tr -d ' ')"
 ctl pipeline-history-override-pass 0 'UPG_HISTORY=ok' -- sh -c ". $PW/fn.sh; WORK=$PW/work B=$B TK=$PW/tk RUN=$PW/r SOURCE=a TARGET=b UPG_HISTORY=$PW/other.md UPG_APP_NAME=generic record_grade > /dev/null 2>&1; grep -q ' generic ' $PW/other.md && echo UPG_HISTORY=ok"
 # the committed runs/HISTORY.md: every row has 12 cells and a run id once
-ctl history-committed-shape-pass 0 'rows=17 bad=0 dup=0' -- python3 -I -c "
+ctl history-committed-shape-pass 0 'rows=[1-9][0-9]* bad=0 dup=0' -- python3 -I -c "
 import re,sys,collections
 ls=[l for l in open('$TK/runs/HISTORY.md').read().split('\n') if l.startswith('| ') and not l.startswith('| date |')]
 bad=sum(1 for l in ls if len(l.strip().strip('|').split(' | '))!=12)
@@ -8796,7 +9108,7 @@ ctl pipeline-runlog-wired-pass 0 '^  record_runlog \|\| true$' 'STEP:-\}" = gate
 # the header and three real rows of FIELD-RUNS.md as they were with 12 columns.
 TM=$T/timing; mkdir -p $TM; GS=$here/fixtures/runlog/gate-summary.run6.md
 { sed -n '/^say() /p;/^quoted() /p;/^now_utc() /p;/^TIMING_STEP=/p' $B/cloud/upgrade-pipeline.sh
-  for f in nj_add rerun_cmd nj_flush timing_open timing_close cleanup run_step decisions_apply; do sed -n "/^$f() {/,/^}/p" $B/cloud/upgrade-pipeline.sh; done; } > $TM/fn.sh
+  for f in nj_add rerun_cmd nj_brain_notes nj_flush timing_open timing_close cleanup run_step decisions_apply; do sed -n "/^$f() {/,/^}/p" $B/cloud/upgrade-pipeline.sh; done; } > $TM/fn.sh
 cat > $TM/h.sh <<'HEOF'
 # h.sh WORK TIMES STEP...: run_step for each STEP the way main does, stub steps, a clock from the TIMES list
 set -Eeu
@@ -9774,10 +10086,26 @@ ctl cockpit-brief-status-sentence-catch 0 '^Upgrade from Mendix 10\.24\.1 to 11\
 ctl cockpit-brief-broken-apart-from-unmeasured-catch 0 '^Broken for your users$' '^2 things worked on the old app and fail on the new one\.$' '^Not measured yet$' -- $CK brief
 ctl cockpit-brief-one-action-with-choice-catch 0 '^Do this now$' '^Decide: Overlay blocks 2 clicks$' '^We recommend: Fix the app$' '^One click, then 5 more$' -- $CK brief
 ctl cockpit-brief-gate-lines-pass 0 '^Upgrade from Mendix 10\.24\.1 to 11\.1\.0: 5 of 10 checks closed \(50%\)\.' '^2 checks have not run yet\. That is not a failure: nobody knows yet\. 1 needs a decision\.$' "^30 changes to the app so far: 5 by the toolkit's automatic tools, 1 by the AI agent, 0 by a person, 24 not labelled" -- $CK brief-who
-ctl cockpit-brief-agent-stop-not-yours-catch 0 '^Upgrade: just started\. Paused: the agent has to do something and rerun\. Nothing for you to answer\.$' '^Nothing you can answer here\. The agent has to finish this \(Module plan missing\) and rerun\.$' '!Resolve' '!waiting for' -- $CK brief-stop-agent
+ctl cockpit-brief-agent-stop-not-yours-catch 0 '^Upgrade from Mendix 9\.24\.23 to 10\.24\.0: just started\. Paused: the agent has to do something and rerun\. Nothing for you to answer\.$' '^Nothing you can answer here\. The agent has to finish this \(Module plan missing\) and rerun\.$' '!Resolve' '!waiting for' -- $CK brief-stop-agent
 ctl cockpit-brief-stop-title-plain-catch 0 '^Decide: Journeys on the upgraded app$' '!NEW app' '!REGRESSION' '!INVALID' '!exit 1' '^The run stopped during this step: Running the user paths on old and new\.$' '!user user' -- $CK brief-stop-judgment
 ctl cockpit-brief-nothing-measured-not-green-catch 0 '^Nothing is known to be broken, because nothing has been measured yet\.$' '!Nothing found broken' -- $CK brief-stop-judgment
-ctl cockpit-brief-order-fold-phone-catch 0 '^order: brief, stop bar, fold$' '^fold closed$' '^rerun command folded$' '^phone: one column and a full-width button$' -- $CK brief-order
+ctl cockpit-brief-order-fold-phone-catch 0 '^order: brief, stop bar, fold$' '^fold open$' '^rerun command folded$' '^phone: one column and a full-width button$' -- $CK brief-order
+# SW-23: the matrix is open on the page in every state (it sat in a closed fold and the owner could not find it)
+ctl cockpit-matrix-open-by-default-catch 0 '^idle: fold open, matrix inside$' '^running: fold open, matrix inside$' '^stop: fold open, matrix inside$' -- $CK matrixrow-fold-open
+# SW-24: a run that has triaged but has no PROPOSAL.md yet still shows what triage found (versions.txt, localedits.json, plan.txt), not "Not yet"
+ctl cockpit-matrix-triage-before-proposal-catch 0 '^r0 :: .*Mendix runtime / [0-9.]+ .+ [0-9.]+ / Version read / Waiting for the module plan' '^r1 :: .*Marketplace modules / 3 modules read / Waiting for the module plan' -- $CK matrixrow-triaged
+ctl cockpit-matrix-plan-txt-before-proposal-catch 0 '^r0 :: .*Version read / Module plan picked' '^r1 :: .*Marketplace modules / 2 updates / 2 to update, 1 not picked / 2 picked, not approved' -- $CK matrixrow-planned
+ctl cockpit-matrix-nothing-run-stays-not-yet-pass 0 '^r0 :: id="r0"> / Mendix runtime / Not yet / Not yet / Not yet / Not yet' '^r1 :: id="r1"> / Marketplace modules / Not yet / Not yet / Not yet / Not yet' '!Version read' '!picked' -- $CK matrixrow-empty
+# SW-25: the plan.txt stop with NOT PICKED modules is the owner's decision (options), not "Nothing you can answer here"
+MP=$T/modplan-stop; mkdir -p $MP/w
+for fn in nj_meta nj_add modplan_stop_meta; do awk -v n="$fn" '$0 ~ "^"n"\\(\\) \\{"{p=1} p{print} p&&/^}/{exit}' $B/cloud/upgrade-pipeline.sh; done > $MP/fns.sh
+printf '%s\n' 'NJ_CODE=0; NJ_TMP='"$MP"'/nj.tmp' > $MP/stub.sh
+echo '[{"name": "Alpha", "cid": 1, "version": "5001"}]' > $MP/w/localedits.json
+ctl modplan-stop-not-picked-asks-owner-catch 0 '^owner: person$' '^question: 1 module\(s\) cannot be picked' '^why: the right release' '^option: pick\|' '^option: keep\|' -- bash -c "B=$B; . $MP/stub.sh; . $MP/fns.sh; : > \$NJ_TMP; WORK=$MP/w TARGET=10.24.0.5; modplan_stop_meta; nj_add 13 'Module plan missing' x; cat \$NJ_TMP"
+mkdir -p $MP/w3 $MP/cache; echo '[{"name": "Alpha", "cid": 1, "version": "1.0.0"}, {"name": "Beta", "cid": 2, "version": "2.0.0"}]' > $MP/w3/localedits.json
+ctl modplan-stop-cache-miss-stays-agent-catch 0 '^owner: agent$' '!^option:' '!^question:' -- bash -c "B=$B UPG_CACHE=$MP/cache; export UPG_CACHE; . $MP/stub.sh; . $MP/fns.sh; : > \$NJ_TMP; WORK=$MP/w3 TARGET=10.24.0.5; modplan_stop_meta; nj_add 13 'Module plan missing' x; cat \$NJ_TMP"
+mkdir -p $MP/w2; echo '[]' > $MP/w2/localedits.json
+ctl modplan-stop-nothing-not-picked-stays-agent-pass 0 '^owner: agent$' '!^option:' '!^question:' -- bash -c "B=$B; . $MP/stub.sh; . $MP/fns.sh; : > \$NJ_TMP; WORK=$MP/w2 TARGET=10.24.0.5; modplan_stop_meta; nj_add 13 'Module plan missing' x; cat \$NJ_TMP"
 ctl cockpit-brief-who-approved-catch 0 "Nobody has approved the plan yet; the AI made 2 choices on its own \(unattended run\)\." 'The plan is not approved by a person yet\.' 'The plan was approved by Ana on 2026-01-02\.' '!ASSUMED' -- $CK brief-approval
 ctl cockpit-brief-resolve-opens-on-a-copy-catch 0 'resolve wired on a copy: 1' 'running bar detail: \.nowrun small\{display:none' 'tap opens it: nr\.addEventListener\("click"' -- $CK brief-live-bits
 # stop files say who each section is for (nj_meta): a person section is its real question with options, an agent or info section is no card
@@ -9954,6 +10282,16 @@ ctl doctor-podman-with-docker-shim-pass 0 'ok    docker +podman daemon up' '!FAI
 # Darwin arm64, DOCKER_HOST unset: the old ${DOCKER_HOST#unix://} died with "unbound variable"; now the Rosetta check runs and says it cannot tell (WARN)
 UND=$T/darwin-arm64; mkdir -p $UND; printf '#!/bin/sh\n[ "$1" = "-sm" ] && { echo "Darwin arm64"; exit 0; }\nexec /usr/bin/env uname "$@"\n' > $UND/uname; sed -i.sedi 's|exec /usr/bin/env uname|exec "$(PATH=${PATH#*:} command -v uname)"|' $UND/uname; rm -f $UND/uname.sedi; cp $PDK/docker $UND/docker; chmod +x $UND/uname $UND/docker
 ctl doctor-darwin-arm64-docker-host-unset-pass 0 'WARN  rosetta +cannot tell whether amd64 runs through Rosetta' '!unbound variable' -- sh -c "env -u DOCKER_HOST PATH=$UND:\$PATH bash $B/doctor.sh; exit 0"
+# doctor.sh on Windows (lessons from the mxcli project toolkit): Git Bash and WSL1 FAIL with the WSL2 route; WSL2 with the
+# runs on /mnt/c FAILs (Windows disk + Defender on every file), low WSL memory and a OneDrive folder WARN; a clean WSL2 passes them all
+WD=$T/winfacts; mkdir -p $WD; printf 'Linux version 5.15.167.4-microsoft-standard-WSL2\n' > $WD/pv2; printf 'Linux version 4.4.0-19041-Microsoft\n' > $WD/pv1; printf 'MemTotal:        8029384 kB\n' > $WD/mem8; printf 'MemTotal:       16029384 kB\n' > $WD/mem16
+ctl doctor-gitbash-refused-catch 1 'FAIL  platform +Git Bash or MSYS' 'fix: run it in WSL2' -- env UPG_UNAME_S=MINGW64_NT-10.0 DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh
+ctl doctor-wsl1-refused-catch 1 'FAIL  platform +WSL1' 'wsl --set-version' -- env -u WSL_INTEROP UPG_UNAME_S=Linux UPG_PROC_VERSION=$WD/pv1 DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh
+ctl doctor-wsl2-windows-disk-catch 1 'ok    platform +WSL2' 'FAIL  wsl-path +/mnt/c/' 'WARN  wsl-memory' 'WARN  sync-path' 'FAIL  docker .*\(WSL2\)' -- env UPG_UNAME_S=Linux UPG_PROC_VERSION=$WD/pv2 UPG_MEMINFO=$WD/mem8 UPG_ROOT=/mnt/c/OneDrive/runs DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh
+printf 'Linux version 4.19.128-microsoft-standard (oe-user@oe-host) #1 SMP\n' > $WD/pv2old
+ctl doctor-wsl2-old-kernel-pass 0 'ok    platform +WSL2' '!FAIL  platform' -- sh -c "env -u WSL_INTEROP UPG_UNAME_S=Linux UPG_PROC_VERSION=$WD/pv2old UPG_MEMINFO=$WD/mem16 UPG_ROOT=$WD DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh; exit 0"
+ctl doctor-wsl2-clean-pass 0 'ok    platform +WSL2' '!wsl-path' '!wsl-memory' '!sync-path' -- sh -c "env UPG_UNAME_S=Linux UPG_PROC_VERSION=$WD/pv2 UPG_MEMINFO=$WD/mem16 UPG_ROOT=$WD DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh; exit 0"
+ctl doctor-slow-spawn-warns-pass 0 'WARN  spawn +[0-9]+ ms per process start' 'Defender exclusion' -- sh -c "env UPG_SPAWN_WARN_MS=-1 DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh; exit 0"
 ctl cockpit-flag-regenerates-only-pass 0 'COCKPIT\.html written' -- $CK cockpit-flag
 ctl decisions-add-last-wins-pass 0 'P-1 = o2 by Ana via chat' 'P-1 = rec by Ben via chat' '"by": "Ana"' '"by": "Ben"' -- $CK add
 ctl decisions-add-unknown-item-catch 2 'unknown item' -- $CK add-bad
@@ -10298,6 +10636,12 @@ ctl harvest-new-fix-catch 0 'decision-frob.*Widget_Fake\.FrobAction\(\)' '!decis
 ctl harvest-known-fix-pass 0 'repair-row-13.*\[known: steps/repair\.md row 13\]' 'decision-mxlogger.*\[known: BACKLOG\.md #102' -- cat $HV/tk/2026-01-02-HV1-harvest.md
 ctl harvest-code-script-item-pass 0 '^- CE9987 ' 'frob_fix\.py \(3 lines\): Rewrite the frob widgets' 'trail: 2 gap' '!CE1613' -- cat $HV/tk/2026-01-02-HV1-harvest.md
 ctl harvest-deployed-run-folder-not-a-script-catch 0 'frob_fix\.py' '!login\.js' '!jsactions\.js' -- cat $HV/tk/2026-01-02-HV1-harvest.md
+# an old company-brain-test/brain --brain whose folder a pull left behind (untracked inbox drafts, no tables) maps to <repo>/brain (#206 review)
+HO=$HV/oldpath; mkdir -p $HO/company-brain-test/brain/inbox $HO/brain/baseline/versions; : > $HO/company-brain-test/brain/inbox/draft.md
+: > $HO/brain/baseline/versions/studio-pro-upgrade-11.md; cp -r $HV/brain/internal $HO/brain/
+ctl harvest-old-brain-path-left-behind-renamed-catch 0 "brain: $HO/company-brain-test/brain is the old path; using $HO/brain" \
+  -- python3 -I $B/harvest.py --code HV1 --brain $HO/company-brain-test/brain --date 2026-01-02 --work $HV/run --inbox $HV/tko --brain-inbox $HV/bio
+ctl harvest-old-brain-path-drafts-written-pass 0 '^[1-9]' -- sh -c "ls $HV/bio | wc -l | tr -d ' '"
 ctl harvest-toolkit-written-pass 0 'frob_fix\.py' '!e2e-base/engine' '!replay/Mod' '!saved-edits/' -- cat $HV/tk/2026-01-02-HV1-harvest.md
 ctl harvest-brain-lookup-pass 0 '^- CE9987 .*brain has a note' 'decision-frob.*brain has no note' -- cat $HV/tk/2026-01-02-HV1-harvest.md
 ctl harvest-brain-draft-pass 0 'confidentiality: internal' 'status: draft-unreviewed' 'Widget_Fake\.FrobAction\(\)' '!mx\.logger calls crash' '!CE9987' -- cat $HV/bi/2026-01-02-HV1-upgrade.md
@@ -10306,6 +10650,16 @@ ctl harvest-denylist-catch 1 'Acmecorp' '!^harvest: wrote' -- sh -c "python3 -I 
 ctl harvest-denylist-wrote-nothing-pass 0 '^none$' -- sh -c "ls $HV/tk-deny/*.md 2>/dev/null || echo none"
 ctl harvest-bad-code-catch 2 'code' -- python3 -I $B/harvest.py --work $HV/run --code 'a b' --inbox $HV/tk-bad
 ctl harvest-denied-code-catch 2 'code' -- python3 -I $B/harvest.py --work $HV/run --code Acmecorp --inbox $HV/tk-bad
+# a brain inside the toolkit checkout is read, never written: its drafts go to <work>/learnings/brain
+cp -R $HV/run $HV/run-sh; cp -R $HV/run $HV/run-home; mkdir -p $HV/home/Mendix/x-brain/baseline/versions $HV/home/Mendix/x-brain/internal/upgrade
+: > $HV/home/Mendix/x-brain/baseline/versions/studio-pro-upgrade-11.md; cp $HV/brain/internal/upgrade/mx-logger.md $HV/home/Mendix/x-brain/internal/upgrade/
+# a stand-in toolkit checkout under $T (a copy of the bin and the brain fixture): a red run must not leave an inbox/ in the real checkout
+mkdir -p $HV/ftk/upgrade-toolkit; cp -R $B $HV/ftk/upgrade-toolkit/bin; cp -R $FX/brain-notes $HV/ftk/brain-copy
+ctl harvest-toolkit-brain-draft-to-work-catch 0 '^  brain: .* is the brain shipped in the toolkit \(read only\)' "learnings/brain/2026-01-03-HV1-upgrade\\.md" '^NOT-IN-BRAIN$' -- sh -c "env -u UPG_BRAIN python3 -I $HV/ftk/upgrade-toolkit/bin/harvest.py --code HV1 --brain $HV/ftk/brain-copy --date 2026-01-03 --work $HV/run-sh --inbox $HV/tk-sh --to brain; [ -d $HV/ftk/brain-copy/inbox ] && echo WROTE-INTO-BRAIN || echo NOT-IN-BRAIN"
+# a brain without internal/: the first `harvest:` line stays the summary (feedback_report.py shows the first one), the skip note follows, no path
+mkdir -p $HV/brain-noint/baseline; cp -R $HV/run $HV/run-noint
+ctl harvest-no-internal-summary-first-catch 0 '^harvest: 3 agent fixes' '^  brain: the brain has no internal/ folder' '!^harvest: .*no internal' '!brain-noint' -- sh -c "python3 -I $B/harvest.py --code HV1 --brain $HV/brain-noint --date 2026-01-05 --work $HV/run-noint --inbox $HV/tk-noint --to brain 2>&1"
+ctl harvest-brainpath-default-pass 0 "x-brain/inbox/2026-01-04-HV1-upgrade\\.md" '!not configured' -- sh -c "env -u UPG_BRAIN -u UPG_BRAIN_SHIPPED HOME=$HV/home python3 -I $B/harvest.py --code HV1 --date 2026-01-04 --work $HV/run-home --inbox $HV/tk-home --to brain"
 # feedback_report.py (cold WM1): harvest ran only when a person remembered steps/report.md 3c, so a stopped run taught the
 # toolkit nothing. Every exit now harvests into $WORK/learnings and writes FEEDBACK-REPORT.md with an issue summary
 # (metadata only, denylisted); the pipeline calls it from its exit trap, so a stop (exit 4 at build) gets one too.
@@ -10318,6 +10672,17 @@ ctl feedback-report-nocode-pass 0 '^feedback: .*\(0 draft' -- fbr --work $FB/noc
 ctl feedback-report-nocode-says-pass 0 'skipped: no app code name' '^Exit 13 at the end of the run' -- cat $FB/nocode/FEEDBACK-REPORT.md
 fbr --work $FB/deny --exit 13 --code HV1 > /dev/null 2>&1 || true
 ctl feedback-report-deny-catch 0 'left out: it matches the private denylist' '!Acmecorp' -- cat $FB/deny/FEEDBACK-REPORT.md
+# the prefilled issue link: written to the report and printed as one stdout line; none on a denylist hit; capped in length
+cp -R $HV/run $FB/link; cp -R $HV/run $FB/deny2; cp -R $HV/run $FB/long
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do printf '## Heading %s %s\n' "$i" "$(head -c 900 /dev/zero | tr '\0' 'w')"; done > $FB/long/NEEDS-JUDGMENT.md
+fbdec() { python3 -I -c 'import sys,re,urllib.parse as u; t=open(sys.argv[1]).read(); m=re.search(r"^https://\S+$", t, re.M); q=u.parse_qs(u.urlparse(m.group(0)).query); print("title="+q["title"][0]); print("labels="+q["labels"][0]); print(q["body"][0])' "$1"; }
+ctl feedback-link-pass 0 '^Hit something\? https://github\.com/[^ ]+/issues/new\?title=[^ ]+&body=[^ ]+&labels=field-report$' -- fbr --work $FB/link --exit 4 --step build --code HV1 --source 9.24.0 --target 10.24.0
+ctl feedback-link-decodes-pass 0 '^title=Field report: exit 4 at build' '^labels=field-report$' 'stopped at step: build' 'upgrade 9\.24\.0 -> 10\.24\.0' 'exit 4: a fixed step failed' -- fbdec $FB/link/FEEDBACK-REPORT.md
+ctl feedback-link-deny-catch 0 '^feedback: no issue link' '!Hit something' '!issues/new' -- fbr --work $FB/deny --exit 13 --code HV1
+ctl feedback-link-deny-step-catch 0 '^feedback: no issue link' '!Hit something' '!Acmecorp' -- fbr --work $FB/deny2 --exit 4 --step Acmecorp-build --code HV1
+ctl feedback-link-deny-report-catch 0 'None: the summary was left out' '!^https://' '!Acmecorp' -- cat $FB/deny/FEEDBACK-REPORT.md
+fblen() { fbr --work $FB/long --exit 13 --code HV1 | awk '/^Hit something\? /{print "len=" (length($0) - 15 <= 6000 ? "ok" : "over")}'; fbdec $FB/long/FEEDBACK-REPORT.md | grep -c 'summary cut to fit'; }
+ctl feedback-link-length-cap-catch 0 '^len=ok$' '^1$' -- fblen
 { awk '/^app_code\(\) \{/,/^}$/;/^feedback_finish\(\) \{/,/^}$/' $B/cloud/upgrade-pipeline.sh; awk '/^cleanup\(\) \{/,/^}$/' $B/cloud/upgrade-pipeline.sh
   printf '%s\n' 'timing_close() { :; }' "B=$B; WORK=$FB/trap; DRY=0; STEP=build; UPG_APP_CODE=HV1; APPS_UP=()" 'trap cleanup EXIT' 'exit 4'; } > $FB/trap.sh
 ctl pipeline-feedback-on-exit-pass 0 '^rc=4$' '^Exit 4 at build' -- sh -c "env -u UPG_BRAIN bash $FB/trap.sh > /dev/null 2>&1; echo rc=\$?; cat $FB/trap/FEEDBACK-REPORT.md"
@@ -10454,7 +10819,7 @@ ctl cockpit-broken-box-names-stop-regression-catch 0 '^1 thing worked on the old
 ctl cockpit-broken-box-rule-line-is-no-regression-pass 0 '^Nothing is known to be broken, because nothing has been measured yet\.$' '!worked on the old app' -- $CK lb-norun
 ctl term-brief-names-stop-regression-catch 0 '^Broken for your users: 1 thing worked on the old app and fails on the new one: Production' -- $CK lb-term psop-afterwalk-stop.md
 # 2. an agent-owned stop with no route the agent can take is a hand-off, said as one (PMNT, LDMS: user paths that fail on the OLD app)
-ctl cockpit-agent-stop-no-route-handoff-catch 0 '^Upgrade: just started\. Paused: the agent cannot get past this alone\.$' '^The agent cannot get past this alone: 2 of 6 user paths fail on the old app itself \(sign-out, login-WebServiceUser\)\.$' '^It needs: a person to confirm each is an old-app defect, or fix the old app\.$' '^<div class="stopbar"$' '!Nothing you can answer here' '!stopbar agent' -- $CK lb-brief pmnt-basewalk-stop.md
+ctl cockpit-agent-stop-no-route-handoff-catch 0 '^Upgrade from Mendix 9\.24\.2 to 10\.24\.0: just started\. Paused: the agent cannot get past this alone\.$' '^The agent cannot get past this alone: 2 of 6 user paths fail on the old app itself \(sign-out, login-WebServiceUser\)\.$' '^It needs: a person to confirm each is an old-app defect, or fix the old app\.$' '^<div class="stopbar"$' '!Nothing you can answer here' '!stopbar agent' -- $CK lb-brief pmnt-basewalk-stop.md
 ctl cockpit-agent-stop-no-route-one-path-catch 0 '^The agent cannot get past this alone: 1 of 3 user paths fails on the old app itself \(login-User\)\.$' '^It needs: a person to confirm it is an old-app defect, or fix the old app\.$' -- $CK lb-brief ldms-basewalk-stop.md
 ctl cockpit-agent-stop-with-a-route-stays-agents-pass 0 '^Nothing you can answer here\. The agent has to finish this \(Module plan missing\) and rerun\.$' '!cannot get past' -- $CK brief-stop-agent
 ctl term-brief-handoff-keeps-what-it-needs-catch 0 'It needs: a person to confirm each is an old-app defect' -- $CK lb-term pmnt-basewalk-stop.md
@@ -10464,11 +10829,14 @@ ctl cockpit-same-stop-three-times-says-stuck-catch 0 'Paused: the agent cannot g
 ctl cockpit-repeated-plain-agent-stop-handoff-catch 0 '^The agent cannot get past this alone: the same stop \(mxbuild failed\) has come back 3 times in a row\.$' '^It needs: a person to look at it, or a toolkit change\.$' -- $CK lb-stuck-agent
 ctl cockpit-repeated-person-stop-says-stuck-catch 0 'Paused, waiting for 1 answer from you\. Stopped here 3 times in a row' '^A step that passed on the old app fails or breaks on the new one\. What should we do\?$' -- $CK lb-stuck-person
 ctl cockpit-stop-new-cause-is-not-stuck-pass 0 '^Paused: the agent has to do something and rerun\. Nothing for you to answer\.$|^Upgrade: just started\. Paused: the agent has to do something and rerun' '!Stopped here' '!cannot get past' -- $CK lb-stuck-new-cause
-ctl cockpit-stop-first-time-not-stuck-pass 0 '!Stopped here' '^Upgrade: just started\. Paused, waiting for 1 answer from you\.$' -- $CK brief-stop-judgment
+ctl cockpit-stop-first-time-not-stuck-pass 0 '!Stopped here' '^Upgrade from Mendix 10\.24\.0 to 11\.12\.5: just started\. Paused, waiting for 1 answer from you\.$' -- $CK brief-stop-judgment
 ctl pipeline-nj-flush-records-each-stop-catch 0 '^stops: 3$' -- $CK lb-stuck pmnt-basewalk-stop.md pmnt-basewalk-stop.md pmnt-basewalk-stop.md
 # 4. 0 regressions next to screens that changed: the brief says they wait for a look (CHK: the Employees table rendered as a list); no regression count changes
 ctl cockpit-zero-regressions-screens-wait-catch 0 '^Nothing counted as broken\. 3 screens changed and wait for your look\.$' '!^Nothing found broken so far' -- $CK lb-screens
 ctl cockpit-regressions-and-screens-both-said-catch 0 '^2 things worked on the old app and fail on the new one\. 3 screens changed and wait for your look\.$' -- $CK lb-screens-and-reg
+# GF-54: the screens count line ends "(N content lost)": the brief and the rung sentence both say so
+ctl cockpit-screens-content-lost-named-catch 0 '^Nothing counted as broken\. 3 screens changed and wait for your look \(2 had content where the new screen is empty, open those first\)\.$' '^3 screens changed and need a look \(2 had content where the new screen is empty, open those first\)' -- $CK lb-screens-lost
+ctl cockpit-screens-content-lost-with-unpinned-catch 0 '^Nothing counted as broken\. 3 screens changed and wait for your look \(2 had content where the new screen is empty, open those first\)\.$' '^3 screens changed and need a look \(2 had content where the new screen is empty' -- $CK lb-screens-lost-unpinned
 ctl cockpit-screens-all-passed-nothing-added-pass 0 '^Nothing found broken so far\.$' '!screens changed' -- $CK lb-screens-pass
 # --- the next step in one answer (docs/next-step): the terminal brief, issue 20 (open rows with 0 regressions) and issue 21 (an allow line that matches nothing) ---
 # terminal brief: bin/brief.py is the cockpit's top (same model, same words), 8 lines of 80 columns, printed by the pipeline at every stop and at the end
@@ -10702,6 +11070,9 @@ ctl gf8-pipeline-bash43-refused-catch 3 'bash 4\.3 is too old' -- env UPG_ASSUME
 ctl gf8-pipeline-bash44-pass 2 '!too old' 'unknown argument' -- env UPG_ASSUME_BASH=4.4 bash $GFP --nope
 ctl gf8-toolcheck-host-bash32-refused-catch 2 'REFUSED, bash 3\.2 is too old' 'brew install bash' 'first on PATH' -- env UPG_ASSUME_BASH=3.2 UPG_PYTHON=$T/py-ok zsh $B/toolcheck.sh --host
 ctl gf8-toolcheck-host-bash44-pass 0 'host OK' '!too old' -- env UPG_ASSUME_BASH=4.4 UPG_PYTHON=$T/py-ok zsh $B/toolcheck.sh --host
+printf '#!/bin/sh\ncase "$*" in *version_info*) echo 3.9;; *) echo /fake/python3;; esac\nexit 0\n' > $T/py-39; chmod +x $T/py-39
+ctl gh219-toolcheck-host-python39-warning-catch 0 'WARNING, python 3\.9 is older than 3\.10' 'UPG_PYTHON' 'host OK' '!REFUSED' -- env -u UPG_ASSUME_PY UPG_ASSUME_BASH=4.4 UPG_PYTHON=$T/py-39 zsh $B/toolcheck.sh --host
+ctl gh219-toolcheck-host-python310-pass 0 'host OK' '!older than' -- env UPG_ASSUME_PY=3.10 UPG_ASSUME_BASH=4.4 UPG_PYTHON=$T/py-ok zsh $B/toolcheck.sh --host
 ctl gf8-doctor-bash-threshold-is-44-pass 0 'ok' -- bash -c "grep -q 'BASH_VERSINFO\[1\]\}\" -ge 4' $B/doctor.sh && echo ok"
 # GF-34: bounded.sh kills a hung probe and says 124; every way of bounding it (timeout, perl, bash watchdog) is tried
 for bm in timeout perl watchdog; do
@@ -10773,6 +11144,37 @@ ctl gf50-estimate-generated-journeys-catch 0 'estimate: 3 generated journeys x 8
 ctl gf50-cap-parity-catch 0 '^old:$' '^summary 7 journeys, 4 PASS, 3 deferred, partial False$' '^parity: 3 journeys deferred on the old app are deferred here too' '^new deferred: c1-act c2-act c3-act$' '^new ran: a1-login-Admin a2-sign-out b1-menu b2-menu $' -- bash $here/journeys_cap_control.sh $B $GC parity
 ctl gf50-cap-parity-compare-catch 0 '^rc 3$' '^actions \? found .* 7 journeys .* 4 pass on baseline \(0 defect, 3 not run: deferred by the cap\)' 'coverage INVALID: not measured: 3 journeys not run: deferred by the cap' '!fail on the baseline' '!without evidence' -- bash $here/journeys_cap_control.sh $B $GC parity-compare
 ctl gf50-pipeline-cap-wired-pass 0 '^2$' -- sh -c "grep -c 'cap\[@\]' $B/cloud/upgrade-pipeline.sh"
+# --- SW-15 (field run: 424 of 495 journeys failed at the same first step on the old app and all were walked, about 2 h 15 per side) -------
+# entry_probe_control.sh drives the real run_journeys.py against a stand-in runner; K = ENTRY_PROBE_K (3, ASSUMED), leading batches of 3 for a wave with 10+ journeys on one first step
+EP=$T/sw15entry; mkdir -p $EP
+ctl sw15-entry-shared-catch 0 '^rc 1$' '^walked: 7 journeys$' '^summary 14 journeys: 5 FAIL, 7 INVALID, 2 PASS \| blocked_by_entry 7$' '^blocked lines: 7$' '^entry: 7 journeys of Admin BLOCKED-BY-ENTRY \(not walked\): first step "role home" failed the same way' '^  entry probe: 7 journeys BLOCKED-BY-ENTRY, not walked \(INVALID, not a pass\): time saved about N min \(7 x S s each, measured on this run\); 1 broken entry step\(s\): Admin "role home" \(7\)$' '^b12 INVALID probes b01,b02,b03 \| ok journeys walked: PASS PASS$' -- bash $here/entry_probe_control.sh $B $EP/shared shared
+ctl sw15-entry-optout-pass 0 '^rc 1$' '^walked: 14 journeys$' '^summary 14 journeys: 12 FAIL, 2 PASS \| blocked_by_entry 0$' '^blocked lines: 0$' -- bash $here/entry_probe_control.sh $B $EP/optout optout
+ctl sw15-entry-unique-step-pass 0 '^rc 1$' '^walked: 4 journeys$' '^summary 4 journeys: 4 FAIL \| blocked_by_entry 0$' '^blocked lines: 0$' '^  FAIL +w1 ' -- bash $here/entry_probe_control.sh $B $EP/unique unique
+ctl sw15-entry-compare-catch 0 '^old rc 1$' '^summary 14 journeys: 5 FAIL, 7 INVALID, 2 PASS \| blocked_by_entry 7$' '^new rc 3$' '^summary 14 journeys: 14 PASS \| blocked_by_entry 0$' '2 pass on baseline \(5 defect, 7 not run: entry step broken\) .* 14 pass on new' '^  coverage INVALID: not measured: 7 journeys BLOCKED-BY-ENTRY, not walked \(7 on the baseline, 0 on new\)' '^regression lines: 0$' -- bash $here/entry_probe_control.sh $B $EP/compare compare
+# review fixes (PR 204): each control below was run red against the mutant named in its comment, green on the fix
+# suspect: one stray step-1 failure on a step nothing else shares must not shrink every later batch (old entry_suspect: 28 processes)
+ctl sw15-entry-suspect-catch 0 '^rc 1$' '^walked: 100 journeys$' '^runner processes: 4$' '^summary 100 journeys: 1 FAIL, 99 PASS \| blocked_by_entry 0$' '^opt-out rc 1$' '^opt-out runner processes: 4$' -- bash $here/entry_probe_control.sh $B $EP/suspect suspect
+# gen: journeys from the real gen_journeys.py; 12 action journeys on one page have 12 different ui.ready and one entry (old key: 12 keys, nothing probed)
+ctl sw15-entry-gen-catch 0 '^rc 1$' '^walked: 4 journeys$' '^summary 13 journeys: 3 FAIL, 9 INVALID, 1 PASS \| blocked_by_entry 9$' '^btn12 probes act-Shop\.Home\.btn01,act-Shop\.Home\.btn02,act-Shop\.Home\.btn03$' '^entry keys for 12 journeys of one page: 1$' '^own ready widgets: 12$' '^Other page journey: PASS$' -- bash $here/entry_probe_control.sh $B $EP/gen gen
+# mixed: two failure signatures at one entry (mutant: len(sigs)==1 dropped)
+ctl sw15-entry-mixed-signatures-pass 0 '^rc 1$' '^walked: 14 journeys$' '^summary 14 journeys: 12 FAIL, 2 PASS \| blocked_by_entry 0$' -- bash $here/entry_probe_control.sh $B $EP/mixed mixed
+# flaky: the entry passed once, then failed (mutant: ok==0 dropped)
+ctl sw15-entry-flaky-pass 0 '^rc 1$' '^walked: 14 journeys$' '^summary 14 journeys: 11 FAIL, 3 PASS \| blocked_by_entry 0$' -- bash $here/entry_probe_control.sh $B $EP/flaky flaky
+# only: --only is a recheck, walked as asked (mutant: a.only no longer turns probing off)
+ctl sw15-entry-only-pass 0 '^rc 1$' '^walked: 14 journeys$' '^summary 14 journeys: 12 FAIL, 2 PASS \| blocked_by_entry 0$' -- bash $here/entry_probe_control.sh $B $EP/only only
+# datafail: step 1 landed and its data check is INVALID: no entry failure (mutant: every non-PASS check of step 1 counts)
+ctl sw15-entry-data-invalid-pass 0 '^rc 3$' '^walked: 14 journeys$' '^summary 14 journeys: 14 INVALID \| blocked_by_entry 0$' -- bash $here/entry_probe_control.sh $B $EP/datafail datafail
+# appdown: the app dies on b03 while the entry is probed (b01, b02 failed): nothing is BLOCKED-BY-ENTRY, --resume walks all 11 not run (old: 7 blocked, resume 4)
+ctl sw15-entry-app-down-catch 0 '^rc 75$' '^walked: 6 journeys$' '^summary 14 journeys: 2 FAIL, 11 INVALID, 1 PASS \| blocked_by_entry 0 \| app_down 11$' '^resume rc 1$' '^resume walked: 11 journeys$' '^summary 14 journeys: 2 FAIL, 12 PASS \| blocked_by_entry 0 \| app_down 0$' -- bash $here/entry_probe_control.sh $B $EP/appdown appdown
+# resumeblocked: --resume walks what was blocked at the entry, once the entry is fixed (mutant: blocked_by_entry not in the resume set)
+ctl sw15-entry-resume-blocked-catch 0 '^summary 14 journeys: 5 FAIL, 7 INVALID, 2 PASS \| blocked_by_entry 7$' '^resume walked: 7 journeys$' '^summary 14 journeys: 5 FAIL, 9 PASS \| blocked_by_entry 0$' -- bash $here/entry_probe_control.sh $B $EP/resumeblocked resumeblocked
+# comparefail: a new-app FAIL behind an old-app block is neither a regression nor a baseline defect (mutant: the BASELINE NOT WALKED branch removed)
+ctl sw15-entry-compare-not-walked-catch 0 '^compare BASELINE NOT WALKED: 7$' '^compare BASELINE DEFECT: 5$' '^compare REGRESSION: 2$' -- bash $here/entry_probe_control.sh $B $EP/comparefail comparefail
+# unit: coverage(): the 8 blocked journeys are out of the DEFECT_MAX base (5 of 12, not 5 of 20) and out of the defect list (mutants: base G-Y, blocked kept in the list)
+ctl sw15-entry-defect-max-boundary-catch 0 '^D Z: 5 8$' '^measuring: \[.instrument not measuring: 5 of 12 journeys fail on the baseline \(41% > 30%\).\]$' '^defects: \[.f0., .f1., .f2., .f3., .f4.\]$' '^walked all, measuring: \[\]$' -- bash $here/entry_probe_control.sh $B $EP/unit unit
+# runlog: the coverage line with ", N not run: entry step broken" still gives the defect count (old regex: no match, "not recorded")
+RLE=$T/runlog-entry; mkdir -p $RLE; printf '%s\n' 'actions 20 found · 20 generated (0 todo) · 2 pass on baseline (5 defect, 7 not run: entry step broken) · 14 pass on new · 0 regression · coverage 2/20 (10%)' > $RLE/journeys-after.out
+ctl runlog-journeys-entry-blocked-catch 0 "^\('old app 2 pass / 5 fail; 0 regression\(s\); coverage 2/20 \(10%\)', 0\)$" -- python3 -I -c "import sys; sys.path.insert(0, '$B'); import runlog; print(runlog.journeys('$RLE', {'rungs': {}}))"
 
 # --- GF-51 (field run: 29 rows FAIL that the restart control explained; the control only ran inside heal) -----------------------
 # restart.json = a second start of the old app: here sa.json (the Email row differs), so that row is START-NOISE; a row the control

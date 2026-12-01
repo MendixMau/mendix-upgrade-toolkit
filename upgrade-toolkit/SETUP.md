@@ -13,13 +13,13 @@ opening the finished app afterward to look at it.
 |---|---|---|
 | this repo, cloned anywhere | every path in SKILL.md starts at `TK`, the folder that holds SKILL.md | `git clone`; no fixed location (setup-container.sh still makes an old-style link `~/Mendix/mendix-upgrade-toolkit` for run folders from before, and warns when that path is another checkout; it never touches the folder of the separate build toolkit's own clone under `~/Mendix`; `setup-container.sh --plan` lists it) |
 | `MENDIX_PAT` (a Mendix personal access token, Marketplace scope) | module updates and template downloads | Mendix Portal, user settings. Keep it in the environment, never in a file or a command line in a log |
-| Docker, or Podman with a working `docker` command (podman-docker shim or alias) | mxbuild, mx check, app start, Postgres run in containers (Apple Silicon: amd64 must run through Rosetta, see below) | images: eclipse-temurin 11/21, postgres:16 (pulled), mig-mx10/e5-mx9 (built from `bin/docker/`; e5-mx9-mono for Mendix 9 below 9.20, see below). The pipeline scripts call `docker`, so under Podman install `podman-docker` or alias docker to podman; `bin/doctor.sh` FAILs until `docker info` answers. `UPG_CONTAINER_RUNTIME=podman` makes only the doctor probe podman first; the pipeline does not read it |
+| Docker, or Podman with a working `docker` command (podman-docker shim or alias) | mxbuild, mx check, app start, Postgres run in containers (Apple Silicon: amd64 must run through Rosetta, see below; Windows: WSL2, see "Windows (WSL2)") | images: eclipse-temurin 11/21, postgres:16 (pulled), mig-mx10/e5-mx9 (built from `bin/docker/`; e5-mx9-mono for Mendix 9 below 9.20, see below). The pipeline scripts call `docker`, so under Podman install `podman-docker` or alias docker to podman; `bin/doctor.sh` FAILs until `docker info` answers. `UPG_CONTAINER_RUNTIME=podman` makes only the doctor probe podman first; the pipeline does not read it |
 | mxcli | Marketplace updates, model reads, diffs | public repo `mendixlabs/mxcli`, built from source at `MXCLI_REF` (default the commit `78bdfa5`; see "The mxcli version" below), or a release binary at `tools/mxcli-linux` |
 | mxbuild + runtime per Mendix version on the path | build and run old and new app | `cdn.mendix.com/runtime/` (public) |
 | python3 with pymongo, bcrypt; node with Playwright; zsh | the scripts | pip / npm / apt |
 
 Not needed: `MendixMau/mxcli-project-toolkit` (the journey engine is vendored in `vendor/e2e`; set `TOOLKIT_E2E` to
-use a live clone instead). The release-note "brain" is in this repo (`company-brain-test/brain/baseline/versions`);
+use a live clone instead). The release-note "brain" is in this repo (`brain/baseline/versions`);
 `UPG_BRAIN` points elsewhere (without it `brainpath.py` falls back to that shipped folder). Optional and not shipped: an upgrade scanner (`UPG_SCANNER`, its folder with `scripts/scan.py`); without it the
 scanner rows are INVALID, said as such.
 
@@ -52,6 +52,35 @@ put the app under `~/run1/app` (its own git) and follow [SKILL.md](SKILL.md) ste
 the mxcli build (Maven Central 429: mirror fallback; `UPG_MAVEN_MIRROR` adds your own, credentials in `~/.netrc`, never
 in the URL), installs pymongo, bcrypt and rsync, and ends with `toolcheck.sh --host`: exit non-zero = not ready, the
 last lines say what is missing (B4T2-1, B4N1-3). Add a 10.24.x version to the list for the controls.
+
+## Windows (WSL2)
+
+Run the toolkit inside WSL2 (Ubuntu), not in Git Bash or PowerShell. The pipeline needs zsh, bash 4.4 and Linux
+containers with Linux paths, and it never drives the Studio Pro window, so a Linux shell loses nothing. (The separate
+mxcli project toolkit says the opposite, Git Bash, because it does drive Studio Pro; that reason does not apply here.)
+
+1. PowerShell: `wsl --install -d Ubuntu` (once; a reboot may follow). A distro on WSL1: `wsl --set-version Ubuntu 2`.
+2. Docker: Docker Desktop with Settings > Resources > WSL integration on for Ubuntu, or Docker Engine inside Ubuntu
+   (`sudo apt install docker.io`, then `sudo usermod -aG docker $USER` and a new shell). Podman works as on Linux.
+3. Memory: WSL2 takes half the Windows RAM by default. Give it 12 GB (what mxbuild plus two Mendix runtimes and
+   Postgres use): in `%UserProfile%\.wslconfig` put `[wsl2]` and `memory=12GB` on the next line, then `wsl --shutdown`.
+4. Inside Ubuntu: `sudo apt install zsh git python3-venv nodejs npm`, then clone this repo **under `~`** and keep the runs
+   there too (`export UPG_ROOT=~/upgrade-runs`). Then the one command above, unchanged.
+5. `bash upgrade-toolkit/bin/doctor.sh` checks all of this and names the fix for each miss.
+
+**Why it is slow on some Windows machines**, and what doctor catches (field-measured by the mxcli project toolkit on
+Windows 11 laptops, Sep-Oct 2026):
+
+| cause | effect | doctor line |
+|---|---|---|
+| Defender scans every process start under Git Bash | 100-150 ms per start against ~2 ms on Linux; script-heavy steps look like hangs | `FAIL platform` (Git Bash), `WARN spawn` (measured: 50 starts timed on every machine) |
+| clone or runs under `/mnt/c` | every file git, mxbuild and docker touch crosses the Windows filesystem bridge and gets scanned | `FAIL wsl-path` |
+| a OneDrive (or other sync) folder | the sync client rewrites files mid-write; Windows puts Documents and Desktop in OneDrive by default | `WARN sync-path` |
+| WSL2 at its default memory | mxbuild and the runtimes swap | `WARN wsl-memory` |
+
+Still to prove: no full run has been done on a Windows machine yet. The doctor checks are tested against recorded
+WSL facts in the controls (`doctor-wsl2-*`, `doctor-gitbash-refused-catch`), not on a Windows laptop. The first
+field run on Windows should report what else it met.
 
 ## What to expect, the first time
 

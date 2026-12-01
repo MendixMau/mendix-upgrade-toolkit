@@ -321,12 +321,20 @@ rerun_cmd() { # the command that resumes at the current step: the run's own --fr
   done
   printf '%s%s%s --from %s' "$pre" "$SELF" "$(quoted ${a[@]+"${a[@]}"})" "$STEP"
 }
+nj_brain_notes() { # nj_brain_notes < STOP-TEXT: the company brain's notes that match a stop (path + title, top 3), read only; nothing without a brain
+  [ "$DRY" != 1 ] || return 0
+  local st=$STEP   # a step word every stop shares ("update" pulls in OQL UPDATE notes) says nothing about this stop
+  case $st in update|triage|heal|repair|gate|build|test|fetch|plan) st= ;; esac
+  local q; q="$st $({ grep -E '^(#{2,3} |question: )' 2> /dev/null || true; } | head -n 40 | tr '\n' ' ')"
+  python3 "$B/brainnotes.py" --stop "$q" 2> /dev/null || true
+}
 nj_flush() { # write NEEDS-JUDGMENT.md and exit with the first recorded code
   [ "$NJ_CODE" != 0 ] || return 0
   {
     printf '# NEEDS JUDGMENT: step %s, exit %s\n\nrun folder: %s\nwork: %s\nsource %s -> target %s\n' "$STEP" "$NJ_CODE" "$RUN" "$WORK" "$SOURCE" "$TARGET"
     printf 'Rule: the items below are pending, not passed: a REGRESSION is fixed, the rest are decided in writing (allow/approved files named in steps/*.md), then rerun:\n\n'
     printf '    %s\n' "$(rerun_cmd)"
+    local bn; bn=$(nj_brain_notes < "$NJ_TMP"); [ -z "$bn" ] || printf '\n%s\n' "$bn"   # triage, repair, heal and gate stops all end here
     cat "$NJ_TMP"
   } > "$WORK/NEEDS-JUDGMENT.md"
   rm -f "$WORK/state/running"   # the step has ended: the page written now must not say "Running now" (reviews 02 and 03 of a lane run)
@@ -356,8 +364,10 @@ park_finish() { # end of the run: every parked item in one NEEDS-JUDGMENT.md, ex
   out=$(python3 "$B/parked.py" report --work "$WORK" --steps "${STEPS[*]}" ${also[@]+"${also[@]}"}) || return 0
   first=$(printf '%s\n' "$out" | tail -n 1); code=$(echo "$first" | cut -d' ' -f2); step=$(echo "$first" | cut -d' ' -f3)
   STEP=$step
+  local bn; bn=$(printf '%s\n' "$out" | nj_brain_notes)
   { printf '%s\n' "$out" | sed '$d'
     printf '\nRerun once, after the answers, from the first parked step (%s; a rung-1 step: the rung-1 command with --from %s):\n\n    %s\n' "$step" "$step" "$(rerun_cmd)"
+    [ -z "$bn" ] || printf '\n%s\n' "$bn"
   } > "$WORK/NEEDS-JUDGMENT.md"
   rm -f "$WORK/state/running"
   cockpit_regen
@@ -1062,6 +1072,27 @@ close_proved_rows() {
 }
 # triage: versions, catalog, localedits, xmod, scanner, inventory, jarclash, impact map, release impact.
 # Judgment: the module plan ($WORK/plan.txt, steps/triage.md item 3) is picked by bin/modplan.py, run by the agent after review: exit 13 when absent.
+# The plan.txt stop (exit 13). modplan.py writes nothing while a module is NOT PICKED (a build-number version, no content id, no version
+# rows): which release such a module moves to, or whether it stays, is the owner's decision, so that stop is a person section with
+# options, not "Nothing you can answer here" (SW-25, same fix as SW-7). With nothing NOT PICKED the plan is the agent's task. $MODPLAN_NP
+# holds the NOT PICKED lines (read only: no --out, no download). A module only NOT PICKED because its versions are not cached yet
+# (--no-fetch) is the agent's to pick, not the owner's: those lines are left out.
+modplan_stop_meta() {
+  MODPLAN_NP=""
+  [ ! -s "$WORK/localedits.json" ] || MODPLAN_NP=$(python3 "$B/modplan.py" "$WORK/localedits.json" --target "${TARGET:-0}" --no-fetch 2> /dev/null | grep -E '^NOT PICKED ' | grep -v 'versions not cached and --no-fetch given' | head -n 12 || true)
+  MODPLAN_HEAD=""   # not inline in the nj_add text: a line starting with a closing brace ends the step_triage range the wired-pass controls sed
+  if [ -n "$MODPLAN_NP" ]; then
+    MODPLAN_HEAD="NOT PICKED, waiting for the owner:
+$MODPLAN_NP
+
+"
+    nj_meta person "$(printf '%s\n' "$MODPLAN_NP" | grep -c '') module(s) cannot be picked by the toolkit, so no plan is written. What should we do with them?" "none:the right release for each depends on the app and only the owner knows it" \
+      "pick|Name the release for each|Give --proxy Module=VERSION or --cid Module=ID in localedits.args; the plan then includes them and users get the newer module." \
+      "keep|Keep them at the installed version|modplan --allow-unresolved writes the plan without them; they stay as installed and may not run on the new Mendix version."
+  else
+    nj_meta agent
+  fi
+}
 step_triage() {
   local rc
   # GF-15: a rerun appended to state/notes.txt, so the first attempt's "no module-jumps.txt" read as current. This run's triage
@@ -1160,7 +1191,8 @@ Decide, in writing: (a) wrap it in a host app (an app with a home page, a theme 
   replacement_report
   # judgment: the plan
   if [ "$DRY" != 1 ] && [ ! -f "$WORK/plan.txt" ]; then
-    nj_meta agent; nj_add 13 "Module plan missing: write $WORK/plan.txt" "Pick them with \`python3 "$B/modplan.py" "$WORK/localedits.json" --target <target> --app <app> --out "$WORK/plan.txt" --jumps "$WORK/module-jumps.txt"\` (newest version whose min Mendix fits the target; steps/triage.md item 3), then read its NOT PICKED and STRANDED lines and the release notes, and run planbuild.py, atlascap.py and absentmods.py on the plan.
+    modplan_stop_meta   # nj_meta person when modplan leaves modules NOT PICKED, else nj_meta agent
+    nj_add 13 "Module plan missing: write $WORK/plan.txt" "${MODPLAN_HEAD}Pick them with \`python3 "$B/modplan.py" "$WORK/localedits.json" --target <target> --app <app> --out "$WORK/plan.txt" --jumps "$WORK/module-jumps.txt"\` (newest version whose min Mendix fits the target; steps/triage.md item 3), then read its NOT PICKED and STRANDED lines and the release notes, and run planbuild.py, atlascap.py and absentmods.py on the plan.
 The plan is \`$WORK/plan.txt\`: one line per module, \`<content id> <version> <Module>\`, a cross-module association target before its owner (modplan --app and planorder.py do this). An empty plan (comments only) is allowed and means no module updates.
 \`$WORK/module-jumps.txt\` (modplan --jumps, or \`<Module> <installed> -> <target>\` lines) feeds the release-impact rows. Optional: \`$WORK/plan-pre.txt\` (updates BEFORE the convert, 10.x sources only), \`$WORK/localedits.args\` (\`--cid Module=ID\` or \`--proxy Module=VER\` arguments; each line is split into words, so \`--cid Module=ID\` on one line works), \`$WORK/env-values.json\` (the environment's constants, same for old and new)."
     nj_meta info; nj_file 13 "localedits result" "$WORK/localedits.md" 40
@@ -1727,6 +1759,12 @@ run_stepupdate() { # run_stepupdate PLAN label
   elif [ "$DRY" != 1 ] && grep -q '^stepupdate: BATCH-IDCHECK could not run' "$WORK/stepupdate-$2.out" 2> /dev/null; then
     note "batch idcheck not run after the $2 batch, see $WORK/stepupdate-$2.out; the total idcheck after the routes and replays still runs"
   fi
+  # GF-44: stepupdate compares the widget settings with the run's first model; its reset (exit 1) is said in the run notes too
+  if [ "$DRY" != 1 ] && grep -q '^stepupdate: WIDGET SETTINGS RESET' "$WORK/stepupdate-$2.out" 2> /dev/null; then
+    note "widget settings were reset to the package defaults by the $2 batch (compared with the run's first model), see $WORK/stepupdate-$2.out and $APP/.stepupdate/widgetvalues.txt"
+  elif [ "$DRY" != 1 ] && grep -q '^stepupdate: WIDGET-VALUES NOT RUN' "$WORK/stepupdate-$2.out" 2> /dev/null; then
+    note "widget settings comparison NOT RUN after the $2 batch (the comparison could not run), see $WORK/stepupdate-$2.out: do not read this as 'nothing was reset'"
+  fi
   if [ "$rc" -gt 1 ]; then die4 "stepupdate ($2) failed (exit $rc), output: $WORK/stepupdate-$2.out"; fi
   return 0
 }
@@ -1992,8 +2030,36 @@ storage_ok() { # storage_ok "what": 0 = format unchanged, else says so, undoes t
 }
 mxcli_bin() { if [ -n "${MXCLI:-}" ] && [ -x "$MXCLI" ]; then echo "$MXCLI"; else echo "$B/mxcli-container.sh"; fi; }
 update_widgets() { # row 5: mx update-widgets on MPR v1; on MPR v2 it rewrites the project as v1 (GF-42, NR2-14), so mxcli fix widgets
-  if mpr_v2; then "$B/heavy-lock.sh" fix-widgets "$(mxcli_bin)" fix widgets -p "$MPR"
-  else heavy update-widgets "$TARGET" mx update-widgets "$MPR"; fi
+  local rc=0
+  if mpr_v2; then "$B/heavy-lock.sh" fix-widgets "$(mxcli_bin)" fix widgets -p "$MPR" || rc=$?
+  else heavy update-widgets "$TARGET" mx update-widgets "$MPR" || rc=$?; fi
+  [ "$rc" = 0 ] && widgetvalues_note "after update-widgets"
+  return $rc
+}
+# GF-44: a pass can put a widget's configured settings back to the package defaults. The comparison is always against the run's
+# first model ($WORK/original.mpr), never against the model one pass started from: a value that went 12 -> 10 in one pass and
+# back in the next would show as no change per pass. The old side is parsed once ($WORK/widgetvalues-original.json).
+# A reset, a gone property, a widget that vanished and a comparison that could not run are all run notes.
+wv_note() { # a note now, or held (WV_DEFER=1, inside try_fix) until the fix is kept: an undone fix leaves no note about its widgets
+  if [ "${WV_DEFER:-0}" = 1 ]; then WV_PENDING="${WV_PENDING:-}$*"$'\n'; else note "$*"; fi
+}
+widgetvalues_note() { # widgetvalues_note "after <what>"
+  [ "$DRY" != 1 ] && [ -f "$WORK/original.mpr" ] || return 0
+  local wrc=0 out="$WORK/widgetvalues.out" g
+  python3 "$B/widgetvalues.py" "$WORK/original.mpr" "$MPR" --cache "$WORK/widgetvalues-original.json" > "$out" 2>&1 || wrc=$?
+  grep -E '^(MARKETPLACE-WIDGET-RESET|WIDGET-RESET|WIDGET-PROP-GONE|WIDGET-MISSING|widgetvalues:)' "$out" | sed 's/^/        /'
+  if [ "$wrc" = 1 ]; then
+    wv_note "widgetvalues $1: configured widget settings were reset to the package defaults (compared with the run's first model), see $out; put them back before the build (steps/repair.md row 5)"
+  elif [ "$wrc" -gt 1 ]; then
+    wv_note "widgetvalues NOT RUN: could not compare the widget settings $1 (exit $wrc), see $out: do not read this as 'nothing was reset'; rerun bin/widgetvalues.py $WORK/original.mpr $MPR"
+  fi
+  g=$(grep -c '^MARKETPLACE-WIDGET-RESET' "$out" 2> /dev/null || true)
+  [ "${g:-0}" = 0 ] || wv_note "widgetvalues $1: $g widget setting(s) in Marketplace module documents differ from the first model: the module's new version changed its own default (field: Atlas_Core.FeedbackWidget app id to 1, DataGrid _WidgetsExporterSnippet filterOptions 2 to 0); vendor content, not written back, see $out"
+  g=$(grep -c '^WIDGET-PROP-GONE' "$out" 2> /dev/null || true)
+  [ "${g:-0}" = 0 ] || wv_note "widgetvalues $1: $g widget propert(ies) no longer exist in the new package, their configured values are gone, see $out (steps/repair.md row 5)"
+  g=$(grep -c '^WIDGET-MISSING' "$out" 2> /dev/null || true)
+  [ "${g:-0}" = 0 ] || wv_note "widgetvalues $1: $g widget instance(s) with configured values are missing in the new model, see $out"
+  return 0
 }
 try_dprops() { # row 6: the guard around mx rename-design-properties; on MPR v2 the fixer is mxcli fix design-properties (GF-42)
   if mpr_v2; then try_fix "$1" repair-row-6 CE6087 "$B/repair/design_props_guard.sh" "$APP" "$TARGET" --fixed CE6087 -- "$(mxcli_bin)" fix design-properties -p APP
@@ -2001,15 +2067,17 @@ try_dprops() { # row 6: the guard around mx rename-design-properties; on MPR v2 
 }
 try_fix() { # try_fix "subject" RULE CODES cmd...: run a fixer, re-check, keep when checkdiff says not worse, else undo
   local subj=$1 rule=$2 codes=$3 prev rc=0; shift 3
-  prev=$CHECK_LOG
-  x "$@" || { note "fixer '$subj' failed (exit $?): left undone"; [ "$DRY" = 1 ] || { git_app checkout -q -- . ; git_app clean -fdq; }; return 0; }
+  prev=$CHECK_LOG; WV_DEFER=1; WV_PENDING=   # GF-44: update_widgets's widgetvalues notes wait until the fix is kept
+  x "$@" || { rc=$?; WV_DEFER=0; WV_PENDING=; note "fixer '$subj' failed (exit $rc): left undone"; [ "$DRY" = 1 ] || { git_app checkout -q -- . ; git_app clean -fdq; }; return 0; }
+  WV_DEFER=0
   # GF-42: a repair tool that rewrote MPR v2 as v1 lowers the error count too; the format is checked before the errors are
-  if [ "$DRY" != 1 ] && ! storage_ok "fix '$subj'"; then CHECK_LOG=$prev; return 0; fi
+  if [ "$DRY" != 1 ] && ! storage_ok "fix '$subj'"; then WV_PENDING=; CHECK_LOG=$prev; return 0; fi
   mxcheck
   [ "$DRY" = 1 ] && return 0
   python3 "$B/checkdiff.py" "$prev" "$CHECK_LOG" --fixed "$codes" >> "$LOG" 2>&1 || rc=$?
-  if [ "$rc" = 0 ]; then commit_app "repair: $subj" repair "$rule" || { CHECK_LOG=$prev; return 0; }; say "        repair: $subj ($(open_errors "$prev") -> $(open_errors "$CHECK_LOG") errors)"
-  else note "fix '$subj' made mx check WORSE (checkdiff exit $rc): undone"; git_app checkout -q -- . ; git_app clean -fdq; CHECK_LOG=$prev; fi
+  if [ "$rc" = 0 ]; then commit_app "repair: $subj" repair "$rule" || { WV_PENDING=; CHECK_LOG=$prev; return 0; }
+    [ -z "$WV_PENDING" ] || { while IFS= read -r wl; do [ -z "$wl" ] || note "$wl"; done <<< "$WV_PENDING"; WV_PENDING=; }; say "        repair: $subj ($(open_errors "$prev") -> $(open_errors "$CHECK_LOG") errors)"
+  else WV_PENDING=; note "fix '$subj' made mx check WORSE (checkdiff exit $rc): undone"; git_app checkout -q -- . ; git_app clean -fdq; CHECK_LOG=$prev; fi
 }
 # row 37 (cold rung 2: 36 Any Chart uses stopped the build with "replace with Charts 6" and a list of documents): every
 # deprecated widget gets one route per module from playbooks/widget-routes.json (bin/repair/widgetroute.py). The toolkit
@@ -2086,6 +2154,74 @@ widget_routes_ok() { # end of build: what the test build applied, one OK per rou
     --ok-report "$WORK/widgetroute-done.txt" > "$WORK/widgetroute-ok.md" || return 0
   nj_sections 10 "$WORK/widgetroute-ok.md"
   nj_park
+}
+# LC-1 / backlog 54: a stub where the run-start model had code builds green and throws at runtime (NR2-22 Java, LC-1 JS).
+# stub_check BUILD_FAILED (1 when mxbuild failed): only a LOST action (a stub where code was) is a stop; a MISSING one (the
+# file is gone with its action: a module update dropped it) is an info line, not a stop. A failed mxbuild is never hidden behind
+# this stop: the findings are recorded and the mxbuild-failed block that follows still runs with its own error lines and flushes
+# them together; when mxbuild passed this stop flushes (and exits) itself.
+stub_check() {
+  local orev src=0
+  [ "$DRY" != 1 ] || return 0   # before original_rev: a dry run's app may be no git repository, and git log fails under pipefail
+  orev=$(original_rev || true)
+  [ -n "$orev" ] || return 0
+  xo "$WORK/stubcheck.out" python3 "$B/stubcheck.py" "$APP" --baseline "git:$orev" --md "$WORK/stubcheck.md" || src=$?
+  if [ "$src" -ge 2 ]; then
+    note "stubcheck exit $src: the action stubs were not compared with the run start ($WORK/stubcheck.out)"
+  elif grep -qE '^ +LOST' "$WORK/stubcheck.out" 2> /dev/null; then
+    nj_meta agent; nj_file 10 "Action code lost: a JS or Java action is a stub now and had code at the run start (bin/stubcheck.py)" "$WORK/stubcheck.out" 20 '^ +LOST'
+    if grep -qE '^ +MISSING' "$WORK/stubcheck.out" 2> /dev/null; then
+      nj_meta info; nj_file 10 "Actions the model no longer has (a module update dropped them; Studio Pro writes no stub for them)" "$WORK/stubcheck.out" 20 '^ +MISSING'
+    fi
+    [ "${1:-0}" = 1 ] || nj_flush
+  elif [ "$src" = 1 ]; then
+    note "stubcheck: $(grep -cE '^ +MISSING' "$WORK/stubcheck.out") action(s) with code at the run start are no longer in the model (a module update dropped them): not a stop ($WORK/stubcheck.out)"
+  fi
+}
+# LC-2 / backlog 163: what left the model and what was swapped, per document, for the owner's report (bin/changeledger.py).
+# A removal no decision names is a question for a person (parked in Interview mode auto); the hand-over shows the table.
+# change_ledger BUILD_FAILED (1 when mxbuild failed): a failed mxbuild keeps its own exit 10 and error lines, the same pattern as
+# stub_check: the unexplained removals are carried into the mxbuild-failed stop as an info item (changeledger.md is written either
+# way), never a person stop of their own that would exit 12 and hide the build. A tool exit of 2 (input error) is a run note.
+change_ledger() {
+  [ "$DRY" != 1 ] && [ -f "$WORK/original.mpr" ] || return 0
+  local dec=() d src=0
+  for d in "$WORK/DECISIONS.md" "$WORK/PROPOSAL.md" "$WORK/../AGENT-DECISIONS.md"; do [ ! -f "$d" ] || dec+=("$d"); done
+  xo "$WORK/changeledger.out" python3 "$B/changeledger.py" "$WORK/original.mpr" "$MPR" ${dec[@]+--decisions "${dec[@]}"} --md "$WORK/changeledger.md" || src=$?
+  if [ "$src" -ge 2 ]; then
+    note "changeledger exit $src: the removals were not compared with the run start ($WORK/changeledger.out)"
+  elif [ "$src" = 1 ] && [ "${1:-0}" = 1 ]; then
+    nj_meta info; nj_file 10 "Also: removed by the run, no decision names it (bin/changeledger.py; table: $WORK/changeledger.md; name them once the build is green)" "$WORK/changeledger.out" 30 'UNEXPLAINED'
+  elif [ "$src" = 1 ]; then
+    nj_meta person "The run removed model elements no decision names. Keep them out, or put them back?" "explain" "explain|Name the removal in DECISIONS.md, then rerun from build|The owner reads the change ledger; a removal without a reason reads as silent." "restore|Put the element back|It was removed by the run, not by a module update."; nj_file 12 "Removed by the run, no decision names it (bin/changeledger.py; table: $WORK/changeledger.md)" "$WORK/changeledger.out" 30 'UNEXPLAINED'
+    nj_park
+  fi
+}
+# LC-7: the theme compiled with the strict Sass Studio Pro uses, no time limit. mx check's own theme compile timed out at 30 s
+# in the container (CE6093 "took longer than the allowed time") or printed nothing, and mxbuild compiled `and(min-width`
+# without a word: the owner's Studio Pro showed CE6093 on first open. No Sass to run is a stop too: an unproven theme is not a pass.
+# Only a Sass compile error (themecheck exit 1) is a theme stop; a Sass that crashed (rc 139 through the container) is exit 2, and
+# mxrun.sh retries a crash twice (UPG_RETRY_CRASH=2). UPG_THEMECHECK=skip: the override for a false FAIL (a guard never blocks its own
+# remedy): no stop, and a run note that says the check was skipped by override.
+# theme_compile_check BUILD_FAILED (1 when mxbuild failed): a failed mxbuild is never hidden behind this stop (same pattern as
+# stub_check): the finding is recorded with exit 10, the same code as the mxbuild-failed block that follows, and that block
+# flushes both; when mxbuild passed this stop flushes (and exits) itself.
+theme_compile_check() {
+  [ "$DRY" != 1 ] || return 0
+  if [ "${UPG_THEMECHECK:-}" = skip ]; then
+    note "theme compile check skipped by override (UPG_THEMECHECK=skip): the theme was NOT compiled with Studio Pro's Sass"
+    return 0
+  fi
+  local sass=() src=0 tb="$UPG_TOOLS/mxbuild-$TARGET/modeler/tools/sass/linux-x64/sass"
+  [ -n "${UPG_SASS:-}" ] || [ ! -x "$tb" ] || sass=(--sass "env UPG_RETRY_CRASH=2 $B/mxrun.sh ${UPG_IMAGE10:-mig-mx10} $tb")
+  xo "$WORK/themecheck.out" python3 "$B/themecheck.py" "$APP" --mpr "$MPR" --version "$TARGET" --tmp "$WORK" ${sass[@]+"${sass[@]}"} --md "$WORK/themecheck.md" || src=$?
+  if [ "$src" = 1 ]; then
+    nj_meta agent; nj_file 10 "The web theme does not compile with Studio Pro's Sass (CE6093 on open; bin/themecheck.py; a false FAIL: UPG_THEMECHECK=skip, recorded in the run notes)" "$WORK/themecheck.out" 20 'Error|FILE|│'
+    [ "${1:-0}" = 1 ] || nj_flush
+  elif [ "$src" != 0 ]; then
+    nj_meta agent; nj_add 10 "The theme compile is unproven: Sass did not run cleanly (bin/themecheck.py exit $src)" "Summary file: $WORK/themecheck.out (set UPG_SASS to a Dart Sass command, or give the toolset its modeler/tools/sass; UPG_THEMECHECK=skip records an override)"
+    [ "${1:-0}" = 1 ] || nj_flush
+  fi
 }
 step_build() {
   local n=0 rc=0
@@ -2214,9 +2350,16 @@ Work the list with steps/repair.md (rows 4, 7-10 and own-document fixes; one com
   # the stubs come from the model, built or not: committed before a stop too. Cold rfq rung 2: a javac stop left 18 stub files
   # uncommitted, and the rerun from update died in stepupdate ("uncommitted changes; commit or stash first", exit 4)
   commit_app "build: regenerated stubs" config build-stubs || note "stub commit refused and undone (storage format)"
+  # (own exit variable inside stub_check: rc is mxbuild's and is read just below)
+  local bf=0
+  # (not written as the stop's own `if` line below: build_stop_image_control.sh cuts that block out by its first line)
+  [ "$DRY" = 1 ] || { [ "$rc" = 0 ] && [ "$n" = 0 ] && [ -f "$(mda_new)" ]; } || bf=1
+  stub_check "$bf"
+  theme_compile_check "$bf"   # LC-7 (defined above step_build)
+  change_ledger "$bf"   # LC-2 / backlog 163 (defined above step_build)
   if [ "$DRY" != 1 ] && { [ "$rc" != 0 ] || [ "$n" != 0 ] || [ ! -f "$(mda_new)" ]; }; then
     disk_cause "$WORK/build-$TARGET.log"
-    nj_meta agent; nj_add 10 "mxbuild failed (exit $rc, $n ERROR at lines)" "Summary file: $WORK/build-$TARGET.log (a 30 s theme-compile timeout is not a model error: retry when the machine is quiet; javac errors: javafinal.py, kept-module API removals)"
+    nj_meta agent; nj_add 10 "mxbuild failed (exit $rc, $n ERROR at lines)" "Summary file: $WORK/build-$TARGET.log (a 30 s theme-compile timeout hides Sass errors: read $WORK/themecheck.out; javac errors: javafinal.py, kept-module API removals)"
     nj_meta info; nj_file 10 "First 20 error lines" "$WORK/build-$TARGET.log" 20 '^ERROR at|error:|ERROR'
     # issue 33: the image the build ran in (UPG_IMAGE10 left in env.sh once built 10.24 on JDK 11: "release version 21 not supported")
     grep -m1 '^mx10.sh: mxbuild image ' "$WORK/build-$TARGET.log" > "$WORK/build-image.txt" 2> /dev/null || true

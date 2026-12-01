@@ -30,8 +30,10 @@ Every user's learnings come back to this repo, whatever their setup. A run ends 
 3. Notes in the company-brain format: `submit-learnings.sh brain`. With a private brain repo they go there; with none
    (no `UPG_BRAIN`, or the brain this repo ships) they go to the same public inbox, unless marked
    `confidentiality: internal`, which never leaves the brain.
-4. A maintainer triages the inbox (labels `bug`, `learning`, `feature`, `contrib-inbox` are set automatically): promote
-   what holds into `FEEDBACK.md`, `playbooks/` or `steps/` with a control, delete the draft in the same PR.
+4. A maintainer triages the inbox (`.github/workflows/triage.yml` sets `contrib-inbox` on a PR that touches it, and
+   `bug`, `learning` or `feature` from a title prefix; the issue forms carry their own label and are not relabelled):
+   promote what holds into `FEEDBACK.md`, `playbooks/` or `steps/` with a control, delete the draft in the same PR.
+   When a promotion PR closes an issue, write `Fixes #N` so `thank-reporters.yml` thanks the reporter.
 
 ## Four ways in
 
@@ -46,6 +48,14 @@ Every user's learnings come back to this repo, whatever their setup. A run ends 
    `upgrade-toolkit/bin/submit-learnings.sh toolkit` runs the leak checks and opens one PR from a `learnings/` branch.
 4. **A direct PR** for a finished change, following the steps above.
 
+## Maintainer promise
+
+Every issue and every PR gets a thank-you reply within one working day that shows it was understood (we say back what
+you found). When its fix lands, you get a second reply that links the change and credits you. The changelog credits
+outside reporters by handle.
+The landed-fix thank-you is posted automatically by `.github/workflows/thank-reporters.yml`, so always write
+`Fixes #N` in the PR body.
+
 ## What a good contribution looks like
 
 - **Small and on one topic.** One fix or one lesson per PR; a refactor goes in its own PR.
@@ -56,8 +66,8 @@ Every user's learnings come back to this repo, whatever their setup. A run ends 
 - **Generic.** Written so it helps the next app, not only yours.
 
 Toolkit or brain: the toolkit takes generic lessons under code names. Anything internal (customer context, notes from
-the company brain, `confidentiality: internal`) goes to the brain with `submit-learnings.sh brain`, never here;
-`submit-learnings.sh toolkit` refuses a file marked internal.
+the company brain, `confidentiality: internal`) stays in the brain, never here; `submit-learnings.sh toolkit` and
+`brain` (with no private brain) both refuse a file marked internal.
 
 ## Before you open a PR
 

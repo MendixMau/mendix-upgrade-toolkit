@@ -5,9 +5,10 @@ Goal: know the version path, the module plan and the traps before anything chang
 Paths: `B=$TK/bin` (`TK` = the folder that holds SKILL.md, see there),
 `EA=$UPG_SCANNER` (the optional upgrade scanner's folder; also read from `UPG_SCANNER=` in `~/.config/upgrade-toolkit/local.env`),
 `BR=$(python3 $B/brainpath.py)` (company brain, plain markdown: $UPG_BRAIN, UPG_BRAIN= in local.env, else the ~/Mendix/*-brain
-with version tables, else the brain this repo ships (`company-brain-test/brain`); the scripts find it the same way).
+with version tables, else the brain this repo ships (`brain`); the scripts find it the same way).
 Run `python3 $B/brainpath.py --describe` once and quote its one line (`brain: <path> (from ...)` or
 `brain: none found (looked: ...)`) in your first triage message and in `$W/brain.txt` (DV-3; the pipeline writes it there).
+The brain's practice and pitfall notes are shown for you: every stop in `$W/NEEDS-JUDGMENT.md` (triage, repair, heal, gate) starts with `brain notes:` (top 3, `internal/<path>.md - <title>`) or `brain notes: none matched`, and `release-impact.md` has a "Brain notes for the open rows" section; nothing is printed when no brain with an `internal/` folder is found. Read a listed note before you decide that item; `python3 $B/brainnotes.py --stop "<words>"` asks by hand.
 
 1. Full versions of the project and of every toolset you will use:
    `python3 $B/mxversion.py app/` and `python3 $B/mxversion.py tools/mxbuild-<ver>` (and `tools/runtime-<ver>`).
@@ -294,7 +295,7 @@ Run `python3 $B/brainpath.py --describe` once and quote its one line (`brain: <p
    widget package as ready, delete (unused), can move (React path and source from `playbooks/dojo-successors.tsv`),
    can't move (no React path found) or not researched, plus legacy core widgets, Marketplace modules not React-ready and Dojo JavaScript. On an 11.x target
    it is ADVISORY (exit 0): put its open items in the report as the plan for the React switch. On 12 or above it is
-   BLOCKING (exit 1). A "not researched" package gets a researched row in the table (cite the source), never a guess.
+   BLOCKING (exit 1). It also prints `widget source found: <path> (<widget>), route RA-22 (a)` when the app repo holds a widget source project (a package.json naming @mendix/pluggable-widgets-tools outside node_modules; read only, no build; it walks the .mpr folder including widgets/, skips dot-folders, deployment, userlib and vendorlib, so a source in a dot-folder or in a repo outside the .mpr folder is not seen: ask the owner for it): put that route in the decision (`playbooks/rearchitecture.md` RA-22). A "not researched" package gets a researched row in the table (cite the source), never a guess.
    Before any widget is removed or replaced (delete, can move, R35/R36 swaps), read its `removing it removes:` note (SKILL.md, package XML rule).
    Every auto entry reads `not relevant (auto): <rule>: <fact>`; read them, and replace one with
    your own entry where the fact is wrong for that row (a rerun never overwrites a human entry). Rows about a

@@ -43,7 +43,8 @@ Playbooks per path: [9 to 10](playbooks/9-to-10.md), [10 to 11](playbooks/10-to-
 [11.x to a newer 11.y](playbooks/11-to-11.md),
 [edited Marketplace modules](playbooks/edited-modules.md), [widgets that break at runtime](playbooks/widgets.md),
 [lessons from the publishers' own upgrades](playbooks/publisher-lessons.md),
-[minimum-impact order and multi-deployment modules, TRIAL](playbooks/minimum-impact.md).
+[minimum-impact order and multi-deployment modules, TRIAL](playbooks/minimum-impact.md),
+[native app on an Android emulator](playbooks/native-on-emulator.md).
 
 New machine or container: [SETUP.md](SETUP.md) (`bin/setup-container.sh` does it in one command).
 
@@ -149,6 +150,10 @@ into `contrib/inbox/` (toolkit, generic, code names) and `$UPG_BRAIN/inbox/` (br
 brain lacks). Review them, then `bin/submit-learnings.sh toolkit|brain [--dry-run]`: denylist, credential and home-path checks,
 then one `learnings/` branch and one PR. A single finding by hand: copy `contrib/inbox/TEMPLATE.md`. The other direction, brain
 to toolkit table rows, is `bin/brain_mine.py`. Details: [contrib/inbox/README.md](contrib/inbox/README.md).
+
+At every run end and every exit 3 or 4, say in chat how many findings `$WORK/FEEDBACK-REPORT.md` drafted, show its issue
+summary, and ask "File this as a GitHub issue on the toolkit?". On yes: `gh issue create -R <owner/repo of the link>` if `gh auth status` passes, else give
+the report's prefilled link. Never file without that yes.
 
 ## Run done
 
