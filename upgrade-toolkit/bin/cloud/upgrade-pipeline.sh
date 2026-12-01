@@ -1674,6 +1674,22 @@ step_convert() {
   local rc=0 cur
   cur=$(project_version "$APP")
   if [ "$DRY" != 1 ] && [[ "$cur" == *"$TARGET"* ]]; then note "project already at $TARGET, convert skipped"; return 0; fi
+  # GH-97: a section-3 item left on "hand to a named person" holds the convert, in unattended mode too (the sign-off and an
+  # unattended run take the recommendation, which would otherwise let the convert go on without that person's answer).
+  if [ "$DRY" != 1 ]; then
+    local ho hrc=0; ho=$(python3 "$B/proposal.py" --handoffs --work "$WORK" 2> /dev/null) || hrc=$?
+    if [ "$hrc" -gt 1 ] || { [ "$hrc" = 1 ] && [ -z "$ho" ]; }; then   # rc 1 is "open items" only with item lines; rc 1 with none is an uncaught exception, so the convert does not go on blind
+      nj_meta agent
+      nj_add 13 "Convert held: the hand-off check failed" "proposal.py --handoffs exited $hrc, so it is unknown whether an item is handed to a named person. The convert has not run and the app is unchanged. Run python3 $B/proposal.py --handoffs --work $WORK to see the error, fix it, then rerun: $(rerun_cmd)"
+      nj_flush
+    elif [ "$hrc" = 1 ]; then
+      nj_meta person "$(printf '%s\n' "$ho" | grep -c '') item(s) are handed to a named person and wait for their answer. Has that person answered?" "none:only the named person can decide this" "answer|The named person picks another option for each item|Record the choice on the P-n item with decisions.py add --item P-n --choice KEY --by NAME (or tell the agent in chat); an item still on hand to a named person keeps the convert held."
+      nj_add 13 "Convert held: an item is handed to a named person and is not answered" "$ho
+
+The convert has not run and the app is unchanged. Answering means the named person picks one of the other options of the item (not hand to a named person) and it is recorded as theirs, with their name, as a decision on the P-n item (decisions.py add --item P-n --choice KEY --by NAME, or in chat so the agent records it); the sign-off and an unattended run do not answer it. Then rerun: $(rerun_cmd)"
+      nj_flush
+    fi
+  fi
   # F13 (Purchase Request 10.24, real run): with only plan.txt, all eight updates ran after the convert and Mendix 11
   # refused every package (made before Studio Pro 10.21). A 10.x to 11 run states its pre-convert plan, even an empty one.
   if [ "$DRY" != 1 ] && [ "$(major "$SOURCE")" = 10 ] && [ "$(major "$TARGET")" -ge 11 ] && [ ! -e "$WORK/plan-pre.txt" ] \
