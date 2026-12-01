@@ -1,0 +1,11 @@
+// SYNTHETIC fixture (GH-215), not the real Atlas Core. Values the issue states (font, radius, top bar height) are used as
+// stated; colour values are placeholders (the issue only says "darker" / "different"). Atlas "3.0.0" is a label.
+$font-family-base: "Open Sans", sans-serif !default;
+$border-radius-default: 5px !default;
+$topbar-minimalheight: 60px !default;
+$font-color-default: #333333 !default;
+$brand-success: #44aa44 !default;
+$brand-primary: #264ae5 !default;
+$btn-primary-bg: $brand-primary !default;
+$btn-success-bg: $brand-success !default;
+$gone-only-old: 1px !default;

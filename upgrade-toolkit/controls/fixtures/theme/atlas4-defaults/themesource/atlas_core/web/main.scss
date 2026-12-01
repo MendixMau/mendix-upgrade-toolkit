@@ -1,0 +1,4 @@
+// SYNTHETIC fixture (GH-215)
+@if $font-family-import != false {
+    @import url($font-family-import);
+}
