@@ -8296,7 +8296,10 @@ ctl theme-defaults-no-change-pass 0 '^atlas defaults: 0 changed and not set by t
 # (hiding it as "derived" lost the visible change), and its old value is in the restore file; a same-text one stays counted only
 D=$TH9/def-formula; rm -rf "$D"; mkdir -p "$D/old" "$D/new"; cp -R $FX/theme/atlas3-formula/. "$D/old/"; cp -R $FX/theme/atlas4-formula/. "$D/new/"; cp -R $FX/theme/app-formula-primary/. "$D/new/"
 ctl theme-defaults-formula-changed-listed-catch 1 '^DEFAULT colour \$link-color: Atlas 3\.0\.0 darken\(\$brand-primary, 10%\) .*-> Atlas 4\.0\.0 darken\(\$brand-primary, 30%\)' '^DEFAULT colour \$btn-bg: Atlas 3\.0\.0 \$x-sec \(= #88aacc\) -> Atlas 4\.0\.0 \$brand-primary' '^atlas defaults: 2 changed and not set by the app \(colour 2\), 1 changed and set by the app \(not listed\), 1 follow another changed one \(not listed\)' '!^DEFAULT colour \$btn-border' -- python3 $TC diff $D/old $D/new
-ctl theme-defaults-formula-changed-restore-catch 0 '^\$btn-bg: #88aacc;$' '^\$link-color: darken\(#264ae5, 10%\);$' '!btn-border' -- sh -c "python3 $TC diff $D/old $D/new --restore-out $D/restore.scss > /dev/null; cat $D/restore.scss"
+ctl theme-defaults-formula-changed-restore-catch 0 '^\$btn-bg: #88aacc;$' '^\$link-color: darken\(#cc0000, 10%\);$' '!btn-border' -- sh -c "python3 $TC diff $D/old $D/new --restore-out $D/restore.scss > /dev/null; cat $D/restore.scss"
+# a comment holding a colon on the line before the first variable must not leak into its value (comments stripped before the split on :)
+D=$TH9/def-note; rm -rf "$D"; mkdir -p "$D/old" "$D/new"; cp -R $FX/theme/atlas3-note/. "$D/old/"; cp -R $FX/theme/atlas4-note/. "$D/new/"; cp -R $FX/theme/app-defaults-none/. "$D/new/"
+ctl theme-defaults-comment-colon-value-catch 1 '^DEFAULT radius \$border-radius-default: Atlas 3\.0\.0 5px -> Atlas 4\.0\.0 8px: not set' '!note' -- python3 $TC diff $D/old $D/new
 # a later run that finds no changed default removes this tool's line from the causes file and leaves the other lines alone
 D=$(mkd none)
 printf '%s\n' '* # another tool line [other]' > $D/causes.txt

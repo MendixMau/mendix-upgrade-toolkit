@@ -33,6 +33,8 @@ screens rung reads that as content lost. diff prints, after the clash lines:
   atlas defaults: N changed ... (the counts)
 Values are READ from the two Atlas trees (the default of a "$x: v !default;" line, first definition wins; a default that is
 a chain of other variables is shown as written and, when every link is a plain value, resolved). Nothing is typed in here.
+A $ref to a variable the app sets in custom-variables.scss is resolved to the APP's value in the shown and restored values (the
+formula is resolved, not copied as written), so the restore file reproduces how the app looked on the old Atlas.
 A variable counts as changed when its resolved default differs between the two Atlas trees; one whose written default uses
 another changed variable ("derived") is counted, not listed ONLY when that written default is identical in both trees: restoring
 the changed variable restores it. A variable whose own formula or reference changed (darken(..., 10%) -> 30%, $a -> $b) is listed.
@@ -552,6 +554,9 @@ def default_changes(old, new):
     if "values" not in oa or "values" not in na:
         return None
     custom = new["app"].get("custom_vars", {})
+    # shown and restored values resolve a $ref the app sets (custom-variables.scss) to the APP's value: that is how the app looked
+    oav = {**oa["values"], **{k: {"name": k, "value": v, "where": "app"} for k, v in custom.items()}}
+    nav = {**na["values"], **{k: {"name": k, "value": v, "where": "app"} for k, v in custom.items()}}
     diffs = {}   # every variable whose resolved default differs
     for key, nv in na["values"].items():
         ov = oa["values"].get(key)
@@ -563,8 +568,8 @@ def default_changes(old, new):
         if ov["value"] == nv["value"] and refs & set(diffs):   # same text, only a changed variable it uses moved: restoring that one restores this one
             derived += 1
             continue
-        row = {"name": ov["name"], "key": key, "old": ov["value"], "old_resolved": resolve(oa["values"], key), "new": nv["value"],
-               "new_resolved": resolve(na["values"], key), "cat": category(ov["name"], resolve(oa["values"], key)),
+        row = {"name": ov["name"], "key": key, "old": ov["value"], "old_resolved": resolve(oav, key), "new": nv["value"],
+               "new_resolved": resolve(nav, key), "cat": category(ov["name"], resolve(oav, key)),
                "old_where": ov["where"], "new_where": nv["where"]}
         row["also"] = new["app"].get("other_assigned", {}).get(key)
         (overridden if key in custom else changed).append(row)
