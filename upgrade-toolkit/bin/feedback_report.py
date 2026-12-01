@@ -150,7 +150,7 @@ def main():
         f"1. **Learnings.** Read each draft in `{rel_learn}/`, then run `bin/submit-learnings.sh toolkit --inbox {rel_learn} --dry-run`,",
         "   then without `--dry-run`: one branch, one PR to the public toolkit (no write access: it forks for you with `gh`, or",
         "   prints the manual steps). Brain drafts (`learnings/brain/`) go with `bin/submit-learnings.sh brain --inbox learnings/brain`:",
-        "   to your private brain, or, with none, to the public toolkit unless marked `confidentiality: internal`.",
+        "   to your private brain; internal drafts stay there. Public sharing needs `--public` and files you reviewed and marked `confidentiality: public`.",
         f"2. **A toolkit bug** (exit 3 or 4 that is not your machine, a wrong verdict, a crash): open {issues_url()}",
         "   and paste the summary below. Read it first: no customer, app, host or person names.",
         "",

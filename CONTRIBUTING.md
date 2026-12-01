@@ -26,10 +26,10 @@ Every user's learnings come back to this repo, whatever their setup. A run ends 
 1. Read the drafts (`<run>/learnings/`) for customer, app, person and host names.
 2. `upgrade-toolkit/bin/submit-learnings.sh toolkit --inbox <run>/learnings --dry-run`, then again without `--dry-run`.
    It leak-checks, cuts a `learnings/` branch and opens one PR into `contrib/inbox/`. No write access? It forks the repo
-   with `gh repo fork --remote` and opens the PR from your fork; without `gh` it prints the manual steps and keeps the branch.
-3. Notes in the company-brain format: `submit-learnings.sh brain`. With a private brain repo they go there; with none
-   (no `UPG_BRAIN`, or the brain this repo ships) they go to the same public inbox, unless marked
-   `confidentiality: internal`, which never leaves the brain.
+   with `gh repo fork` (adding the `fork` remote itself) and opens the PR from your fork; without `gh` it prints the manual steps and keeps the branch.
+3. Notes in the company-brain format: `submit-learnings.sh brain`. They go to your private brain repo (`UPG_BRAIN`, else the one
+   `bin/brainpath.py` finds). With none, the command stops (exit 2): nothing goes public by default. Sharing a note
+   publicly is opt-in: review it, mark it `confidentiality: public`, and pass `--public`; any other file is refused.
 4. A maintainer triages the inbox (`.github/workflows/triage.yml` sets `contrib-inbox` on a PR that touches it, and
    `bug`, `learning` or `feature` from a title prefix; the issue forms carry their own label and are not relabelled):
    promote what holds into `FEEDBACK.md`, `playbooks/` or `steps/` with a control, delete the draft in the same PR.
@@ -66,8 +66,8 @@ The landed-fix thank-you is posted automatically by `.github/workflows/thank-rep
 - **Generic.** Written so it helps the next app, not only yours.
 
 Toolkit or brain: the toolkit takes generic lessons under code names. Anything internal (customer context, notes from
-the company brain, `confidentiality: internal`) stays in the brain, never here; `submit-learnings.sh toolkit` and
-`brain` (with no private brain) both refuse a file marked internal.
+the company brain, `confidentiality: internal`) stays in the brain, never here; `submit-learnings.sh toolkit` refuses a file marked
+anything but public, and `brain --public` takes only files marked `confidentiality: public`.
 
 ## Before you open a PR
 

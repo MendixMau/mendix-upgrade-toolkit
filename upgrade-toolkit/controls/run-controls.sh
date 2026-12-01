@@ -10754,8 +10754,8 @@ cat > $SF/bin/gh <<'GHEOF'
 echo "gh $* (cwd=$(basename "$PWD"))" >> "$FAKEGH_LOG"
 case "$1 $2" in
   "auth status") exit "${FAKEGH_AUTH:-0}";;
-  "repo fork") git remote add fork https://github.com/forkuser/mendix-upgrade-toolkit
-               git config "url.$FAKEGH_FORK.insteadOf" https://github.com/forkuser/mendix-upgrade-toolkit; exit 0;;
+  "repo fork") git config "url.$FAKEGH_FORK.insteadOf" https://github.com/forkuser/mendix-upgrade-toolkit.git; exit 0;;   # real gh adds no remote when given a slug
+  "api user") echo forkuser; exit 0;;
   "pr create") echo "https://example.invalid/pull/1"; exit 0;;
 esac
 exit 0
@@ -10768,17 +10768,34 @@ ctl submit-no-gh-manual-steps-catch 3 'no write access to MendixMau/mendix-upgra
 ctl submit-no-gh-branch-kept-pass 0 'learnings/[0-9-]+-HV1-fork$' -- git -C $SF/repo branch --list 'learnings/*' --format='%(refname:short)'
 ctl submit-no-gh-draft-kept-pass 0 '2026-01-02-HV1-fork\.md' -- ls $SFI
 ctl submit-fork-fallback-catch 0 'pushed to your fork instead \(forkuser/mendix-upgrade-toolkit\)' '^submitted: learnings/[0-9-]+-HV1-fork-2 ' -- sf FAKEGH_AUTH=0
-ctl submit-fork-gh-calls-pass 0 '^gh repo fork MendixMau/mendix-upgrade-toolkit --remote --remote-name fork \(cwd=repo\)$' '^gh pr create -R MendixMau/mendix-upgrade-toolkit --head forkuser:learnings/[0-9-]+-HV1-fork-2 --base main ' -- cat $SF/gh.log
+ctl submit-fork-gh-calls-pass 0 '^gh repo fork MendixMau/mendix-upgrade-toolkit --clone=false \(cwd=repo\)$' '^gh api user --jq .login ' '^gh pr create -R MendixMau/mendix-upgrade-toolkit --head forkuser:learnings/[0-9-]+-HV1-fork-2 --base main ' -- cat $SF/gh.log
 ctl submit-fork-branch-on-fork-pass 0 'learnings/[0-9-]+-HV1-fork-2' -- git -C $SF/fork.git branch --list 'learnings/*' --format='%(refname:short)'
+ctl submit-fork-remote-added-by-us-pass 0 '^https://github\.com/forkuser/mendix-upgrade-toolkit\.git$' -- git -C $SF/repo config --get remote.fork.url
+# the fork remote exists now: a second submit reuses it and does not fork again
+printf '# CE9987 frob\nsecond note\n' > $SFI/2026-01-02-HV1-fork2.md; : > $SF/gh.log
+ctl submit-fork-exists-reused-catch 0 'pushed to your fork instead \(forkuser/mendix-upgrade-toolkit\)' -- sf FAKEGH_AUTH=0
+ctl submit-fork-exists-no-second-fork-pass 0 '!repo fork' '!api user' '^gh pr create ' -- cat $SF/gh.log
 # 5. brain notes with no private brain go to the public inbox; an internal one still does not; a private brain keeps its own route
 cp $HV/bi/2026-01-02-HV1-upgrade.md $SFI/
-ctl submit-brain-public-internal-refused-catch 1 'internal text, belongs in the brain' -- env -u UPG_BRAIN bash $B/submit-learnings.sh brain --repo $SF/repo
+rm -f $SFI/2026-01-02-HV1-fork.md $SFI/2026-01-02-HV1-fork2.md   # the toolkit-route drafts are done; the brain controls bring their own
+NOHOME=$T/nohome; mkdir -p $NOHOME
+ctl submit-brain-no-brain-no-public-catch 2 'no private brain found: set UPG_BRAIN, or pass --public' -- env -u UPG_BRAIN HOME=$NOHOME UPG_BRAIN_SHIPPED=0 bash $B/submit-learnings.sh brain --repo $SF/repo
+ctl submit-brain-shipped-brain-no-public-catch 2 'pass --public' -- env UPG_BRAIN=$TK/../company-brain-test/brain bash $B/submit-learnings.sh brain --repo $SF/repo
+ctl submit-brain-public-internal-refused-catch 1 'not marked public' -- env -u UPG_BRAIN HOME=$NOHOME bash $B/submit-learnings.sh brain --public --repo $SF/repo
+sed 's/^confidentiality: internal$/confidentiality: restricted/' $HV/bi/2026-01-02-HV1-upgrade.md > $SFI/2026-01-02-HV1-upgrade.md
+ctl submit-brain-public-restricted-refused-catch 1 'not marked public' 'mark|marked' -- env -u UPG_BRAIN HOME=$NOHOME bash $B/submit-learnings.sh brain --public --repo $SF/repo
+grep -v '^confidentiality:' $HV/bi/2026-01-02-HV1-upgrade.md > $SFI/2026-01-02-HV1-upgrade.md
+ctl submit-brain-public-unmarked-refused-catch 1 "public route takes only files marked 'confidentiality: public'" 'Files refused for not being marked public stay in your inbox' -- env -u UPG_BRAIN HOME=$NOHOME bash $B/submit-learnings.sh brain --public --repo $SF/repo
 rm $SFI/2026-01-02-HV1-upgrade.md; sed 's/^confidentiality: internal$/confidentiality: public/' $HV/bi/2026-01-02-HV1-upgrade.md > $SFI/2026-01-02-HV1-note.md
-ctl submit-brain-public-route-catch 0 'sending these brain-format notes to the public toolkit inbox' 'checks clean, 1 file' 'upgrade-toolkit/contrib/inbox/2026-01-02-HV1-note\.md' 'remote origin \(github\)' -- env -u UPG_BRAIN bash $B/submit-learnings.sh brain --repo $SF/repo --dry-run
-ctl submit-brain-shipped-is-public-pass 0 'sending these brain-format notes to the public toolkit inbox' 'checks clean, 1 file' -- env UPG_BRAIN=$TK/../company-brain-test/brain bash $B/submit-learnings.sh brain --repo $SF/repo --dry-run
+ctl submit-brain-public-route-catch 0 '--public: sending these brain-format notes to the public toolkit inbox' 'checks clean, 1 file' 'upgrade-toolkit/contrib/inbox/2026-01-02-HV1-note\.md' 'remote origin \(github\)' -- env -u UPG_BRAIN HOME=$NOHOME bash $B/submit-learnings.sh brain --public --repo $SF/repo --dry-run
+ctl submit-brain-shipped-is-public-pass 0 'sending these brain-format notes to the public toolkit inbox' 'checks clean, 1 file' -- env UPG_BRAIN=$TK/../company-brain-test/brain bash $B/submit-learnings.sh brain --public --repo $SF/repo --dry-run
 mkdir -p $SL/brain/inbox; cp $HV/bi/2026-01-02-HV1-upgrade.md $SL/brain/inbox/
 ctl submit-brain-private-keeps-route-pass 0 '!public toolkit inbox' 'checks clean, 1 file' 'repo .*/brain, remote origin' -- env UPG_BRAIN=$SL/brain bash $B/submit-learnings.sh brain --inbox $SL/brain/inbox --dry-run
-rm -f $SL/brain/inbox/*.md; rm $SFI/2026-01-02-HV1-note.md
+# a brain found only through brainpath (~/Mendix/*-brain, no UPG_BRAIN) is still the private route, no --public needed
+BH=$T/bphome; mkdir -p $BH/Mendix; git clone -q $SL/origin.git $BH/Mendix/x-brain 2> /dev/null; mkdir -p $BH/Mendix/x-brain/baseline/versions $BH/Mendix/x-brain/inbox
+: > $BH/Mendix/x-brain/baseline/versions/studio-pro-upgrade-1.md; cp $HV/bi/2026-01-02-HV1-upgrade.md $BH/Mendix/x-brain/inbox/
+ctl submit-brain-via-brainpath-private-pass 0 '!public toolkit inbox' 'checks clean, 1 file' 'repo .*/x-brain, remote origin' -- env -u UPG_BRAIN HOME=$BH bash $B/submit-learnings.sh brain --dry-run
+rm -f $SL/brain/inbox/*.md; rm -f $SFI/2026-01-02-HV1-note.md $SFI/2026-01-02-HV1-upgrade.md
 # a run's learnings/ folder (no git) is the inbox: its drafts land in the toolkit's contrib/inbox on the PR branch, brain/ stays out
 LS=$T/loose/learnings; mkdir -p $LS/brain; cp $HV/tk/2026-01-02-HV1-harvest.md $LS/; cp $HV/bi/2026-01-02-HV1-upgrade.md $LS/brain/
 ctl submit-loose-inbox-catch 0 'checks clean, 1 file' '^submitted: learnings/[0-9-]+-HV1-harvest-2 ' -- sl toolkit --inbox $LS --repo $SL/repo

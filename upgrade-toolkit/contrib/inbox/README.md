@@ -11,15 +11,15 @@ The drop zone for what an upgrade run taught you. No quality bar: a draft is wel
 **One intake for everyone.** A run's last lines say how many drafts it wrote and the command to send them:
 `bin/submit-learnings.sh toolkit --inbox <run>/learnings --dry-run`, then without `--dry-run`. The PR always lands here,
 from a branch or, without write access, from your fork (made with `gh`, or by hand from the steps it prints).
-`submit-learnings.sh brain` with no private brain repo sends brain-format notes here too; `confidentiality: internal`
-is still refused.
+`submit-learnings.sh brain` never sends notes here on its own: with no private brain it exits 2. Only the explicit
+`--public` flag routes brain-format notes here, and only files you reviewed and marked `confidentiality: public`.
 
 Two places, never mixed:
 
 - **Here (the toolkit)**: generic lessons. A fix, an error code, a playbook row, a script. Code names only.
 - **The company brain** (`$UPG_BRAIN/inbox/`, `bin/submit-learnings.sh brain`): anything internal, customer
   context, notes in the brain's format (`confidentiality: internal`). `submit-learnings.sh toolkit` refuses a file
-  marked internal.
+  marked anything but public.
 
 Both checks run before anything is pushed: the private denylist, credentials, home folder paths.
 
