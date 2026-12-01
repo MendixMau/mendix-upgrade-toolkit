@@ -30,6 +30,7 @@ and does not change the exit code (nothing can bring it back; check the page on 
                    they belong to the app, whatever module holds the document, and a module update that empties them or
                    puts another value there (Atlas_Core 4.7.1 ships another app's ID in its native layouts) is a
                    WIDGET-RESET, exit 1, repair row 5; `mx check` cannot see it, Studio Pro shows CE9500 on open.
+                   bin/repair/appid_restore.py writes the old value back (owner-run, dry run first).
   WIDGET-MISSING <doc> <widget> (<widget id>): N configured value(s), no such widget instance in the new model
                    (counted in the summary line; not an exit code either: a page or module removed on purpose looks the same)
 

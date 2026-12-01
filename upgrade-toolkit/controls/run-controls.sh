@@ -1238,6 +1238,37 @@ ctl widgetvalues-appid-reset-catch 1 '^WIDGET-RESET Atlas_Core\.FeedbackWidget f
 ctl widgetvalues-appid-restored-pass 0 '!WIDGET-' '^widgetvalues: PASS, 0 of 4 ' -- python3 $B/widgetvalues.py $WVAO $WVAF
 ctl widgetvalues-appid-vendor-prop-still-apart-catch 0 '^MARKETPLACE-WIDGET-RESET Atlas_Core\.FeedbackWidget info1 .* caption: was Send feedback, now empty$' '!^WIDGET-RESET' \
   '^widgetvalues: PASS, 0 of 4 .*1 reset\(s\) in Marketplace module documents reported apart, not counted' -- python3 $B/widgetvalues.py $WVAO $WVAV
+# GH-213 / backlog 158, the write-back half: bin/repair/appid_restore.py (owner-run, like widgetrestore.py: the pipeline notes a widget
+# reset and never writes a widget value back) puts the app's old `sprintrapp` back in every occurrence, all 4 places of the issue in one
+# run (snippet and building block FeedbackWidget, layouts NativePhone_Default and NativePhone_TopBarOnly). Each occurrence gets the
+# value of the SAME widget in the old model, nothing else is written: a value that disagrees in the old model is listed and not
+# restored, an old model with no value writes nothing, a place missing from the new model is listed. Skipping the write, the
+# disagreement test, or the "old value only" rule makes the control for it red.
+WA4O=$(model widgetvalues-appid4-old); WA4R=$(model widgetvalues-appid4-reset); WA4D=$(model widgetvalues-appid4-disagree-old)
+WA4N=$(model widgetvalues-appid4-noold); WA4G=$(model widgetvalues-appid4-gone)
+AR=$WVD/ar; rm -rf $AR; mkdir -p $AR; for n in apply disagree noold gone; do mkdir -p $AR/$n; done
+cp $WA4R/App.mpr $AR/apply/; cp $WA4R/App.mpr $AR/disagree/; cp $WA4R/App.mpr $AR/noold/; cp $WA4G/App.mpr $AR/gone/
+ctl widgetvalues-appid4-reset-catch 1 '^WIDGET-RESET Atlas_Core\.FeedbackWidget feedback1 .* sprintrapp: was app-own-1, now empty$' '^WIDGET-RESET Atlas_Core\.NativePhone_Default feedback1 .* sprintrapp: ' \
+  '^WIDGET-RESET Atlas_Core\.NativePhone_TopBarOnly feedback1 .* sprintrapp: ' '^WIDGET-RESET FeedbackModule\.FeedbackWidget feedback1 .* sprintrapp: ' '^widgetvalues: FAIL, 4 of 5 ' -- python3 $B/widgetvalues.py $WA4O $WA4R
+ctl appid-restore-dry-run-catch 1 '^  RESTORE Atlas_Core\.FeedbackWidget feedback1 sprintrapp: empty -> "app-own-1"$' '^  RESTORE Atlas_Core\.NativePhone_Default feedback1 sprintrapp: "app-other-9" -> "app-own-1"$' \
+  '^  RESTORE Atlas_Core\.NativePhone_TopBarOnly feedback1 sprintrapp: "app-other-9" -> "app-own-1"$' '^  RESTORE FeedbackModule\.FeedbackWidget feedback1 sprintrapp: empty -> "app-own-1"$' \
+  '^appid_restore: 0 ok, 4 to restore \(dry run' -- python3 $B/repair/appid_restore.py $WA4R --from $WA4O
+ctl appid-restore-dry-run-writes-nothing-pass 0 '^same$' -- bash -c "python3 $B/repair/appid_restore.py $WA4R --from $WA4O > /dev/null; cmp -s $WA4R/App.mpr $AR/apply/App.mpr && echo same"
+ctl appid-restore-apply-catch 0 '^appid_restore: 0 ok, 4 restored, 0 listed and not written; now run mx update-widgets' -- python3 $B/repair/appid_restore.py $AR/apply --from $WA4O --apply
+ctl appid-restore-applied-model-passes-widgetvalues-pass 0 '!^WIDGET-RESET' '^widgetvalues: PASS, 0 of 5 .*1 reset\(s\) in Marketplace module documents reported apart' '^MARKETPLACE-WIDGET-RESET Atlas_Core\.FeedbackWidget info1 .* caption: was Send feedback, now empty$' -- python3 $B/widgetvalues.py $WA4O $AR/apply
+ctl appid-restore-restored-pass 0 '^appid_restore: 4 ok, 0 to restore, 0 listed and not written$' '!RESTORE' -- python3 $B/repair/appid_restore.py $AR/apply --from $WA4O
+ctl appid-restore-disagree-listed-not-restored-catch 1 '^  DISAGREE Atlas_Core\.FeedbackWidget feedback1 sprintrapp: old "app-own-1"; the old model holds 2 different values, none restored$' \
+  '^  DISAGREE Atlas_Core\.NativePhone_Default feedback1 sprintrapp: old "app-own-2"; ' '^  DISAGREE Atlas_Core\.NativePhone_TopBarOnly ' '^  DISAGREE FeedbackModule\.FeedbackWidget ' '!RESTORE' \
+  '^appid_restore: 0 ok, 0 restored, 4 listed and not written$' -- python3 $B/repair/appid_restore.py $AR/disagree --from $WA4D --apply
+ctl appid-restore-disagree-writes-nothing-pass 0 '^same$' -- bash -c "cmp -s $WA4R/App.mpr $AR/disagree/App.mpr && echo same"
+ctl appid-restore-no-old-value-writes-nothing-catch 1 '^  NO-OLD Atlas_Core\.NativePhone_Default feedback1 sprintrapp: now "app-other-9"; the old widget had no value, nothing to put back$' \
+  '^  NO-OLD Atlas_Core\.NativePhone_TopBarOnly ' '^appid_restore: the old model holds no value for it: nothing to restore, nothing written; 2 occurrence\(s\) listed above$' '!RESTORE' \
+  -- python3 $B/repair/appid_restore.py $AR/noold --from $WA4N --apply
+ctl appid-restore-no-old-value-file-unchanged-pass 0 '^same$' -- bash -c "cmp -s $WA4R/App.mpr $AR/noold/App.mpr && echo same"
+ctl appid-restore-no-old-value-nothing-to-do-pass 0 '^appid_restore: the old model holds no value for it: nothing to restore, nothing written$' '!listed above' -- python3 $B/repair/appid_restore.py $WA4N --from $WA4N --apply
+ctl appid-restore-place-gone-listed-catch 1 '^  GONE Atlas_Core\.NativePhone_TopBarOnly feedback1 sprintrapp: old "app-own-1"; no such widget instance or property in the new model$' \
+  '^appid_restore: 0 ok, 3 restored, 1 listed and not written' -- python3 $B/repair/appid_restore.py $AR/gone --from $WA4O --apply
+ctl appid-restore-noproject-exit2-catch 2 'REFUSED' '!Traceback' -- python3 $B/repair/appid_restore.py $WVD/none --from $WA4O
 ctl widgetvalues-noproject-exit2-catch 2 'no such project' -- python3 $B/widgetvalues.py $WVO $WVD/none
 mkdir -p $WVD/junk; echo 'not a project' > $WVD/junk/App.mpr
 ctl widgetvalues-junk-model-exit2-catch 2 '!Traceback' '!^widgetvalues: PASS' -- python3 $B/widgetvalues.py $WVO $WVD/junk

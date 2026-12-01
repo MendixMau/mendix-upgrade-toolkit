@@ -1,0 +1,85 @@
+{
+ "version": "10.24.16.96987",
+ "modules": [
+  {
+   "name": "Shop"
+  },
+  {
+   "name": "Atlas_Core",
+   "appstore": [
+    117,
+    "4.7.1"
+   ],
+   "docs": [
+    {
+     "type": "Forms$Snippet",
+     "name": "FeedbackWidget",
+     "widgets": [
+      {
+       "id": "com.mendix.widget.custom.Feedback.Feedback",
+       "name": "feedback1",
+       "props": {
+        "sprintrapp": "app-own-1"
+       }
+      },
+      {
+       "id": "com.mendix.widget.custom.Info.Info",
+       "name": "info1",
+       "props": {
+        "caption": "Send feedback"
+       }
+      }
+     ]
+    },
+    {
+     "type": "Forms$Layout",
+     "name": "NativePhone_Default",
+     "widgets": [
+      {
+       "id": "com.mendix.widget.custom.Feedback.Feedback",
+       "name": "feedback1",
+       "props": {
+        "sprintrapp": "app-own-1"
+       }
+      }
+     ]
+    },
+    {
+     "type": "Forms$Layout",
+     "name": "NativePhone_TopBarOnly",
+     "widgets": [
+      {
+       "id": "com.mendix.widget.custom.Feedback.Feedback",
+       "name": "feedback1",
+       "props": {
+        "sprintrapp": "app-own-1"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "FeedbackModule",
+   "appstore": [
+    1,
+    "3.0.0"
+   ],
+   "docs": [
+    {
+     "type": "Forms$BuildingBlock",
+     "name": "FeedbackWidget",
+     "widgets": [
+      {
+       "id": "com.mendix.widget.custom.Feedback.Feedback",
+       "name": "feedback1",
+       "props": {
+        "sprintrapp": "app-own-1"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
