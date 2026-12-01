@@ -24,6 +24,31 @@ A third kind, "react-wrapper" (LAY-9): a padding 0 rule scoped under .mx-scrollc
 The summary line gains ", T dojo-table" / ", W react-wrapper" only when the count is above 0. Atlas modules are not scanned (they are the reference).
 Exit 0 no clash, 1 clashes, 3 not compared (a side has no themesource/atlas_core: never "no clash"), 2 usage / bad input.
 
+A fourth part (GH-215, BACKLOG 11): the DEFAULT VARIABLES Atlas changed that the app does not set. An app whose
+theme/web/custom-variables.scss does not set $font-family-base, the radius, the colours or the top bar silently takes the new
+Atlas's defaults (Atlas 3 to 4: font Open Sans to Poppins from Google Fonts, radius 5px to 8px, top bar 60px to 48px); the
+screens rung reads that as content lost. diff prints, after the clash lines:
+  DEFAULT <font|radius|colour|top bar|other> $name: Atlas <old> <old value> -> Atlas <new> <new value>: not set in custom-variables.scss
+  EXTERNAL fonts.googleapis.com: <what asks for it, where>        (own line: a privacy or CSP matter, not a style one)
+  atlas defaults: N changed ... (the counts)
+Values are READ from the two Atlas trees (the default of a "$x: v !default;" line, first definition wins; a default that is
+a chain of other variables is shown as written and, when every link is a plain value, resolved). Nothing is typed in here.
+A $ref to a variable the app sets in custom-variables.scss is resolved to the APP's value (the formula is resolved, not copied
+as written). Both sides use the app's CURRENT custom-variables.scss (the old tree has none of its own): the restore file is the old
+Atlas look under the app's present settings, for applying to the new app.
+A variable counts as changed when its default, resolved that way, differs between the two Atlas trees: so one that changes only
+through a variable the app sets is listed, and one that differs between the trees but not for this app is not. One whose written default uses
+another changed variable ("derived") is counted, not listed ONLY when that written default is identical in both trees: restoring
+the changed variable restores it. A variable whose own formula or reference changed (darken(..., 10%) -> 30%, $a -> $b) is listed.
+  --restore-out FILE   writes the Atlas <old> values of the listed variables as a custom-variables snippet FOR THE OWNER TO
+                       APPLY (copy the lines into theme/web/custom-variables.scss). Never applied by this tool. A value that
+                       could not resolve to a plain value is written as a comment, not as a guess. Only variables the app
+                       does not set are in it.
+  --causes FILE        (re)writes this tool's line in the screen-cause file shotdiff.py --causes reads (gate.sh passes
+                       $WORK/screen-causes.txt when it exists), so a pixel REVIEW names the changed defaults as a likely cause.
+Only the app's own theme/web/custom-variables.scss counts as "the app sets it" (a later $x: in main.scss does not override a
+!default in Atlas). Exit 1 now also covers a listed default or an external font request new in the new Atlas.
+
 WHAT IS "ATLAS" (collected from every *.scss under these dirs of the app):
   themesource/atlas_core, themesource/atlas_web_content, themesource/datawidgets*   (the datawidgets theme dir is Atlas's
   widget styling; datagrid, nanoflowcommons, workflowcommons etc. are vendor packages, not Atlas, and are not collected.)
@@ -154,6 +179,24 @@ def statements(code):
     yield "end", code[start:], start
 
 
+VALUE_RE = re.compile(r"^\$([\w-]+)\s*:")
+COMMENT_RE = re.compile(r"/\*.*?\*/|(?<![:\w\"'])//[^\n]*", re.S)
+SWITCH_RE = re.compile(r"@if\s+\$font-family-import\s*!=\s*false")
+EXTERNAL_RE = re.compile(r"https?://(fonts\.googleapis\.com|fonts\.gstatic\.com)[^\s'\")]*")
+
+
+def blank_comments(text):
+    """Same-length copy with comments blanked; strings kept (a URL in a string is what EXTERNAL_RE looks for)."""
+    return COMMENT_RE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
+
+
+def clean_value(raw):
+    """The written value of a '$x: value !default' statement: comments, !default / !global and spacing off."""
+    v = COMMENT_RE.sub(" ", raw)
+    v = re.sub(r"\s*!(?:default|global)\b", "", v)
+    return re.sub(r"\s+", " ", v).strip()
+
+
 PARAM_RE = re.compile(r"[(,]\s*\$([\w-]+)")
 DEF_RE = re.compile(r"(?:^|(?<=[;{}]))\s*\$([\w-]+)\s*:", re.M)
 VAR_RE = re.compile(r"\$([\w-]+)")
@@ -171,7 +214,7 @@ def analyse(text):
         return bisect.bisect_right(starts, off)
 
     f = {"var_defs": [], "var_uses": [], "mixin_defs": [], "mixin_uses": [], "classes": [], "placeholders": [],
-         "extends": []}
+         "extends": [], "var_values": []}
     defpos = set()
     for m in DEF_RE.finditer(code):
         dollar = m.start(1) - 1
@@ -206,6 +249,9 @@ def analyse(text):
                 for m in PH_RE.finditer(p):
                     f["placeholders"].append(("%" + norm(m.group(1)), ln(base + m.start())))
         else:
+            vm = VALUE_RE.match(p) if term == ";" else None
+            if vm:
+                f["var_values"].append((vm.group(1), clean_value(COMMENT_RE.sub(" ", text[off:off + len(pre)]).split(":", 1)[1]), ln(base)))   # comments off first: one before the first variable may hold a colon
             if p.startswith("@extend"):
                 for m in EXT_RE.finditer(p[len("@extend"):]):
                     key = m.group(1) + (m.group(2) if m.group(1) == "." else norm(m.group(2)))
@@ -352,12 +398,21 @@ def snap_dir(app, own_force=(), vendor_force=()):
     rel = lambda p: os.path.relpath(p, app).replace(os.sep, "/")
 
     A = {"present": "atlas_core" in atlas_mods, "version": atlas_version(app), "modules": atlas_mods, "files": 0,
-         "variables": {}, "mixins": {}, "classes": {}, "placeholders": {}}
+         "variables": {}, "mixins": {}, "classes": {}, "placeholders": {}, "values": {}, "external": [], "font_switch": None}
     for mod in atlas_mods:
         for path in scss_files(os.path.join(app, "themesource", mod)):
             A["files"] += 1
-            f = analyse(read(path))
+            text = read(path)
+            f = analyse(text)
             r = rel(path)
+            for name, val, line in f["var_values"]:
+                A["values"].setdefault(norm(name), {"name": name, "value": val, "where": f"{r}:{line}"})
+            blanked = blank_comments(text)
+            sw = SWITCH_RE.search(blanked)
+            if sw and not A["font_switch"]:
+                A["font_switch"] = f"{r}:{blanked.count(chr(10), 0, sw.start()) + 1}"
+            for m in EXTERNAL_RE.finditer(blanked):
+                A["external"].append({"host": m.group(1), "url": m.group(0), "where": f"{r}:{blanked.count(chr(10), 0, m.start()) + 1}"})
             for name, line in f["var_defs"]:
                 A["variables"].setdefault(name, f"{r}:{line}")
             for name, line in f["mixin_defs"]:
@@ -368,7 +423,7 @@ def snap_dir(app, own_force=(), vendor_force=()):
                 A["placeholders"].setdefault(name, f"{r}:{line}")
 
     P = {"files": [], "own_modules": own_mods, "vendor_modules": vendor_mods,
-         "defined": {"variables": set(), "mixins": set(), "placeholders": set()},
+         "defined": {"variables": set(), "mixins": set(), "placeholders": set()}, "custom_vars": {}, "other_assigned": {},
          "uses": {"variables": {}, "mixins": {}, "classes": {}, "extends": {}}}
     own_roots = [os.path.join(app, "theme", "web")] + [os.path.join(app, "themesource", m, "web") for m in own_mods]
     for root in own_roots:
@@ -376,6 +431,11 @@ def snap_dir(app, own_force=(), vendor_force=()):
             r = rel(path)
             P["files"].append(r)
             f = analyse(read(path))
+            if r == "theme/web/custom-variables.scss":   # the one file whose $x: wins over an Atlas !default (GH-215)
+                P["custom_vars"].update({norm(n): v for n, v, _ in f["var_values"]})
+            else:   # assigned in another own file: still listed (a later $x: does not replace an Atlas !default), with a note
+                for n, _, ln_ in f["var_values"]:
+                    P["other_assigned"].setdefault(norm(n), f"{r}:{ln_}")
             P["defined"]["variables"].update(n for n, _ in f["var_defs"])
             P["defined"]["mixins"].update(n for n, _ in f["mixin_defs"])
             P["defined"]["placeholders"].update(n for n, _ in f["placeholders"])
@@ -452,6 +512,154 @@ def diff(old, new, client="react"):
     return rows, None
 
 
+def resolve(values, name, depth=0):
+    """The written default of NAME with every $ref replaced by that variable's own written default (same snapshot), as text.
+    No Sass evaluation: a function call or a var(--x) stays as written, and a $ref with no default stays a $ref."""
+    ent = values.get(norm(name))
+    if ent is None:
+        return None
+    val = ent["value"]
+    if depth > 12:
+        return val
+
+    def sub(m):
+        r = resolve(values, m.group(1), depth + 1)
+        return m.group(0) if r is None else r
+    return re.sub(r"\$([\w-]+)", sub, val)
+
+
+COLOUR_VALUE_RE = re.compile(r"^(#[0-9a-f]{3,8}|(?:rgb|hsl)a?\(|(?:lighten|darken|mix|rgba|transparentize)\()", re.I)
+
+
+def category(name, value):
+    n = name.lower()
+    if "topbar" in n and ("height" in n or "minimal" in n) or n.startswith("header-height"):
+        return "top bar"
+    if "radius" in n:
+        return "radius"
+    if re.search(r"font-(family|size|weight|style)|line-height|font-import", n):
+        return "font"
+    if re.search(r"height|width|padding|margin|logo|shadow|screen-", n):
+        return "other"
+    if re.search(r"colou?r|(^|-)bg(-|$)|brand|gray|grey|background", n) or COLOUR_VALUE_RE.match(value or ""):
+        return "colour"
+    return "other"
+
+
+CATS = ("font", "radius", "colour", "top bar", "other")
+
+
+def default_changes(old, new):
+    """-> dict: changed (list of rows not set by the app), overridden (rows the app sets), derived (count), external (list of
+    (kind, text)), or None when a side has no values (an older snapshot)."""
+    oa, na = old["atlas"], new["atlas"]
+    if "values" not in oa or "values" not in na:
+        return None
+    custom = new["app"].get("custom_vars", {})
+    # shown and restored values resolve a $ref the app sets (custom-variables.scss) to the APP's value: that is how the app looked
+    oav = {**oa["values"], **{k: {"name": k, "value": v, "where": "app"} for k, v in custom.items()}}
+    nav = {**na["values"], **{k: {"name": k, "value": v, "where": "app"} for k, v in custom.items()}}
+    diffs = {}   # every variable whose default differs FOR THIS APP: with the app's own settings laid over Atlas on both sides
+    for key, nv in na["values"].items():
+        ov = oa["values"].get(key)
+        if ov is None:
+            continue
+        # a variable the app sets itself keeps the Atlas-only test (the overlay would make it equal): it feeds the "set by the app" count
+        a, b = (oa["values"], na["values"]) if key in custom else (oav, nav)
+        if resolve(a, key) != resolve(b, key):
+            diffs[key] = (ov, nv)
+    changed, overridden, derived = [], [], 0
+    for key, (ov, nv) in sorted(diffs.items()):
+        refs = {norm(r) for r in re.findall(r"\$([\w-]+)", ov["value"] + " " + nv["value"])}
+        if ov["value"] == nv["value"] and refs & set(diffs):   # same text, only a changed variable it uses moved: restoring that one restores this one
+            derived += 1
+            continue
+        row = {"name": ov["name"], "key": key, "old": ov["value"], "old_resolved": resolve(oav, key), "new": nv["value"],
+               "new_resolved": resolve(nav, key), "cat": category(ov["name"], resolve(oav, key)),
+               "old_where": ov["where"], "new_where": nv["where"]}
+        row["also"] = new["app"].get("other_assigned", {}).get(key)
+        (overridden if key in custom else changed).append(row)
+    changed.sort(key=lambda r: CATS.index(r["cat"]))   # "other" last: the four named categories read first
+    ext = []
+    ohosts = {e["host"] for e in oa.get("external", [])}
+    off = custom.get("font-family-import") == "false"   # Atlas skips the import then (main.scss @if $font-family-import != false)
+    for e in na.get("external", []):
+        ext.append(("off" if off else "still" if e["host"] in ohosts else "new", e))
+    return {"changed": changed, "overridden": overridden, "derived": derived, "external": ext, "switch": na.get("font_switch"),
+            "custom": {k: v for k, v in custom.items()}}
+
+
+def shown(raw, res):
+    return raw if res is None or res == raw or "$" in res else f"{raw} (= {res})"
+
+
+def fmt_default(r, oldv, newv):
+    return (f"DEFAULT {r['cat']} ${r['name']}: Atlas {oldv} {shown(r['old'], r['old_resolved'])} -> Atlas {newv} "
+            f"{shown(r['new'], r['new_resolved'])}: not set in theme/web/custom-variables.scss"
+            + (f" (info: the app also assigns it in {r['also']}, so it may already look right there)" if r.get("also") else ""))
+
+
+def fmt_external(kind, e, oldv, newv, custom, switch=None):
+    where = f"{e['where']}: {e['url']}"
+    ov = custom.get("font-family-import")
+    tail = f"; Atlas {newv} skips the import when $font-family-import is false ({switch})" if switch else ""
+    if kind == "off":
+        return (f"EXTERNAL {e['host']}: Atlas {newv} defines an external font request at {where}; theme/web/custom-variables.scss "
+                f"sets $font-family-import: false, so the import is skipped{tail}")
+    if ov is not None:
+        tail += f"; theme/web/custom-variables.scss sets $font-family-import to {ov}: check that it turns the request off"
+    if kind == "new":
+        return (f"EXTERNAL {e['host']}: Atlas {newv} defines an external font request at {where} (Atlas {oldv}: none); the "
+                f"browser fetches the font from that host: a privacy or CSP matter, not a style one{tail}")
+    return f"EXTERNAL {e['host']}: Atlas {newv} (and Atlas {oldv}) define a request to it at {where}{tail}"
+
+
+def write_restore(path, d, oldv, newv):
+    lines = [f"// Atlas {oldv} default values of the variables Atlas {newv} changed and this app's theme/web/custom-variables.scss",
+             "// does not set. Written by theme_clash.py for the app owner to review and apply; nothing applies this file.",
+             f"// Values are read from the Atlas {oldv} sources in the app, not typed in. To restore the old look, copy the lines",
+             "// you want into theme/web/custom-variables.scss (that file is read before Atlas, so these win over its !default).",
+             ""]
+    n = 0
+    for r in d["changed"]:
+        res = r["old_resolved"]
+        if res is not None and "$" not in res:
+            lines.append(f"${r['name']}: {res};")
+            n += 1
+        else:
+            lines.append(f"// not written (could not resolve to a value: a reference nothing defines, or a cycle): ${r['name']}: {r['old']};")
+    if any(k == "new" for k, _ in d["external"]) and d["switch"]:
+        lines += ["", f"// Optional, not an Atlas {oldv} value: stops the external font request (see the EXTERNAL line of the diff).",
+                  "// $font-family-import: false;"]
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+    return n
+
+
+TAG = "[theme_clash]"
+
+
+def write_causes(path, say):
+    keep = []
+    try:
+        keep = [ln for ln in open(path).read().splitlines() if TAG not in ln]
+    except OSError:
+        pass
+    with open(path, "w") as fh:
+        fh.write("\n".join(keep + [f"* # {say} {TAG}"]) + "\n")
+
+
+def drop_causes(path):
+    try:
+        lines = open(path).read().splitlines()
+    except OSError:
+        return
+    keep = [ln for ln in lines if TAG not in ln]
+    if len(keep) != len(lines):
+        with open(path, "w") as fh:
+            fh.write("\n".join(keep) + ("\n" if keep else ""))
+
+
 def fmt_clash(kind, name, locs, where, vendor_hint=None):
     if kind == "react-wrapper":
         mod = "own styling" if vendor_hint == "own" else f"{vendor_hint} module"
@@ -508,7 +716,31 @@ def cmd_diff(a):
           f"{len(new['app']['uses']['variables'])} variables, {len(new['app']['uses']['mixins'])} mixins, "
           f"{len(new['app']['uses']['classes'])} classes, {len(new['app']['uses']['extends'])} extend targets "
           f"in {len(new['app']['files'])} own files")
-    return 1 if rows else 0
+    ov, nv = old["atlas"]["version"], new["atlas"]["version"]
+    d = default_changes(old, new)
+    if d is None:
+        print("atlas defaults: not compared (a snapshot predates default values: snap it again)")
+        return 1 if rows else 0
+    for r in d["changed"]:
+        print(fmt_default(r, ov, nv))
+    for kind, e in d["external"]:
+        print(fmt_external(kind, e, ov, nv, d["custom"], d["switch"]))
+    bycat = ", ".join(f"{c} {sum(1 for r in d['changed'] if r['cat'] == c)}" for c in CATS if any(r["cat"] == c for r in d["changed"]))
+    print(f"atlas defaults: {len(d['changed'])} changed and not set by the app" + (f" ({bycat})" if bycat else "")
+          + f", {len(d['overridden'])} changed and set by the app (not listed), {d['derived']} follow another changed one (not listed); "
+          f"Atlas {ov} -> {nv}")
+    if a.restore_out:
+        n = write_restore(a.restore_out, d, ov, nv)
+        print(f"restore file: {a.restore_out} ({n} of {len(d['changed'])} variables written, for you to apply; not applied)")
+    if a.causes and not d["changed"]:
+        drop_causes(a.causes)   # a line left by an earlier run would claim changed defaults that are no longer there
+    if a.causes and d["changed"]:
+        cats = ", ".join(c for c in CATS if any(r["cat"] == c for r in d["changed"]))
+        write_causes(a.causes, f"Atlas {ov} -> {nv} changed {len(d['changed'])} default variables this app's theme does not set ({cats}): "
+                               "a different font, corner radius, colour or top bar height is the cause, not lost content "
+                               "(theme_clash.py diff lists them)")
+    new_ext = any(k == "new" for k, _ in d["external"])
+    return 1 if (rows or d["changed"] or new_ext) else 0
 
 
 def main(argv=None):
@@ -522,6 +754,8 @@ def main(argv=None):
     d.add_argument("new", help="new app dir or snap json")
     d.add_argument("--client", choices=("react", "dojo"), default="react",
                    help="client the NEW app runs on (default react: the Dojo table rules are then reported)")
+    d.add_argument("--restore-out", metavar="FILE", help="write the old Atlas values of the listed default variables here, for the owner to apply (never applied)")
+    d.add_argument("--causes", metavar="FILE", help="(re)write this tool's line in a screen-cause file for shotdiff.py --causes")
     for p in (s, d):
         p.add_argument("--own", type=lambda x: set(filter(None, x.split(","))), default=set(),
                        help="modules to treat as the app's own styling even if vendor-looking")

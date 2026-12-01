@@ -79,6 +79,7 @@
 #              overrides the Data Widgets 3 grid), shotdiff-cause-* (--causes), gate-screens-*causes*, pipeline-dry-build-gridlayout-catch.
 # Plan 9b: theme-clash-* (bin/theme_clash.py over fixtures/theme/: an old and new atlas_core tree plus one app-own
 #              styling case per clash kind, the pass cases, the vendor skip, the no-atlas exit 3, the JSON round trip).
+#              theme-defaults-* (GH-215: changed Atlas default variables not set by the app, the Atlas 3 restore file, the Google Fonts line; synthetic fixtures + one real-Atlas control when UPG_ATLAS_OLD/NEW are set).
 # Plan 6a (quality-judgement-plan.md section 3): impact-actions-* (bin/impact_actions.py over action_inventory.py's reach:
 #              a two-level sub-flow chain, every source, unknown reach and the add-on, malformed input, usage).
 # RM: remedy-* (bin/remedy.py over fixtures/remedy/: the 4 real blocker shapes as synthetic fixtures (DataWidgets 3
@@ -8272,6 +8273,64 @@ echo '{"schema": 0}' > $TH9/bad.json
 ctl theme-clash-bad-json-invalid 2 'is not a schema 1 snapshot' -- python3 $TC diff $TH9/bad.json $D/new
 ctl theme-clash-missing-dir-invalid 2 'not a directory' -- python3 $TC diff $D/old $TH9/nonexistent
 ctl theme-clash-usage-invalid 2 'the following arguments are required' -- python3 $TC diff $D/old
+
+# GH-215 (BACKLOG 11): the Atlas default variables that changed and the app's theme/web/custom-variables.scss does not set,
+# the Atlas 3 values as a restore file for the owner (never applied), and the external Google Fonts request on its own line.
+# SYNTHETIC fixtures (fixtures/theme/atlas3-defaults, atlas4-defaults: the issue's font, radius and top bar values, placeholder colours).
+mkd() { local d=$TH9/def-$1; rm -rf "$d"; mkdir -p "$d/old" "$d/new"; cp -R $FX/theme/atlas3-defaults/. "$d/old/"; cp -R $FX/theme/atlas4-defaults/. "$d/new/"; cp -R $FX/theme/app-defaults-$1/. "$d/new/"; echo "$d"; }
+D=$(mkd none)
+ctl theme-defaults-listed-catch 1 '^DEFAULT font \$font-family-base: Atlas 3\.0\.0 "Open Sans", sans-serif -> Atlas 4\.0\.0 "Poppins", sans-serif: not set in theme/web/custom-variables\.scss$' '^DEFAULT radius \$border-radius-default: Atlas 3\.0\.0 5px -> Atlas 4\.0\.0 \$border-radius-m \(= 8px\): not set' '^DEFAULT top bar \$topbar-minimalheight: Atlas 3\.0\.0 60px -> Atlas 4\.0\.0 48px: not set' '^DEFAULT colour \$font-color-default: ' '^atlas defaults: 5 changed and not set by the app \(font 1, radius 1, colour 2, top bar 1\), 0 changed and set by the app \(not listed\), 1 follow another changed one \(not listed\); Atlas 3\.0\.0 -> 4\.0\.0$' '!\$btn-primary-bg' '!gone-only-old' -- python3 $TC diff $D/old $D/new
+# the app sets the font and the radius: those two are not listed (and counted as set), the rest still are
+D=$(mkd override)
+ctl theme-defaults-overridden-not-listed-pass 1 '^DEFAULT top bar \$topbar-minimalheight: ' '^atlas defaults: 3 changed and not set by the app \(colour 2, top bar 1\), 2 changed and set by the app \(not listed\)' '!^DEFAULT font' '!^DEFAULT radius' '!font-family-base' -- python3 $TC diff $D/old $D/new
+# the app sets every changed default: nothing listed, exit 0
+D=$(mkd all)
+ctl theme-defaults-all-set-pass 0 '^atlas defaults: 0 changed and not set by the app, 5 changed and set by the app \(not listed\)' '!^DEFAULT ' -- python3 $TC diff $D/old $D/new
+# a variable the app assigns in another own file (theme/web/main.scss) is still listed, with an info note saying where
+D=$(mkd other)
+ctl theme-defaults-assigned-elsewhere-note-catch 1 '^DEFAULT radius \$border-radius-default: .*: not set in theme/web/custom-variables\.scss \(info: the app also assigns it in theme/web/main\.scss:1, so it may already look right there\)$' '!^DEFAULT font .*also assigns' -- python3 $TC diff $D/old $D/new
+# no changed default and no new external request: exit 0 (the clash-free case)
+D=$TH9/def-same; rm -rf "$D"; mkdir -p "$D/old" "$D/new"; cp -R $FX/theme/atlas3-defaults/. "$D/old/"; cp -R $FX/theme/atlas3-defaults/. "$D/new/"; cp -R $FX/theme/app-defaults-none/. "$D/new/"
+ctl theme-defaults-no-change-pass 0 '^atlas defaults: 0 changed and not set by the app, 0 changed and set by the app' '!^DEFAULT ' '!^EXTERNAL ' -- python3 $TC diff $D/old $D/new
+# a variable whose own formula or reference changed is listed even when it uses a variable the app sets or one that changed
+# (hiding it as "derived" lost the visible change), and its old value is in the restore file; a same-text one stays counted only
+D=$TH9/def-formula; rm -rf "$D"; mkdir -p "$D/old" "$D/new"; cp -R $FX/theme/atlas3-formula/. "$D/old/"; cp -R $FX/theme/atlas4-formula/. "$D/new/"; cp -R $FX/theme/app-formula-primary/. "$D/new/"
+ctl theme-defaults-formula-changed-listed-catch 1 '^DEFAULT colour \$link-color: Atlas 3\.0\.0 darken\(\$brand-primary, 10%\) \(= darken\(#cc0000, 10%\)\) -> Atlas 4\.0\.0 darken\(\$brand-primary, 30%\)' '^DEFAULT colour \$btn-bg: Atlas 3\.0\.0 \$x-sec \(= #88aacc\) -> Atlas 4\.0\.0 \$brand-primary' '^atlas defaults: 2 changed and not set by the app \(colour 2\), 1 changed and set by the app \(not listed\), 0 follow another changed one \(not listed\)' '!^DEFAULT colour \$btn-border' -- python3 $TC diff $D/old $D/new
+ctl theme-defaults-formula-changed-restore-catch 0 '^\$btn-bg: #88aacc;$' '^\$link-color: darken\(#cc0000, 10%\);$' '!btn-border' -- sh -c "python3 $TC diff $D/old $D/new --restore-out $D/restore.scss > /dev/null; cat $D/restore.scss"
+# detection matches what the app shows: a default that changes only through a variable the app sets is listed (link-color: Atlas
+# blue both times, but the new one follows $brand-primary, which the app sets red); one that differs between the Atlas trees but not
+# for this app is skipped (btn: Atlas 3 follows $brand-primary, Atlas 4 writes #cc0000, and the app sets $brand-primary: #cc0000)
+D=$TH9/def-overlay; rm -rf "$D"; mkdir -p "$D/old" "$D/new"; cp -R $FX/theme/atlas3-overlay/. "$D/old/"; cp -R $FX/theme/atlas4-overlay/. "$D/new/"; cp -R $FX/theme/app-formula-primary/. "$D/new/"
+ctl theme-defaults-app-only-change-listed-catch 1 '^DEFAULT colour \$link-color: Atlas 3\.0\.0 #264ae5 -> Atlas 4\.0\.0 \$brand-primary \(= #cc0000\): not set' '^atlas defaults: 1 changed and not set by the app \(colour 1\)' -- python3 $TC diff $D/old $D/new
+ctl theme-defaults-app-equal-skipped-pass 1 '^DEFAULT colour \$link-color: ' '!\$btn' -- python3 $TC diff $D/old $D/new
+ctl theme-defaults-app-only-change-restore-catch 0 '^\$link-color: #264ae5;$' '!btn' -- sh -c "python3 $TC diff $D/old $D/new --restore-out $D/restore.scss > /dev/null; cat $D/restore.scss"
+# a comment holding a colon on the line before the first variable must not leak into its value (comments stripped before the split on :)
+D=$TH9/def-note; rm -rf "$D"; mkdir -p "$D/old" "$D/new"; cp -R $FX/theme/atlas3-note/. "$D/old/"; cp -R $FX/theme/atlas4-note/. "$D/new/"; cp -R $FX/theme/app-defaults-none/. "$D/new/"
+ctl theme-defaults-comment-colon-value-catch 1 '^DEFAULT radius \$border-radius-default: Atlas 3\.0\.0 5px -> Atlas 4\.0\.0 8px: not set' '!note' -- python3 $TC diff $D/old $D/new
+# a later run that finds no changed default removes this tool's line from the causes file and leaves the other lines alone
+D=$(mkd none)
+printf '%s\n' '* # another tool line [other]' > $D/causes.txt
+python3 $TC diff $D/old $D/new --causes $D/causes.txt > /dev/null
+D2=$TH9/def-same
+ctl theme-defaults-causes-stale-line-removed-pass 0 '^\* # another tool line \[other\]$' '!theme_clash' -- sh -c "python3 $TC diff $D2/old $D2/new --causes $D/causes.txt > /dev/null; cat $D/causes.txt"
+# the external Google Fonts request is its own line, with where it is defined; an app that sets $font-family-import: false says so
+D=$(mkd none)
+ctl theme-defaults-google-fonts-line-catch 1 '^EXTERNAL fonts\.googleapis\.com: Atlas 4\.0\.0 defines an external font request at themesource/atlas_core/web/_variables\.scss:4: https://fonts\.googleapis\.com/css2\?family=Poppins&display=swap \(Atlas 3\.0\.0: none\); the browser fetches the font from that host: a privacy or CSP matter' 'skips the import when \$font-family-import is false \(themesource/atlas_core/web/main\.scss:2\)' '!^DEFAULT .*googleapis' -- python3 $TC diff $D/old $D/new
+D=$(mkd override)
+ctl theme-defaults-google-fonts-switched-off-pass 1 '^EXTERNAL fonts\.googleapis\.com: .* sets \$font-family-import: false, so the import is skipped' '!a privacy or CSP matter' -- python3 $TC diff $D/old $D/new
+# the restore file: the Atlas 3 values of the listed variables only, nothing the app sets, nothing applied
+D=$(mkd override)
+cp $D/new/theme/web/custom-variables.scss $D/cv.before
+ctl theme-defaults-restore-only-unset-catch 0 '^\$topbar-minimalheight: 60px;$' '^\$font-color-default: #333333;$' '^\$brand-success: #44aa44;$' '!font-family-base' '!border-radius-default' '!btn-primary-bg' '!^\$font-family-import' -- sh -c "python3 $TC diff $D/old $D/new --restore-out $D/restore.scss > /dev/null; cat $D/restore.scss"
+ctl theme-defaults-restore-not-applied-pass 0 'unchanged' -- sh -c "cmp -s $D/cv.before $D/new/theme/web/custom-variables.scss && echo unchanged"
+D=$(mkd none)
+ctl theme-defaults-restore-all-unset-catch 0 '^\$font-family-base: "Open Sans", sans-serif;$' '^\$border-radius-default: 5px;$' '^// \$font-family-import: false;$' '!^\$font-family-import' -- sh -c "python3 $TC diff $D/old $D/new --restore-out $D/restore.scss > /dev/null; cat $D/restore.scss"
+# the screens rung: --causes writes the screen-cause line, and shotdiff names it on a pixel REVIEW (not lost content)
+ctl theme-defaults-causes-screens-catch 1 '^REVIEW .*page size .* -> likely cause: Atlas 3\.0\.0 -> 4\.0\.0 changed 5 default variables this app.s theme does not set \(font, radius, colour, top bar\)' -- sh -c "python3 $TC diff $D/old $D/new --causes $D/causes.txt > /dev/null; python3 $B/shotdiff.py $SH/old $SH/taller --causes $D/causes.txt"
+# real Atlas sources, when the lab has them: UPG_ATLAS_OLD / UPG_ATLAS_NEW are app dirs with themesource/atlas_core of Atlas 3 and 4
+if [ -d "${UPG_ATLAS_OLD:-/nonexistent}/themesource/atlas_core" ] && [ -d "${UPG_ATLAS_NEW:-/nonexistent}/themesource/atlas_core" ]; then
+  ctl theme-defaults-real-atlas-catch 1 '^DEFAULT font \$font-family-base: Atlas 3\.[0-9.]+ "Open Sans", sans-serif -> Atlas 4\.[0-9.]+ "Poppins", sans-serif' '^DEFAULT radius \$border-radius-default: Atlas 3\.[0-9.]+ 5px -> Atlas 4\.[0-9.]+ \$border-radius-m \(= 8px\)' '^DEFAULT top bar \$topbar-minimalheight: Atlas 3\.[0-9.]+ 60px -> Atlas 4\.[0-9.]+ 48px' '^EXTERNAL fonts\.googleapis\.com: ' -- python3 $TC diff "$UPG_ATLAS_OLD" "$UPG_ATLAS_NEW"
+else skip theme-defaults-real-atlas-catch "UPG_ATLAS_OLD / UPG_ATLAS_NEW (app dirs holding Atlas 3 and Atlas 4) not set"; fi
 
 # --- PR-C1 (Purchase Request run 4): the one-click "Assign to me" journey opens an UNASSIGNED task. The Task Inbox's first
 # list ("My Tasks", listView5) holds only tasks assigned to the user (XPath Assignees = '[%CurrentUser%]'), so no row of it

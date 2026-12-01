@@ -1,0 +1,12 @@
+// SYNTHETIC fixture (GH-215), not the real Atlas Core. Values the issue states (font, radius, top bar height, Google Fonts)
+// are used as stated; colour values are placeholders. Atlas "4.0.0" is a label.
+$font-family-base: "Poppins", sans-serif !default;
+$font-family-import: "https://fonts.googleapis.com/css2?family=Poppins&display=swap" !default;
+$border-radius-m: 8px !default;
+$border-radius-default: $border-radius-m !default;
+$topbar-minimalheight: 48px !default;
+$font-color-default: #111111 !default;
+$brand-success: #22cc22 !default;
+$brand-primary: #264ae5 !default;
+$btn-primary-bg: $brand-primary !default;
+$btn-success-bg: $brand-success !default;
