@@ -2247,7 +2247,7 @@ theme_compile_check() {
     return 0
   fi
   local sass=() src=0 tb="$UPG_TOOLS/mxbuild-$TARGET/modeler/tools/sass/linux-x64/sass"
-  [ -n "${UPG_SASS:-}" ] || [ ! -x "$tb" ] || sass=(--sass "env UPG_RETRY_CRASH=2 $B/mxrun.sh ${UPG_IMAGE10:-mig-mx10} $tb")
+  [ -n "${UPG_SASS:-}" ] || [ ! -x "$tb" ] || sass=(--sass "env UPG_RETRY_CRASH=2 UPG_RETRY_CRASH_SLEEP=3 $B/mxrun.sh ${UPG_IMAGE10:-mig-mx10} $tb")
   xo "$WORK/themecheck.out" python3 "$B/themecheck.py" "$APP" --mpr "$MPR" --version "$TARGET" --tmp "$WORK" ${sass[@]+"${sass[@]}"} --md "$WORK/themecheck.md" || src=$?
   if [ "$src" = 1 ]; then
     nj_meta agent; nj_file 10 "The web theme does not compile with Studio Pro's Sass (CE6093 on open; bin/themecheck.py; a false FAIL: UPG_THEMECHECK=skip, recorded in the run notes)" "$WORK/themecheck.out" 20 'Error|FILE|│'

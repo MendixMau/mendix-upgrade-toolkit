@@ -371,11 +371,16 @@ async function login(page) {
       if (!/username or password/i.test(reason)) {
         console.log(`    ✗ login as "${id.user}" FAULTED: "${reason}" — not a credential failure.`);
         console.log(`      Check the runtime log for the real cause:  docker logs <container> | grep -i login`);
+        console.log(`      A trial runtime allows 6 concurrent sessions: log out after each login or start the app with UPG_SESSION_TIMEOUT=30000.`);
         return { ok: false, user: id.user, usedFallback: false, fault: true, reason };
       }
       console.log(`    ⚠ login as "${id.user}" rejected: ${reason} (not retrying — avoids account lockout)`);
       break;
     }
+  }
+  if (reason === 'login form did not render') {
+    // GH-220: a trial runtime allows 6 concurrent sessions; earlier logins that never logged out fill them and the login page stops rendering
+    reason += ' (if earlier logins on this runtime did not log out: a trial runtime allows 6 concurrent sessions; log out after each login or start the app with UPG_SESSION_TIMEOUT=30000, see bin/runapp.py)';
   }
   return { ok: false, user: cfg.user, usedFallback: false, fault: false, reason };
 }
