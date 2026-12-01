@@ -1739,6 +1739,13 @@ ctl modplan-unresolved-writes-nothing-catch 3 'nothing written' -- bash -c "pyth
 ctl modplan-allow-unresolved-comments-catch 3 '^# NOT PICKED Gone: versions not cached' '^# NOT PICKED NoId: no content id' '^23513 4\.5\.0 Administration   # was 4\.4\.0$' -- bash -c "python3 -I $B/modplan.py $MP/le-bad.json --target 11.12.2 --versions-dir $MF --no-fetch --out $MP/plan-u2.txt --allow-unresolved > /dev/null; rc=\$?; cat $MP/plan-u2.txt; exit \$rc"
 printf '[{"name":"Beta","cid":23513,"version":"5.0.0-beta"},{"name":"Short","cid":23513,"version":"4.5"},{"name":"Administration","cid":23513,"version":"4.4.0"}]' > $MP/le-beta.json
 ctl modplan-installed-not-plain-catch 3 '^NOT PICKED Beta: installed version not comparable' '^CURRENT Short 4\.5: no newer version fits' '!^PICK Beta' -- python3 -I $B/modplan.py $MP/le-beta.json --target 11.12.2 --versions-dir $MF --no-fetch
+# GH-217 / backlog #154: --pre-target/--pre-out write plan-pre.txt in the same run; nothing before the convert is a comment-only file, never a missing one
+printf '[{"name":"Administration","cid":23513,"version":"4.1.0"},{"name":"DatabaseConnector","cid":2888,"version":"7.0.0"}]' > $MP/le-pre.json
+ctl modplan-pre-same-pick-pre-only-catch 0 '^PRE  Administration 4\.4\.0 -> 4\.5\.0' '^23513 4\.5\.0 Administration   # was 4\.4\.0$' '^# every update installs before the convert' -- bash -c "python3 -I $B/modplan.py $MP/le.json --target 11.12.2 --versions-dir $MF --no-fetch --out $MP/pp-same.txt --pre-target 10.24.26 --pre-out $MP/pp-same-pre.txt; cat $MP/pp-same-pre.txt $MP/pp-same.txt"
+ctl modplan-pre-differs-in-both-catch 0 '^23513 4\.3\.2 Administration   # was 4\.1\.0$' '^2888 7\.0\.1 DatabaseConnector   # was 7\.0\.0$' '^23513 4\.5\.0 Administration   # was 4\.3\.2$' '^2888 7\.0\.6 DatabaseConnector   # was 7\.0\.1$' -- bash -c "python3 -I $B/modplan.py $MP/le-pre.json --target 11.12.2 --versions-dir $MF --no-fetch --out $MP/pp-both.txt --jumps $MP/pp-both-j.txt --pre-target 10.21.0 --pre-out $MP/pp-both-pre.txt > /dev/null; cat $MP/pp-both-pre.txt $MP/pp-both.txt; grep -c -- '-> 4.5.0\|-> 7.0.6' $MP/pp-both-j.txt | sed 's/^/jumps /'"
+ctl modplan-pre-nothing-writes-comment-catch 0 '^# no update before the convert: no module has a newer version that installs on 10\.6\.0$' '!^[0-9]' -- bash -c "python3 -I $B/modplan.py $MP/le.json --target 11.12.2 --versions-dir $MF --no-fetch --out $MP/pp-none.txt --pre-target 10.6.0 --pre-out $MP/pp-none-pre.txt > /dev/null; test -e $MP/pp-none-pre.txt && cat $MP/pp-none-pre.txt"
+ctl modplan-pre-target-not-below-target-invalid 2 'must be a 10\.x version below --target' -- python3 -I $B/modplan.py $MP/le.json --target 11.12.2 --versions-dir $MF --no-fetch --pre-target 11.12.2 --pre-out $MP/pp-bad.txt
+ctl modplan-pre-needs-both-flags-invalid 2 'go together' -- python3 -I $B/modplan.py $MP/le.json --target 11.12.2 --versions-dir $MF --no-fetch --pre-target 10.24.26
 ctl modplan-existing-out-checked-before-any-write-catch 2 'exists; --force' '^plan-not-written$' -- bash -c "printf x > $MP/exists-j.txt; rm -f $MP/fresh-plan.txt; python3 -I $B/modplan.py $MP/le.json --target 11.12.2 --versions-dir $MF --no-fetch --out $MP/fresh-plan.txt --jumps $MP/exists-j.txt 2>&1; rc=\$?; test ! -e $MP/fresh-plan.txt && echo plan-not-written; exit \$rc"
 # field run RKT (10.5 -> 11.12): Administration 4.5.0 uses the Combo box widget that Atlas_Core 3.22.1 ships; modplan listed
 # Administration first and its step stopped with 7 CE0462. The order now follows the widgets the planned packages use and ship
@@ -2769,6 +2776,42 @@ rm -rf $F42/v2hk; cp -R $F42/v2 $F42/v2hk; printf '#!/bin/sh\necho hook-says-no 
 F42H="$F42C; APP=$F42/v2hk; MPR=\$APP/App.mpr; xo() { shift; case \"\$*\" in *'mx convert'*) echo edit >> \$APP/note.txt;; esac; return 0; }"
 ctl pipeline-convert-gitfail-not-storage-catch 4 "git commit 'convert 11\\.6\\.3' failed \\(not a storage refusal\\)" '!changed the MPR storage format' '!^after-convert-ran' -- bash -c "$F42H; step_convert 2>&1; echo after-convert-ran"
 ctl pipeline-commit-app-gitfail-not-refusal-catch 4 "git commit 'repair: x' failed \\(not a storage refusal\\)" '!^rc=' -- bash -c "$F42H; echo e >> \$APP/note.txt; rc=0; commit_app 'repair: x' repair row || rc=\$?; echo rc=\$rc"
+# GH-97: a section-3 item left on "hand to a named person" holds the convert (exit 13, a person stop), in unattended mode too.
+# step_convert from the script with its tools stubbed; the stops are recorded by a nj_add stub and nj_flush exits with the code.
+HOW=$T/handoff; mkdir -p $HOW
+hmk() { # hmk NAME RECOMMENDATION: a work folder whose PROPOSAL.md has one section-3 item P-1 with that recommendation
+  mkdir -p $HOW/$1; printf '# Proposal\n\n## 3. Needs your decision before we start\n\n- [P-1] data: BLOCKER: file documents in each environment database\n  - evidence: system$filedocument\n  - options: first | hand to a named person\n  - recommendation: %s; effort S; risk: none\n\n## 4. Needs a person anyway\n\n- go-live\n' "$2" > $HOW/$1/PROPOSAL.md
+}
+hmk h-open "hand to a named person; the convert waits for their answer"
+printf 'P-1 | data: BLOCKER | data | hand to a named person | accepted with the sign-off of A (no separate answer) | A Person | CONFIRMED | closes by: x\n' > $HOW/h-open/DECISIONS.md
+hmk h-auto "hand to a named person; the convert waits for their answer"
+printf 'P-1 | data: BLOCKER | data | hand to a named person | unattended | - | ASSUMED | closes by: x\n' > $HOW/h-auto/DECISIONS.md
+hmk h-none "hand to a named person; the convert waits for their answer"
+hmk h-answered "hand to a named person; the convert waits for their answer"
+printf 'P-1 | data: BLOCKER | data | first | the named person read it | B Person | CONFIRMED | closes by: x\n' > $HOW/h-answered/DECISIONS.md
+hmk h-other "keep old version"
+hmk h-assumed-other "hand to a named person; the convert waits for their answer"
+printf 'P-1 | data: BLOCKER | data | first | unattended | agent | ASSUMED | closes by: x\n' > $HOW/h-assumed-other/DECISIONS.md
+hmk h-assumed-named "hand to a named person; the convert waits for their answer"
+printf 'P-1 | data: BLOCKER | data | first | unattended | A Person | ASSUMED | closes by: x\n' > $HOW/h-assumed-named/DECISIONS.md
+hmk h-decided "hand to a named person; the convert waits for their answer"
+printf 'P-1 | data: BLOCKER | data | first | by B Person via decisions | B Person | DECIDED | closes by: x\n' > $HOW/h-decided/DECISIONS.md
+mkdir -p $HOW/crash $HOW/crash2; printf 'import sys\nsys.exit(2)\n' > $HOW/crash/proposal.py; printf 'raise ValueError(1)\n' > $HOW/crash2/proposal.py
+HOC="B=$B DRY=0 RUN=$HOW SOURCE=10.24.26.1 TARGET=11.15.0.1; eval \"\$(sed -n '/^die4() {/p; /^step_convert() {/,/^}/p' \${PIPE:-$B/cloud/upgrade-pipeline.sh})\"; APP=$HOW/app; mkdir -p \$APP; project_version() { echo 10.24.26.1; }; major() { echo \${1%%.*}; }; disk_gate() { :; }; nj_meta() { :; }; NJC=; nj_add() { NJC=\$1; echo \"STOP \$1 \$2\"; echo \"\$3\"; }; nj_flush() { [ -z \"\$NJC\" ] || exit \$NJC; }; rerun_cmd() { echo RERUN; }; note() { :; }; run_stepupdate() { :; }; replay_edits() { :; }; commit_app() { echo convert-reached; }; xo() { return 0; }; LOG=/dev/null"
+ctl pipeline-convert-handoff-unanswered-catch 13 'STOP 13 Convert held: an item is handed to a named person' '^P-1 data: BLOCKER: file documents in each environment database' 'picks one of the other options' 'unattended run do not answer it' '!convert-reached' -- bash -c "$HOC; WORK=$HOW/h-open; step_convert"
+ctl pipeline-convert-handoff-unattended-catch 13 'STOP 13 Convert held' '^P-1 data' '!convert-reached' -- bash -c "$HOC; export UPG_INTERVIEW_MODE=auto; WORK=$HOW/h-auto; step_convert"
+ctl pipeline-convert-handoff-no-decision-line-catch 13 'STOP 13 Convert held' '^P-1 data' '!convert-reached' -- bash -c "$HOC; WORK=$HOW/h-none; step_convert"
+ctl pipeline-convert-handoff-answered-pass 0 '^convert-reached$' '!STOP' -- bash -c "$HOC; WORK=$HOW/h-answered; step_convert"
+ctl pipeline-convert-handoff-other-recommendation-pass 0 '^convert-reached$' '!STOP' -- bash -c "$HOC; WORK=$HOW/h-other; step_convert"
+ctl pipeline-convert-handoff-no-proposal-pass 0 '^convert-reached$' '!STOP' -- bash -c "$HOC; mkdir -p $HOW/h-empty; WORK=$HOW/h-empty; step_convert"
+ctl pipeline-convert-handoff-check-crash-catch 13 'STOP 13 Convert held: the hand-off check failed' '!convert-reached' -- bash -c "$HOC; B=$HOW/crash; WORK=$HOW/h-answered; step_convert"
+ctl pipeline-convert-handoff-check-exception-catch 13 'STOP 13 Convert held: the hand-off check failed' '!convert-reached' -- bash -c "$HOC; B=$HOW/crash2; WORK=$HOW/h-answered; step_convert"
+ctl pipeline-convert-handoff-decided-pass 0 '^convert-reached$' '!STOP' -- bash -c "$HOC; WORK=$HOW/h-decided; step_convert"
+ctl proposal-handoffs-agent-assumed-catch 1 '^P-1 data: BLOCKER' -- python3 $B/proposal.py --handoffs --work $HOW/h-assumed-other
+ctl proposal-handoffs-assumed-named-catch 1 '^P-1 data: BLOCKER' -- python3 $B/proposal.py --handoffs --work $HOW/h-assumed-named
+ctl proposal-handoffs-decided-pass 0 '!P-1' -- python3 $B/proposal.py --handoffs --work $HOW/h-decided
+ctl proposal-handoffs-lists-open-catch 1 '^P-1 data: BLOCKER' -- python3 $B/proposal.py --handoffs --work $HOW/h-open
+ctl proposal-handoffs-answered-pass 0 '!P-1' -- python3 $B/proposal.py --handoffs --work $HOW/h-answered
 ctl pipeline-convert-storage-kept-pass 0 '^after-convert-ran$' '^commits=2$' -- bash -c "$F42C; xo() { shift; case \"\$*\" in *'mx convert'*) echo edit >> \$APP/note.txt;; esac; return 0; }; step_convert; echo after-convert-ran; echo commits=\$(git -C $F42/v2cv rev-list --count HEAD)"
 # mprstorage format test and its size fallback (F42-size): a v1 file left beside units is caught by FORMAT (small file, no size growth),
 # and an .mpr that cannot be read as SQLite (an LFS pointer, 6 MB of non-SQLite bytes here) falls back to the 10x/5 MB heuristic.
@@ -3229,9 +3272,11 @@ SH
 ctl pipeline-nj-quotes-this-run-pass 0 '^FAIL new walk$' '!old walk' '!old role' '^FAIL in another file$' -- bash $T/nj-quote.sh
 # F13: a 10.x to 11 run with a plan.txt and no plan-pre.txt stops before the convert (Mendix 11 refuses packages made before 10.21)
 mkdir -p $NJ/w13; printf '1 1.0 Administration\n' > $NJ/w13/plan.txt
-ctl pipeline-no-plan-pre-catch 0 'needs judgment \(exit 13\)' 'plan-pre.txt missing on a 10.x to 11 run' '!mx convert exit' -- bash -c "MXCLI= bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/w13 --from convert --only convert; cat $NJ/w13/NEEDS-JUDGMENT.md"
+ctl pipeline-no-plan-pre-catch 0 'needs judgment \(exit 13\)' '--pre-target <source> --pre-out' 'plan-pre.txt missing on a 10.x to 11 run' '!mx convert exit' -- bash -c "MXCLI= bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/w13 --from convert --only convert; cat $NJ/w13/NEEDS-JUDGMENT.md"
 mkdir -p $NJ/w13b; printf '1 1.0 Administration\n' > $NJ/w13b/plan.txt; printf '# nothing before the convert\n' > $NJ/w13b/plan-pre.txt
 ctl pipeline-plan-pre-stated-pass 0 '!plan-pre.txt missing' 'convert' -- bash -c "MXCLI= bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/w13b --from convert --only convert; cat $NJ/w13b/NEEDS-JUDGMENT.md 2>/dev/null; true"
+# GH-217: the plan-pre.txt modplan writes when nothing installs before the convert is a stated plan: the convert does not stop with exit 13
+ctl pipeline-modplan-empty-plan-pre-pass 0 '!plan-pre.txt missing' 'convert' -- bash -c "mkdir -p $NJ/w13c; python3 -I $B/modplan.py $MP/le.json --target 11.12.2 --versions-dir $MF --no-fetch --pre-target 10.6.0 --pre-out $NJ/w13c/plan-pre.txt > /dev/null; printf '1 1.0 Administration\n' > $NJ/w13c/plan.txt; MXCLI= bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/w13c --from convert --only convert; cat $NJ/w13c/NEEDS-JUDGMENT.md 2>/dev/null; true"
 # WK-6 (WKS, ERRH): on a ladder the plan of each rung holds picks that fit THAT rung (11 picks at 10.24 / 10.24 picks at 10.21 kept every module)
 mkdir -p $NJ/rf/modvers $NJ/rfw/modvers
 printf 'VERSION  MIN MENDIX  PUBLISHED   NAME\n4.7.1    11.0.0      2026-11-20  Atlas Core\n3.22.1    10.24.0      2026-10-01  Atlas Core\n' > $NJ/rf/modvers/versions-117187.txt

@@ -3,6 +3,7 @@
 
   modplan.py <localedits.json> --target 11.12.2 [--out plan.txt] [--jumps module-jumps.txt] [--app APP]
              [--versions-dir DIR] [--no-fetch] [--skip A,B] [--last X,Y] [--force]
+             [--pre-target 10.24.26 --pre-out plan-pre.txt]
 
 Rule (steps/triage.md item 3, E6-5): for each module, the NEWEST plain release whose "min Mendix" is at or below
 --target and that is newer than the installed version. This is the catalog rule only. It does not know whether a package
@@ -39,6 +40,11 @@ none". Without --no-fetch, modplan DOWNLOADS the planned packages it does not fi
 moves before its users). Widget pairs are judged against the order the associations leave. A pair that conflicts with the
 association order is said (`CYCLE-WIDGET`) and the widget order is not applied; an association cycle on its own keeps the
 widget order and prints the plain CYCLE lines.
+--pre-target / --pre-out (10.x to 11, GH-217, backlog #154): the same rule at the version the project has BEFORE the convert
+writes plan-pre.txt: updates that only install on 10.x, run before the convert. A module whose pre pick equals its final pick goes
+in plan-pre.txt only; one whose picks differ is in both (the --out line then reads "# was <pre pick>"); --jumps still shows
+installed -> final. Nothing to update before the convert: plan-pre.txt holds one comment line, so the pipeline's convert does not stop
+for a missing file (exit 13).
 While any module is NOT PICKED nothing is written (exit 3); --allow-unresolved writes the files with a
 "# NOT PICKED <Module>: <why>" comment per module and still exits 3.
 Exit: 0 every module resolved, 3 at least one NOT PICKED, 2 input error.
@@ -173,6 +179,7 @@ def main():
     ap.add_argument("--versions-dir"); ap.add_argument("--no-fetch", action="store_true")
     ap.add_argument("--skip", default=""); ap.add_argument("--last", default="")
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--pre-target"); ap.add_argument("--pre-out")
     ap.add_argument("--allow-unresolved", action="store_true")
     ap.add_argument("--cache", default=os.environ.get("UPG_CACHE") or os.path.expanduser("~/.cache/upgrade-toolkit/mpk"))
     a = ap.parse_args()
@@ -184,7 +191,15 @@ def main():
     except (OSError, ValueError, AssertionError):
         print(f"modplan: {a.localedits}: not a localedits.json (a list of modules with name, cid, version)", file=sys.stderr)
         return 2
+    if bool(a.pre_target) != bool(a.pre_out):
+        print("modplan: --pre-target and --pre-out go together", file=sys.stderr); return 2
+    if a.pre_target and not VER.match(a.pre_target):
+        print(f"modplan: --pre-target {a.pre_target}: not a Mendix version", file=sys.stderr); return 2
+    if a.pre_target and not (a.pre_target.startswith("10.") and tup(a.pre_target) < tup(a.target)):
+        print(f"modplan: --pre-target {a.pre_target}: must be a 10.x version below --target {a.target}", file=sys.stderr); return 2
     target = tup(a.target)
+    pre_t = tup(a.pre_target) if a.pre_target else None
+    pre_pick = {}
     vdir = a.versions_dir or os.path.join(os.path.dirname(os.path.abspath(a.localedits)), "modvers")
     skip = {x for x in a.skip.split(",") if x}
     last = [x for x in a.last.split(",") if x]
@@ -231,6 +246,11 @@ def main():
             current.append((n, inst, cid))
             print(f"CURRENT {n} {inst}: no newer version fits {a.target} (newest that fits: {v})" + (" (cached)" if cached else ""))
         else:
+            if pre_t:
+                pk, pv = pick(inst, rows, pre_t)
+                if pk == "PICK":
+                    pre_pick[n] = pv[0]
+                    print(f"PRE  {n} {inst} -> {pv[0]} (min Mendix {pv[1]}, installs before the convert)")
             plan.append((n, cid, v[0], inst))
             print(f"PICK {n} {inst} -> {v[0]} (min Mendix {v[1]})" + (" (cached)" if cached else ""))
     plan.sort(key=lambda r: (r[0] in last, last.index(r[0]) if r[0] in last else 0))
@@ -286,7 +306,7 @@ def main():
     print(f"modplan: {len(mods)} module(s): {len(plan)} to update, {unresolved} not picked"
           + (f"; {ignored_total} unreadable or prerelease row(s) ignored" if ignored_total else "")
           + ("; not picked is not a pass" if unresolved else ""))
-    outs = [(p, k) for p, k in ((a.out, "plan"), (a.jumps, "jumps")) if p]
+    outs = [(p, k) for p, k in ((a.out, "plan"), (a.jumps, "jumps"), (a.pre_out, "pre")) if p]
     if unresolved and outs and not a.allow_unresolved:
         print(f"modplan: {unresolved} module(s) NOT PICKED: nothing written (a plan without them would drop them silently); "
               "fix the cause, or --allow-unresolved writes the files with a '# NOT PICKED' comment per module", file=sys.stderr)
@@ -301,18 +321,27 @@ def main():
             while os.path.exists(bak):
                 k += 1; bak = f"{path}.pre-modplan.{k}"
             shutil.copyfile(path, bak)
-        if kind == "plan":
-            body = "".join(f"{c} {v} {n}   # was {o}\n" for n, c, v, o in plan)
+        if kind == "pre":
+            rows_w = [(n, c, pre_pick[n], o) for n, c, v, o in plan if n in pre_pick]
+            body = "".join(f"{c} {v} {n}   # was {o}\n" for n, c, v, o in rows_w)
+            if not rows_w:
+                body = f"# no update before the convert: no module has a newer version that installs on {a.pre_target}\n"
+        elif kind == "plan":
+            rows_w = [(n, c, v, pre_pick.get(n, o)) for n, c, v, o in plan if pre_pick.get(n) != v]
+            body = "".join(f"{c} {v} {n}   # was {o}\n" for n, c, v, o in rows_w)
+            if not rows_w and plan:
+                body = "# every update installs before the convert: see plan-pre.txt\n"
         else:  # "<Module> <old> -> <new> <cid>": the form diff.py, proposal.py and release_impact.py read
+            rows_w = plan
             body = "".join(f"{n} {o} -> {v} {c}\n" for n, c, v, o in plan)
         body = "".join(x + "\n" for x in notes) + body
         if kind == "jumps":  # GF-23: a module already at the newest version that fits is a comment line, so no reader sees an update
             body += "".join(f"# CURRENT {n} {o} {c}: installed version is the newest that fits the target\n" for n, o, c in current)
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
-            fh.write(body if plan or notes or (kind == "jumps" and current) else "# no module update fits the target\n")
+            fh.write(body if rows_w or notes or (kind == "jumps" and current) or kind == "pre" or (kind == "plan" and plan) else "# no module update fits the target\n")
         os.replace(tmp, path)
-        print(f"modplan: wrote {path} ({len(plan)} line(s))")
+        print(f"modplan: wrote {path} ({len(rows_w)} line(s))")
     return 3 if unresolved else 0
 
 
