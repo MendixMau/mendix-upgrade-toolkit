@@ -1277,7 +1277,7 @@ printf '1 1.0.0 Dock\n' > $WVD/plan.txt
 WVRO=$(model widgetvalues-real-roles-old); WVRR=$(model widgetvalues-real-roles-reset); wv_app su-both $WVRO
 SU() { local app=$1 new=$2; shift 2; env UPG_UPDATE_CMD="cp $new/App.mpr {mpr}" bash ${SUB:-$B}/stepupdate.sh $WVD/$app $WVD/plan.txt "$@"; }
 ctl stepupdate-widgetvalues-reset-catch 1 '^   WIDGET-RESET Shop\.Home image1 .* imageObject: was Shop\.Layout\.logo, now empty$' '^stepupdate: WIDGET SETTINGS RESET by a step' \
-  '^   WIDGET-VALUES: Dock 1\.0\.0: 6 widget setting\(s\) reset to the package default \(compared with the run' -- SU su-reset $WVR --baseline $WVO/App.mpr
+  '^   WIDGET-VALUES: Dock 1\.0\.0: 6 widget setting\(s\) reset to the package default or changed \(compared with the run' -- SU su-reset $WVR --baseline $WVO/App.mpr
 ctl stepupdate-widgetvalues-first-snapshot-catch 1 '^   WIDGET-RESET Shop\.Home imgAct ' '^stepupdate: WIDGET SETTINGS RESET by a step' -- SU su-nobase $WVR
 ctl stepupdate-widgetvalues-clean-pass 0 '!WIDGET' '!stepupdate: WIDGET' -- SU su-clean $WVS --baseline $WVO/App.mpr
 ctl stepupdate-widgetvalues-and-new-roles-catch 1 '^stepupdate: WIDGET SETTINGS RESET by a step' '^stepupdate: NEW MODULE ROLES with no user role' -- SU su-both $WVRR --baseline $WVRO/App.mpr
@@ -1319,7 +1319,7 @@ eval "$(sed -n '/^xo() {/,/^}/p; /^quoted() {/,/^}/p; /^run_stepupdate() {/,/^}/
 run_stepupdate "$PLAN" post-convert; echo "rc=$?"
 RSEOF
 RS() { local n=$1 app=$2 new=$3 base=$4 bd=${5:-$B}; wv_app rs-$n $app; bash $WVD/rs.sh $bd $B/cloud/upgrade-pipeline.sh $WVD/rw-$n $WVD/rs-$n $WVD/plan.txt $new $base; }
-ctl pipeline-stepupdate-widget-reset-noted-catch 0 '^NOTE: widget settings were reset to the package defaults by the post-convert batch' '^rc=0$' -- RS reset $WVO $WVR $WVO/App.mpr
+ctl pipeline-stepupdate-widget-reset-noted-catch 0 '^NOTE: widget settings were reset to the package defaults or changed by the post-convert batch' '^rc=0$' -- RS reset $WVO $WVR $WVO/App.mpr
 ctl pipeline-stepupdate-widget-clean-pass 0 '!^NOTE: widget' '^rc=0$' -- RS clean $WVO $WVS $WVO/App.mpr
 ctl pipeline-stepupdate-widget-not-compared-noted-catch 0 '^NOTE: widget settings comparison NOT RUN after the post-convert batch' '^rc=0$' -- RS notrun $WVO $WVR $WVO/App.mpr $WVD/bin-nowv
 # the item shape (owner's rule): every item a person sees says what was searched, the candidates with one recommended, and
