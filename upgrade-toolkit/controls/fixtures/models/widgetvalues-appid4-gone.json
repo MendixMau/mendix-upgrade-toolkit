@@ -1,0 +1,9 @@
+{
+ "from": "widgetvalues-appid4-reset.json",
+ "ops": [
+  [
+   "delete",
+   "modules/1/docs/2"
+  ]
+ ]
+}
