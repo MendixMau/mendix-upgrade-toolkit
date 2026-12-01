@@ -25,6 +25,10 @@ jobs:
         # bin/*.sh wrappers exec zsh (macOS default); the Ubuntu runner has none
         run: sudo apt-get install -y zsh
 
+      - name: Sass the theme controls use
+        # themecheck-* compile fixture themes; without a `sass` on PATH those four controls SKIP (LC-7)
+        run: npm install -g sass@1.79.4
+
       - name: Toolkit controls (fast)
         run: bash upgrade-toolkit/controls/run-controls.sh --fast
 

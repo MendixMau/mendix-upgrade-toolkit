@@ -3773,6 +3773,28 @@ ctl pipeline-stubcheck-intact-silent-pass 0 '!NJ' '!FLUSH' '!NOTE' -- bash -c "$
 ctl pipeline-stubcheck-tool-error-noted-catch 0 '^NOTE stubcheck exit 2: the action stubs were not compared' '!FLUSH' -- bash -c "$SCH; SCAPP=$SC/nothing; stub_check 0"
 ctl pipeline-stubcheck-wired-before-mxbuild-block-pass 0 '^  stub_check "\$bf"$' -- sed -n '/^step_build() {/,/^}/p' $B/cloud/upgrade-pipeline.sh
 
+# --- themecheck: the web theme compiled with Studio Pro's strict Sass, no time limit (LC-7). SKIP without a Sass to run ----
+TC=$FX/themecheck
+if python3 -I $B/themecheck.py $TC/ok > /dev/null 2>&1 || [ $? = 1 ]; then
+  ctl themecheck-ok-pass 0 '^PASS the web theme compiles' 'generated from every themesource folder' '!FAIL' -- python3 -I $B/themecheck.py $TC/ok
+  ctl themecheck-and-paren-catch 1 '^FAIL the web theme does not compile' 'Expected whitespace' 'FILE theme/web/styles/_scrollBar\.scss line 2 ' -- python3 -I $B/themecheck.py $TC/bad
+  ctl themecheck-made-root-catch 1 'root: +deployment/sass/main\.scss .*11 stylesheets' 'Expected whitespace' -- python3 -I $B/themecheck.py $TC/madebad
+  ctl themecheck-md-catch 1 '^FAIL' -- sh -c "python3 -I $B/themecheck.py $TC/bad --md $T/themecheck.md; rc=\$?; grep -q '^FAIL: the web theme does not compile' $T/themecheck.md && exit \$rc || exit 9"
+else for c in themecheck-ok-pass themecheck-and-paren-catch themecheck-made-root-catch themecheck-md-catch; do skip $c 'no Sass'; done; fi
+# a Sass that did not run cleanly (a crash, rc 139) is exit 2 and "not a verdict", never a theme FAIL; a compile error (65) stays FAIL 1
+printf '#!/bin/bash\n[ "$1" = --version ] && { echo 1.0.0-fake; exit 0; }\nexit 139\n' > $T/fakesass-139.sh; chmod +x $T/fakesass-139.sh
+ctl themecheck-sass-crash-not-a-fail 2 'Sass did not run cleanly \(rc 139\)' 'not a verdict on the theme' '!^FAIL' -- python3 -I $B/themecheck.py $TC/ok --sass $T/fakesass-139.sh
+# the override for a false FAIL (a guard never blocks its own remedy): no stop, a run note says so; without it the check runs
+TCF="eval \"\$(sed -n '/^theme_compile_check() {/,/^}/p' \${PIPE:-$B/cloud/upgrade-pipeline.sh})\"; DRY=0; B=$B; WORK=$T; APP=$TC/bad; MPR=x.mpr; TARGET=11.12.6; UPG_TOOLS=/nonexistent; note() { echo \"NOTE \$*\"; }; xo() { echo XO-RAN; return 1; }; nj_meta() { :; }; nj_file() { echo NJ-STOP; }; nj_add() { echo NJ-STOP; }; nj_flush() { echo FLUSH; }"
+ctl themecheck-override-skip-pass 0 '^NOTE theme compile check skipped by override \(UPG_THEMECHECK=skip\)' '!NJ-STOP' '!XO-RAN' -- bash -c "$TCF; UPG_THEMECHECK=skip theme_compile_check"
+ctl themecheck-no-override-stops-catch 0 '^XO-RAN$' '^NJ-STOP$' '^FLUSH$' '!skipped by override' -- bash -c "$TCF; theme_compile_check"
+ctl themecheck-failed-build-keeps-block-catch 0 '^XO-RAN$' '^NJ-STOP$' '!FLUSH' -- bash -c "$TCF; theme_compile_check 1"
+# the three build stops compose (stub_check, theme_compile_check, change_ledger): called in this order, each with the build verdict,
+# all before the mxbuild-failed block (the first disk_cause), so none of them exits ahead of it and hides the mxbuild error lines
+ctl pipeline-build-stops-compose-pass 0 '^stub_check theme_compile_check change_ledger disk_cause $' -- bash -c "sed -n '/^step_build() {/,/^}/p' $B/cloud/upgrade-pipeline.sh | grep -oE '^  (stub_check|theme_compile_check|change_ledger) \"\\\$bf\"|disk_cause' | sed -E 's/^ +//; s/ .*//' | tr '\\n' ' '"
+ctl themecheck-no-sass-error 2 'no Sass compiler runs here' -- python3 -I $B/themecheck.py $TC/bad --sass /nonexistent/sass
+ctl themecheck-not-an-app-error 2 'has no theme/web folder' -- python3 -I $B/themecheck.py $TC
+
 # --- changeledger: what left the model, per document, and which decision says why (LC-2, backlog 163) -------------
 LO=$(model ledger-old); LN=$(model ledger-new); CLD=$FX/changeledger
 ctl changeledger-list-pass 0 '^  RENAMED +run +MyOwn\.ACT_Pick \(Nanoflow -> MyOwn\.ACT_PickItem\)' \

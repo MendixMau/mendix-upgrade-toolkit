@@ -2197,6 +2197,32 @@ change_ledger() {
     nj_park
   fi
 }
+# LC-7: the theme compiled with the strict Sass Studio Pro uses, no time limit. mx check's own theme compile timed out at 30 s
+# in the container (CE6093 "took longer than the allowed time") or printed nothing, and mxbuild compiled `and(min-width`
+# without a word: the owner's Studio Pro showed CE6093 on first open. No Sass to run is a stop too: an unproven theme is not a pass.
+# Only a Sass compile error (themecheck exit 1) is a theme stop; a Sass that crashed (rc 139 through the container) is exit 2, and
+# mxrun.sh retries a crash twice (UPG_RETRY_CRASH=2). UPG_THEMECHECK=skip: the override for a false FAIL (a guard never blocks its own
+# remedy): no stop, and a run note that says the check was skipped by override.
+# theme_compile_check BUILD_FAILED (1 when mxbuild failed): a failed mxbuild is never hidden behind this stop (same pattern as
+# stub_check): the finding is recorded with exit 10, the same code as the mxbuild-failed block that follows, and that block
+# flushes both; when mxbuild passed this stop flushes (and exits) itself.
+theme_compile_check() {
+  [ "$DRY" != 1 ] || return 0
+  if [ "${UPG_THEMECHECK:-}" = skip ]; then
+    note "theme compile check skipped by override (UPG_THEMECHECK=skip): the theme was NOT compiled with Studio Pro's Sass"
+    return 0
+  fi
+  local sass=() src=0 tb="$UPG_TOOLS/mxbuild-$TARGET/modeler/tools/sass/linux-x64/sass"
+  [ -n "${UPG_SASS:-}" ] || [ ! -x "$tb" ] || sass=(--sass "env UPG_RETRY_CRASH=2 $B/mxrun.sh ${UPG_IMAGE10:-mig-mx10} $tb")
+  xo "$WORK/themecheck.out" python3 "$B/themecheck.py" "$APP" --mpr "$MPR" --version "$TARGET" --tmp "$WORK" ${sass[@]+"${sass[@]}"} --md "$WORK/themecheck.md" || src=$?
+  if [ "$src" = 1 ]; then
+    nj_meta agent; nj_file 10 "The web theme does not compile with Studio Pro's Sass (CE6093 on open; bin/themecheck.py; a false FAIL: UPG_THEMECHECK=skip, recorded in the run notes)" "$WORK/themecheck.out" 20 'Error|FILE|│'
+    [ "${1:-0}" = 1 ] || nj_flush
+  elif [ "$src" != 0 ]; then
+    nj_meta agent; nj_add 10 "The theme compile is unproven: Sass did not run cleanly (bin/themecheck.py exit $src)" "Summary file: $WORK/themecheck.out (set UPG_SASS to a Dart Sass command, or give the toolset its modeler/tools/sass; UPG_THEMECHECK=skip records an override)"
+    [ "${1:-0}" = 1 ] || nj_flush
+  fi
+}
 step_build() {
   local n=0 rc=0
   # cold rfq: an update with --port-java replaced Java files that carried a local edit; mxbuild would pass without it
@@ -2329,10 +2355,11 @@ Work the list with steps/repair.md (rows 4, 7-10 and own-document fixes; one com
   # (not written as the stop's own `if` line below: build_stop_image_control.sh cuts that block out by its first line)
   [ "$DRY" = 1 ] || { [ "$rc" = 0 ] && [ "$n" = 0 ] && [ -f "$(mda_new)" ]; } || bf=1
   stub_check "$bf"
+  theme_compile_check "$bf"   # LC-7 (defined above step_build)
   change_ledger "$bf"   # LC-2 / backlog 163 (defined above step_build)
   if [ "$DRY" != 1 ] && { [ "$rc" != 0 ] || [ "$n" != 0 ] || [ ! -f "$(mda_new)" ]; }; then
     disk_cause "$WORK/build-$TARGET.log"
-    nj_meta agent; nj_add 10 "mxbuild failed (exit $rc, $n ERROR at lines)" "Summary file: $WORK/build-$TARGET.log (a 30 s theme-compile timeout is not a model error: retry when the machine is quiet; javac errors: javafinal.py, kept-module API removals)"
+    nj_meta agent; nj_add 10 "mxbuild failed (exit $rc, $n ERROR at lines)" "Summary file: $WORK/build-$TARGET.log (a 30 s theme-compile timeout hides Sass errors: read $WORK/themecheck.out; javac errors: javafinal.py, kept-module API removals)"
     nj_meta info; nj_file 10 "First 20 error lines" "$WORK/build-$TARGET.log" 20 '^ERROR at|error:|ERROR'
     # issue 33: the image the build ran in (UPG_IMAGE10 left in env.sh once built 10.24 on JDK 11: "release version 21 not supported")
     grep -m1 '^mx10.sh: mxbuild image ' "$WORK/build-$TARGET.log" > "$WORK/build-image.txt" 2> /dev/null || true
