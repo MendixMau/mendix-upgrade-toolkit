@@ -3697,6 +3697,15 @@ UPG_UPDATE_CMD=$NET ctl stepupdate-no-credential-catch 3 'TOOL ERROR .*no creden
 # NETWORK: retried (UPG_RETRY_SLEEP, 5 15 45 s by default); a success on retry commits as usual
 rm -rf $S/net-state; newapp fl '1 1.0 Flaky\n'
 UPG_UPDATE_CMD=$NET ctl stepupdate-transient-retry-pass 0 'network error on Flaky \(TLS handshake timeout\): retry 1 of 3' 'committed' '1 committed, 0 kept, 0 network$' -- bash $B/stepupdate.sh $S/fl $S/fl.plan --unattended
+# #221 / backlog 106: a crash (rc 139) or a loader NullReferenceException in the update is retried once on a reverted tree
+rm -rf $S/net-state; newapp sg '1 1.0 Segv\n'
+UPG_UPDATE_CMD=$NET ctl stepupdate-crash-139-retry-pass 0 'tool crash on Segv \(rc 139.*retry once' 'committed' '1 committed, 0 kept, 0 network$' -- bash $B/stepupdate.sh $S/sg $S/sg.plan --unattended
+ctl stepupdate-crash-139-retry-reverted-pass 0 '^clean$' -- sh -c "cd $S/sg && test -z \"\$(git status --porcelain --untracked-files=no)\" && ! test -e segv-junk.txt && echo clean"
+rm -rf $S/net-state; newapp sg2 '1 1.0 Segv2\n'
+UPG_UPDATE_CMD=$NET ctl stepupdate-crash-139-twice-catch 2 'retry once' 'STOP: update of Segv2 failed \(exit 139' '!committed' -- bash $B/stepupdate.sh $S/sg2 $S/sg2.plan
+ctl stepupdate-crash-139-twice-one-retry-pass 0 '^2$' -- sh -c "cat $S/net-state/Segv2"
+rm -rf $S/net-state; newapp nr '1 1.0 Nre\n'
+UPG_UPDATE_CMD=$NET ctl stepupdate-loader-nre-retry-pass 0 'tool crash on Nre \(rc 134.*retry once' 'committed' '1 committed, 0 kept, 0 network$' -- bash $B/stepupdate.sh $S/nr $S/nr.plan --unattended
 # retries exhausted: NETWORK in kept.txt (not a refusal), next line runs; twice in a row is the infrastructure: STOP
 rm -rf $S/net-state; newapp dn '1 1.0 Down\n2 1.1 Fine\n'
 UPG_UPDATE_CMD=$NET ctl stepupdate-network-unattended-catch 1 'retry 3 of 3' 'NETWORK: Down not updated' 'step 2: Fine' '1 committed, 0 kept, 1 network$' 'kept: Down NETWORK: TLS handshake timeout' -- bash $B/stepupdate.sh $S/dn $S/dn.plan --unattended
