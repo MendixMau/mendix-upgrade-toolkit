@@ -33,14 +33,16 @@ screens rung reads that as content lost. diff prints, after the clash lines:
   atlas defaults: N changed ... (the counts)
 Values are READ from the two Atlas trees (the default of a "$x: v !default;" line, first definition wins; a default that is
 a chain of other variables is shown as written and, when every link is a plain value, resolved). Nothing is typed in here.
-A $ref to a variable the app sets in custom-variables.scss is resolved to the APP's value in the shown and restored values (the
-formula is resolved, not copied as written), so the restore file reproduces how the app looked on the old Atlas.
-A variable counts as changed when its resolved default differs between the two Atlas trees; one whose written default uses
+A $ref to a variable the app sets in custom-variables.scss is resolved to the APP's value (the formula is resolved, not copied
+as written). Both sides use the app's CURRENT custom-variables.scss (the old tree has none of its own): the restore file is the old
+Atlas look under the app's present settings, for applying to the new app.
+A variable counts as changed when its default, resolved that way, differs between the two Atlas trees: so one that changes only
+through a variable the app sets is listed, and one that differs between the trees but not for this app is not. One whose written default uses
 another changed variable ("derived") is counted, not listed ONLY when that written default is identical in both trees: restoring
 the changed variable restores it. A variable whose own formula or reference changed (darken(..., 10%) -> 30%, $a -> $b) is listed.
   --restore-out FILE   writes the Atlas <old> values of the listed variables as a custom-variables snippet FOR THE OWNER TO
                        APPLY (copy the lines into theme/web/custom-variables.scss). Never applied by this tool. A value that
-                       needs a variable only Atlas defines is written as a comment, not as a guess. Only variables the app
+                       could not resolve to a plain value is written as a comment, not as a guess. Only variables the app
                        does not set are in it.
   --causes FILE        (re)writes this tool's line in the screen-cause file shotdiff.py --causes reads (gate.sh passes
                        $WORK/screen-causes.txt when it exists), so a pixel REVIEW names the changed defaults as a likely cause.
@@ -557,10 +559,14 @@ def default_changes(old, new):
     # shown and restored values resolve a $ref the app sets (custom-variables.scss) to the APP's value: that is how the app looked
     oav = {**oa["values"], **{k: {"name": k, "value": v, "where": "app"} for k, v in custom.items()}}
     nav = {**na["values"], **{k: {"name": k, "value": v, "where": "app"} for k, v in custom.items()}}
-    diffs = {}   # every variable whose resolved default differs
+    diffs = {}   # every variable whose default differs FOR THIS APP: with the app's own settings laid over Atlas on both sides
     for key, nv in na["values"].items():
         ov = oa["values"].get(key)
-        if ov is not None and resolve(oa["values"], key) != resolve(na["values"], key):
+        if ov is None:
+            continue
+        # a variable the app sets itself keeps the Atlas-only test (the overlay would make it equal): it feeds the "set by the app" count
+        a, b = (oa["values"], na["values"]) if key in custom else (oav, nav)
+        if resolve(a, key) != resolve(b, key):
             diffs[key] = (ov, nv)
     changed, overridden, derived = [], [], 0
     for key, (ov, nv) in sorted(diffs.items()):
@@ -621,7 +627,7 @@ def write_restore(path, d, oldv, newv):
             lines.append(f"${r['name']}: {res};")
             n += 1
         else:
-            lines.append(f"// not written (needs a variable only Atlas defines): ${r['name']}: {r['old']};")
+            lines.append(f"// not written (could not resolve to a value: a reference nothing defines, or a cycle): ${r['name']}: {r['old']};")
     if any(k == "new" for k, _ in d["external"]) and d["switch"]:
         lines += ["", f"// Optional, not an Atlas {oldv} value: stops the external font request (see the EXTERNAL line of the diff).",
                   "// $font-family-import: false;"]
