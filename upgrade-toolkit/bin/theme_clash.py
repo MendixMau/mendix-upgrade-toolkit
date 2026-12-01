@@ -418,7 +418,7 @@ def snap_dir(app, own_force=(), vendor_force=()):
                 A["placeholders"].setdefault(name, f"{r}:{line}")
 
     P = {"files": [], "own_modules": own_mods, "vendor_modules": vendor_mods,
-         "defined": {"variables": set(), "mixins": set(), "placeholders": set()}, "custom_vars": {},
+         "defined": {"variables": set(), "mixins": set(), "placeholders": set()}, "custom_vars": {}, "other_assigned": {},
          "uses": {"variables": {}, "mixins": {}, "classes": {}, "extends": {}}}
     own_roots = [os.path.join(app, "theme", "web")] + [os.path.join(app, "themesource", m, "web") for m in own_mods]
     for root in own_roots:
@@ -428,6 +428,9 @@ def snap_dir(app, own_force=(), vendor_force=()):
             f = analyse(read(path))
             if r == "theme/web/custom-variables.scss":   # the one file whose $x: wins over an Atlas !default (GH-215)
                 P["custom_vars"].update({norm(n): v for n, v, _ in f["var_values"]})
+            else:   # assigned in another own file: still listed (a later $x: does not replace an Atlas !default), with a note
+                for n, _, ln_ in f["var_values"]:
+                    P["other_assigned"].setdefault(norm(n), f"{r}:{ln_}")
             P["defined"]["variables"].update(n for n, _ in f["var_defs"])
             P["defined"]["mixins"].update(n for n, _ in f["mixin_defs"])
             P["defined"]["placeholders"].update(n for n, _ in f["placeholders"])
@@ -562,7 +565,9 @@ def default_changes(old, new):
         row = {"name": ov["name"], "key": key, "old": ov["value"], "old_resolved": resolve(oa["values"], key), "new": nv["value"],
                "new_resolved": resolve(na["values"], key), "cat": category(ov["name"], resolve(oa["values"], key)),
                "old_where": ov["where"], "new_where": nv["where"]}
+        row["also"] = new["app"].get("other_assigned", {}).get(key)
         (overridden if key in custom else changed).append(row)
+    changed.sort(key=lambda r: CATS.index(r["cat"]))   # "other" last: the four named categories read first
     ext = []
     ohosts = {e["host"] for e in oa.get("external", [])}
     off = custom.get("font-family-import") == "false"   # Atlas skips the import then (main.scss @if $font-family-import != false)
@@ -578,7 +583,8 @@ def shown(raw, res):
 
 def fmt_default(r, oldv, newv):
     return (f"DEFAULT {r['cat']} ${r['name']}: Atlas {oldv} {shown(r['old'], r['old_resolved'])} -> Atlas {newv} "
-            f"{shown(r['new'], r['new_resolved'])}: not set in theme/web/custom-variables.scss")
+            f"{shown(r['new'], r['new_resolved'])}: not set in theme/web/custom-variables.scss"
+            + (f" (info: the app also assigns it in {r['also']}, so it may already look right there)" if r.get("also") else ""))
 
 
 def fmt_external(kind, e, oldv, newv, custom, switch=None):

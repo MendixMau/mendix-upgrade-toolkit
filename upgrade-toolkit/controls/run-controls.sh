@@ -8255,6 +8255,12 @@ ctl theme-defaults-overridden-not-listed-pass 1 '^DEFAULT top bar \$topbar-minim
 # the app sets every changed default: nothing listed, exit 0
 D=$(mkd all)
 ctl theme-defaults-all-set-pass 0 '^atlas defaults: 0 changed and not set by the app, 5 changed and set by the app \(not listed\)' '!^DEFAULT ' -- python3 $TC diff $D/old $D/new
+# a variable the app assigns in another own file (theme/web/main.scss) is still listed, with an info note saying where
+D=$(mkd other)
+ctl theme-defaults-assigned-elsewhere-note-catch 1 '^DEFAULT radius \$border-radius-default: .*: not set in theme/web/custom-variables\.scss \(info: the app also assigns it in theme/web/main\.scss:1, so it may already look right there\)$' '!^DEFAULT font .*also assigns' -- python3 $TC diff $D/old $D/new
+# no changed default and no new external request: exit 0 (the clash-free case)
+D=$TH9/def-same; rm -rf "$D"; mkdir -p "$D/old" "$D/new"; cp -R $FX/theme/atlas3-defaults/. "$D/old/"; cp -R $FX/theme/atlas3-defaults/. "$D/new/"; cp -R $FX/theme/app-defaults-none/. "$D/new/"
+ctl theme-defaults-no-change-pass 0 '^atlas defaults: 0 changed and not set by the app, 0 changed and set by the app' '!^DEFAULT ' '!^EXTERNAL ' -- python3 $TC diff $D/old $D/new
 # the external Google Fonts request is its own line, with where it is defined; an app that sets $font-family-import: false says so
 D=$(mkd none)
 ctl theme-defaults-google-fonts-line-catch 1 '^EXTERNAL fonts\.googleapis\.com: Atlas 4\.0\.0 defines an external font request at themesource/atlas_core/web/_variables\.scss:4: https://fonts\.googleapis\.com/css2\?family=Poppins&display=swap \(Atlas 3\.0\.0: none\); the browser fetches the font from that host: a privacy or CSP matter' 'skips the import when \$font-family-import is false \(themesource/atlas_core/web/main\.scss:2\)' '!^DEFAULT .*googleapis' -- python3 $TC diff $D/old $D/new
