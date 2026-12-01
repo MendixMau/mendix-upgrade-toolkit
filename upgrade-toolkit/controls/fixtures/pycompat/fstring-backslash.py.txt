@@ -1,0 +1,4 @@
+import re
+x = "a b"
+# Python 3.12 only: a backslash inside an f-string expression (PEP 701). Python 3.10 and 3.11 refuse to parse it.
+print(f"{re.sub(r'\s', '', x)}")
