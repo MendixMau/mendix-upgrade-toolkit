@@ -11202,6 +11202,15 @@ ctl gf8-toolcheck-host-bash44-pass 0 'host OK' '!too old' -- env UPG_ASSUME_BASH
 printf '#!/bin/sh\ncase "$*" in *version_info*) echo 3.9;; *) echo /fake/python3;; esac\nexit 0\n' > $T/py-39; chmod +x $T/py-39
 ctl gh219-toolcheck-host-python39-warning-catch 0 'WARNING, python 3\.9 is older than 3\.10' 'UPG_PYTHON' 'host OK' '!REFUSED' -- env -u UPG_ASSUME_PY UPG_ASSUME_BASH=4.4 UPG_PYTHON=$T/py-39 zsh $B/toolcheck.sh --host
 ctl gh219-toolcheck-host-python310-pass 0 'host OK' '!older than' -- env UPG_ASSUME_PY=3.10 UPG_ASSUME_BASH=4.4 UPG_PYTHON=$T/py-ok zsh $B/toolcheck.sh --host
+# GH-219: every .py of the repo parses on the oldest Python 3.1x on the host (CI sets up 3.10); SKIP without one.
+PYOLD=$(bash $here/pycompat_control.sh oldest)
+if [ -n "$PYOLD" ]; then
+  ctl pycompat-repo-parses-oldest-python-pass 0 '^parsed [0-9]+ files with 3\.1[0-9], 0 failed$' '!FAIL' -- bash $here/pycompat_control.sh scan "$PYOLD" "$TK/.."
+  ctl pycompat-fstring-backslash-catch 0 '^refused as expected$' -- bash $here/pycompat_control.sh catch "$PYOLD" $FX/pycompat/fstring-backslash.py.txt
+else
+  skip pycompat-repo-parses-oldest-python-pass "no python3.10 or python3.11 on PATH"
+  skip pycompat-fstring-backslash-catch "no python3.10 or python3.11 on PATH"
+fi
 ctl gf8-doctor-bash-threshold-is-44-pass 0 'ok' -- bash -c "grep -q 'BASH_VERSINFO\[1\]\}\" -ge 4' $B/doctor.sh && echo ok"
 # GF-34: bounded.sh kills a hung probe and says 124; every way of bounding it (timeout, perl, bash watchdog) is tried
 for bm in timeout perl watchdog; do
