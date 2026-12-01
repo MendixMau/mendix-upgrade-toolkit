@@ -133,7 +133,12 @@ def windows(path=WINDOWS):
         if ln.count("\t") < 7:
             print(f"mxversion: {os.path.basename(path)} line {n} has {ln.count(chr(9)) + 1} columns, want 8: row skipped", file=sys.stderr)
             continue
-        rows.append(dict(zip(cols, ln.split("\t"))))
+        row = dict(zip(cols, ln.split("\t")))
+        bad = [c for c in ("from", "to") if not re.fullmatch(r"\d+(\.\d+){2,}", row[c])]
+        if bad:
+            print(f"mxversion: {os.path.basename(path)} line {n} ({row['id']}) has {bad[0]} {row[bad[0]]!r}, not x.y.z: row skipped", file=sys.stderr)
+            continue
+        rows.append(row)
     return rows
 
 

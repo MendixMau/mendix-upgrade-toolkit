@@ -157,6 +157,7 @@ path_check() { # from to
 }
 path_check "$SOURCE" "$TARGET"
 # patch windows (playbooks/patch-windows.tsv): a retracted or known-bad patch is refused; UPG_ALLOW_BAD_PATCH=1 goes on with a warning
+BAD_PATCH_NOTE=""
 for v in "$TARGET" ${TARGET2:+"$TARGET2"}; do
   if pw=$(python3 "$(dirname "$SELF")/../mxversion.py" --check "$v" 2>&1); then pw_rc=0; else pw_rc=$?; fi
   [ -z "$pw" ] || echo "$pw" | grep '^WARN' || true
@@ -164,6 +165,7 @@ for v in "$TARGET" ${TARGET2:+"$TARGET2"}; do
     echo "upgrade-pipeline.sh: warning: patch-window check not run for $v (exit $pw_rc): $(echo "$pw" | tail -1)" >&2
   elif [ "$pw_rc" -ne 0 ]; then
     if [ "${UPG_ALLOW_BAD_PATCH:-}" = 1 ]; then echo "upgrade-pipeline.sh: warning: $v is in a patch window, going on (UPG_ALLOW_BAD_PATCH=1): $pw" >&2
+      BAD_PATCH_NOTE="${BAD_PATCH_NOTE:+$BAD_PATCH_NOTE | }target $v is in a patch window and was taken by override (UPG_ALLOW_BAD_PATCH=1): $pw"
     else usage_die "$pw"; fi
   fi
 done
@@ -256,6 +258,9 @@ xo() { # xo FILE cmd...: like x, but the output goes to FILE (also logged by nam
 }
 must() { local rc=0; x "$@" || rc=$?; [ "$rc" = 0 ] || die4 "step '$STEP': command failed (exit $rc): $*  (log: $LOG)"; }
 note() { [ "$DRY" = 1 ] || printf '%s: %s\n' "$STEP" "$*" >> "$WORK/state/notes.txt"; }
+# BAD-PATCH-NOTE: the override is a decision a reader of the run must be able to see, not only a line on stderr
+if [ -n "$BAD_PATCH_NOTE" ]; then STEP=patch-window; note "$BAD_PATCH_NOTE"; STEP=""; fi
+# END BAD-PATCH-NOTE
 need_tool() { # need_tool CMD  -> exit 3 when missing (dry-run: warn)
   command -v "$1" > /dev/null 2>&1 && return 0
   if [ "$DRY" = 1 ]; then say "WARN missing tool: $1"; return 0; fi
