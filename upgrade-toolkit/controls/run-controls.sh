@@ -1227,6 +1227,17 @@ WVMO=$(model widgetvalues-real-mkt-old); WVMV=$(model widgetvalues-real-mkt-vend
 ctl widgetvalues-marketplace-reset-apart-catch 0 '^MARKETPLACE-WIDGET-RESET Atlas_Core\.Feedback image1 .* imageObject: was Shop\.Layout\.logo, now empty$' '!^WIDGET-RESET' \
   '^widgetvalues: PASS, 0 of 4 .*1 reset\(s\) in Marketplace module documents reported apart, not counted' -- python3 $B/widgetvalues.py $WVMO $WVMV
 ctl widgetvalues-own-module-reset-still-fails-catch 1 '^WIDGET-RESET Shop\.Home image1 ' '!MARKETPLACE' '^widgetvalues: FAIL, 1 of 4 ' -- python3 $B/widgetvalues.py $WVMO $WVMW
+# GH-213: the feedback widget's App ID (sprintrapp) is the app's own value even inside Marketplace modules (Atlas_Core snippet and
+# native layout, FeedbackModule building block). A module update that empties it or ships another app's ID is a WIDGET-RESET (exit 1,
+# repair row 5), where it was reported apart and never an exit code; mx check cannot see it (CE9500 only in Studio Pro). Any other
+# vendor property reset in the same module stays MARKETPLACE-WIDGET-RESET. Reverting the APP_LEVEL_PROPS test makes the catch exit 0.
+WVAO=$(model widgetvalues-appid-old); WVAR=$(model widgetvalues-appid-reset); WVAF=$(model widgetvalues-appid-restored); WVAV=$(model widgetvalues-appid-vendor-prop-reset)
+ctl widgetvalues-appid-reset-catch 1 '^WIDGET-RESET Atlas_Core\.FeedbackWidget feedback1 .* sprintrapp: was app-own-1, now empty$' \
+  '^WIDGET-RESET Atlas_Core\.NativePhone_Default feedback1 .* sprintrapp: was app-own-1, now another value "app-other-9"$' \
+  '^WIDGET-RESET FeedbackModule\.FeedbackWidget feedback1 .* sprintrapp: was app-own-1, now empty$' '!MARKETPLACE-WIDGET-RESET' '^widgetvalues: FAIL, 3 of 4 ' -- python3 $B/widgetvalues.py $WVAO $WVAR
+ctl widgetvalues-appid-restored-pass 0 '!WIDGET-' '^widgetvalues: PASS, 0 of 4 ' -- python3 $B/widgetvalues.py $WVAO $WVAF
+ctl widgetvalues-appid-vendor-prop-still-apart-catch 0 '^MARKETPLACE-WIDGET-RESET Atlas_Core\.FeedbackWidget info1 .* caption: was Send feedback, now empty$' '!^WIDGET-RESET' \
+  '^widgetvalues: PASS, 0 of 4 .*1 reset\(s\) in Marketplace module documents reported apart, not counted' -- python3 $B/widgetvalues.py $WVAO $WVAV
 ctl widgetvalues-noproject-exit2-catch 2 'no such project' -- python3 $B/widgetvalues.py $WVO $WVD/none
 mkdir -p $WVD/junk; echo 'not a project' > $WVD/junk/App.mpr
 ctl widgetvalues-junk-model-exit2-catch 2 '!Traceback' '!^widgetvalues: PASS' -- python3 $B/widgetvalues.py $WVO $WVD/junk
@@ -1252,8 +1263,9 @@ ctl pipeline-update-widgets-round-trip-catch 0 '^--- pass 2$' '^NOTE: widgetvalu
 ctl pipeline-update-widgets-prop-gone-catch 0 '^NOTE: widgetvalues after update-widgets: 2 widget propert\(ies\) no longer exist in the new package' '!configured widget settings were reset' -- UW gone $WVO $WVG
 ctl pipeline-update-widgets-missing-instance-catch 0 '^NOTE: widgetvalues after update-widgets: 2 widget instance\(s\) with configured values are missing in the new model' -- UW missing $WVO $WVM
 ctl pipeline-update-widgets-could-not-compare-catch 0 '^NOTE: widgetvalues NOT RUN: could not compare the widget settings after update-widgets \(exit 2\)' '^NOTE: .*NOT RUN' '!configured widget settings were reset' '^rc=0$' -- UW junk $WVD/junk $WVR
-ctl pipeline-update-widgets-marketplace-note-catch 0 '^NOTE: widgetvalues after update-widgets: 1 widget setting\(s\) in Marketplace module documents differ from the first model: the module.s new version changed its own default \(field: Atlas_Core\.FeedbackWidget app id to 1, DataGrid _WidgetsExporterSnippet filterOptions 2 to 0\)' \
+ctl pipeline-update-widgets-marketplace-note-catch 0 '^NOTE: widgetvalues after update-widgets: 1 widget setting\(s\) in Marketplace module documents differ from the first model: the module.s new version changed its own default \(field: DataGrid _WidgetsExporterSnippet filterOptions 2 to 0\)' \
   '!configured widget settings were reset' '!put them back' '^rc=0$' -- UW mkt $WVMO $WVMV
+ctl pipeline-update-widgets-appid-reset-catch 0 '^        WIDGET-RESET Atlas_Core\.FeedbackWidget feedback1 .* sprintrapp: ' '^NOTE: widgetvalues after update-widgets: configured widget settings were reset to the package defaults' '!vendor content, not written back' '^rc=0$' -- UW appid $WVAO $WVAR
 ctl pipeline-update-widgets-clean-pass 0 '^rc=0$' '!NOTE' '!WIDGET-' -- UW clean $WVO $WVS
 ctl pipeline-update-widgets-failed-pass-passes-rc-pass 0 '^rc=3$' '!NOTE' '!WIDGET-' -- env HRC=3 bash $WVD/uw.sh $B $B/cloud/upgrade-pipeline.sh $WVD/w-fail $WVO $WVR
 ctl pipeline-update-widgets-no-copy-pass 0 '^no-copy$' -- bash -c "$(declare -f UW); WVD=$WVD; B=$B; UW nocopy $WVO $WVR > /dev/null; [ ! -e $WVD/w-nocopy/widgetvalues-before ] && [ -s $WVD/w-nocopy/widgetvalues-original.json ] && echo no-copy"

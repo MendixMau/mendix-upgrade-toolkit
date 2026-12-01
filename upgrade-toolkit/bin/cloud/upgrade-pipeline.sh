@@ -2070,7 +2070,7 @@ widgetvalues_note() { # widgetvalues_note "after <what>"
     wv_note "widgetvalues NOT RUN: could not compare the widget settings $1 (exit $wrc), see $out: do not read this as 'nothing was reset'; rerun bin/widgetvalues.py $WORK/original.mpr $MPR"
   fi
   g=$(grep -c '^MARKETPLACE-WIDGET-RESET' "$out" 2> /dev/null || true)
-  [ "${g:-0}" = 0 ] || wv_note "widgetvalues $1: $g widget setting(s) in Marketplace module documents differ from the first model: the module's new version changed its own default (field: Atlas_Core.FeedbackWidget app id to 1, DataGrid _WidgetsExporterSnippet filterOptions 2 to 0); vendor content, not written back, see $out"
+  [ "${g:-0}" = 0 ] || wv_note "widgetvalues $1: $g widget setting(s) in Marketplace module documents differ from the first model: the module's new version changed its own default (field: DataGrid _WidgetsExporterSnippet filterOptions 2 to 0); vendor content, not written back, see $out. The feedback widget's App ID (sprintrapp) is not in this list: it is the app's own value, reported as WIDGET-RESET above and put back by the owner (steps/repair.md row 5)"
   g=$(grep -c '^WIDGET-PROP-GONE' "$out" 2> /dev/null || true)
   [ "${g:-0}" = 0 ] || wv_note "widgetvalues $1: $g widget propert(ies) no longer exist in the new package, their configured values are gone, see $out (steps/repair.md row 5)"
   g=$(grep -c '^WIDGET-MISSING' "$out" 2> /dev/null || true)

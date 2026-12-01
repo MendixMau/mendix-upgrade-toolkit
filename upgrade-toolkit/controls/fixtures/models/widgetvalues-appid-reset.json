@@ -1,0 +1,20 @@
+{
+ "from": "widgetvalues-appid-old.json",
+ "ops": [
+  [
+   "set",
+   "modules/1/docs/0/widgets/0/props/sprintrapp",
+   ""
+  ],
+  [
+   "set",
+   "modules/1/docs/1/widgets/0/props/sprintrapp",
+   "app-other-9"
+  ],
+  [
+   "set",
+   "modules/2/docs/0/widgets/0/props/sprintrapp",
+   ""
+  ]
+ ]
+}
