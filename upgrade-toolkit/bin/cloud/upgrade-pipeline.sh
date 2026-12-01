@@ -1676,11 +1676,11 @@ step_convert() {
   # unattended run take the recommendation, which would otherwise let the convert go on without that person's answer).
   if [ "$DRY" != 1 ]; then
     local ho hrc=0; ho=$(python3 "$B/proposal.py" --handoffs --work "$WORK" 2> /dev/null) || hrc=$?
-    if [ "$hrc" -gt 1 ]; then   # not 0 (none open) and not 1 (open items): the check itself failed, so the convert does not go on blind
+    if [ "$hrc" -gt 1 ] || { [ "$hrc" = 1 ] && [ -z "$ho" ]; }; then   # rc 1 is "open items" only with item lines; rc 1 with none is an uncaught exception, so the convert does not go on blind
       nj_meta agent
       nj_add 13 "Convert held: the hand-off check failed" "proposal.py --handoffs exited $hrc, so it is unknown whether an item is handed to a named person. The convert has not run and the app is unchanged. Run python3 $B/proposal.py --handoffs --work $WORK to see the error, fix it, then rerun: $(rerun_cmd)"
       nj_flush
-    elif [ "$hrc" = 1 ] && [ -n "$ho" ]; then
+    elif [ "$hrc" = 1 ]; then
       nj_meta person "$(printf '%s\n' "$ho" | grep -c '') item(s) are handed to a named person and wait for their answer. Has that person answered?" "none:only the named person can decide this" "answer|The named person picks another option for each item|Record the choice on the P-n item with decisions.py add --item P-n --choice KEY --by NAME (or tell the agent in chat); an item still on hand to a named person keeps the convert held."
       nj_add 13 "Convert held: an item is handed to a named person and is not answered" "$ho
 

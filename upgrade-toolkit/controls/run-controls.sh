@@ -2789,7 +2789,7 @@ hmk h-assumed-named "hand to a named person; the convert waits for their answer"
 printf 'P-1 | data: BLOCKER | data | first | unattended | A Person | ASSUMED | closes by: x\n' > $HOW/h-assumed-named/DECISIONS.md
 hmk h-decided "hand to a named person; the convert waits for their answer"
 printf 'P-1 | data: BLOCKER | data | first | by B Person via decisions | B Person | DECIDED | closes by: x\n' > $HOW/h-decided/DECISIONS.md
-mkdir -p $HOW/crash; printf 'import sys\nsys.exit(2)\n' > $HOW/crash/proposal.py
+mkdir -p $HOW/crash $HOW/crash2; printf 'import sys\nsys.exit(2)\n' > $HOW/crash/proposal.py; printf 'raise ValueError(1)\n' > $HOW/crash2/proposal.py
 HOC="B=$B DRY=0 RUN=$HOW SOURCE=10.24.26.1 TARGET=11.15.0.1; eval \"\$(sed -n '/^die4() {/p; /^step_convert() {/,/^}/p' \${PIPE:-$B/cloud/upgrade-pipeline.sh})\"; APP=$HOW/app; mkdir -p \$APP; project_version() { echo 10.24.26.1; }; major() { echo \${1%%.*}; }; disk_gate() { :; }; nj_meta() { :; }; NJC=; nj_add() { NJC=\$1; echo \"STOP \$1 \$2\"; echo \"\$3\"; }; nj_flush() { [ -z \"\$NJC\" ] || exit \$NJC; }; rerun_cmd() { echo RERUN; }; note() { :; }; run_stepupdate() { :; }; replay_edits() { :; }; commit_app() { echo convert-reached; }; xo() { return 0; }; LOG=/dev/null"
 ctl pipeline-convert-handoff-unanswered-catch 13 'STOP 13 Convert held: an item is handed to a named person' '^P-1 data: BLOCKER: file documents in each environment database' 'picks one of the other options' 'unattended run do not answer it' '!convert-reached' -- bash -c "$HOC; WORK=$HOW/h-open; step_convert"
 ctl pipeline-convert-handoff-unattended-catch 13 'STOP 13 Convert held' '^P-1 data' '!convert-reached' -- bash -c "$HOC; export UPG_INTERVIEW_MODE=auto; WORK=$HOW/h-auto; step_convert"
@@ -2798,6 +2798,7 @@ ctl pipeline-convert-handoff-answered-pass 0 '^convert-reached$' '!STOP' -- bash
 ctl pipeline-convert-handoff-other-recommendation-pass 0 '^convert-reached$' '!STOP' -- bash -c "$HOC; WORK=$HOW/h-other; step_convert"
 ctl pipeline-convert-handoff-no-proposal-pass 0 '^convert-reached$' '!STOP' -- bash -c "$HOC; mkdir -p $HOW/h-empty; WORK=$HOW/h-empty; step_convert"
 ctl pipeline-convert-handoff-check-crash-catch 13 'STOP 13 Convert held: the hand-off check failed' '!convert-reached' -- bash -c "$HOC; B=$HOW/crash; WORK=$HOW/h-answered; step_convert"
+ctl pipeline-convert-handoff-check-exception-catch 13 'STOP 13 Convert held: the hand-off check failed' '!convert-reached' -- bash -c "$HOC; B=$HOW/crash2; WORK=$HOW/h-answered; step_convert"
 ctl pipeline-convert-handoff-decided-pass 0 '^convert-reached$' '!STOP' -- bash -c "$HOC; WORK=$HOW/h-decided; step_convert"
 ctl proposal-handoffs-agent-assumed-catch 1 '^P-1 data: BLOCKER' -- python3 $B/proposal.py --handoffs --work $HOW/h-assumed-other
 ctl proposal-handoffs-assumed-named-catch 1 '^P-1 data: BLOCKER' -- python3 $B/proposal.py --handoffs --work $HOW/h-assumed-named
