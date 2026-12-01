@@ -9,6 +9,14 @@ case "$mod" in
   Flaky*)  # fails once with a TLS handshake timeout, then works
     if [ $n = 1 ]; then echo "$TLS"; exit 1; fi
     cp "$src/step1-adds/App.mpr" "$mpr";;
+  Segv2*)  # crashes with rc 139 on every attempt (#221)
+    echo junk > "$(dirname "$mpr")/segv-junk.txt"; exit 139;;
+  Segv*)   # half-applies an import (junk file), crashes with rc 139 once, then works (#221)
+    if [ $n = 1 ]; then echo junk > "$(dirname "$mpr")/segv-junk.txt"; exit 139; fi
+    cp "$src/step1-adds/App.mpr" "$mpr";;
+  Nre*)    # model loader NullReferenceException once, then works (backlog 106)
+    if [ $n = 1 ]; then echo junk > "$(dirname "$mpr")/nre-junk.txt"; echo "Unhandled exception. System.NullReferenceException: Object reference not set to an instance of an object." >&2; exit 134; fi
+    cp "$src/step1-adds/App.mpr" "$mpr";;
   Down*) echo "$TLS"; exit 1;;
   Busy*) echo "Error: download version 1.0.0: HTTP 503 Service Unavailable"; exit 1;;
   X509*) echo 'Error: Get "https://marketplace-api.mendix.com/v1/content/1": tls: failed to verify certificate: x509: certificate signed by unknown authority'

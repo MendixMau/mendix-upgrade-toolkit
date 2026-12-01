@@ -7,7 +7,7 @@ Why (a field run, GF): two `update-widgets` passes during an upgrade step silent
 (two microflow references, two URL values) back to the package defaults. `mx check` only named the two properties that
 had become required, and no rung compared property VALUES: widgetdiff.py names package versions, idcheck.py data.
 
-Reads both models with mprmodel.py (Page, Snippet and Layout documents, v1 and v2), pairs each CustomWidget instance by
+Reads both models with mprmodel.py (Page, Snippet, Layout and BuildingBlock documents, v1 and v2), pairs each CustomWidget instance by
 document and widget name, and compares every property (nested objects too) by the key the widget's own type gives it.
 A value is read as widgetdrop.py reads it (primitive, attribute, entity path, expression) plus microflow / action
 microflow references and text templates.
@@ -26,6 +26,10 @@ and does not change the exit code (nothing can bring it back; check the page on 
                    (Projects$ModuleImpl FromAppStore). Reported apart and never an exit code: the module's new version
                    changed its own default (a vendor page, nothing the app configured); writing the old value back would
                    edit vendor content the next module update overwrites again. The own modules' resets stay WIDGET-RESET.
+  App-level properties (APP_LEVEL_PROPS, start: `sprintrapp`, the feedback widget's App ID, GH-213) are never vendor content:
+                   they belong to the app, whatever module holds the document, and a module update that empties them or
+                   puts another value there (Atlas_Core 4.7.1 ships another app's ID in its native layouts) is a
+                   WIDGET-RESET, exit 1, repair row 5; `mx check` cannot see it, Studio Pro shows CE9500 on open.
   WIDGET-MISSING <doc> <widget> (<widget id>): N configured value(s), no such widget instance in the new model
                    (counted in the summary line; not an exit code either: a page or module removed on purpose looks the same)
 
@@ -49,6 +53,8 @@ sys.path[:0] = [here, os.path.join(here, "repair")]
 from mprmodel import Model  # noqa: E402
 from widgetdrop import find, value, installed_keys  # noqa: E402
 
+APP_LEVEL_PROPS = ("sprintrapp",)   # property keys that hold the app's own value even inside a Marketplace module's documents (GH-213)
+DOC_TYPES = ("Forms$Page", "Forms$Snippet", "Forms$Layout", "Forms$BuildingBlock")
 FLOWKEYS = ("Microflow", "Nanoflow", "Form")   # the qualified-name fields a flow or page reference lives in
 
 
@@ -116,10 +122,10 @@ def props(widget):
 
 
 def widgets(model):
-    """{(doc qn, widget name): (widget id, values, item counts, declared keys)} over Page, Snippet and Layout documents."""
+    """{(doc qn, widget name): (widget id, values, item counts, declared keys)} over Page, Snippet, Layout and BuildingBlock documents."""
     out = {}
     for d in model.all_docs:
-        if d.type not in ("Forms$Page", "Forms$Snippet", "Forms$Layout") or d.data.get("Excluded") is True:
+        if d.type not in DOC_TYPES or d.data.get("Excluded") is True:
             continue
         for w in find(d.data, lambda x: x.get("$Type") == "CustomWidgets$CustomWidget"):
             wid = (w.get("Type") or {}).get("WidgetId")
@@ -209,9 +215,10 @@ def run(a):
             nvals += 1
             if path in pn:
                 nv, nd = pn[path]
-                if not nv or (nv == nd and nv != ov):
-                    now = "empty" if not nv else f'the default "{nd}"'
-                    if k[0].split(".")[0] in store:   # a Marketplace module's own document: its new version changed its own default
+                app_level = re.sub(r"\[\d+\]", "", path).split(".")[-1] in APP_LEVEL_PROPS
+                if not nv or (nv == nd and nv != ov) or (app_level and nv != ov):
+                    now = "empty" if not nv else f'the default "{nd}"' if nv == nd else f'another value "{nv}"'
+                    if k[0].split(".")[0] in store and not app_level:   # a Marketplace module's own document: its new version changed its own default
                         mkt += 1; lines.append(f"MARKETPLACE-WIDGET-RESET {k[0]} {k[1]} ({wid}) {path}: was {ov}, now {now}")
                     else:
                         bad += 1; lines.append(f"WIDGET-RESET {k[0]} {k[1]} ({wid}) {path}: was {ov}, now {now}")
