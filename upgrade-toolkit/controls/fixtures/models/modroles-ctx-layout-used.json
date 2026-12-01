@@ -1,0 +1,1 @@
+{"from": "modroles-ctx.json", "ops": [["append", "modules/0/pages", {"name": "Extra", "allowed": ["Shop.Clerk"], "layout": "Atlas_Core.Atlas_Default"}]]}

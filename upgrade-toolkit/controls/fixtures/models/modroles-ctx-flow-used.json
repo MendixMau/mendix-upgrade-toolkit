@@ -1,0 +1,1 @@
+{"from": "modroles-ctx.json", "ops": [["append", "modules/0/pages", {"name": "Extra", "allowed": ["Shop.Clerk"], "refs": {"Microflow": "Atlas_Core.ACT_Info"}}], ["append", "modules/1/docs", {"type": "Microflows$Microflow", "name": "ACT_Info", "data": {"AllowedModuleRoles": [3, "Atlas_Core.Designer"]}}]]}

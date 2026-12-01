@@ -18,7 +18,7 @@ roles() { printf '| Qualified Name | Module | Role |\n|---|---|---|\n'; for r in
 case "$q" in
   "show module roles")
     if [[ $mpr == *original.mpr ]]; then roles Shop.Clerk Shop.Admin
-    else roles Shop.Clerk Shop.Admin Atlas_Core.Reader Atlas_Core.Designer Atlas_Core.Reviewer; fi ;;
+    else roles Shop.Clerk Shop.Admin Atlas_Core.Reader Atlas_Core.Designer Atlas_Core.Reviewer Atlas_Core.Auditor Atlas_Core.Clerk; fi ;;
   "show user roles") printf '| Name | Module Roles |\n|---|---|\n| Clerk | 1 |\n| Admin | 2 |\n' ;;
   "describe user role Clerk") echo "  ModuleRoles: (Shop.Clerk)," ;;
   "describe user role Admin") echo "  ModuleRoles: (Shop.Admin, Shop.Clerk)," ;;
@@ -26,7 +26,22 @@ case "$q" in
 esac
 EOF2
   chmod +x "$T/mxcli"
-  python3 "$B/repair/modroles.py" "$T/app/App.mpr" --original "$T/original.mpr" --mxcli "$T/mxcli"
+  if [ "${3:-}" = strip-rule-roles ]; then  # an access rule in a shape the reader does not know (no AllowedModuleRoles key)
+    python3 - "$T/app/App.mpr" <<'PY'
+import sqlite3, sys, bson
+con = sqlite3.connect(sys.argv[1]); n = 0
+for uid, blob in con.execute("select UnitID, Contents from Unit").fetchall():
+    d = bson.decode(blob)
+    if d.get("$Type") == "DomainModels$DomainModel":
+        for e in [x for x in d.get("Entities") or [] if isinstance(x, dict)]:
+            for r in e.get("AccessRules") or []:
+                if isinstance(r, dict): r.pop("AllowedModuleRoles", None); n += 1
+        con.execute("update Unit set Contents=? where UnitID=?", (bson.encode(d), uid))
+con.commit(); assert n, "no rule stripped"
+PY
+  fi
+  python3 "$B/repair/modroles.py" "$T/app/App.mpr" --original "$T/original.mpr" --mxcli "$T/mxcli" --mdl "$T/out.mdl"
+  [ ! -f "$T/out.mdl" ] || sed 's/^/mdl: /' "$T/out.mdl"
   exit 0
 fi
 git -C "$T/app" init -q; git -C "$T/app" -c user.name=c -c user.email=c@c commit -q --allow-empty -m "step: Atlas_Core 4.1.0 (stepupdate)"

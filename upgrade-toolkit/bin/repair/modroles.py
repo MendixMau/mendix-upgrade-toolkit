@@ -82,6 +82,8 @@ def grant_sets(m, roles):
             if d.type == "DomainModels$DomainModel":
                 for e in d.data.get("Entities") or []:
                     for rule in [x for x in (e.get("AccessRules") or []) if isinstance(x, dict)] if isinstance(e, dict) else []:
+                        if "AllowedModuleRoles" not in rule:  # a shape this reader does not know: never read it as "no roles"
+                            raise ValueError(f"{d.module}.{e.get('Name')}: access rule without AllowedModuleRoles")
                         sig = (bool(rule.get("AllowCreate")), bool(rule.get("AllowDelete")), rule.get("DefaultMemberAccessRights"),
                                rule.get("XPathConstraint") or "",
                                tuple(sorted((x.get("Attribute") or x.get("Association") or "", x.get("AccessRights") or "")
@@ -128,21 +130,21 @@ def names(items, n=5):
     return ", ".join(items[:n]) + (f" (+{len(items) - n} more)" if len(items) > n else "")
 
 
-def context(r, m, why, gs, held_roles, seen):
+def context(r, m, why, gs, held_roles, seen, users=None):
     """Print the three GH-216 facts for the unmatched role r and one VERDICT line. Never says 'safe' without the inputs."""
     if m is None:
-        print(f"  grants: unknown ({why})\n  covered: unknown ({why})\n  reachable: unknown ({why})")
+        print(f"  {r} grants: unknown ({why})\n  {r} covered: unknown ({why})\n  {r} reachable: unknown ({why})")
         print(f"VERDICT {r}: unknown, {why}: decide by hand")
         return
     g = gs[r]
     by = {}
     for k, n, *_ in g:
         by.setdefault(k, []).append(n)
-    print("  grants: " + ("; ".join(f"{len(v)} {k}{'' if len(v) == 1 else 's' if k != 'entity' else ' access rules'}: {names(set(v))}"
+    print(f"  {r} grants: " + ("; ".join(f"{len(v)} {k}{'' if len(v) == 1 else 's' if k != 'entity' else ' access rules'}: {names(set(v))}"
                                    for k, v in sorted(by.items())) or "nothing: no page, snippet, layout, microflow or entity access names it"))
     sup = sorted([c for c in held_roles if c != r and g and g <= gs[c]], key=lambda c: (len(gs[c]), c))
     cov = sup[0] if sup else None
-    print("  covered: " + (f"yes, {'equal to' if g == gs[cov] else 'a subset of'} {cov}, held by a user role" if cov
+    print(f"  {r} covered: " + (f"yes, {'equal to' if g == gs[cov] else 'a subset of'} {cov}, held by user role(s) {', '.join(sorted(u for u, rs in (users or {}).items() if cov in rs)) or '?'}" if cov
                            else "no held role grants all of it" if g else "n/a (grants nothing)"))
     ui = sorted({n for k, n, *_ in g if k != "entity"})
     if seen is None:
@@ -153,10 +155,10 @@ def context(r, m, why, gs, held_roles, seen):
         hit = [(n, seen[n]) for n in ui if n in seen]
         rz = (f"yes, {hit[0][0]} is reached from {hit[0][1]}" + (f" (+{len(hit) - 1} more)" if len(hit) > 1 else "")) if hit \
             else f"no ({len(ui)} using document(s): {names(set(ui), 3)}; none is reached from navigation or an app module)"
-    print(f"  reachable: {rz}")
+    print(f"  {r} reachable: {rz}")
     ent = any(k == "entity" for k, *_ in g)
     if cov:
-        v = f"covered by {cov}"
+        v = f"covered by {cov}" + ("; reachable too: map it only if users other than its holders need it" if rz.startswith("yes") else "")
     elif seen is None:
         v = "unknown, the model has no navigation document, so reachability cannot be answered: decide by hand"
     elif rz.startswith("yes"):
@@ -164,7 +166,7 @@ def context(r, m, why, gs, held_roles, seen):
     elif ent:
         v = "unknown, it grants entity access and data reach is not analysed: decide by hand"
     else:
-        v = "no reachable use: safe to leave unmapped"
+        v = "no reachable use: safe to leave unmapped (pages opened only by URL are not checked)"
     print(f"VERDICT {r}: {v}")
 
 
@@ -180,10 +182,6 @@ def main():
     m = re.search(r"Guest User Role:\s*(\w+)", mx(a.mxcli, a.mpr, "describe app security"))
     guest = m.group(1) if m else None
     grants, unmatched = [], []
-    mdl_m, why = load_model(a.mpr)
-    gs = grant_sets(mdl_m, now) if mdl_m else None
-    seen = reach(mdl_m) if mdl_m else None
-    held_roles = sorted(held & now)
     for r in sorted(now - orig - held):
         mod, name = r.split(".", 1)
         if mod not in moved:
@@ -201,8 +199,16 @@ def main():
         else:
             unmatched.append(r)
             gu or print(f"UNMATCHED {r}: new in the {mod} update, no user role holds a '{name}' role elsewhere; map it by hand")
-    for r in unmatched:
-        context(r, mdl_m, why, gs, held_roles, seen)
+    if unmatched:  # GH-216: context is advice; a failure here must never lose the GRANT file below
+        mdl_m, why = load_model(a.mpr)
+        gs = seen = None
+        try:
+            gs = grant_sets(mdl_m, now) if mdl_m else None
+            seen = reach(mdl_m) if mdl_m else None
+        except Exception as e:
+            mdl_m, why = None, f"context failed ({type(e).__name__}: {str(e)[:80]})"
+        for r in unmatched:
+            context(r, mdl_m, why, gs, sorted(held & now), seen, users)
     if grants and a.mdl:
         with open(a.mdl, "w") as f:
             f.write("mdl 1;\n" + "".join(f"ALTER USER ROLE {u} ADD MODULE ROLES ({r});\n" for u, r in grants))

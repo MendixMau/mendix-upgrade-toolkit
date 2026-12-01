@@ -1485,11 +1485,17 @@ ctl modroles-unmatched-catch 0 '^UNMATCHED Atlas_Core.Designer' '^UNMATCHED Widg
 ctl modroles-keeps-old-and-unmoved-pass 0 '!Legacy.Viewer' '!Other.User' -- $MR
 # GH-216: each UNMATCHED role prints what it grants, the held role that already grants the same, whether a page that uses
 # it is reachable, and a VERDICT; a missing input says unknown, never safe (fixtures/models/modroles-ctx*.json, synthetic)
-ctl modroles-context-covered-pass 0 '^  grants: 1 page: Atlas_Core\.PgA' '^  covered: yes, a subset of Shop\.Clerk' '^VERDICT Atlas_Core\.Reader: covered by Shop\.Clerk$' -- $MR ctx modroles-ctx
-ctl modroles-context-unreachable-layout-pass 0 '^  grants: 1 snippet: Atlas_Core\.AppInfo' '^  reachable: no \(1 using document' '^VERDICT Atlas_Core\.Designer: no reachable use: safe to leave unmapped$' -- $MR ctx modroles-ctx
-ctl modroles-context-reachable-page-pass 0 '^  reachable: yes, Atlas_Core\.Review is reached from navigation' '^VERDICT Atlas_Core\.Reviewer: reachable: map it$' -- $MR ctx modroles-ctx
-ctl modroles-context-no-navigation-unknown-catch 0 '^  reachable: unknown \(the model has no navigation document\)' '^VERDICT Atlas_Core\.Designer: unknown' '^VERDICT Atlas_Core\.Reviewer: unknown' '!safe to leave' '!reachable: map it' -- $MR ctx modroles-ctx-nonav
+ctl modroles-context-covered-pass 0 '^  Atlas_Core\.Reader grants: 1 page: Atlas_Core\.PgA' '^  Atlas_Core\.Reader covered: yes, a subset of Shop\.Clerk, held by user role\(s\) Admin, Clerk' '^VERDICT Atlas_Core\.Reader: covered by Shop\.Clerk$' -- $MR ctx modroles-ctx
+ctl modroles-context-unreachable-layout-pass 0 '^  Atlas_Core\.Designer grants: 1 snippet: Atlas_Core\.AppInfo' '^  Atlas_Core\.Designer reachable: no \(1 using document' '^VERDICT Atlas_Core\.Designer: no reachable use: safe to leave unmapped \(pages opened only by URL are not checked\)$' -- $MR ctx modroles-ctx
+ctl modroles-context-reachable-page-pass 0 '^  Atlas_Core\.Reviewer reachable: yes, Atlas_Core\.Review is reached from navigation' '^VERDICT Atlas_Core\.Reviewer: reachable: map it$' -- $MR ctx modroles-ctx
+ctl modroles-context-no-navigation-unknown-catch 0 '^  Atlas_Core\.Designer reachable: unknown \(the model has no navigation document\)' '^VERDICT Atlas_Core\.Designer: unknown' '^VERDICT Atlas_Core\.Reviewer: unknown' '!safe to leave' '!reachable: map it' -- $MR ctx modroles-ctx-nonav
 ctl modroles-context-unreadable-model-unknown-catch 0 '^VERDICT Atlas_Core\.Designer: unknown, model not readable' '^VERDICT Widgets\.Reader: unknown' '!safe to leave' -- $MR
+# the transitive walk: an app page uses an Atlas layout whose snippet the role guards / an app page references a guarded Atlas microflow
+ctl modroles-context-layout-used-by-app-page-pass 0 '^VERDICT Atlas_Core\.Designer: reachable: map it$' '^  Atlas_Core\.Designer reachable: yes, Atlas_Core\.AppInfo is reached from an app module' -- $MR ctx modroles-ctx-layout-used
+ctl modroles-context-microflow-used-by-app-page-pass 0 '^VERDICT Atlas_Core\.Designer: reachable: map it$' '^  Atlas_Core\.Designer grants: .*1 microflow: Atlas_Core\.ACT_Info' -- $MR ctx modroles-ctx-flow-used
+# entity access only: data reach is not analysed, so unknown; an access rule in an unknown shape: unknown for every role, and the GRANT file is still written
+ctl modroles-context-entity-only-unknown-catch 0 '^  Atlas_Core\.Auditor grants: 1 entity: Atlas_Core\.Ledger' '^VERDICT Atlas_Core\.Auditor: unknown, it grants entity access' '!VERDICT Atlas_Core\.Auditor: .*safe' -- $MR ctx modroles-ctx
+ctl modroles-context-rule-shape-unknown-catch 0 '^VERDICT Atlas_Core\.Auditor: unknown, context failed \(ValueError: Atlas_Core\.Ledger: access rule without AllowedModuleRoles' '^VERDICT Atlas_Core\.Designer: unknown' '!safe to leave' '^mdl: ALTER USER ROLE Clerk ADD MODULE ROLES \(Atlas_Core\.Clerk\);' '^modroles: 2 grant' -- $MR ctx modroles-ctx strip-rule-roles
 ctl pipeline-runs-modroles-pass 0 '^1$' -- bash -c "grep -c 'repair/modroles.py\" \"\\\$MPR\" --original' $B/cloud/upgrade-pipeline.sh"
 # WM1 rerun 6: the build repair ran jardedupe without --updated-from-git; pdfbox 2 stayed next to pdfbox 3, javac failed
 ctl pipeline-jardedupe-updated-from-git-pass 0 '^2$' -- bash -c "grep -c 'jardedupe.py\" \"\\\$APP\" --updated-from-git' $B/cloud/upgrade-pipeline.sh"
