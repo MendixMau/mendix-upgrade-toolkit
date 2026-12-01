@@ -11270,6 +11270,14 @@ ctl mxnote-push-refused-pushes-nothing-pass 0 '^0$' -- sh -c "git -C $MN/remote.
 ctl mxnote-push-includes-notes-ref-pass 0 '^mxnote: pushed work and refs/notes/mx_metadata to origin$' -- bash $B/mxnote.sh push --app $MN/b
 ctl mxnote-push-remote-has-notes-ref-pass 0 'refs/heads/work$' 'refs/notes/mx_metadata$' -- git -C $MN/remote.git for-each-ref --format='%(refname)'
 ctl mxnote-push-remote-note-readable-pass 0 '"ModelerVersion":"11\.12\.8"' -- git -C $MN/remote.git notes --ref=mx_metadata show work
+# a remote that already has refs/notes/mx_metadata (any repo Studio Pro committed to): the push merges it, never fails after the branch went up
+mn_repo d; mn_raw d "d work"; bash $B/mxnote.sh write --app $MN/d > /dev/null
+git init -q --bare $MN/remote2.git; git -C $MN/d remote add origin $MN/remote2.git
+mn_git $MN/d notes --ref=seed add -m '{"ModelerVersion":"10.0.0.1","from":"studio-pro"}' HEAD~2; git -C $MN/d push -q origin refs/notes/seed:refs/notes/mx_metadata; git -C $MN/d update-ref -d refs/notes/seed
+ctl mxnote-push-remote-has-notes-pass 0 '^mxnote: pushed work and refs/notes/mx_metadata to origin$' -- bash $B/mxnote.sh push --app $MN/d
+ctl mxnote-push-remote-has-notes-old-note-kept-pass 0 'studio-pro' -- git -C $MN/remote2.git notes --ref=mx_metadata show work~2
+ctl mxnote-push-remote-has-notes-new-note-there-pass 0 '"ModelerVersion":"10\.24\.24\.119653"' -- git -C $MN/remote2.git notes --ref=mx_metadata show work
+ctl mxnote-push-remote-has-notes-no-temp-ref-pass 0 '!remote' -- git -C $MN/d for-each-ref --format='%(refname)' refs/notes
 # the pipeline and the other committers call the one writer
 ctl mxnote-wired-pipeline-gate-and-stepupdate-pass 0 '^upgrade-pipeline.sh:mxnote.sh write$' '^upgrade-pipeline.sh:mxnote.sh check$' '^stepupdate.sh:mxnote.sh write$' '^appcommit.sh:mxnote.sh write$' -- bash -c 'cd $1; for f in cloud/upgrade-pipeline.sh stepupdate.sh appcommit.sh; do grep -o "mxnote.sh\"\? \(write\|check\)" $f | sed "s/\"//" | sort -u | sed "s|^|$(basename $f):|"; done' _ $B
 

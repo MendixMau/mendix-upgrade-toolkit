@@ -115,8 +115,12 @@ case $cmd in
       echo "mxnote: push refused: commits after the base have no $REF note (the portal would refuse the branch). Run: mxnote.sh check --app $app" >&2; exit 1
     fi
     [ -n "$branch" ] || branch=$(g symbolic-ref --short -q HEAD) || die "detached HEAD: name the branch with --branch"
-    g push "$remote" "$branch" || die "git push $remote $branch failed"
-    g push "$remote" "refs/notes/$REF:refs/notes/$REF" || die "git push of refs/notes/$REF failed (not a fast-forward? fetch it, merge, push again; never force)"
+    # The remote may already hold notes (Studio Pro writes them): fetch them aside and merge, else the push is not a fast-forward.
+    if g fetch -q "$remote" "+refs/notes/$REF:refs/notes/$REF-remote" > /dev/null 2>&1; then
+      gn notes --ref=$REF merge -s ours "refs/notes/$REF-remote" > /dev/null 2>&1 || { g update-ref -d "refs/notes/$REF-remote"; die "merge of the remote refs/notes/$REF failed"; }
+      g update-ref -d "refs/notes/$REF-remote"
+    fi
+    g push --atomic "$remote" "$branch" "refs/notes/$REF:refs/notes/$REF" || die "git push of $branch and refs/notes/$REF failed (never forced; nothing was half-pushed)"
     echo "mxnote: pushed $branch and refs/notes/$REF to $remote";;
   *) die "usage: mxnote.sh write|check|backfill|push --app DIR ... (-h for the rest)";;
 esac

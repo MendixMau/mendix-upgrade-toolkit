@@ -1098,8 +1098,8 @@ LC-1 to LC-6 added after that: the LineApp owner's review deck of the hand-over 
 | doc (closed by guidance) | 101 |
 | closed | 14 |
 | won't fix | 7 |
-| unproved | 8 |
-| backlog | 181 |
+| unproved | 9 |
+| backlog | 180 |
 | open | 42 |
 | partly | 1 |
 | new | 1 |
