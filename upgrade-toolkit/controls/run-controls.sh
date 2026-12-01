@@ -3778,6 +3778,81 @@ newapp se2 '997 1.0 JavaAct\n'; mkdir -p $S/se2/javasource/javaact/actions
 printf 'package javaact.actions;\npublic class StartLogin extends UserAction<Boolean> {\n\t// BEGIN USER CODE\n\t\tLog.info("x"); return Login.start(this.ctx);\n\t// END USER CODE\n\t}\n\t// BEGIN EXTRA CODE\n\t// END EXTRA CODE\n}\n' > $S/se2/javasource/javaact/actions/StartLogin.java
 ctl usercode-package-stray-end-extra-pass 0 'IDENTICAL: user code of 1 Java files of JavaAct 1\.0' -- env UPG_CACHE=$SE/cache python3 $B/usercode.py $S/se1 JavaAct --cid 997 --version 1.0
 ctl usercode-package-stray-end-extra-edit-catch 1 'DIFFERENT: Java code of JavaAct 1\.0' 'changed user code: javasource/javaact/actions/StartLogin\.java' -- env UPG_CACHE=$SE/cache python3 $B/usercode.py $S/se2 JavaAct --cid 997 --version 1.0
+# LC-1 / backlog 54: stubcheck.py, a JS or Java action stub where the baseline had code (the model moved without its
+# javascriptsource/javasource files; Studio Pro writes stubs, 0 errors). Baseline as folder, .mpk and git:REV.
+SC=$FX/stubcheck
+ctl stubcheck-intact-pass 0 '0 LOST, 0 MISSING, 2 STUB' 'STUB +javascriptsource/bridge/actions/JS_New\.js' '!FAIL' -- python3 $B/stubcheck.py $SC/ok --baseline $SC/base
+ctl stubcheck-lost-catch 1 '2 LOST, 1 MISSING' 'LOST +javascriptsource/bridge/actions/JS_Page_snippet1\.js' 'MISSING javascriptsource/bridge/actions/JS_Page_snippet2\.js' 'LOST +javasource/bridge/actions/Act\.java' '!LOST +javascriptsource/bridge/actions/JS_Empty' -- python3 $B/stubcheck.py $SC/lost --baseline $SC/base
+ctl stubcheck-mpk-baseline-catch 1 'against 4 in the baseline' '2 LOST, 1 MISSING' -- python3 $B/stubcheck.py $SC/lost --baseline $SC/base.mpk
+ctl stubcheck-no-baseline-pass 0 '0 LOST, 0 MISSING, 3 STUB' 'NOTE: 3 stub' -- python3 $B/stubcheck.py $SC/lost
+STG=$T/stubcheck-git; rm -rf $STG; cp -R $SC/base $STG
+( cd $STG && git init -q && git -c user.name=t -c user.email=t@t add -A && git -c user.name=t -c user.email=t@t commit -qm original && rm -rf javascriptsource javasource && cp -R $SC/lost/. . ) > /dev/null 2>&1
+ctl stubcheck-git-rev-catch 1 '2 LOST, 1 MISSING' -- python3 $B/stubcheck.py $STG --baseline git:HEAD
+ctl stubcheck-bad-baseline-error 2 'is not a folder, a zip/.mpk or git:REV' -- python3 $B/stubcheck.py $SC/ok --baseline $SC/nothing
+# The pipeline wiring (stub_check in upgrade-pipeline.sh, extracted with sed; xo runs the real stubcheck on a fixture): only a LOST
+# action stops (flush), a MISSING one is an info line, and a failed mxbuild is never hidden: with BUILD_FAILED=1 the findings are
+# recorded and nothing flushes, so the mxbuild-failed block that follows still runs with its own exit code and error lines.
+SCM=$T/stubcheck-missing; rm -rf $SCM; cp -R $SC/ok $SCM; rm -f $SCM/javascriptsource/bridge/actions/JS_Page_snippet2.js
+SCH="eval \"\$(sed -n '/^stub_check() {/,/^}/p' \${PIPE:-$B/cloud/upgrade-pipeline.sh})\"; DRY=0; B=$B; WORK=$T; APP=\$SCAPP; original_rev() { echo abc; }; note() { echo \"NOTE \$*\"; }; xo() { local f=\$1; python3 $B/stubcheck.py \$SCAPP --baseline $SC/base > \$f; return \$?; }; nj_meta() { echo \"META \$1\"; }; nj_file() { echo \"NJ \$2 :: \$5\"; }; nj_flush() { echo FLUSH; }"
+ctl pipeline-stubcheck-lost-stops-catch 0 '^META agent$' '^NJ Action code lost.* :: \^ \+LOST$' '^META info$' '^NJ Actions the model no longer has.* :: \^ \+MISSING$' '^FLUSH$' -- bash -c "$SCH; SCAPP=$SC/lost; stub_check 0"
+ctl pipeline-stubcheck-lost-with-failed-build-keeps-block-catch 0 '^NJ Action code lost' '!FLUSH' -- bash -c "$SCH; SCAPP=$SC/lost; stub_check 1"
+ctl pipeline-stubcheck-missing-only-is-info-pass 0 '^NOTE stubcheck: 1 action\(s\) with code at the run start are no longer in the model' '!^NJ' '!FLUSH' -- bash -c "$SCH; SCAPP=$SCM; stub_check 0"
+ctl pipeline-stubcheck-intact-silent-pass 0 '!NJ' '!FLUSH' '!NOTE' -- bash -c "$SCH; SCAPP=$SC/ok; stub_check 0"
+ctl pipeline-stubcheck-tool-error-noted-catch 0 '^NOTE stubcheck exit 2: the action stubs were not compared' '!FLUSH' -- bash -c "$SCH; SCAPP=$SC/nothing; stub_check 0"
+ctl pipeline-stubcheck-wired-before-mxbuild-block-pass 0 '^  stub_check "\$bf"$' -- sed -n '/^step_build() {/,/^}/p' $B/cloud/upgrade-pipeline.sh
+
+# --- themecheck: the web theme compiled with Studio Pro's strict Sass, no time limit (LC-7). SKIP without a Sass to run ----
+TC=$FX/themecheck
+if python3 -I $B/themecheck.py $TC/ok > /dev/null 2>&1 || [ $? = 1 ]; then
+  ctl themecheck-ok-pass 0 '^PASS the web theme compiles' 'generated from every themesource folder' '!FAIL' -- python3 -I $B/themecheck.py $TC/ok
+  ctl themecheck-and-paren-catch 1 '^FAIL the web theme does not compile' 'Expected whitespace' 'FILE theme/web/styles/_scrollBar\.scss line 2 ' -- python3 -I $B/themecheck.py $TC/bad
+  ctl themecheck-made-root-catch 1 'root: +deployment/sass/main\.scss .*11 stylesheets' 'Expected whitespace' -- python3 -I $B/themecheck.py $TC/madebad
+  ctl themecheck-md-catch 1 '^FAIL' -- sh -c "python3 -I $B/themecheck.py $TC/bad --md $T/themecheck.md; rc=\$?; grep -q '^FAIL: the web theme does not compile' $T/themecheck.md && exit \$rc || exit 9"
+else for c in themecheck-ok-pass themecheck-and-paren-catch themecheck-made-root-catch themecheck-md-catch; do skip $c 'no Sass'; done; fi
+# a Sass that did not run cleanly (a crash, rc 139) is exit 2 and "not a verdict", never a theme FAIL; a compile error (65) stays FAIL 1
+printf '#!/bin/bash\n[ "$1" = --version ] && { echo 1.0.0-fake; exit 0; }\nexit 139\n' > $T/fakesass-139.sh; chmod +x $T/fakesass-139.sh
+ctl themecheck-sass-crash-not-a-fail 2 'Sass did not run cleanly \(rc 139\)' 'not a verdict on the theme' '!^FAIL' -- python3 -I $B/themecheck.py $TC/ok --sass $T/fakesass-139.sh
+# the override for a false FAIL (a guard never blocks its own remedy): no stop, a run note says so; without it the check runs
+TCF="eval \"\$(sed -n '/^theme_compile_check() {/,/^}/p' \${PIPE:-$B/cloud/upgrade-pipeline.sh})\"; DRY=0; B=$B; WORK=$T; APP=$TC/bad; MPR=x.mpr; TARGET=11.12.6; UPG_TOOLS=/nonexistent; note() { echo \"NOTE \$*\"; }; xo() { echo XO-RAN; return 1; }; nj_meta() { :; }; nj_file() { echo NJ-STOP; }; nj_add() { echo NJ-STOP; }; nj_flush() { echo FLUSH; }"
+ctl themecheck-override-skip-pass 0 '^NOTE theme compile check skipped by override \(UPG_THEMECHECK=skip\)' '!NJ-STOP' '!XO-RAN' -- bash -c "$TCF; UPG_THEMECHECK=skip theme_compile_check"
+ctl themecheck-no-override-stops-catch 0 '^XO-RAN$' '^NJ-STOP$' '^FLUSH$' '!skipped by override' -- bash -c "$TCF; theme_compile_check"
+ctl themecheck-failed-build-keeps-block-catch 0 '^XO-RAN$' '^NJ-STOP$' '!FLUSH' -- bash -c "$TCF; theme_compile_check 1"
+# the three build stops compose (stub_check, theme_compile_check, change_ledger): called in this order, each with the build verdict,
+# all before the mxbuild-failed block (the first disk_cause), so none of them exits ahead of it and hides the mxbuild error lines
+ctl pipeline-build-stops-compose-pass 0 '^stub_check theme_compile_check change_ledger disk_cause $' -- bash -c "sed -n '/^step_build() {/,/^}/p' $B/cloud/upgrade-pipeline.sh | grep -oE '^  (stub_check|theme_compile_check|change_ledger) \"\\\$bf\"|disk_cause' | sed -E 's/^ +//; s/ .*//' | tr '\\n' ' '"
+ctl themecheck-no-sass-error 2 'no Sass compiler runs here' -- python3 -I $B/themecheck.py $TC/bad --sass /nonexistent/sass
+ctl themecheck-not-an-app-error 2 'has no theme/web folder' -- python3 -I $B/themecheck.py $TC
+
+# --- changeledger: what left the model, per document, and which decision says why (LC-2, backlog 163) -------------
+LO=$(model ledger-old); LN=$(model ledger-new); CLD=$FX/changeledger
+ctl changeledger-list-pass 0 '^  RENAMED +run +MyOwn\.ACT_Pick \(Nanoflow -> MyOwn\.ACT_PickItem\)' \
+    'REPLACED +1 +StaticImageViewer -> com\.mendix\.widget\.web\.image\.Image' \
+    'REPLACED +1 +HTMLSnippet\.widget\.HTMLSnippet -> com\.mendix\.widget\.web\.events\.Events' \
+    '^  REMOVED +run +MyOwn\.Home/textBox1 \(TextBox\)' '^  REMOVED +run +MyOwn\.BB_Card \(BuildingBlock\)' \
+    '0 documents added; 2 removals by the run, 1 by module updates \(Atlas_Core\)' '!grid1' 'NOTE: no --decisions' \
+    -- python3 $B/changeledger.py $LO $LN
+ctl changeledger-explained-pass 0 'BB_Card \(BuildingBlock\) EXPLAINED D4' 'textBox1 \(TextBox\) EXPLAINED D3' 'PASS: every removal' \
+    -- python3 $B/changeledger.py $LO $LN --decisions $CLD/decisions-all.md
+ctl changeledger-page-only-line-leaves-widget-unexplained-catch 1 'MyOwn\.Home/textBox1 \(TextBox\) UNEXPLAINED' 'BB_Card \(BuildingBlock\) EXPLAINED D4' 'FAIL: 1 removal' \
+    -- python3 $B/changeledger.py $LO $LN --decisions $CLD/decisions-pageonly.md
+ctl changeledger-unexplained-catch 1 'BB_Card \(BuildingBlock\) UNEXPLAINED' 'FAIL: 1 removal' \
+    -- python3 $B/changeledger.py $LO $LN --decisions $CLD/decisions-part.md --md $T/out/ledger.md
+ctl changeledger-md-pass 0 '^\| `MyOwn\.BB_Card` \| \(whole document\) \| BuildingBlock \| \*\*no decision\*\* \|' \
+    '^\| `Atlas_Core\.Atlas_Old_Block` .* module update \|' -- cat $T/out/ledger.md
+ctl changeledger-same-pass 0 '0 documents removed, 0 widgets removed, 0 widgets replaced, 0 documents added' 'PASS: every removal' \
+    -- python3 $B/changeledger.py $LO $LO --decisions $CLD/decisions-part.md
+ctl changeledger-missing-input-error 2 'does not exist' -- python3 $B/changeledger.py $LO $T/nowhere
+# The pipeline wiring (change_ledger in upgrade-pipeline.sh, extracted with sed; xo runs the real tool on the fixture models): an
+# unexplained removal is a person question (exit 12, parked in auto mode) only when mxbuild passed; with BUILD_FAILED=1 it is carried
+# as an info item with exit 10 so the mxbuild-failed block keeps its own exit code and error lines; a tool exit of 2 is a run note.
+CLW=$T/clwork; mkdir -p $CLW; : > $CLW/original.mpr
+CLH="eval \"\$(sed -n '/^change_ledger() {/,/^}/p' \${PIPE:-$B/cloud/upgrade-pipeline.sh})\"; DRY=0; B=$B; WORK=$CLW; MPR=\$CLFINAL; note() { echo \"NOTE \$*\"; }; xo() { local f=\$1; python3 $B/changeledger.py $LO \$CLFINAL --decisions $CLD/decisions-part.md > \$f; return \$?; }; nj_meta() { echo \"META \$1\"; }; nj_file() { echo \"NJ \$1 \$2\"; }; nj_park() { echo PARK; }"
+ctl pipeline-changeledger-unexplained-person-park-catch 0 '^META person$' '^NJ 12 Removed by the run, no decision names it' '^PARK$' -- bash -c "$CLH; CLFINAL=$LN; change_ledger 0"
+ctl pipeline-changeledger-failed-build-keeps-exit-10-catch 0 '^META info$' '^NJ 10 Also: removed by the run, no decision names it' '!^NJ 12' '!PARK' '!META person' -- bash -c "$CLH; CLFINAL=$LN; change_ledger 1"
+ctl pipeline-changeledger-tool-error-noted-catch 0 '^NOTE changeledger exit 2: the removals were not compared' '!^NJ' '!PARK' -- bash -c "$CLH; CLFINAL=$T/nowhere; change_ledger 0"
+ctl pipeline-changeledger-explained-silent-pass 0 '!^NJ' '!PARK' '!NOTE' -- bash -c "$CLH; CLFINAL=$LO; change_ledger 0"
+ctl pipeline-changeledger-wired-after-stubcheck-pass 0 '^  stub_check "\$bf"$' '^  change_ledger "\$bf"' -- sed -n '/^step_build() {/,/^}/p' $B/cloud/upgrade-pipeline.sh
+
 if [ -d "$LAB/f1/runs/e4/work" ] && [ -d "$LAB/e5/run2/work" ]; then
   # field: replay the real refusal output (E4 ExcelImporter local edits, E5b NanoflowCommons pre-9.18 baseline)
   newapp fe4 '1 1.0 ExcelImporter\n'
@@ -10235,6 +10310,16 @@ ctl doctor-podman-with-docker-shim-pass 0 'ok    docker +podman daemon up' '!FAI
 # Darwin arm64, DOCKER_HOST unset: the old ${DOCKER_HOST#unix://} died with "unbound variable"; now the Rosetta check runs and says it cannot tell (WARN)
 UND=$T/darwin-arm64; mkdir -p $UND; printf '#!/bin/sh\n[ "$1" = "-sm" ] && { echo "Darwin arm64"; exit 0; }\nexec /usr/bin/env uname "$@"\n' > $UND/uname; sed -i.sedi 's|exec /usr/bin/env uname|exec "$(PATH=${PATH#*:} command -v uname)"|' $UND/uname; rm -f $UND/uname.sedi; cp $PDK/docker $UND/docker; chmod +x $UND/uname $UND/docker
 ctl doctor-darwin-arm64-docker-host-unset-pass 0 'WARN  rosetta +cannot tell whether amd64 runs through Rosetta' '!unbound variable' -- sh -c "env -u DOCKER_HOST PATH=$UND:\$PATH bash $B/doctor.sh; exit 0"
+# doctor.sh on Windows (lessons from the mxcli project toolkit): Git Bash and WSL1 FAIL with the WSL2 route; WSL2 with the
+# runs on /mnt/c FAILs (Windows disk + Defender on every file), low WSL memory and a OneDrive folder WARN; a clean WSL2 passes them all
+WD=$T/winfacts; mkdir -p $WD; printf 'Linux version 5.15.167.4-microsoft-standard-WSL2\n' > $WD/pv2; printf 'Linux version 4.4.0-19041-Microsoft\n' > $WD/pv1; printf 'MemTotal:        8029384 kB\n' > $WD/mem8; printf 'MemTotal:       16029384 kB\n' > $WD/mem16
+ctl doctor-gitbash-refused-catch 1 'FAIL  platform +Git Bash or MSYS' 'fix: run it in WSL2' -- env UPG_UNAME_S=MINGW64_NT-10.0 DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh
+ctl doctor-wsl1-refused-catch 1 'FAIL  platform +WSL1' 'wsl --set-version' -- env -u WSL_INTEROP UPG_UNAME_S=Linux UPG_PROC_VERSION=$WD/pv1 DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh
+ctl doctor-wsl2-windows-disk-catch 1 'ok    platform +WSL2' 'FAIL  wsl-path +/mnt/c/' 'WARN  wsl-memory' 'WARN  sync-path' 'FAIL  docker .*\(WSL2\)' -- env UPG_UNAME_S=Linux UPG_PROC_VERSION=$WD/pv2 UPG_MEMINFO=$WD/mem8 UPG_ROOT=/mnt/c/OneDrive/runs DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh
+printf 'Linux version 4.19.128-microsoft-standard (oe-user@oe-host) #1 SMP\n' > $WD/pv2old
+ctl doctor-wsl2-old-kernel-pass 0 'ok    platform +WSL2' '!FAIL  platform' -- sh -c "env -u WSL_INTEROP UPG_UNAME_S=Linux UPG_PROC_VERSION=$WD/pv2old UPG_MEMINFO=$WD/mem16 UPG_ROOT=$WD DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh; exit 0"
+ctl doctor-wsl2-clean-pass 0 'ok    platform +WSL2' '!wsl-path' '!wsl-memory' '!sync-path' -- sh -c "env UPG_UNAME_S=Linux UPG_PROC_VERSION=$WD/pv2 UPG_MEMINFO=$WD/mem16 UPG_ROOT=$WD DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh; exit 0"
+ctl doctor-slow-spawn-warns-pass 0 'WARN  spawn +[0-9]+ ms per process start' 'Defender exclusion' -- sh -c "env UPG_SPAWN_WARN_MS=-1 DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh; exit 0"
 ctl cockpit-flag-regenerates-only-pass 0 'COCKPIT\.html written' -- $CK cockpit-flag
 ctl decisions-add-last-wins-pass 0 'P-1 = o2 by Ana via chat' 'P-1 = rec by Ben via chat' '"by": "Ana"' '"by": "Ben"' -- $CK add
 ctl decisions-add-unknown-item-catch 2 'unknown item' -- $CK add-bad
@@ -10615,6 +10700,17 @@ ctl feedback-report-nocode-pass 0 '^feedback: .*\(0 draft' -- fbr --work $FB/noc
 ctl feedback-report-nocode-says-pass 0 'skipped: no app code name' '^Exit 13 at the end of the run' -- cat $FB/nocode/FEEDBACK-REPORT.md
 fbr --work $FB/deny --exit 13 --code HV1 > /dev/null 2>&1 || true
 ctl feedback-report-deny-catch 0 'left out: it matches the private denylist' '!Acmecorp' -- cat $FB/deny/FEEDBACK-REPORT.md
+# the prefilled issue link: written to the report and printed as one stdout line; none on a denylist hit; capped in length
+cp -R $HV/run $FB/link; cp -R $HV/run $FB/deny2; cp -R $HV/run $FB/long
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do printf '## Heading %s %s\n' "$i" "$(head -c 900 /dev/zero | tr '\0' 'w')"; done > $FB/long/NEEDS-JUDGMENT.md
+fbdec() { python3 -I -c 'import sys,re,urllib.parse as u; t=open(sys.argv[1]).read(); m=re.search(r"^https://\S+$", t, re.M); q=u.parse_qs(u.urlparse(m.group(0)).query); print("title="+q["title"][0]); print("labels="+q["labels"][0]); print(q["body"][0])' "$1"; }
+ctl feedback-link-pass 0 '^Hit something\? https://github\.com/[^ ]+/issues/new\?title=[^ ]+&body=[^ ]+&labels=field-report$' -- fbr --work $FB/link --exit 4 --step build --code HV1 --source 9.24.0 --target 10.24.0
+ctl feedback-link-decodes-pass 0 '^title=Field report: exit 4 at build' '^labels=field-report$' 'stopped at step: build' 'upgrade 9\.24\.0 -> 10\.24\.0' 'exit 4: a fixed step failed' -- fbdec $FB/link/FEEDBACK-REPORT.md
+ctl feedback-link-deny-catch 0 '^feedback: no issue link' '!Hit something' '!issues/new' -- fbr --work $FB/deny --exit 13 --code HV1
+ctl feedback-link-deny-step-catch 0 '^feedback: no issue link' '!Hit something' '!Acmecorp' -- fbr --work $FB/deny2 --exit 4 --step Acmecorp-build --code HV1
+ctl feedback-link-deny-report-catch 0 'None: the summary was left out' '!^https://' '!Acmecorp' -- cat $FB/deny/FEEDBACK-REPORT.md
+fblen() { fbr --work $FB/long --exit 13 --code HV1 | awk '/^Hit something\? /{print "len=" (length($0) - 15 <= 6000 ? "ok" : "over")}'; fbdec $FB/long/FEEDBACK-REPORT.md | grep -c 'summary cut to fit'; }
+ctl feedback-link-length-cap-catch 0 '^len=ok$' '^1$' -- fblen
 { awk '/^app_code\(\) \{/,/^}$/;/^feedback_finish\(\) \{/,/^}$/' $B/cloud/upgrade-pipeline.sh; awk '/^cleanup\(\) \{/,/^}$/' $B/cloud/upgrade-pipeline.sh
   printf '%s\n' 'timing_close() { :; }' "B=$B; WORK=$FB/trap; DRY=0; STEP=build; UPG_APP_CODE=HV1; APPS_UP=()" 'trap cleanup EXIT' 'exit 4'; } > $FB/trap.sh
 ctl pipeline-feedback-on-exit-pass 0 '^rc=4$' '^Exit 4 at build' -- sh -c "env -u UPG_BRAIN bash $FB/trap.sh > /dev/null 2>&1; echo rc=\$?; cat $FB/trap/FEEDBACK-REPORT.md"
@@ -10933,6 +11029,9 @@ ctl gf8-pipeline-bash43-refused-catch 3 'bash 4\.3 is too old' -- env UPG_ASSUME
 ctl gf8-pipeline-bash44-pass 2 '!too old' 'unknown argument' -- env UPG_ASSUME_BASH=4.4 bash $GFP --nope
 ctl gf8-toolcheck-host-bash32-refused-catch 2 'REFUSED, bash 3\.2 is too old' 'brew install bash' 'first on PATH' -- env UPG_ASSUME_BASH=3.2 UPG_PYTHON=$T/py-ok zsh $B/toolcheck.sh --host
 ctl gf8-toolcheck-host-bash44-pass 0 'host OK' '!too old' -- env UPG_ASSUME_BASH=4.4 UPG_PYTHON=$T/py-ok zsh $B/toolcheck.sh --host
+printf '#!/bin/sh\ncase "$*" in *version_info*) echo 3.9;; *) echo /fake/python3;; esac\nexit 0\n' > $T/py-39; chmod +x $T/py-39
+ctl gh219-toolcheck-host-python39-warning-catch 0 'WARNING, python 3\.9 is older than 3\.10' 'UPG_PYTHON' 'host OK' '!REFUSED' -- env -u UPG_ASSUME_PY UPG_ASSUME_BASH=4.4 UPG_PYTHON=$T/py-39 zsh $B/toolcheck.sh --host
+ctl gh219-toolcheck-host-python310-pass 0 'host OK' '!older than' -- env UPG_ASSUME_PY=3.10 UPG_ASSUME_BASH=4.4 UPG_PYTHON=$T/py-ok zsh $B/toolcheck.sh --host
 ctl gf8-doctor-bash-threshold-is-44-pass 0 'ok' -- bash -c "grep -q 'BASH_VERSINFO\[1\]\}\" -ge 4' $B/doctor.sh && echo ok"
 # GF-34: bounded.sh kills a hung probe and says 124; every way of bounding it (timeout, perl, bash watchdog) is tried
 for bm in timeout perl watchdog; do
