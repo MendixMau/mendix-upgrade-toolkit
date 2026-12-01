@@ -212,7 +212,7 @@ TOOL_ERR='accepts [0-9]+ arg\(s\), received [0-9]+|x509: |certificate signed by 
 TRANSIENT='TLS handshake timeout|i/o timeout|connection reset|HTTP 5[0-9][0-9]|HTTP 429|Too Many Requests'
 netfail=""
 runupd() {  # runupd LABEL CMD: the update under the heavy lock, retried on a NETWORK error, STOP on a TOOL ERROR
-  local i=0 one="$st/attempt.out" why
+  local i=0 one="$st/attempt.out" why crashtry=0
   netfail=""
   while :; do
     (cd "$app" && UPG_NAME="${UPG_NAME:-stepupdate}" "$bin/heavy-lock.sh" "stepupdate $mod" bash -c "$2") > "$one" 2>&1
@@ -229,6 +229,12 @@ runupd() {  # runupd LABEL CMD: the update under the heavy lock, retried on a NE
       exit 3
     fi
     grep -Eq "$BASELINE_GONE" "$one" && return $rc     # a recognised refusal, not a network error
+    # #221 / backlog 106: mx module-import segfaults (rc 139) or dies in the model loader now and then; one retry on a clean tree
+    if [ $crashtry = 0 ] && { [ $rc = 139 ] || grep -Eq 'Object reference not set|Collection was of a fixed size|Segmentation fault' "$one"; }; then
+      crashtry=1
+      echo "   tool crash on $mod (rc $rc, amd64 emulation flake): tree reverted, retry once ($1)"
+      revert; continue
+    fi
     why=$(grep -Eo "$TRANSIENT" "$one" | head -1)
     [ -z "$why" ] && return $rc
     if [ $i -ge ${#backoff[@]} ]; then netfail=$why; return $rc; fi
