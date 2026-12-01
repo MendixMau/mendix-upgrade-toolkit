@@ -232,7 +232,7 @@ runupd() {  # runupd LABEL CMD: the update under the heavy lock, retried on a NE
     # #221 / backlog 106: mx module-import segfaults (rc 139) or dies in the model loader now and then; one retry on a clean tree
     if [ $crashtry = 0 ] && { [ $rc = 139 ] || grep -Eq 'Object reference not set|Collection was of a fixed size|Segmentation fault' "$one"; }; then
       crashtry=1
-      echo "   tool crash on $mod (rc $rc, amd64 emulation flake): tree reverted, retry once ($1)"
+      echo "   tool crash on $mod (rc $rc, possible emulation flake): tree reverted, retry once ($1)"
       revert; continue
     fi
     why=$(grep -Eo "$TRANSIENT" "$one" | head -1)
