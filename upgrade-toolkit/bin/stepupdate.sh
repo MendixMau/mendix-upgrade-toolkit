@@ -709,7 +709,7 @@ PY
       rec widgetmkt.txt "$mod" "$mod $ver: $nmk default(s) in Marketplace module documents changed by the module's new version, see .stepupdate/step$n-$mod.widgetvalues"; wmkt_run="$wmkt_run $mod "
     fi
     if [ "${nwv:-0}" -gt 0 ]; then
-      rec widgetvalues.txt "$mod" "$mod $ver: $nwv widget setting(s) reset to the package default (compared with the run's first model), see .stepupdate/step$n-$mod.widgetvalues"; wval_run="$wval_run $mod "
+      rec widgetvalues.txt "$mod" "$mod $ver: $nwv widget setting(s) reset to the package default or changed (compared with the run's first model), see .stepupdate/step$n-$mod.widgetvalues"; wval_run="$wval_run $mod "
     fi
   else
     echo "   WIDGET-VALUES: widgetvalues.py could not judge $mod ($(head -1 "$st/step$n-$mod.widgetvalues")); widget settings NOT compared"
