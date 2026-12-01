@@ -39,6 +39,11 @@ coverage and the human handoff. Keep the machine verdict as evidence; explain th
    toolkit?". Yes: `gh issue create -R <owner/repo of the link>` with that title and body if `gh auth status` passes, else give the
    report's prefilled "Hit something?" link. Read the summary for module or entity names first (NEEDS-JUDGMENT headings can carry them). No link in the report: say why (the report says), write nothing. Never file
    without the yes.
+3d. **Handover notes.** The gate step runs `bin/mxnote.sh check`: every commit after the run-start marker needs a Studio Pro version
+   note under `refs/notes/mx_metadata`, or the Mendix portal refuses the pushed branch (#212). The toolkit's own commits write it
+   (`mxnote.sh write`, the project's own version: source before the convert, target from it on). A missing one is listed with its
+   backfill command (`mxnote.sh backfill --source V --target V`). Hand commits go through `appcommit.sh`. Push with `mxnote.sh push`
+   (branch and notes ref, fast-forward only).
 4. **Metadata only.** The history holds no app content, screenshots or logs.
 5. **Open and pending work.** `grade.py` lists every rung that is not done with an owner: `person` (a decision or a look),
    `customer` (their systems, keys, licence) or `toolkit` (an open regression, or an instrument that did not measure).

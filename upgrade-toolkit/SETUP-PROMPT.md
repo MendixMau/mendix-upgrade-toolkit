@@ -78,5 +78,6 @@ Upgrade my Mendix app with the upgrade toolkit, unattended, until the gate says 
 
 **Deliver**
 10. Write `SCORECARD.md` (verdict per gate rung, with evidence paths), `HANDWORK.md` (what you changed by hand and
-    why) and `TOOLKIT-FEEDBACK.md` (toolkit gaps), and push the app branch. Never push customer data into the
+    why) and `TOOLKIT-FEEDBACK.md` (toolkit gaps), and push the app branch with `bash upgrade-toolkit/bin/mxnote.sh push --app <app>` (branch and
+    `refs/notes/mx_metadata`; the Mendix portal refuses commits with no Studio Pro version note). Never push customer data into the
     toolkit repo.

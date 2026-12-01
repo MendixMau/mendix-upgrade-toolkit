@@ -11339,6 +11339,64 @@ ctl gf51-no-flag-unchanged-pass 1 'FAIL \| db\.attr\.Administration\.Account\.Em
 ctl gf51-gate-passes-restart-pass 0 'CMD\+=\(--restart "\$V_WORK/restart\.json"\)' -- grep -o 'CMD+=(--restart "$V_WORK/restart.json")' $B/gate.sh
 ctl gf51-baseline-runs-twin-pass 0 '^ok$' -- awk '/^step_baseline\(\)/ {f=1} f && /^  baseline_twin$/ {print "ok"; exit} /^baseline_twin\(\)/ {exit}' $B/cloud/upgrade-pipeline.sh
 
+# --- Studio Pro version notes (issue #212, backlog #157): bin/mxnote.sh, the one writer; appcommit.sh and commit_app call it ---------
+# The portal reads each commit's Studio Pro version from refs/notes/mx_metadata. Fixture repos hold a tiny sqlite .mpr (the _MetaData row
+# bin/mxversion.py reads) and fake commits; the note shape is the one issue #212 gives. Not a Team Server: that proof is a real push.
+MN=$T/mxn; rm -rf "$MN"; mkdir -p "$MN"
+mn_mpr() { python3 -c 'import os, sqlite3, sys
+if os.path.exists(sys.argv[1]): os.remove(sys.argv[1])
+c = sqlite3.connect(sys.argv[1]); c.execute("create table _MetaData (_ProductVersion text)"); c.execute("insert into _MetaData values (?)", (sys.argv[2],)); c.commit()' "$1" "$2"; }
+mn_git() { local r=$1; shift; git -C "$r" -c user.name=fixture -c user.email=fixture@localhost "$@"; }
+mn_repo() { local r=$MN/$1; mkdir -p "$r"; git -C "$r" init -q; git -C "$r" symbolic-ref HEAD refs/heads/work; mn_mpr "$r/App.mpr" 10.24.24.119653; echo a > "$r/a.txt"
+  mn_git "$r" add -A; mn_git "$r" commit -qm "before the run"; mn_git "$r" commit -q --allow-empty -m original; }
+mn_raw() { local r=$MN/$1; echo "$2" >> "$r/a.txt"; mn_git "$r" add -A; mn_git "$r" commit -qm "$2"; }   # a commit with no note, as before this fix
+mn_convert() { local r=$MN/$1 mode=$2; mn_mpr "$r/App.mpr" 11.12.8.5678   # mode commit_app: the pipeline's own commit function; raw: a bare git commit
+  if [ "$mode" = raw ]; then mn_git "$r" add -A; mn_git "$r" commit -qm "convert 11.12.8" -m "$(printf 'Changed-By: toolkit\nUpgrade-Change: convert mx-convert')"
+  else bash -c 'DRY=0; APP=$1; B=$2; LOG=$3; storage_ok() { return 0; }; die4() { echo "$*"; exit 4; }; git_app() { git -C "$APP" -c user.name=f -c user.email=f@localhost "$@"; }
+    eval "$(sed -n "/^commit_app() {/,/^}/p" $4)"; commit_app "convert 11.12.8" convert mx-convert' _ "$r" "$B" "$MN/pipeline.log" "$B/cloud/upgrade-pipeline.sh"; fi; }
+# A: every commit made through the toolkit's writers: one appcommit before the convert, the convert through commit_app, one appcommit after
+mn_repo a; echo x >> $MN/a/a.txt; bash $B/appcommit.sh --app $MN/a --by agent --kind repair --rule repair-row-9 --why "fix a before" -- a.txt > /dev/null
+mn_convert a commit_app; echo y >> $MN/a/a.txt; bash $B/appcommit.sh --app $MN/a --by agent --kind repair --rule repair-row-9 --why "fix a after" -- a.txt > /dev/null
+MNJ='{"BranchName":"work","ModelerVersion":"VER","ModelChanges":[],"RelatedStories":[],"SolutionVersion":"","MPRFormatVersion":"Version2","HasModelerVersion":true}'
+ctl mxnote-note-before-convert-source-version-pass 0 '^same$' -- bash -c '[ "$(git -C $1/a notes --ref=mx_metadata show HEAD~2)" = "${2/VER/10.24.24.119653}" ] && echo same' _ $MN "$MNJ"
+ctl mxnote-note-convert-commit-target-version-pass 0 '^same$' -- bash -c '[ "$(git -C $1/a notes --ref=mx_metadata show HEAD~1)" = "${2/VER/11.12.8}" ] && echo same' _ $MN "$MNJ"
+ctl mxnote-note-after-convert-target-version-pass 0 '^same$' -- bash -c '[ "$(git -C $1/a notes --ref=mx_metadata show HEAD)" = "${2/VER/11.12.8}" ] && echo same' _ $MN "$MNJ"
+ctl mxnote-note-target-is-plain-not-build-number-pass 0 '"ModelerVersion":"11\.12\.8"' '!11\.12\.8\.5678' -- git -C $MN/a notes --ref=mx_metadata show HEAD
+ctl mxnote-handover-all-notes-pass 0 '^handover: 3 commit\(s\) after the base [0-9a-f]+, 0 without a usable mx_metadata note$' '!MISSING' -- bash $B/mxnote.sh check --app $MN/a
+# B: commits made the way the toolkit did before this fix (no note): a hand commit, the convert, another hand commit
+mn_repo b; mn_raw b "fix b before"; mn_convert b raw; mn_raw b "fix b after"
+ctl mxnote-handover-missing-catch 1 '^MISSING [0-9a-f]+ fix b before$' '^MISSING [0-9a-f]+ convert 11\.12\.8$' '^MISSING [0-9a-f]+ fix b after$' '^handover: 3 commit\(s\) after the base [0-9a-f]+, 3 without a usable mx_metadata note$' 'mxnote\.sh backfill' -- bash $B/mxnote.sh check --app $MN/b
+# one commit missing among noted ones: only that one is listed
+mn_raw a "fix a bare"
+ctl mxnote-handover-one-missing-catch 1 '^MISSING [0-9a-f]+ fix a bare$' '^handover: 4 commit\(s\).* 1 without' '!MISSING [0-9a-f]+ fix a (before|after)' -- bash $B/mxnote.sh check --app $MN/a
+echo '{"nope"' | git -C $MN/a notes --ref=mx_metadata add -f -F - HEAD
+ctl mxnote-handover-unusable-note-catch 1 '^MISSING [0-9a-f]+ fix a bare$' -- bash $B/mxnote.sh check --app $MN/a
+ctl mxnote-backfill-needs-target-catch 2 '--target' -- bash $B/mxnote.sh backfill --app $MN/b --source 10.24.24.119653
+ctl mxnote-backfill-pass 0 '^mxnote: backfilled 3 note\(s\)' -- bash $B/mxnote.sh backfill --app $MN/b --source 10.24.24.119653 --target 11.12.8
+ctl mxnote-backfill-then-check-pass 0 '^handover: 3 commit\(s\).* 0 without' -- bash $B/mxnote.sh check --app $MN/b
+ctl mxnote-backfill-versions-split-at-convert-pass 0 '^HEAD~2 10\.24\.24\.119653$' '^HEAD~1 11\.12\.8$' '^HEAD 11\.12\.8$' -- bash -c 'for r in HEAD~2 HEAD~1 HEAD; do echo "$r $(git -C $1/b notes --ref=mx_metadata show $r | python3 -c "import json,sys; print(json.load(sys.stdin)[\"ModelerVersion\"])")"; done' _ $MN
+# a project whose version cannot be read gets no note (never a guess), and says so
+mn_repo c; rm $MN/c/App.mpr; mn_raw c "no mpr"
+ctl mxnote-write-no-version-no-guess-pass 0 'NO note written' -- bash $B/mxnote.sh write --app $MN/c
+ctl mxnote-write-no-version-left-missing-catch 1 '^MISSING [0-9a-f]+ no mpr$' -- bash $B/mxnote.sh check --app $MN/c
+# push: the branch AND refs/notes/mx_metadata reach the remote; with a missing note nothing is pushed
+git init -q --bare $MN/remote.git; git -C $MN/a remote add origin $MN/remote.git; git -C $MN/b remote add origin $MN/remote.git
+ctl mxnote-push-refused-when-missing-catch 1 'push refused' -- bash $B/mxnote.sh push --app $MN/a
+ctl mxnote-push-refused-pushes-nothing-pass 0 '^0$' -- sh -c "git -C $MN/remote.git for-each-ref | wc -l | tr -d ' '"
+ctl mxnote-push-includes-notes-ref-pass 0 '^mxnote: pushed work and refs/notes/mx_metadata to origin$' -- bash $B/mxnote.sh push --app $MN/b
+ctl mxnote-push-remote-has-notes-ref-pass 0 'refs/heads/work$' 'refs/notes/mx_metadata$' -- git -C $MN/remote.git for-each-ref --format='%(refname)'
+ctl mxnote-push-remote-note-readable-pass 0 '"ModelerVersion":"11\.12\.8"' -- git -C $MN/remote.git notes --ref=mx_metadata show work
+# a remote that already has refs/notes/mx_metadata (any repo Studio Pro committed to): the push merges it, never fails after the branch went up
+mn_repo d; mn_raw d "d work"; bash $B/mxnote.sh write --app $MN/d > /dev/null
+git init -q --bare $MN/remote2.git; git -C $MN/d remote add origin $MN/remote2.git
+mn_git $MN/d notes --ref=seed add -m '{"ModelerVersion":"10.0.0.1","from":"studio-pro"}' HEAD~2; git -C $MN/d push -q origin refs/notes/seed:refs/notes/mx_metadata; git -C $MN/d update-ref -d refs/notes/seed
+ctl mxnote-push-remote-has-notes-pass 0 '^mxnote: pushed work and refs/notes/mx_metadata to origin$' -- bash $B/mxnote.sh push --app $MN/d
+ctl mxnote-push-remote-has-notes-old-note-kept-pass 0 'studio-pro' -- git -C $MN/remote2.git notes --ref=mx_metadata show work~2
+ctl mxnote-push-remote-has-notes-new-note-there-pass 0 '"ModelerVersion":"10\.24\.24\.119653"' -- git -C $MN/remote2.git notes --ref=mx_metadata show work
+ctl mxnote-push-remote-has-notes-no-temp-ref-pass 0 '!remote' -- git -C $MN/d for-each-ref --format='%(refname)' refs/notes
+# the pipeline and the other committers call the one writer
+ctl mxnote-wired-pipeline-gate-and-stepupdate-pass 0 '^upgrade-pipeline.sh:mxnote.sh write$' '^upgrade-pipeline.sh:mxnote.sh check$' '^stepupdate.sh:mxnote.sh write$' '^appcommit.sh:mxnote.sh write$' -- bash -c 'cd $1; for f in cloud/upgrade-pipeline.sh stepupdate.sh appcommit.sh; do grep -o "mxnote.sh\"\? \(write\|check\)" $f | sed "s/\"//" | sort -u | sed "s|^|$(basename $f):|"; done' _ $B
+
 echo
 echo "controls: $npass passed, $nfail failed, $nskip skipped"
 [ -n "$failed" ] && echo "failed:$failed"

@@ -814,7 +814,9 @@ commit_app() { # commit_app "subject" KIND RULE: commit all changes in the app r
   # callers run commit_app under `||`, which switches errexit and the ERR trap off in here: a real git failure must die by hand,
   # so that `return 1` above means a storage refusal and nothing else
   git_app add -A > /dev/null || die4 "git add failed for '$1' (not a storage refusal), see $LOG"
-  git_app diff --cached --quiet || git_app commit -q -m "$1" -m "$(printf 'Changed-By: toolkit\nUpgrade-Change: %s %s' "$2" "$3"; t=$(python3 "$B/steps.py" trailer --kind "$2" 2> /dev/null); [ -z "$t" ] || printf '\n%s' "$t")" >> "$LOG" 2>&1 || die4 "git commit '$1' failed (not a storage refusal), see $LOG"
+  git_app diff --cached --quiet && return 0
+  git_app commit -q -m "$1" -m "$(printf 'Changed-By: toolkit\nUpgrade-Change: %s %s' "$2" "$3"; t=$(python3 "$B/steps.py" trailer --kind "$2" 2> /dev/null); [ -z "$t" ] || printf '\n%s' "$t")" >> "$LOG" 2>&1 || die4 "git commit '$1' failed (not a storage refusal), see $LOG"
+  bash "$B/mxnote.sh" write --app "$APP" >> "$LOG" 2>&1 || true   # #212: the Studio Pro version note the portal reads (the project's own version: source before the convert, target from it on)
 }
 resolve_app() {
   if [ -f "$WORK/state/app-dir" ]; then APP=$(cat "$WORK/state/app-dir")
@@ -2891,8 +2893,22 @@ step_gate() {
     nj_meta person "The upgrade is complete except held replays: their local edits are NOT in the app. What should we do?" "" "fix|Fix the replay and rerun from upgrade|Its log is named per line." "ack|Acknowledge the loss in writing|Copy replay-held.txt to replay-held-ack.txt with a reason per line."; nj_add 13 "Decision" "Fix the replay (its log is named per line) and rerun --from upgrade, or acknowledge the loss in writing: copy $WORK/replay-held.txt to $WORK/replay-held-ack.txt with a reason per line."
     nj_park
   fi
+  handover_notes || true
   parked_any || write_summary   # auto: a parked item is never a PASS; park_finish asks them at the end
   record_runlog || true
+}
+
+# handover check (#212, backlog #157): every commit after the run-start marker has a Studio Pro version note under refs/notes/mx_metadata,
+# or the Mendix portal refuses the pushed branch. Information only: never changes the verdict or the exit code; the list goes to
+# $WORK/handover-notes.txt and the console, with the backfill command. Push with: bash $B/mxnote.sh push --app APP (branch and notes ref).
+handover_notes() {
+  [ "$DRY" != 1 ] || return 0
+  git_app rev-parse --git-dir > /dev/null 2>&1 || return 0
+  local rc=0
+  bash "$B/mxnote.sh" check --app "$APP" > "$WORK/handover-notes.txt" 2>&1 || rc=$?
+  if [ "$rc" = 0 ]; then say "handover: every commit after the base has an mx_metadata note; push with: bash $B/mxnote.sh push --app $APP"
+  else echo "WARN    handover: commits without an mx_metadata note (the Mendix portal would refuse the pushed branch), see $WORK/handover-notes.txt"; sed 's/^/  /' "$WORK/handover-notes.txt"; fi
+  return 0
 }
 
 write_summary() {

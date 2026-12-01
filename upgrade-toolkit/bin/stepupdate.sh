@@ -182,7 +182,9 @@ fi
 grep -qx '.stepupdate/' "$app/.gitignore" 2>/dev/null || echo '.stepupdate/' >> "$app/.gitignore"
 grep -qx '.claude/' "$app/.gitignore" 2>/dev/null || echo '.claude/' >> "$app/.gitignore"   # mxcli writes .claude/ into the app (E5b 17)
 grep -qx '.mxcli/' "$app/.gitignore" 2>/dev/null || echo '.mxcli/' >> "$app/.gitignore"     # and its catalog into .mxcli/ (E6-4, E7-21)
+h0=$(git -C "$app" rev-parse HEAD 2>/dev/null || true)
 git -C "$app" add .gitignore >/dev/null 2>&1; git -C "$app" diff --cached --quiet || git -C "$app" commit -qm "stepupdate: ignore .stepupdate/" -m "$(printf 'Changed-By: toolkit\nUpgrade-Change: config stepupdate-gitignore')"
+[ "$(git -C "$app" rev-parse HEAD 2>/dev/null || true)" = "$h0" ] || bash "$bin/mxnote.sh" write --app "$app" >&2 || true   # #212
 idargs=()
 [ -n "$approved" ] && idargs+=(--approved "$(cd "$(dirname "$approved")" && pwd)/$(basename "$approved")")
 [ -n "$baseline" ] && idargs+=(--baseline "$(cd "$(dirname "$baseline")" && pwd)/$(basename "$baseline")")
@@ -769,6 +771,7 @@ PY
     echo "   no change to commit"
   else
     git -C "$app" commit -qm "step: $mod $ver (stepupdate, idcheck PASS$([ $conv = 1 ] && echo ", $forced"))" -m "$(printf 'Changed-By: toolkit\nUpgrade-Change: module-update stepupdate'; steptrailer module-update)" || { echo "STOP: git commit failed"; exit 2; }
+    bash "$bin/mxnote.sh" write --app "$app" >&2 || true   # #212: Studio Pro version note on the commit
     echo "   committed $(git -C "$app" rev-parse --short HEAD)"; ncommit=$((ncommit + 1))
     if [ -f "$st/check-prev.log.next" ]; then mv "$st/check-prev.log.next" "$st/check-prev.log"; git -C "$app" rev-parse HEAD > "$st/check-head"; fi
     updated="${updated:+$updated,}$mod"
@@ -801,7 +804,9 @@ if [ $dry = 0 ] && [ $nrun -gt 0 ] && [ -z "${UPG_NO_JARCLEAN:-}" ] && [ -d "$ap
     cpaths=(); for jd in "${jpaths[@]}"; do
       [ -z "$(git -C "$app" ls-files -- "$jd")$(git -C "$app" diff --cached --name-only -- "$jd")" ] || cpaths+=("$jd")
     done
+    h0=$(git -C "$app" rev-parse HEAD 2>/dev/null || true)
     [ ${#cpaths[@]} = 0 ] || git -C "$app" diff --cached --quiet -- "${cpaths[@]}" || git -C "$app" commit -qm "jar: jardedupe --apply after module updates" -m "$(printf 'Changed-By: toolkit\nUpgrade-Change: repair repair-row-3'; steptrailer repair)" -- "${cpaths[@]}"
+    [ "$(git -C "$app" rev-parse HEAD 2>/dev/null || true)" = "$h0" ] || bash "$bin/mxnote.sh" write --app "$app" >&2 || true   # #212
   else
     if [ $jrc = 2 ]; then   # T5-16: vendorlib is not proven current; the module updates just changed the module set
       echo "stepupdate: jar cleanup REFUSED, vendorlib is stale (nothing removed): run mx sync-java-dependencies (repair row 2), then repair/jardedupe.py --apply (repair row 3)"

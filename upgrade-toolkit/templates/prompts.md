@@ -35,7 +35,7 @@ When: the session or container restarted mid-run; run folders in cloud container
 Resume the upgrade of <code name>. Read DECISIONS.md in the run folder and the commits on branch <branch> to see what
 is done. Check state/*.done, then resume the pipeline from the first step that is not done:
 bash upgrade-toolkit/bin/cloud/upgrade-pipeline.sh <same arguments> --from <step>. Do not repeat decisions already
-in DECISIONS.md. Commit and push the branch after each milestone.
+in DECISIONS.md. Commit and push the branch after each milestone, with `bash upgrade-toolkit/bin/mxnote.sh push --app <app>` (it pushes `refs/notes/mx_metadata` too).
 ```
 
 ## 4. Handover to another agent
