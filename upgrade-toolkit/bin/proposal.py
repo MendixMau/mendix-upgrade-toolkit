@@ -534,7 +534,8 @@ class Facts:
             # the dojo item's catalogue link (its RA tag and recommendation) survives as a supporting line; the replacement
             # findings lead. Every keep / "stay on" option, whichever side it came from, goes after the last other option.
             tag = re.search(r"\[(RA-\d+)[^\]]*\]", d["rec"])
-            also = (f"; also {tag.group(1)}: {re.sub(chr(32) + r'*\[RA-\d+[^]]*\]', '', d['rec'])} [playbooks/rearchitecture.md]") if tag else ""
+            rec_wo_tag = re.sub(chr(32) + r'*\[RA-\d+[^]]*\]', '', d['rec'])   # outside the f-string: no backslash in an f-string expression before Python 3.12
+            also = (f"; also {tag.group(1)}: {rec_wo_tag} [playbooks/rearchitecture.md]") if tag else ""
             allopts = [o for r in reps for o in r["options"].split(" | ")] + d["options"].split(" | ")
             opts = []
             for o in allopts:

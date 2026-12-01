@@ -1097,8 +1097,9 @@ def found_detail(rec, work):
         for e in ev:
             m = re.search(r"(\d+) x (.+?) -> (.+)$", e)
             if m:
+                swap_to = re.sub(r"\s*[(:].*$", "", m.group(3))   # a backslash may not sit inside an f-string expression before Python 3.12
                 items.append([f"{m.group(1)} × {m.group(2)}", "→ " + re.sub(r"\s*\(.*$", "", m.group(3)), "ok",
-                              f"{m.group(2)} does not exist in the React client. The toolkit swaps each of the {m.group(1)} for {re.sub(r'\s*[(:].*$', '', m.group(3))}. The screen can look a bit different; the Test step checks it still works."])
+                              f"{m.group(2)} does not exist in the React client. The toolkit swaps each of the {m.group(1)} for {swap_to}. The screen can look a bit different; the Test step checks it still works."])
         n = sum(int(i[0].split(" ")[0]) for i in items)
         return {"means": [f"{n} widgets in {len(items)} kind{'' if len(items) == 1 else 's'} move to their React successor.", "Nothing is lost: each swap keeps the data the widget showed. Screens can look a little different, which the screenshots in the Test step show."], "items": items} if items else {}
     if t == "convert":
@@ -2955,13 +2956,14 @@ def render(model, matrix):
     head_, tiles_ = h_tiles(matrix)
     cases_ = matrix.pop("cases", None) or {}   # kept out of the page data: the screenshots are embedded once, in the dialog
     qside, qdlgs, qlist = h_questions(model, matrix, cases_)
+    sub_ = re.sub(r"\btriage\b", "triage (reading the app)", re.sub(r"stopped at (\w+)", lambda m_: "stopped at " + plainwords(STEP_PLAIN.get(m_.group(1), m_.group(1))), plainwords(model['sub'])))   # out of the f-string: backslashes and reused quotes there need Python 3.12
     return (f"<title>{e(model['title'])}</title>\n"
             '<meta charset="utf-8">\n'   # the fragment is written to disk by the pipeline: opened from the folder, the arrows and dots are mojibake without it
             '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
             '<meta name="claude:viewport-fit-sides" content="cover">\n'
             f"<style>{CSS}</style>\n"
             '<div class="wrap">\n  <header class="head">\n    <div>\n      <div class="eyebrow">Upgrade cockpit</div>\n'
-            f"      <h1>{e(model['title'])}</h1>\n      <div class=\"ver\">{e(re.sub(r"\btriage\b", "triage (reading the app)", re.sub(r"stopped at (\w+)", lambda m_: "stopped at " + plainwords(STEP_PLAIN.get(m_.group(1), m_.group(1))), plainwords(model['sub']))))}</div>\n"
+            f"      <h1>{e(model['title'])}</h1>\n      <div class=\"ver\">{e(sub_)}</div>\n"
             "    </div>\n"
             f"    {h_ladder(matrix.get('ladder'))}\n  </header>\n"
             f"  {h_brief(matrix['brief'], qlist)}\n"
