@@ -2769,6 +2769,29 @@ rm -rf $F42/v2hk; cp -R $F42/v2 $F42/v2hk; printf '#!/bin/sh\necho hook-says-no 
 F42H="$F42C; APP=$F42/v2hk; MPR=\$APP/App.mpr; xo() { shift; case \"\$*\" in *'mx convert'*) echo edit >> \$APP/note.txt;; esac; return 0; }"
 ctl pipeline-convert-gitfail-not-storage-catch 4 "git commit 'convert 11\\.6\\.3' failed \\(not a storage refusal\\)" '!changed the MPR storage format' '!^after-convert-ran' -- bash -c "$F42H; step_convert 2>&1; echo after-convert-ran"
 ctl pipeline-commit-app-gitfail-not-refusal-catch 4 "git commit 'repair: x' failed \\(not a storage refusal\\)" '!^rc=' -- bash -c "$F42H; echo e >> \$APP/note.txt; rc=0; commit_app 'repair: x' repair row || rc=\$?; echo rc=\$rc"
+# GH-97: a section-3 item left on "hand to a named person" holds the convert (exit 13, a person stop), in unattended mode too.
+# step_convert from the script with its tools stubbed; the stops are recorded by a nj_add stub and nj_flush exits with the code.
+HOW=$T/handoff; mkdir -p $HOW
+hmk() { # hmk NAME RECOMMENDATION: a work folder whose PROPOSAL.md has one section-3 item P-1 with that recommendation
+  mkdir -p $HOW/$1; printf '# Proposal\n\n## 3. Needs your decision before we start\n\n- [P-1] data: BLOCKER: file documents in each environment database\n  - evidence: system$filedocument\n  - options: first | hand to a named person\n  - recommendation: %s; effort S; risk: none\n\n## 4. Needs a person anyway\n\n- go-live\n' "$2" > $HOW/$1/PROPOSAL.md
+}
+hmk h-open "hand to a named person; the convert waits for their answer"
+printf 'P-1 | data: BLOCKER | data | hand to a named person | accepted with the sign-off of A (no separate answer) | A Person | CONFIRMED | closes by: x\n' > $HOW/h-open/DECISIONS.md
+hmk h-auto "hand to a named person; the convert waits for their answer"
+printf 'P-1 | data: BLOCKER | data | hand to a named person | unattended | - | ASSUMED | closes by: x\n' > $HOW/h-auto/DECISIONS.md
+hmk h-none "hand to a named person; the convert waits for their answer"
+hmk h-answered "hand to a named person; the convert waits for their answer"
+printf 'P-1 | data: BLOCKER | data | first | the named person read it | B Person | CONFIRMED | closes by: x\n' > $HOW/h-answered/DECISIONS.md
+hmk h-other "keep old version"
+HOC="B=$B DRY=0 RUN=$HOW SOURCE=10.24.26.1 TARGET=11.15.0.1; eval \"\$(sed -n '/^die4() {/p; /^step_convert() {/,/^}/p' \${PIPE:-$B/cloud/upgrade-pipeline.sh})\"; APP=$HOW/app; mkdir -p \$APP; project_version() { echo 10.24.26.1; }; major() { echo \${1%%.*}; }; disk_gate() { :; }; nj_meta() { :; }; NJC=; nj_add() { NJC=\$1; echo \"STOP \$1 \$2\"; echo \"\$3\"; }; nj_flush() { [ -z \"\$NJC\" ] || exit \$NJC; }; rerun_cmd() { echo RERUN; }; note() { :; }; run_stepupdate() { :; }; replay_edits() { :; }; commit_app() { echo convert-reached; }; xo() { return 0; }; LOG=/dev/null"
+ctl pipeline-convert-handoff-unanswered-catch 13 'STOP 13 Convert held: an item is handed to a named person' '^P-1 data: BLOCKER: file documents in each environment database' 'picks one of the other options' 'unattended run do not answer it' '!convert-reached' -- bash -c "$HOC; WORK=$HOW/h-open; step_convert"
+ctl pipeline-convert-handoff-unattended-catch 13 'STOP 13 Convert held' '^P-1 data' '!convert-reached' -- bash -c "$HOC; export UPG_INTERVIEW_MODE=auto; WORK=$HOW/h-auto; step_convert"
+ctl pipeline-convert-handoff-no-decision-line-catch 13 'STOP 13 Convert held' '^P-1 data' '!convert-reached' -- bash -c "$HOC; WORK=$HOW/h-none; step_convert"
+ctl pipeline-convert-handoff-answered-pass 0 '^convert-reached$' '!STOP' -- bash -c "$HOC; WORK=$HOW/h-answered; step_convert"
+ctl pipeline-convert-handoff-other-recommendation-pass 0 '^convert-reached$' '!STOP' -- bash -c "$HOC; WORK=$HOW/h-other; step_convert"
+ctl pipeline-convert-handoff-no-proposal-pass 0 '^convert-reached$' '!STOP' -- bash -c "$HOC; mkdir -p $HOW/h-empty; WORK=$HOW/h-empty; step_convert"
+ctl proposal-handoffs-lists-open-catch 1 '^P-1 data: BLOCKER' -- python3 $B/proposal.py --handoffs --work $HOW/h-open
+ctl proposal-handoffs-answered-pass 0 '!P-1' -- python3 $B/proposal.py --handoffs --work $HOW/h-answered
 ctl pipeline-convert-storage-kept-pass 0 '^after-convert-ran$' '^commits=2$' -- bash -c "$F42C; xo() { shift; case \"\$*\" in *'mx convert'*) echo edit >> \$APP/note.txt;; esac; return 0; }; step_convert; echo after-convert-ran; echo commits=\$(git -C $F42/v2cv rev-list --count HEAD)"
 # mprstorage format test and its size fallback (F42-size): a v1 file left beside units is caught by FORMAT (small file, no size growth),
 # and an .mpr that cannot be read as SQLite (an LFS pointer, 6 MB of non-SQLite bytes here) falls back to the 10x/5 MB heuristic.

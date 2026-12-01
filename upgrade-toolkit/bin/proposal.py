@@ -895,6 +895,28 @@ def deciding_line(lines):
     return hand[-1] if hand else None
 
 
+HANDOFF = re.compile(r"hand to a named person", re.I)
+
+
+def open_handoffs(work):
+    """Section-3 items whose standing choice is "hand to a named person" and that no person has answered with another option: the
+    convert waits for them (GH-97). The standing choice is the option on the item's deciding line (deciding_line) when there is one,
+    else the recommendation in PROPOSAL.md (the sign-off and an unattended run take it, so ASSUMED and signed-off lines count too).
+    Answered = a by_hand line whose option is not a hand-off. Returns ["P-n kind: name", ...]; none when PROPOSAL.md has no item."""
+    text = read(os.path.join(work, "PROPOSAL.md")) or ""
+    sec = re.search(r"^## 3\. .*?(?=^## 4\. |\Z)", text, re.M | re.S)
+    allq = decisions_all(work)
+    out = []
+    for m in re.finditer(r"^- \[(P-\d+)\] ([^\n]*)\n((?:  .*\n?)*)", sec.group(0) if sec else "", re.M):
+        iid, head, body = m.group(1), m.group(2), m.group(3)
+        rec = re.search(r"^  - recommendation: (.*)$", body, re.M)
+        d = deciding_line(allq.get(iid, []))
+        opt = d[2] if d and len(d) > 2 else (rec.group(1) if rec else "")
+        if HANDOFF.search(opt) and not (by_hand(d) and not HANDOFF.search(d[2])):
+            out.append(f"{iid} {head}")
+    return out
+
+
 def decisions_all(work):
     """P-n -> every line's fields in file order (decisions() keeps only the last)."""
     out = {}
@@ -1206,8 +1228,14 @@ def main():
     ap.add_argument("--unattended", action="store_true")
     ap.add_argument("--ra-file", help="re-architecture catalogue to read (default playbooks/rearchitecture.md)")
     ap.add_argument("--status", action="store_true")
+    ap.add_argument("--handoffs", action="store_true", help="list the section-3 'hand to a named person' items nobody has answered; exit 1 when any")
     a = ap.parse_args()
     a.work = os.path.abspath(a.work)
+    if a.handoffs:
+        open_items = open_handoffs(a.work)
+        for it in open_items:
+            print(it)
+        return 1 if open_items else 0
     out_path = os.path.join(a.work, "PROPOSAL.md")
     old = read(out_path)
     if a.status:
