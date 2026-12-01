@@ -28,7 +28,9 @@ way round the rule.
 
 Start every app used for journeys with `UPG_SESSION_TIMEOUT=30000` (runapp.py sets SessionTimeout and
 ClusterManagerActionInterval): a trial runtime allows 6 sessions, guest sessions count, and a full cap shows up as
-"login form did not render".
+"login form did not render". A direct `runapp.py start` outside the pipeline now defaults to 30000 as well and prints the value
+(GH-220; `UPG_SESSION_TIMEOUT=0` keeps the runtime's 10 minutes). A probe of your own that signs in per role must log out
+after each role (`helpers.logout`) or run with the short timeout, or the 7th login finds no login page.
 
 **SSO login pages (T2-7, N1-4).** If the deployment `login.html` redirects to an external IdP (App A UMC `./auth/v1/login`),
 journeys and smoke walks cannot sign in. `runapp.py` detects this (`--login-override auto`, the default; env

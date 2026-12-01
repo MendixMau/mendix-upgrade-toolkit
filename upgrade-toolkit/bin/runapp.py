@@ -38,9 +38,12 @@ Env:
   (MC-20: with work/const-overrides.json present and CONST_OVERRIDES unset, start prints a WARN naming the file and the prefix)
   UPG_NAME         container name prefix (default mig): container <prefix>-<name>, so you can tell your own apart
   UPG_DB_PREFIX    when set, refuse any database name that does not start with it (controls: fx_)
-  UPG_SESSION_TIMEOUT  SessionTimeout in ms (also sets ClusterManagerActionInterval to half of it). Journeys need 30000:
-                   a trial runtime allows 6 sessions, guest sessions count, and with the 10 minute default every later
-                   role login is refused ("login form did not render").
+  UPG_SESSION_TIMEOUT  SessionTimeout in ms (also sets ClusterManagerActionInterval to half of it). Default 30000 when unset
+                   (GH-220: a direct start outside the pipeline ran with the 10 minute runtime default and the login page
+                   stopped rendering after 6 logins); `start` prints the value in effect. A trial runtime allows 6 concurrent
+                   sessions, guest sessions count, and with the 10 minute default every later role login is refused
+                   ("login form did not render"). A probe of your own: log out after each role, or keep the short timeout.
+                   0 keeps the runtime's own default (10 minutes).
 
 Login override (T2-7, N1-4): an app whose web/login.html redirects to an external IdP (meta refresh, window.location, a form
 posting to an /auth/ path) cannot be signed into by smoke walks and journeys. --login-override (or UPG_LOGIN_OVERRIDE):
@@ -455,9 +458,12 @@ def start(name, mda, rtv, db, port_off=0, login_override=None, harness=None):
            "DatabasePassword": "mendix", "DTAPMode": "D", "ScheduledEventExecution": "NONE", "BasePath": f"/w/run/{name}",
            "RuntimePath": "/rt/runtime", "MxClientSystemPath": "/rt/runtime/mxclientsystem",
            "MicroflowConstants": consts, "ApplicationRootUrl": f"http://localhost:{rport}"}
-    if os.environ.get("UPG_SESSION_TIMEOUT"):
-        st = int(os.environ["UPG_SESSION_TIMEOUT"])
+    st = int(os.environ.get("UPG_SESSION_TIMEOUT") or 30000)  # GH-220: unset = the pipeline's value, not the 10 minute default
+    if st > 0:
         cfg.update(SessionTimeout=st, ClusterManagerActionInterval=max(st // 2, 1000))
+        print(f"session timeout {st} ms (UPG_SESSION_TIMEOUT; a trial runtime allows 6 concurrent sessions: log out after each login or keep this short)")
+    else:
+        print("session timeout: runtime default 10 minutes (UPG_SESSION_TIMEOUT=0); a trial runtime allows 6 concurrent sessions, so a probe that does not log out locks later logins out")
     print("update_configuration:", admin(aport, "update_configuration", cfg).get("result"))
     t0 = time.time()
     r = admin(aport, "start", {"autocreatedb": True})
