@@ -898,11 +898,20 @@ def deciding_line(lines):
 HANDOFF = re.compile(r"hand to a named person", re.I)
 
 
+def answers_handoff(d):
+    """A line that releases a hand-off hold: it picks an option that is not a hand-off, names a signer (not empty, `-`, `agent`,
+    `toolkit`) and its status is CONFIRMED, APPROVED or DECIDED (what decisions.py add writes). An agent's or unattended ASSUMED
+    line never releases it."""
+    return bool(d) and len(d) > 5 and not HANDOFF.search(d[2]) \
+        and d[5].strip().upper() in ("CONFIRMED", "APPROVED", "DECIDED") \
+        and d[4].strip().lower() not in ("", "-", "agent", "toolkit")
+
+
 def open_handoffs(work):
     """Section-3 items whose standing choice is "hand to a named person" and that no person has answered with another option: the
-    convert waits for them (GH-97). The standing choice is the option on the item's deciding line (deciding_line) when there is one,
-    else the recommendation in PROPOSAL.md (the sign-off and an unattended run take it, so ASSUMED and signed-off lines count too).
-    Answered = a by_hand line whose option is not a hand-off. Returns ["P-n kind: name", ...]; none when PROPOSAL.md has no item."""
+    convert waits for them (GH-97). The item is held when the recommendation in PROPOSAL.md or the option on its deciding line (deciding_line) is a hand-off
+    (the sign-off and an unattended run take the recommendation, so ASSUMED and signed-off lines never release it).
+    Answered = an answers_handoff line (another option, a named signer, status CONFIRMED, APPROVED or DECIDED). Returns ["P-n kind: name", ...]; none when PROPOSAL.md has no item."""
     text = read(os.path.join(work, "PROPOSAL.md")) or ""
     sec = re.search(r"^## 3\. .*?(?=^## 4\. |\Z)", text, re.M | re.S)
     allq = decisions_all(work)
@@ -911,8 +920,8 @@ def open_handoffs(work):
         iid, head, body = m.group(1), m.group(2), m.group(3)
         rec = re.search(r"^  - recommendation: (.*)$", body, re.M)
         d = deciding_line(allq.get(iid, []))
-        opt = d[2] if d and len(d) > 2 else (rec.group(1) if rec else "")
-        if HANDOFF.search(opt) and not (by_hand(d) and not HANDOFF.search(d[2])):
+        standing = [rec.group(1) if rec else "", d[2] if d and len(d) > 2 else ""]
+        if any(HANDOFF.search(o) for o in standing) and not answers_handoff(d):
             out.append(f"{iid} {head}")
     return out
 
