@@ -16,7 +16,7 @@ opening the finished app afterward to look at it.
 | Docker, or Podman with a working `docker` command (podman-docker shim or alias) | mxbuild, mx check, app start, Postgres run in containers (Apple Silicon: amd64 must run through Rosetta, see below; Windows: WSL2, see "Windows (WSL2)") | images: eclipse-temurin 11/21, postgres:16 (pulled), mig-mx10/e5-mx9 (built from `bin/docker/`; e5-mx9-mono for Mendix 9 below 9.20, see below). The pipeline scripts call `docker`, so under Podman install `podman-docker` or alias docker to podman; `bin/doctor.sh` FAILs until `docker info` answers. `UPG_CONTAINER_RUNTIME=podman` makes only the doctor probe podman first; the pipeline does not read it |
 | mxcli | Marketplace updates, model reads, diffs | public repo `mendixlabs/mxcli`, built from source at `MXCLI_REF` (default the commit `78bdfa5`; see "The mxcli version" below), or a release binary at `tools/mxcli-linux` |
 | mxbuild + runtime per Mendix version on the path | build and run old and new app | `cdn.mendix.com/runtime/` (public) |
-| python3 with pymongo, bcrypt; node with Playwright; zsh | the scripts | pip / npm / apt |
+| python3 with pymongo, bcrypt; node with Playwright; zsh; bash 4.4 or newer | the scripts (macOS ships bash 3.2: setup stops at step 2 until a newer bash is first on PATH; `--plan` says so up front) | pip / npm / apt; macOS: `brew install bash coreutils gnu-sed` with Homebrew first on PATH |
 
 Not needed: `MendixMau/mxcli-project-toolkit` (the journey engine is vendored in `vendor/e2e`; set `TOOLKIT_E2E` to
 use a live clone instead). The release-note "brain" is in this repo (`brain/baseline/versions`);
