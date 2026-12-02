@@ -175,8 +175,9 @@ line, a probe) and `UPG_NATS=1` (the journeys step and the heal step, every jour
 Some pages need a row the app writes itself in real use, for example a per-user settings row created at the first sign-in through the
 identity provider. The test users come from `smoke_users.py`, so the page raises an error ("Change object ... should not be null")
 on the old app too. Put the row in `work/test-setup.sql` (plain SQL, one transaction, ids as `max(id)+n` of the same table, a comment
-for each row). `bin/setup_sql.py` applies it to the database copy of every journeys and heal run, the same file for old and new, never
-to the frozen baseline. Read the app's own microflow first (what does the page retrieve, which key does it match on) and name the
+for each row). `bin/setup_sql.py` applies it to the database copy of every smoke walk (basewalk, afterwalk), journeys and heal run, the
+same file for old and new, never to the frozen baseline; `test-setup-users.sql` follows `smoke_users.py` on those copies too (AGO1). A file
+written after basewalk ran is newer than `smoke-before.json`: afterwalk notes it, and basewalk is run again before the walks are compared. Read the app's own microflow first (what does the page retrieve, which key does it match on) and name the
 reason in the file.
 
 ### Stored sign-in token (`work/test-setup-users.sql`, `UPG_NATS_WS_TOKEN`)
