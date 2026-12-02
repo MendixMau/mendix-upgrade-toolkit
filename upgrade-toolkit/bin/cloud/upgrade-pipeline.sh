@@ -1101,22 +1101,66 @@ close_proved_rows() {
 # rows): which release such a module moves to, or whether it stays, is the owner's decision, so that stop is a person section with
 # options, not "Nothing you can answer here" (SW-25, same fix as SW-7). With nothing NOT PICKED the plan is the agent's task. $MODPLAN_NP
 # holds the NOT PICKED lines (read only: no --out, no download). A module only NOT PICKED because its versions are not cached yet
-# (--no-fetch) is the agent's to pick, not the owner's: those lines are left out.
+# (--no-fetch) is the agent's to pick, not the owner's: those lines are left out. The page shows the first 12; the count and the keep
+# answer (AGO1) cover them all: answering keep writes `keep <Module> ...` into $WORK/modplan-keep.txt (nj_writes, decisions.py apply),
+# and modplan_keep_apply acts on it at the next triage.
+modplan_np() { # the NOT PICKED lines the owner is asked about, all of them
+  [ -s "$WORK/localedits.json" ] || return 0
+  python3 "$B/modplan.py" "$WORK/localedits.json" --target "${TARGET:-0}" --no-fetch 2> /dev/null | grep -E '^NOT PICKED ' | grep -v 'versions not cached and --no-fetch given' || true
+}
 modplan_stop_meta() {
-  MODPLAN_NP=""
-  [ ! -s "$WORK/localedits.json" ] || MODPLAN_NP=$(python3 "$B/modplan.py" "$WORK/localedits.json" --target "${TARGET:-0}" --no-fetch 2> /dev/null | grep -E '^NOT PICKED ' | grep -v 'versions not cached and --no-fetch given' | head -n 12 || true)
+  local all
+  all=$(modplan_np)
+  MODPLAN_NP=$(printf '%s\n' "$all" | head -n 12)
+  [ -n "$all" ] || MODPLAN_NP=""
   MODPLAN_HEAD=""   # not inline in the nj_add text: a line starting with a closing brace ends the step_triage range the wired-pass controls sed
   if [ -n "$MODPLAN_NP" ]; then
     MODPLAN_HEAD="NOT PICKED, waiting for the owner:
 $MODPLAN_NP
 
 "
-    nj_meta person "$(printf '%s\n' "$MODPLAN_NP" | grep -c '') module(s) cannot be picked by the toolkit, so no plan is written. What should we do with them?" "none:the right release for each depends on the app and only the owner knows it" \
+    nj_meta person "$(printf '%s\n' "$all" | grep -c '') module(s) cannot be picked by the toolkit, so no plan is written. What should we do with them?" "none:the right release for each depends on the app and only the owner knows it" \
       "pick|Name the release for each|Give --proxy Module=VERSION or --cid Module=ID in localedits.args; the plan then includes them and users get the newer module." \
-      "keep|Keep them at the installed version|modplan --allow-unresolved writes the plan without them; they stay as installed and may not run on the new Mendix version."
+      "keep|Keep them at the installed version|The run writes the plan without them (modplan --allow-unresolved) at the next triage and goes on; they stay as installed and may not run on the new Mendix version. On a two-version run the answer holds for both rungs."
+    nj_writes "keep|modplan-keep.txt|keep $(printf '%s\n' "$all" | sed -n 's/^NOT PICKED \([^:]*\):.*/\1/p' | tr '\n' ' ' | sed 's/ $//')"
   else
     nj_meta agent
   fi
+}
+# modplan_keep_apply (AGO1): the owner answered keep on the NOT PICKED stop, so the run writes the plan itself, as that option says,
+# instead of asking again under a new stop id. Field run AGO1 (9.24 -> 10.24 -> 11.12): keep was recorded and consumed, nothing wrote
+# plan.txt, the rerun stopped again as stop:triage:1.2, and rung 2 asked the same 6 modules once more (exit 13 in interview mode auto).
+# The answer is $WORK/modplan-keep.txt (`keep <Module> ...`, decisions.py apply); rung 2 also reads rung 1's file: a module kept at its
+# installed version on rung 1 is the same module at the same version on rung 2. modplan runs WITH fetch (the plan needs the version
+# tables) into a scratch folder; the files move into place only when every module it leaves NOT PICKED is named by a keep line, so a
+# module the owner never saw (a delisted one is only found by the fetch) still stops. Returns 0 when plan.txt was written.
+modplan_keep_apply() {
+  local kf=() kept np left rc=0 tmp="$WORK/.modplan-keep" pre=()
+  [ ! -s "$WORK/modplan-keep.txt" ] || kf+=("$WORK/modplan-keep.txt")
+  [ "$(basename "$WORK")" != rung2 ] || [ ! -s "$WORK/../modplan-keep.txt" ] || kf+=("$WORK/../modplan-keep.txt")
+  [ "${#kf[@]}" -gt 0 ] && [ -s "$WORK/localedits.json" ] && [ ! -f "$WORK/plan.txt" ] || return 1
+  kept=$(grep -h '^keep ' "${kf[@]}" | sed 's/ #.*//' | cut -d' ' -f2- | tr ' ' '\n' | grep -v '^$' | sort -u || true)
+  [ -n "$kept" ] || return 1
+  if [ "$(major "$SOURCE")" = 10 ] && [ "$(major "$TARGET")" -ge 11 ] 2> /dev/null; then pre=(--pre-target "$SOURCE" --pre-out "$tmp/plan-pre.txt"); fi
+  rm -rf "$tmp"; mkdir -p "$tmp"
+  xo "$WORK/modplan-keep.out" python3 "$B/modplan.py" "$WORK/localedits.json" --target "$TARGET" --app "$APP" --out "$tmp/plan.txt" \
+    --jumps "$tmp/module-jumps.txt" ${pre[@]+"${pre[@]}"} --allow-unresolved || rc=$?
+  if [ "$rc" != 0 ] && [ "$rc" != 3 ] || [ ! -f "$tmp/plan.txt" ]; then
+    note "owner kept the NOT PICKED modules, but modplan --allow-unresolved failed (exit $rc): no plan written, see $WORK/modplan-keep.out"
+    rm -rf "$tmp"; return 1
+  fi
+  np=$(sed -n 's/^NOT PICKED \([^:]*\):.*/\1/p' "$WORK/modplan-keep.out")
+  left=$(printf '%s\n' "$np" | grep -v '^$' | grep -vxF -f <(printf '%s\n' "$kept") || true)
+  if [ -n "$left" ]; then
+    note "owner kept $(printf '%s\n' "$kept" | paste -sd, -), but modplan also leaves $(printf '%s\n' "$left" | paste -sd, -) NOT PICKED: no plan written, the owner is asked again"
+    rm -rf "$tmp"; return 1
+  fi
+  mv "$tmp/plan.txt" "$tmp/module-jumps.txt" "$WORK/"
+  [ ! -f "$tmp/plan-pre.txt" ] || mv "$tmp/plan-pre.txt" "$WORK/"
+  rm -rf "$tmp"
+  note "module plan written by modplan --allow-unresolved on the owner's keep ($(printf '%s\n' "$np" | grep -c . || true) module(s) stay as installed: $(printf '%s\n' "$np" | paste -sd, - | sed 's/,/, /g')); planbuild.py and atlascap.py were not run on it (steps/triage.md item 4), see $WORK/modplan-keep.out"
+  say "triage: module plan written on the owner's keep (modplan --allow-unresolved), see $WORK/modplan-keep.out"
+  return 0
 }
 step_triage() {
   local rc
@@ -1193,6 +1237,8 @@ Decide, in writing: (a) wrap it in a host app (an app with a home page, a theme 
   # DV-3: which company brain this run uses (or that none was found), once, from the same script the gate summary asks
   if [ "$DRY" = 1 ]; then say "+ brainpath.py --describe"; else
     python3 "$B/brainpath.py" --describe 2>&1 | tee "$WORK/brain.txt" || say "brain: not reported (brainpath.py failed)"; fi
+  # AGO1: an owner's keep on the NOT PICKED stop writes the plan here, before the release impact reads module-jumps.txt
+  [ "$DRY" = 1 ] || [ -f "$WORK/plan.txt" ] || modplan_keep_apply || true
   # release impact (V31-RI): needs the module jumps, which come from the plan. --auto with the app's own model and javasource
   # closes the rows the app cannot hit; --evidence: a row stays open only when the app's own modules use what it names, and the
   # environment rows become one go-live checklist (cold test: 190 open rows). The production database and OS come from
