@@ -35,6 +35,11 @@ cloud container (it also links toolsets under `~/.mxcli`). Both write the one fi
 each keeps the other's lines when it rewrites it; `upg-env.sh` is only a line that sources `env.sh`. A laptop uses `setup-container.sh`
 and `source <run>/env.sh`.
 
+**Chromium.** Setup step 8 installs the Chromium build Playwright 1.56.1 pins. When that download hangs (a proxy) and another Chromium is
+installed (a newer `chromium-<rev>` in the Playwright cache), `export PW_EXECUTABLE=<its executable>` in `<run>/env.sh`, outside the setup
+block: the walks, the journeys and the doctor's probe then launch that one. Playwright only guarantees its pinned build (one field run, AGO1,
+launched 1.56.1 on a newer build); setup reusing a cached build itself is issue #247.
+
 **Apple Silicon.** The Linux mxcli and mxbuild are amd64. Under qemu the Go mxcli crashes at random (all 10 module updates exit 2 in the
 cold test that found it), so `bin/dockerhost.sh` refuses any Docker whose amd64 containers do not run through Rosetta, and setup runs it in
 step 3 and stops there, before it pulls the build images (on a fresh Mac it pulls one small amd64 probe image, `alpine:3`, for the Rosetta test; every docker call of the probe is time-bounded). Two Dockers pass: Docker Desktop with "Use Rosetta for x86_64/amd64 emulation on Apple
