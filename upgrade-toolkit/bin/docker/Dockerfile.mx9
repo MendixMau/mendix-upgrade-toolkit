@@ -1,2 +1,4 @@
-FROM eclipse-temurin:11-jdk
+# JDK: 11 by default (what a 9.x app needs); mx9.sh asks for e5-mx9-j17 / e5-mx9-j21 (--build-arg JDK=17|21) when the project sets that Java version (AGO1)
+ARG JDK=11
+FROM eclipse-temurin:${JDK}-jdk
 RUN apt-get update && apt-get install -y --no-install-recommends libicu-dev libgdiplus git && rm -rf /var/lib/apt/lists/*

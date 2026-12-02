@@ -9924,6 +9924,48 @@ ctl bt1-dockerfile-mono-pass 0 '^FROM eclipse-temurin:11-jdk$' 'mono-runtime mon
 ctl bt1-setup-builds-mono-image-pass 0 'need_mono\(\)' 'docker build .* -t e5-mx9-mono -f "\$TK/bin/docker/Dockerfile\.mx9-mono"' 'mono-shim\.sh' -- grep -E 'need_mono|e5-mx9-mono|mono-shim' $B/cloud/setup.sh
 ctl bt1-setup-container-builds-mono-image-pass 0 '-t e5-mx9-mono -f "\$TK/bin/docker/Dockerfile\.mx9-mono"' 'mono-shim\.sh' -- grep -E 'e5-mx9-mono|mono-shim' $B/setup-container.sh
 
+# AGO1 (2026-11-27 run on Apple Silicon): a 9.24 project set to Java 21 failed the old-app build with "error: release version 21 not
+# supported": mx9.sh built on e5-mx9 (JDK 11) and runapp.py started the 9.x runtime on temurin 11, both picked by the Mendix version.
+# Fixtures: hand-written MPR v1 / v2 / .mda holding only a Settings$ModelSettings unit (JavaVersion as Studio Pro writes it).
+JV=$T/ago1jv; mkdir -p $JV
+python3 -I - "$JV" <<'PYEOF'
+import json, os, sqlite3, struct, sys, zipfile
+out = sys.argv[1]
+def doc(fields):
+    body = b"".join(b"\x02" + k.encode() + b"\x00" + struct.pack("<i", len(v) + 1) + v.encode() + b"\x00" for k, v in fields)
+    return struct.pack("<i", len(body) + 5) + body + b"\x00"
+def v1(name, fields):
+    os.makedirs(f"{out}/{name}", exist_ok=True); c = sqlite3.connect(f"{out}/{name}/App.mpr")
+    c.execute("create table Unit (UnitID blob, ContainerID blob, ContainmentName text, Contents blob)")
+    c.execute("insert into Unit values (x'01', x'00', 'Settings', ?)", (doc(fields),)); c.commit()
+ms = [("$Type", "Settings$ModelSettings"), ("HashAlgorithm", "SSHA256")]
+v1("j21", ms + [("JavaVersion", "Java21"), ("RoundingMode", "HalfUp")])
+v1("none", ms + [("RoundingMode", "HalfUp")])
+os.makedirs(f"{out}/v2/mprcontents/ab/cd", exist_ok=True); c = sqlite3.connect(f"{out}/v2/App.mpr")
+c.execute("create table Unit (UnitID blob, ContainerID blob, ContainmentName text, ContentsHash text)"); c.commit()
+open(f"{out}/v2/mprcontents/ab/cd/abcd.mxunit", "wb").write(doc(ms + [("JavaVersion", "Java17")]))
+for n, meta in (("j21.mda", {"JavaVersion": 21, "Constants": []}), ("none.mda", {"Constants": []})):
+    with zipfile.ZipFile(f"{out}/{n}", "w") as z: z.writestr("model/metadata.json", json.dumps(meta))
+open(f"{out}/not-a-project.mpr", "w").write("plain text\n")
+PYEOF
+ctl ago1-javaversion-mpr-v1-catch 0 '^21$' -- python3 -I $B/javaversion.py $JV/j21/App.mpr
+ctl ago1-javaversion-mpr-v2-catch 0 '^17$' -- python3 -I $B/javaversion.py $JV/v2
+ctl ago1-javaversion-mda-catch 0 '^21$' -- python3 -I $B/javaversion.py $JV/j21.mda
+ctl ago1-javaversion-unset-exit1-pass 1 '!.' -- python3 -I $B/javaversion.py $JV/none/App.mpr
+ctl ago1-javaversion-mda-unset-exit1-pass 1 '!.' -- python3 -I $B/javaversion.py $JV/none.mda
+ctl ago1-javaversion-not-a-project-exit2-catch 2 'javaversion: .*not-a-project\.mpr' -- python3 -I $B/javaversion.py $JV/not-a-project.mpr
+ctl ago1-mx9-project-java21-image-catch 0 'the project sets Java 21: mxbuild image e5-mx9-j21' 'e5-mx9-j21 /.*mxbuild-9\.24\.32\.1/modeler/mxbuild' '!e5-mx9 /' -- env "PATH=$T/fakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$M1/native zsh $B/mx9.sh 9.24.32.1 mxbuild --target=package $JV/j21/App.mpr
+ctl ago1-mx9-project-unset-keeps-image-pass 0 'e5-mx9 /.*mxbuild-9\.24\.32\.1/modeler/mxbuild' '!e5-mx9-j' '!sets Java' -- env "PATH=$T/fakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$M1/native zsh $B/mx9.sh 9.24.32.1 mxbuild --target=package $JV/none/App.mpr
+ctl ago1-mx9-project-java21-missing-image-says-how-catch 3 'needs the image e5-mx9-j21: docker build --network host --build-arg JDK=21 -t e5-mx9-j21 -f .*Dockerfile\.mx9 ' '!^docker run' -- env "PATH=$T/noimgdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$M1/native zsh $B/mx9.sh 9.24.32.1 mxbuild --target=package $JV/j21/App.mpr
+ctl ago1-mx9-image-override-wins-pass 0 'myimage /' '!e5-mx9' -- env "PATH=$T/fakedocker:$PATH" UPG_IMAGE9=myimage UPG_ROOT=$T UPG_TOOLS=$M1/native zsh $B/mx9.sh 9.24.32.1 mxbuild --target=package $JV/j21/App.mpr
+ctl ago1-mx9-dockerfile-jdk-arg-pass 0 '^ARG JDK=11$' '^FROM eclipse-temurin:\$\{JDK\}-jdk$' -- grep -E '^ARG|^FROM' $B/docker/Dockerfile.mx9
+ctl ago1-runapp-image-9-project-java21-catch 0 '^eclipse-temurin:21-jdk$' -- python3 -c "import sys; sys.path.insert(0,'$B'); import runapp; print(runapp.image_for('9.24.35.1', 21))"
+ctl ago1-runapp-image-9-project-java21-string-pass 0 '^eclipse-temurin:21-jdk$' -- python3 -c "import sys; sys.path.insert(0,'$B'); import runapp; print(runapp.image_for('9.24.35.1', 'Java21'))"
+ctl ago1-runapp-image-9-project-unset-pass 0 '^eclipse-temurin:11-jdk$' -- python3 -c "import sys; sys.path.insert(0,'$B'); import runapp; print(runapp.image_for('9.24.35.1', None))"
+ctl ago1-runapp-image-10-24-project-java17-not-lowered-pass 0 '^eclipse-temurin:21-jdk$' -- python3 -c "import sys; sys.path.insert(0,'$B'); import runapp; print(runapp.image_for('10.24.29.1', 17))"
+ctl ago1-runapp-image-rt-image-wins-pass 0 '^myjdk$' -- env RT_IMAGE=myjdk python3 -c "import sys; sys.path.insert(0,'$B'); import runapp; print(runapp.image_for('9.24.35.1', 21))"
+ctl ago1-runapp-start-reads-metadata-java-catch 0 'image_for\(rtv, meta\.get\("JavaVersion"\)\)' -- grep -F 'image_for(rtv, meta.get("JavaVersion"))' $B/runapp.py
+
 # --- jquery_classify (RA-19 recipe step 1): synthetic fixtures, hand-written (fixtures/jquery/README) ---
 JQ=$FX/jquery
 ctl jquery-classify-categories-catch 0 '1 unit\(s\) of 1 file\(s\), 10 jQuery call\(s\), 3 need code' '^classes: HTML-only 0, JS-light 0, JS-DOM 1$' '^\| TOTAL \| \| 2 \| 2 \| 1 \| 1 \| 1 \| 1 \| 2 \|$' 'plugin +1 +-> Marketplace pluggable widget +\[needs code\]' 'ajax +1 +-> microflow REST call$' -- python3 -I $B/jquery_classify.py $JQ/actions-synthetic.js
