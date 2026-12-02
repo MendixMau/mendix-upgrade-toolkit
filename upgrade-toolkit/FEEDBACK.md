@@ -726,6 +726,7 @@ Add new items at the end with status open; the next triage round gives each one 
 | AGO1-UT10 | Field run AGO1 (10.24.29 to 11.12.8, rung 2 pre-convert pass; inbox `2026-11-27-ago1-ladder-module-plan` point 3): UnitTesting 9.4.1 to 10.0.8 added 85 model errors (CE0462 Accordion widget missing, 23 CE0463, 57 CE6083, 2 CE6085); stepcheck reverted the step cleanly. The AGO1 field reporter proposes a module-caps row; module-caps.tsv holds version caps while another module is installed, not a widget a module needs, so it does not fit there | backlog (BACKLOG 168; the fix is not proven) | playbooks/10-to-11.md blockers row 13 | none (docs) |
 | AGO1-VH | Field run AGO1 (9.24.35, triage; inbox `2026-11-26-ago1-version-hints-without-content-id`): 6 modules with content id 0 were NOT PICKED with only the `--cid` hint; folder names (`_Version 1.0.0`), Documentation pages and README snippets inside the modules named a version or publisher and settled 1 of the 6 | backlog (issue #256, next to BACKLOG 75) | bin/modplan.py, bin/localedits.py | none |
 | AGO1-DOJO | Triage ran `dojo_report.py` on `$WORK/original.mpr`, a bare .mpr copy with no `widgets/` beside it, and wrote a clean "0 packages, 0 ready, ... 0 unreadable" for an app with 42 widget packages (16 Dojo: MicroflowTimer, HTMLSnippet, FormatString, ClipboardTextCopy, three own widgets); the same script on the app folder gave 42 packages, 26 ready, 4 can move, 2 delete, 1 can't move, 9 not researched. Same family as NMR-3 (widgetcover) | unproved (fixed in code and synthetic controls; the pipeline has not been rerun on AGO1, though the reporter's own run of the script on the app folder gave the right count) | bin/cloud/upgrade-pipeline.sh `dojo_report` reads `$APP` (the app folder, like `replacement_report`), and an exit 2 note quotes the INVALID line; bin/dojo_report.py: pages that use custom widgets while no `widgets/*.mpk` sits next to the .mpr print `dojo-react <app>: INVALID: no widgets/ folder ... never read this as 0 packages`, exit 2, and write no `--out`/`--json` (an older one is removed, so the proposal says "not measured: dojo-react.md"); an app whose pages use no custom widget still reports 0 packages. Fixture `dojo-clean` (replace-clean plus its Markdown.mpk) replaces replace-clean in the dojo pass controls | dojo-react-bare-mpr-invalid-catch, dojo-react-no-widgets-folder-invalid-catch, dojo-react-empty-widgets-folder-invalid-catch, dojo-react-overview-invalid-named-catch, pipeline-dojo-report-app-folder-catch, pipeline-dojo-report-invalid-note-pass, dojo-react-no-custom-widgets-no-folder-pass, dojo-react-clean-12-pass |
+| AGO1-GN1 | Field run AGO1, gate rung 1 (9.24 to 10.24): the data rung FAILed on `<Module>.AutoFixAction.changedDate` (17 rows) while the restart control ran ("control has 1 differing row(s)"). The module commits those rows in its after-startup on every start, so changedDate holds the time of each start and its md5 never matches between two starts; the GF-51 md5 rule kept the row FAIL. With build, idcheck and logdiff PASS, this row and AGO1-GN2 made the overall verdict FAIL | unproved (synthetic snapshots; the AGO1 diff.md was not available, so the md5-mismatch cause is inferred from the code and the finding, not read from the field file) | bin/diff.py: a db.attr row of a column named `changedDate` whose check and detail the restart control shows too is START-NOISE even when the after and restart md5s differ (a commit timestamp, not app data); lost values, a changedDate the control does not change, and every other column keep the md5 rule; steps/baseline.md item 4 | ago1-gn1-changeddate-start-noise-catch, ago1-gn1-changeddate-not-in-control-pass, ago1-gn1-changeddate-lost-values-pass, ago1-gn1-other-column-keeps-md5-rule-pass |
 
 ## Counts
 | TC-1 | Silent mock fallback: two of five Teamcenter demo apps show mock data when the external call fails, so a rendered connector page proves nothing | fixed (the gate side; marking steps in generated journeys is backlog #45) | bin/run_journeys.py `proof_problems` (a `connector` step needs a `proof` that its ui.textPresent asserts, else INVALID, exit 2), steps/journeys.md "Connector pages", steps/gate.md 11b | journeys-connector-noproof-catch, journeys-connector-proof-not-asserted-catch, journeys-connector-proof-pass |
@@ -1363,3 +1364,18 @@ AGO1-DOJO added after that (new row, unproved: synthetic controls, no pipeline r
 | partly | 5 |
 | new | 1 |
 | total | 821 |
+
+AGO1-GN1 added after that (unproved: synthetic snapshots, no field rerun). Counted from the table rows as above: 822 rows, 455 fixed, 100 doc, 14 closed, 7 won't fix, 23 unproved, 176 backlog, 41 open, 5 partly, 1 new. This block replaces the one above it as the count of record.
+
+| status | count |
+|---|---|
+| fixed | 455 |
+| doc (closed by guidance) | 100 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 23 |
+| backlog | 176 |
+| open | 41 |
+| partly | 5 |
+| new | 1 |
+| total | 822 |
