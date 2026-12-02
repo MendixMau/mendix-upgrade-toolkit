@@ -35,6 +35,7 @@ cloud container (it also links toolsets under `~/.mxcli`). Both write the one fi
 each keeps the other's lines when it rewrites it; `upg-env.sh` is only a line that sources `env.sh`. A laptop uses `setup-container.sh`
 and `source <run>/env.sh`.
 
+<a id="apple-silicon"></a>
 **Apple Silicon.** The Linux mxcli and mxbuild are amd64. Under qemu the Go mxcli crashes at random (all 10 module updates exit 2 in the
 cold test that found it), so `bin/dockerhost.sh` refuses any Docker whose amd64 containers do not run through Rosetta, and setup runs it in
 step 3 and stops there, before it pulls the build images (on a fresh Mac it pulls one small amd64 probe image, `alpine:3`, for the Rosetta test; every docker call of the probe is time-bounded). Two Dockers pass: Docker Desktop with "Use Rosetta for x86_64/amd64 emulation on Apple

@@ -3,8 +3,20 @@
 Upgrades a Mendix app to a newer Mendix version, then tells you in plain words whether anything broke for your users.
 
 **You need:** your app (an `.mpk` or project zip) and the Mendix version it runs on now and the one you want;
-a coding agent (such as Claude Code) in a Linux or macOS terminal with Docker; a Mendix token (`MENDIX_PAT`).
-Machine setup, once: [upgrade-toolkit/SETUP.md](upgrade-toolkit/SETUP.md).
+a coding agent (such as Claude Code) in a terminal with Docker (macOS, Linux, or Windows through WSL2: see [Runs on](#runs-on));
+a Mendix token (`MENDIX_PAT`). Machine setup, once: [upgrade-toolkit/SETUP.md](upgrade-toolkit/SETUP.md).
+
+## Runs on
+
+| | install | watch out | doctor checks | proof |
+|---|---|---|---|---|
+| **macOS, Apple Silicon** | Docker Desktop with Rosetta ticked, or colima `--vz-rosetta`; `brew install bash python@3.12 node` (advised: `coreutils gnu-sed`) | amd64 tools must run through Rosetta: under qemu mxcli crashes | `rosetta`, `bash`, `host-tools` | field runs AM, GM ([FEEDBACK.md](upgrade-toolkit/FEEDBACK.md)) |
+| **macOS, Intel** | Docker Desktop or colima; same `brew` line | macOS ships bash 3.2; the scripts need 4.4+ | `bash`, `host-tools` | no field run yet |
+| **Windows** | WSL2 + Ubuntu, Docker (Desktop with WSL integration, or in Ubuntu); `sudo apt install zsh git python3-venv nodejs npm` | WSL2 only, not Git Bash or PowerShell; clone and runs under `~`, not `/mnt/c` or OneDrive; give WSL2 12 GB | `platform`, `wsl-path`, `wsl-docker`, `wsl-memory`, `sync-path`, `spawn` | no full run yet; doctor checks proven by controls only |
+| **Linux** | Docker (or Podman with the docker shim), zsh, git, python3, node | none; this is the default and cloud-container path | `docker`, `zsh` | cloud batch runs (B1) |
+
+Run `bash upgrade-toolkit/bin/doctor.sh` first: one line per check, every FAIL with its fix.
+Details: [Apple Silicon](upgrade-toolkit/SETUP.md#apple-silicon), [Windows (WSL2)](upgrade-toolkit/SETUP.md#windows-wsl2).
 
 **Start with one command:**
 ```bash
