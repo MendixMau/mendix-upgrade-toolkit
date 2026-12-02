@@ -4923,6 +4923,15 @@ ctl setup-playwright-skip-nextstep-catch 0 'NEXT-STEP: Chromium not installed .*
 ctl setup-playwright-skip-no-npx-pass 1 -- test -e $SC/mac-pws/npx.log
 ctl setup-playwright-cloud-pass 0 '!installing Chromium' '!NEXT-STEP' -- macsetup mac-pwc UPG_PW_OPT=$SC/haspw UPG_SETUP_STEPS=playwright
 ctl setup-playwright-cloud-no-npx-pass 1 -- test -e $SC/mac-pwc/npx.log
+# AGO1-SETUP-1 (field run AGO1, macOS bash 3.2): the bash >= 4.4 refusal came at step 11, after the images, the mxcli build and the
+# toolset downloads. Step 2 now refuses first (nothing after it runs: no docker call) and --plan lists it; 4.4 passes.
+ctl setup-ago1-bash32-step2-refused-catch 1 'REFUSED, bash 3\.2 on PATH is too old' 'Nothing long has run yet' 'brew install bash' -- macsetup ago1-b32 UPG_ASSUME_BASH=3.2 UPG_SETUP_STEPS=zsh,images
+ctl setup-ago1-bash32-no-docker-after-pass 1 -- test -e $SC/ago1-b32/docker.log
+ctl setup-ago1-bash43-step2-refused-catch 1 'REFUSED, bash 4\.3 on PATH is too old' -- macsetup ago1-b43 UPG_ASSUME_BASH=4.3 UPG_SETUP_STEPS=zsh
+ctl setup-ago1-bash44-goes-on-pass 0 '!too old' -- macsetup ago1-b44 UPG_ASSUME_BASH=4.4 UPG_SETUP_STEPS=zsh,images
+ctl setup-ago1-bash44-images-ran-pass 0 '^pull --platform linux/amd64 ' -- cat $SC/ago1-b44/docker.log
+ctl setup-ago1-plan-lists-old-bash-catch 0 '^Host tools to fix before setup \(checked at step 2\):' 'bash 3\.2 on PATH is too old.*setup stops at step 2' -- env HOME=$SC/ago1-p UPG_ASSUME_BASH=3.2 UPG_PW_OPT=$SC/nopw bash $B/setup-container.sh --plan $SC/run-ago1-p 11.6.3
+ctl setup-ago1-plan-bash52-no-host-line-pass 0 '^This setup writes outside' '!too old' -- env HOME=$SC/ago1-p UPG_ASSUME_BASH=5.2 UPG_PW_OPT=$SC/nopw bash $B/setup-container.sh --plan $SC/run-ago1-p 11.6.3
 # a fresh container has no rsync and mxcli's Makefile needs it: "make: rsync: No such file or directory", exit 2 (found 2026-11-18, step 5 ran before the rsync install of step 7)
 MR=$T/mrs; mkdir -p $MR; cp -a $MAC/. $MR/
 printf '#!/bin/sh\ncommand -v rsync >/dev/null || { echo "make: rsync: No such file or directory" >&2; exit 2; }\n' > $MR/make; sed -n '2,$p' $MAC/make >> $MR/make
