@@ -171,10 +171,10 @@ else
   ok node "$(node --version)"
   pw=${UPG_PW_DIR:-$HOME/mendix-playwright}
   if [ ! -d "$pw/node_modules/playwright" ]; then fail playwright "no Playwright module in $pw" "UPG_SETUP_STEPS=playwright bash bin/setup-container.sh <run dir> <versions>"
-  elif out=$(cd "$pw" && bounded 60 node -e "require('playwright').chromium.launch({args:['--use-mock-keychain','--password-store=basic']}).then(b=>b.close()).then(()=>console.log('ok'))" 2>&1) && [ "$out" = ok ]; then
-    ok chromium "launches (Playwright in $pw)"
+  elif out=$(cd "$pw" && PWL="$B/pwlaunch.js" bounded 60 node -e "require('playwright').chromium.launch(require(process.env.PWL).pwLaunchOpts()).then(b=>b.close()).then(()=>console.log('ok'))" 2>&1) && [ "$out" = ok ]; then
+    ok chromium "launches (Playwright in $pw${PW_EXECUTABLE:+; PW_EXECUTABLE=$PW_EXECUTABLE})"
   else fail chromium "Chromium does not launch: $(echo "$out" | grep -m1 -iE 'executable|error' | cut -c1-100)" \
-    "cd $pw && npx playwright install chromium; if that hangs, curl the zip from playwright.download.prss.microsoft.com (SETUP.md)"; fi
+    "cd $pw && npx playwright install chromium; if that hangs, curl the zip from playwright.download.prss.microsoft.com (SETUP.md), or export PW_EXECUTABLE=<a Chromium already installed> (every walk and this probe use it)"; fi
 fi
 
 # toolsets per version

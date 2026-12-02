@@ -61,6 +61,7 @@ const os = require('os');
 const { settle, pageSettled } = require('./settle.js');
 const { topmost } = require('./journey-verbs.js');
 const { revealLocalLogin } = require('./loginreveal.js');
+const { pwLaunchOpts } = require('./pwlaunch.js');
 
 function args() {
   const a = process.argv.slice(2), o = { users: {}, microflows: false, timeout: 15000, loginPath: '/login.html' };
@@ -433,7 +434,7 @@ if (require.main === module) (async () => {
   } else {
     const plan = JSON.parse(fs.readFileSync(o.plan, 'utf8'));
     const { chromium } = loadPlaywright();
-    const browser = await chromium.launch({ args: ['--use-mock-keychain', '--password-store=basic'].concat(process.env.UPG_BROWSER_SPKI ? ['--ignore-certificate-errors-spki-list=' + process.env.UPG_BROWSER_SPKI] : []) });   // UPG_BROWSER_SPKI: trust a test broker's key only (natsfixture.py spki)
+    const browser = await chromium.launch(pwLaunchOpts());   // mock keychain, UPG_BROWSER_SPKI, PW_EXECUTABLE (pwlaunch.js)
     results = { url: o.url, plan: o.plan, at: new Date().toISOString(), repeat: o.repeat, roles: [] };
     const walks = [];
     for (let walk = 0; walk < o.repeat; walk++) {
