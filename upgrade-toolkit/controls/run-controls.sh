@@ -222,6 +222,29 @@ python3 $here/lib/mkmodel.py $T/nz-new.json $M/nz-new > /dev/null
 ctl idcheck-netzero-same-guid-catch 1 '^RED +REMOVED +attribute +MFAmodule\.MFA\.QR_Url2' '!transient' -- python3 $B/idcheck.py $M/nz-old/App.mpr $M/nz-new/App.mpr --baseline $M/base/App.mpr
 # the real transient (neither the name nor the GUID in the original) is still approved
 ctl idcheck-netzero-new-element-pass 0 'transient: not in the original app \(name or GUID\), net zero' -- python3 $B/idcheck.py $M/step1-adds/App.mpr $M/base/App.mpr --baseline $M/base/App.mpr
+# AGO1-GN3 (field run AGO1, idcheck on rung 10.24 -> 11.12: System.TokenInformation.ReadOnlyHashKey REMOVED kept the gate FAIL until
+# someone accepted it): a data-bearing REMOVED in the System module is the target version's platform model, listed PLAT, not open. An
+# app removal next to it stays RED; a GUID change in System stays RED. Synthetic .mdp pairs (two domain models, no MDA)
+python3 - "$T" <<'PY'
+import sys, bson
+t = sys.argv[1]
+def ent(qn, eid, guid, attrs):
+    return {"$ID": eid, "QualifiedName": qn, "GUID": guid, "MaybeGeneralization": {"$Type": "DomainModels$NoGeneralization", "Persistable": True},
+            "Attributes": [3] + [{"Name": n, "GUID": g, "Value": {"$Type": "DomainModels$StoredValue"}, "Type": {"$Type": "DomainModels$StringAttributeType"}} for n, g in attrs]}
+def mdp(name, sys_attrs, app_attrs, sys_guid="s-ent"):
+    docs = [{"$Type": "DomainModels$DomainModel", "Entities": [3, ent("System.TokenInformation", b"\x01" * 16, sys_guid, sys_attrs)]},
+            {"$Type": "DomainModels$DomainModel", "Entities": [3, ent("Shop.Order", b"\x02" * 16, "o-ent", app_attrs)]}]
+    open(f"{t}/{name}.mdp", "wb").write(b"".join(bson.encode(d) for d in docs))
+full_sys = [("Token", "s-tok"), ("ReadOnlyHashKey", "s-rohk")]
+full_app = [("Number", "o-num"), ("Note", "o-note")]
+mdp("gn3-old", full_sys, full_app)
+mdp("gn3-sys-removed", [("Token", "s-tok")], full_app)                       # 11.x: System dropped ReadOnlyHashKey
+mdp("gn3-app-removed", [("Token", "s-tok")], [("Number", "o-num")])          # and the app lost Shop.Order.Note too
+mdp("gn3-sys-guid", [("Token", "s-tok2"), ("ReadOnlyHashKey", "s-rohk")], full_app)  # System GUID change: not expected, stays RED
+PY
+ctl ago1-gn3-system-removal-platform-catch 0 '^PLAT REMOVED +attribute +System\.TokenInformation\.ReadOnlyHashKey .*platform: the System module of the target' '1 PLATFORM' '0 open' 'verdict: PASS' -- python3 $B/idcheck.py $T/gn3-old.mdp $T/gn3-sys-removed.mdp
+ctl ago1-gn3-app-removal-stays-red-pass 1 '^RED +REMOVED +attribute +Shop\.Order\.Note' '^PLAT REMOVED +attribute +System\.TokenInformation\.ReadOnlyHashKey' '1 open' 'verdict: REVIEW' -- python3 $B/idcheck.py $T/gn3-old.mdp $T/gn3-app-removed.mdp
+ctl ago1-gn3-system-guid-change-stays-red-pass 1 '^RED +GUID_CHANGED +attribute +System\.TokenInformation\.Token' '!^PLAT' 'verdict: FAIL' -- python3 $B/idcheck.py $T/gn3-old.mdp $T/gn3-sys-guid.mdp
 
 # GM-23 / A-1: stepcheck.py, the model check read after each step. Captured-shape logs (fixtures/check): worse adds errors, better only drops
 SC=$FX/check

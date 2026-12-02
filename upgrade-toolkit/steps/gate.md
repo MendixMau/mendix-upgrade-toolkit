@@ -35,7 +35,8 @@ endpoints listed by name (E2E-15); both together: `PASS (on stand-in APIs: App A
 1. Build: mx check 0 errors and BUILD SUCCEEDED (step 4).
 2. Identity: `python3 $B/idcheck.py old.mda new.mda --md $W/idcheck.md`. Exit 0, or every REVIEW line (removed, made
    non-persistent) accepted in writing. GUID_CHANGED on a data-bearing element is FAIL. MPR vs MDA: System is excluded
-   on the MPR side, so counts differ; the verdict does not.
+   on the MPR side, so counts differ; the verdict does not. With MDA on both sides, a data-bearing REMOVED in System is
+   tagged PLAT (the target version's platform model, not the app; AGO1-GN3) and is not open; read it against the release notes.
 3. Constants: `python3 $B/constcheck.py old.mda new.mda --overrides <env values.json> --allow $W/const-allow.txt --md $W/constants.md`.
    CHANGED is FAIL unless allow-listed with a reason (a module update resets constants to package defaults; E1 lost
    MFA this way). A change in leading or trailing whitespace only is PASS*, listed (AGO1-GN2). An ADDED behaviour switch (Boolean, or a name like Show*, Enable*, Disable*) is REVIEW: its
