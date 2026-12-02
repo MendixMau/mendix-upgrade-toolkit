@@ -10420,7 +10420,7 @@ ctl cockpit-matrix-plan-txt-before-proposal-catch 0 '^r0 :: .*Version read / Mod
 ctl cockpit-matrix-nothing-run-stays-not-yet-pass 0 '^r0 :: id="r0"> / Mendix runtime / Not yet / Not yet / Not yet / Not yet' '^r1 :: id="r1"> / Marketplace modules / Not yet / Not yet / Not yet / Not yet' '!Version read' '!picked' -- $CK matrixrow-empty
 # SW-25: the plan.txt stop with NOT PICKED modules is the owner's decision (options), not "Nothing you can answer here"
 MP=$T/modplan-stop; mkdir -p $MP/w
-for fn in nj_meta nj_add modplan_stop_meta; do awk -v n="$fn" '$0 ~ "^"n"\\(\\) \\{"{p=1} p{print} p&&/^}/{exit}' $B/cloud/upgrade-pipeline.sh; done > $MP/fns.sh
+for fn in nj_meta nj_add modplan_np modplan_stop_meta; do awk -v n="$fn" '$0 ~ "^"n"\\(\\) \\{"{p=1} p{print} p&&/^}/{exit}' $B/cloud/upgrade-pipeline.sh; done > $MP/fns.sh
 printf '%s\n' 'NJ_CODE=0; NJ_TMP='"$MP"'/nj.tmp' > $MP/stub.sh
 echo '[{"name": "Alpha", "cid": 1, "version": "5001"}]' > $MP/w/localedits.json
 ctl modplan-stop-not-picked-asks-owner-catch 0 '^owner: person$' '^question: 1 module\(s\) cannot be picked' '^why: the right release' '^option: pick\|' '^option: keep\|' -- bash -c "B=$B; . $MP/stub.sh; . $MP/fns.sh; : > \$NJ_TMP; WORK=$MP/w TARGET=10.24.0.5; modplan_stop_meta; nj_add 13 'Module plan missing' x; cat \$NJ_TMP"
@@ -10428,6 +10428,24 @@ mkdir -p $MP/w3 $MP/cache; echo '[{"name": "Alpha", "cid": 1, "version": "1.0.0"
 ctl modplan-stop-cache-miss-stays-agent-catch 0 '^owner: agent$' '!^option:' '!^question:' -- bash -c "B=$B UPG_CACHE=$MP/cache; export UPG_CACHE; . $MP/stub.sh; . $MP/fns.sh; : > \$NJ_TMP; WORK=$MP/w3 TARGET=10.24.0.5; modplan_stop_meta; nj_add 13 'Module plan missing' x; cat \$NJ_TMP"
 mkdir -p $MP/w2; echo '[]' > $MP/w2/localedits.json
 ctl modplan-stop-nothing-not-picked-stays-agent-pass 0 '^owner: agent$' '!^option:' '!^question:' -- bash -c "B=$B; . $MP/stub.sh; . $MP/fns.sh; : > \$NJ_TMP; WORK=$MP/w2 TARGET=10.24.0.5; modplan_stop_meta; nj_add 13 'Module plan missing' x; cat \$NJ_TMP"
+# AGO1 (2026-11-26, 9.24 -> 10.24 -> 11.12): the owner's keep on that stop was recorded and consumed, but nothing wrote plan.txt; the
+# rerun asked again as stop:triage:1.2 and rung 2 asked the same modules once more. Keep now writes modplan-keep.txt (nj_writes,
+# decisions.py apply) and the next triage writes the plan with modplan --allow-unresolved (modplan_keep_apply); rung 2 reads rung 1's answer.
+MK=$T/modplan-keep; rm -rf $MK; mkdir -p $MK/w/rung2 $MK/w2 $MK/w3
+for fn in nj_meta nj_add modplan_np modplan_stop_meta modplan_keep_apply; do awk -v n="$fn" '$0 ~ "^"n"\\(\\) \\{"{p=1} p{print} p&&/^}/{exit}' $B/cloud/upgrade-pipeline.sh; done > $MK/fns.sh
+grep -E '^(major|nj_writes)\(\) \{' $B/cloud/upgrade-pipeline.sh >> $MK/fns.sh
+printf '%s\n' 'NJ_CODE=0; NJ_TMP='"$MK"'/nj.tmp; DRY=0; STEP=triage' 'note() { echo "note: $*"; }' 'say() { echo "$*"; }' 'xo() { local o=$1; shift; "$@" > "$o" 2>&1; }' \
+  'nj_flush() { { printf "# NEEDS JUDGMENT: step triage, exit 13\n\nrerun:\n\n    ./x --from triage\n"; cat $NJ_TMP; } > $WORK/NEEDS-JUDGMENT.md; }' > $MK/stub.sh
+echo '[{"name": "Alpha", "cid": 1, "version": "5001"}, {"name": "NoId", "cid": 0, "version": "1.0.0"}]' > $MK/le.json
+for d in w w/rung2 w2 w3; do cp $MK/le.json $MK/$d/localedits.json; done
+bash -c "B=$B; . $MK/stub.sh; . $MK/fns.sh; : > \$NJ_TMP; WORK=$MK/w TARGET=10.24.29; modplan_stop_meta; nj_add 13 'Module plan missing' x; nj_flush" > /dev/null 2>&1 || true
+ctl modplan-keep-answer-writes-keep-file-catch 0 '^keep Alpha NoId # \[item:stop:triage:[0-9]+\] by Owner via chat' -- sh -c "python3 $B/decisions.py add --work $MK/w --item \$(python3 $B/decisions.py pending --work $MK/w | awk '/^stop:triage/{print \$1; exit}') --choice keep --by Owner --source chat > /dev/null && python3 $B/decisions.py apply --work $MK/w > /dev/null; cat $MK/w/modplan-keep.txt"
+ctl modplan-keep-applied-writes-plan-catch 0 '^rc=0$' '^# NOT PICKED Alpha: installed version not comparable' '^# NOT PICKED NoId: no content id' '^jumps=yes$' '^note: module plan written by modplan --allow-unresolved on the owner.s keep \(2 module\(s\) stay as installed: Alpha, NoId\)' -- bash -c "B=$B; . $MK/stub.sh; . $MK/fns.sh; WORK=$MK/w APP=$MK/w SOURCE=9.24.35 TARGET=10.24.29; modplan_keep_apply; echo rc=\$?; cat $MK/w/plan.txt; [ -f $MK/w/module-jumps.txt ] && echo jumps=yes"
+ctl modplan-keep-rung2-reads-rung1-answer-catch 0 '^rc=0$' '^# NOT PICKED Alpha' '^pre=yes$' -- bash -c "B=$B; . $MK/stub.sh; . $MK/fns.sh; WORK=$MK/w/rung2 APP=$MK/w SOURCE=10.24.29 TARGET=11.12.8; modplan_keep_apply; echo rc=\$?; cat $MK/w/rung2/plan.txt; [ -f $MK/w/rung2/plan-pre.txt ] && echo pre=yes"
+echo 'keep Alpha # [item:stop:triage:1] by Owner via chat: Keep them' > $MK/w2/modplan-keep.txt
+ctl modplan-keep-module-not-named-still-stops-catch 0 '^rc=1$' '^note: owner kept Alpha, but modplan also leaves NoId NOT PICKED' '^plan=none$' -- bash -c "B=$B; . $MK/stub.sh; . $MK/fns.sh; WORK=$MK/w2 APP=$MK/w2 SOURCE=9.24.35 TARGET=10.24.29; modplan_keep_apply; echo rc=\$?; [ -f $MK/w2/plan.txt ] || echo plan=none"
+ctl modplan-keep-no-answer-writes-nothing-pass 0 '^rc=1$' '^plan=none$' '!^note:' -- bash -c "B=$B; . $MK/stub.sh; . $MK/fns.sh; WORK=$MK/w3 APP=$MK/w3 SOURCE=9.24.35 TARGET=10.24.29; modplan_keep_apply; echo rc=\$?; [ -f $MK/w3/plan.txt ] || echo plan=none"
+ctl modplan-keep-wired-before-release-impact-pass 0 '^keep [0-9]+ < ri [0-9]+$' -- sh -c "s=\$(sed -n '/^step_triage() {/,/^}/p' $B/cloud/upgrade-pipeline.sh); k=\$(printf '%s\n' \"\$s\" | grep -n 'modplan_keep_apply' | head -1 | cut -d: -f1); r=\$(printf '%s\n' \"\$s\" | grep -n 'local riargs=' | head -1 | cut -d: -f1); [ -n \"\$k\" ] && [ \"\$k\" -lt \"\$r\" ] && echo \"keep \$k < ri \$r\""
 ctl cockpit-brief-who-approved-catch 0 "Nobody has approved the plan yet; the AI made 2 choices on its own \(unattended run\)\." 'The plan is not approved by a person yet\.' 'The plan was approved by Ana on 2026-01-02\.' '!ASSUMED' -- $CK brief-approval
 ctl cockpit-brief-resolve-opens-on-a-copy-catch 0 'resolve wired on a copy: 1' 'running bar detail: \.nowrun small\{display:none' 'tap opens it: nr\.addEventListener\("click"' -- $CK brief-live-bits
 # stop files say who each section is for (nj_meta): a person section is its real question with options, an agent or info section is no card
