@@ -120,6 +120,11 @@ copy's converted model.
    `UPG_SESSION_TIMEOUT=30000`. With `--shots`, smokewalk also saves the page's visible text beside each shot
    (`<shot>.txt`); shotdiff compares those words, so a lost caption or a doubled paging text is a REVIEW whatever the
    pixel share (NR1-25). Keep the .txt files with the png files when you copy or archive a shots folder.
+   Each role has a time limit (AGO1): `--role-timeout SECONDS`, else `UPG_SMOKE_ROLE_TIMEOUT`, else 120 s + 60 s per
+   step. A role that runs past it (a page that never answers, a modal the walk cannot get past) is INVALID "role timed
+   out", its unreached steps are INVALID "not walked", a `shots-<Role>/role-timeout.png` is saved, and the walk goes
+   on with the next role. Open that shot: a blocking modal at login usually means the smoke user lacks data the app
+   needs (journeys.md test-setup SQL).
 7. Journeys, always-on set: [journeys.md](journeys.md) "At baseline". Plan the whole old-app side here, not at the
    gate: run `gen_journeys.py --actions` and the old-app before-picked pass now, on their own database and stand-in
    (NR1-30: left to the gate this was an extra 68 minute old-app run). After the journeys run

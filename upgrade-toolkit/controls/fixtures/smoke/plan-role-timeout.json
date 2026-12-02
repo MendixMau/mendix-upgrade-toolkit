@@ -1,0 +1,5 @@
+{ "roles": [
+  { "role": "Stuck", "steps": [ { "via": "home", "kind": "page", "caption": "Home", "page": "P.Home", "page_path": "P/Home.page.xml" },
+                                { "via": "home", "kind": "page", "caption": "Again", "page": "P.Home", "page_path": "P/Home.page.xml" } ] },
+  { "role": "Calm", "steps": [ { "via": "home", "kind": "page", "caption": "Home", "page": "P.Home", "page_path": "P/Home.page.xml" } ] }
+] }
