@@ -9233,6 +9233,10 @@ UPG_PRIVATE_NAMES=$T/cn-names.txt ctl customer-names-exempt-pass 0 'customer-nam
 UPG_PRIVATE_NAMES=$T/no-such-list ctl customer-names-no-list-pass 0 'no private list' -- bash $B/customer_names_check.sh $T/cn-catch
 UPG_PRIVATE_NAMES=$T/cn-names.txt ctl customer-names-list-not-in-repo-pass 0 '!Acmecorp' -- cat $B/customer_names_check.sh $B/private_names.sh
 ctl customer-names-tracked-toolkit-pass 0 'customer-names: (clean|no private list)' -- bash $B/customer_names_check.sh $TK
+# AGO1 sweep (2026-11-26-ago1-submit-credential-check-off-on-macos): a list line grep cannot read made it exit 2 with no
+# output, and the check said clean. Now it is a hit. '(unclosed' is refused by GNU and BSD grep alike.
+printf '\\bAcmecorp\\b\n(unclosed\n' > $T/cn-bad.txt
+UPG_PRIVATE_NAMES=$T/cn-bad.txt ctl customer-names-bad-pattern-catch 1 'notes\.md:0: the name check could not run' '!customer-names: clean' -- bash $B/customer_names_check.sh $T/cn-pass
 
 # export-public.sh: whitelist export of committed files, refused on a real deployment host (a mendixcloud.com or an
 # internal domain) and exported with the licence; the public sandbox.mxapps.io of the release notes passes. Mini repo.
@@ -9248,6 +9252,13 @@ xp_repo $T/xp-pass 'license check for sandbox.mxapps.io domain, advisory on advi
 UPG_PRIVATE_NAMES=$T/cn-names.txt ctl export-public-host-catch 1 'REFUSED: real deployment or internal hostnames' 'steps/x\.md:1:acme-accp\.mendixcloud\.com' -- bash $T/xp-catch/upgrade-toolkit/bin/export-public.sh $T/xp-out-catch
 UPG_PRIVATE_NAMES=$T/cn-names.txt ctl export-public-sandbox-pass 0 '^export .* Not pushed\.$' '!REFUSED' -- bash $T/xp-pass/upgrade-toolkit/bin/export-public.sh $T/xp-out-pass
 ctl export-public-licence-pass 0 'Apache License' -- head -3 $T/xp-out-pass/LICENSE
+# AGO1 sweep: the key pattern 'BEGIN (RSA|OPENSSH|PRIVATE) KEY' only matched the PKCS#8 header; an RSA, OpenSSH, EC or
+# encrypted key went out. One pattern now, in export-public.sh, the CI secret scan and CONTRIBUTING.md. A names list line
+# grep cannot read refuses the export instead of reading as no hits. The key header is split so this file passes the scan.
+xp_repo $T/xp-key "deploy key -----BEGIN RSA"" PRIVATE KEY-----"
+UPG_PRIVATE_NAMES=$T/cn-names.txt ctl export-public-private-key-catch 1 'REFUSED: tokens or home-folder paths' 'steps/x\.md:1:' -- bash $T/xp-key/upgrade-toolkit/bin/export-public.sh $T/xp-out-key
+UPG_PRIVATE_NAMES=$T/cn-bad.txt ctl export-public-bad-pattern-catch 1 'grep cannot read a leak-check pattern' '!Not pushed' -- bash $T/xp-pass/upgrade-toolkit/bin/export-public.sh $T/xp-out-bad
+ctl leak-key-pattern-agree-pass 0 '^3$' -- sh -c "grep -lF 'BEGIN ([A-Z]+ )?PRIVATE KEY' $B/export-public.sh $TK/../.github/workflows/controls.yml $TK/../CONTRIBUTING.md | wc -l | tr -d ' '"
 
 # run log (bin/runlog.py -> FIELD-RUNS.md). Fixture controls/fixtures/runlog/b6checklist = a real gate-summary, SCORECARD,
 # HANDWORK, DECISIONS and the journeys lines of a field run (Checklist 9.24 to 11.12.5, branch runs/b6-checklist), with the
