@@ -1530,9 +1530,10 @@ step_basewalk() {
   user_args "$roles"
   # smoke walk
   db=$(fresh_name "${X}_smoke_walk")
-  copy_db "$X_FROZEN" "$db"
+  copy_db "$X_FROZEN" "$db"; setup_sql_db "$db"
   app_up oldwalk "$old" "$SOURCE" "$db" || die4 "old app did not start for the smoke walk (log: $LOG)"
   must python3 "$B/smoke_users.py" "$db" $(smoke_entity_args) --roles "$roles" --apply
+  fixture_users_db "$db"
   rc=0; x node "$B/smokewalk.js" --plan "$WORK/plan.json" --url "http://localhost:$APP_PORT" "${UARGS[@]}" $(smoke_mf) --login-path "$(login_path)" \
     --out "$WORK/smoke-before.json" --shots "$WORK/smoke-before-shots" || rc=$?
   app_down oldwalk
@@ -1556,9 +1557,10 @@ step_basewalk() {
   # hand-written journeys (WORK/hand-journeys/<Role>/*.journey.json, e.g. the anonymous visitor) join the generated set
   [ ! -d "$WORK/hand-journeys" ] || cp -R "$WORK/hand-journeys/." "$WORK/journeys-base/journeys/"
   db=$(fresh_name "${X}_smoke_jbase")
-  copy_db "$X_FROZEN" "$db"
+  copy_db "$X_FROZEN" "$db"; setup_sql_db "$db"
   app_up oldj "$old" "$SOURCE" "$db" || die4 "old app did not start for the journeys (log: $LOG)"
   must python3 "$B/smoke_users.py" "$db" $(smoke_entity_args) --roles "$roles" --apply
+  fixture_users_db "$db"
   rc=0; xo "$WORK/journeys-base.out" python3 "$B/run_journeys.py" "$WORK/journeys-base" --label before --port "$APP_PORT" --psql "$(psql_str "$db")" \
     --admin-port "$ADMIN_PORT" --admin-pass "$M2EE_PASS" --users "$WORK/users.json" --login-path "$(login_path)" --work "$WORK/e2e-base" --pause 50 ${ev[@]+"${ev[@]}"} || rc=$?
   app_down oldj
@@ -2511,9 +2513,13 @@ step_afterwalk() {
   roles=""; [ "$DRY" = 1 ] || roles=$(roles_all "$WORK/plan-new.json" "$WORK/impact.json")
   [ "$DRY" = 1 ] && roles="Role1,Role2"
   user_args "$roles"
-  db=$(fresh_name "${X}_smoke_new"); copy_db "$X_FROZEN" "$db"
+  local f; for f in test-setup.sql test-setup-users.sql; do   # the baseline walk must have had the same rows as this one
+    if [ -f "$WORK/smoke-before.json" ] && [ "$WORK/$f" -nt "$WORK/smoke-before.json" ]; then note "$f is newer than smoke-before.json: the baseline walk ran without it; rerun basewalk before judging this walk"; fi
+  done
+  db=$(fresh_name "${X}_smoke_new"); copy_db "$X_FROZEN" "$db"; setup_sql_db "$db"
   app_up newwalk "$(mda_new)" "$TARGET" "$db" || { nj_meta agent; nj_file 10 "New app did not start for the smoke walk" "$WORK/logs/runtime-newwalk.log" 20 'ERROR|CRITICAL|Exception'; nj_flush; }
   must python3 "$B/smoke_users.py" "$db" $(smoke_entity_args) --roles "$roles" --apply
+  fixture_users_db "$db"
   x node "$B/smokewalk.js" --plan "$WORK/plan-new.json" --url "http://localhost:$APP_PORT" "${UARGS[@]}" $(smoke_mf) --login-path "$(login_path)" \
     --compare "$WORK/smoke-before.json" --out "$WORK/smoke-after.json" --shots "$WORK/smoke-after-shots" || rc=$?
   app_down newwalk
@@ -2648,6 +2654,12 @@ fixtures_start() { # the test broker (stand-in broker and auth) and the browser'
 fixture_db() { # fixture_db DB: the same test-setup rows in a database copy of the old and the new app (never in the frozen baseline)
   [ "$DRY" != 1 ] || return 0
   if nats_on; then must env UPG_NAME="${UPG_NAME:-mig}" python3 "$B/natsfixture.py" seed --work "$WORK" --psql "$(psql_str "$1")"; fi
+  setup_sql_db "$1"
+}
+# AGO1: the smoke walks (basewalk, afterwalk) got no test-setup rows, so an app that needs one per user (a user linked to a
+# station, else a blocking modal on every page) was walked on the modal. Only test-setup.sql: the test broker is not up there.
+setup_sql_db() { # setup_sql_db DB: $WORK/test-setup.sql in a database copy (never in the frozen baseline)
+  [ "$DRY" != 1 ] || return 0
   [ ! -f "$WORK/test-setup.sql" ] || must python3 "$B/setup_sql.py" --psql "$(psql_str "$1")" --file "$WORK/test-setup.sql"
 }
 heal_drop() { local d; for d in "$@"; do x docker exec "$PGC" dropdb -U mendix --if-exists "$d" || true; done; }   # the heal copies are ~20 MB each and never read again

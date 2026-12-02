@@ -10414,6 +10414,33 @@ ctl nats-ws-token-main-broker-no-websocket-pass 0 '^main-broker-websocket: none$
 import sys; sys.path.insert(0, '$B'); import natsfixture as n; from pathlib import Path
 n.write_conf(Path('$NF'), 'standin-tok'); print('main-broker-websocket:', 'present' if 'websocket' in open('$NF/nats-server.conf').read() else 'none')"
 ctl pipeline-fixture-users-hook-pass 0 'fixture_users_db "\$db"' -- grep -o 'fixture_users_db "[$]db"' $B/cloud/upgrade-pipeline.sh
+# AGO1: the smoke walks get the test-setup rows too (test-setup.sql before the app starts, test-setup-users.sql after
+# smoke_users.py), on every walk database, like the journeys: an app that needs a row per user was walked on its blocking modal.
+# step_basewalk / step_afterwalk are cut out of the pipeline and run with stubs that print one token per database action.
+WSQ=$T/walksql; mkdir -p $WSQ/w; : > $WSQ/w/test-setup.sql; : > $WSQ/w/test-setup-users.sql
+cat > $WSQ/run.sh <<'WSQEOF'
+PIPE=$1; WORK=$2; STEPFN=$3; B=/b; X=app; X_FROZEN=app_frozen; DRY=0; LOG=$WORK/log; SOURCE=10.24; TARGET=11.12; APP_PORT=1; ADMIN_PORT=2; UARGS=()
+must() { case "$*" in *setup_sql.py*) echo "SETUP $4 ${6##*/}" ;; *smoke_users.py*) echo "USERS $3" ;; esac; }
+psql_str() { echo "$1"; }
+copy_db() { echo "COPY $2"; }
+app_up() { echo "UP $1"; }
+fresh_name() { echo "$1"; }
+roles_all() { echo Role1; }
+note() { echo "NOTE: $*"; }
+mda_old() { :; }; mda_new() { :; }; write_users() { :; }; user_args() { :; }; app_down() { :; }; mark_used() { :; }
+x() { :; }; xo() { :; }; nj_meta() { :; }; nj_add() { :; }; nj_file() { :; }; nj_flush() { :; }; nj_park() { :; }; die4() { echo "DIE4 $*"; }
+smoke_entity_args() { :; }; smoke_mf() { :; }; login_path() { echo /login.html; }; nats_on() { return 1; }
+eval "$(sed -n '/^setup_sql_db() {/,/^}/p; /^fixture_users_db() {/,/^}/p; /^'"$STEPFN"'() {/,/^}/p' "$PIPE")"
+"$STEPFN" 2> /dev/null | tr '\n' ' '; echo
+WSQEOF
+WSQ() { bash $WSQ/run.sh ${PIPE:-$B/cloud/upgrade-pipeline.sh} $WSQ/w "$1"; }
+ctl pipeline-basewalk-test-setup-sql-catch 0 'COPY app_smoke_walk SETUP app_smoke_walk test-setup\.sql UP oldwalk USERS app_smoke_walk SETUP app_smoke_walk test-setup-users\.sql ' \
+  'COPY app_smoke_jbase SETUP app_smoke_jbase test-setup\.sql UP oldj USERS app_smoke_jbase SETUP app_smoke_jbase test-setup-users\.sql ' -- WSQ step_basewalk
+ctl pipeline-afterwalk-test-setup-sql-catch 0 'COPY app_smoke_new SETUP app_smoke_new test-setup\.sql UP newwalk USERS app_smoke_new SETUP app_smoke_new test-setup-users\.sql ' '!NOTE' -- WSQ step_afterwalk
+# no setup file, no setup step: an app without test-setup SQL is walked exactly as before
+ctl pipeline-walk-no-test-setup-pass 0 'COPY app_smoke_walk UP oldwalk USERS app_smoke_walk COPY' '!SETUP' -- bash -c "$(declare -f WSQ); B=$B; WSQ=$WSQ; rm -f $WSQ/w/test-setup*.sql; WSQ step_basewalk; : > $WSQ/w/test-setup.sql; : > $WSQ/w/test-setup-users.sql"
+# a setup file written after the baseline walk: the new walk says the baseline must be walked again
+ctl pipeline-afterwalk-stale-baseline-note-pass 0 'NOTE: test-setup-users\.sql is newer than smoke-before\.json: the baseline walk ran without it' '!NOTE: test-setup\.sql ' -- bash -c "$(declare -f WSQ); B=$B; WSQ=$WSQ; touch -t 202601010000 $WSQ/w/test-setup.sql; touch -t 202601020000 $WSQ/w/smoke-before.json; touch -t 202601030000 $WSQ/w/test-setup-users.sql; WSQ step_afterwalk"
 ctl fixtures-wired-pass 0 'fixture_db' 'fixtures_start' 'setup_sql\.py' 'UPG_BROWSER_SPKI' -- grep -ho 'fixture_db\|fixtures_start\|setup_sql\.py\|UPG_BROWSER_SPKI' $B/cloud/upgrade-pipeline.sh
 ctl fixtures-browser-trust-and-storage-pass 0 'ignore-certificate-errors-spki-list' 'UPG_BROWSER_STORAGE' -- grep -ho 'ignore-certificate-errors-spki-list\|UPG_BROWSER_STORAGE' $here/../vendor/e2e/helpers.js
 # the data result column: diff.py again with the effective allow files says what was accepted and why
