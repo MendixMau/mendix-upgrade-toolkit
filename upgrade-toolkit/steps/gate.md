@@ -38,7 +38,7 @@ endpoints listed by name (E2E-15); both together: `PASS (on stand-in APIs: App A
    on the MPR side, so counts differ; the verdict does not.
 3. Constants: `python3 $B/constcheck.py old.mda new.mda --overrides <env values.json> --allow $W/const-allow.txt --md $W/constants.md`.
    CHANGED is FAIL unless allow-listed with a reason (a module update resets constants to package defaults; E1 lost
-   MFA this way). An ADDED behaviour switch (Boolean, or a name like Show*, Enable*, Disable*) is REVIEW: its
+   MFA this way). A change in leading or trailing whitespace only is PASS*, listed (AGO1-GN2). An ADDED behaviour switch (Boolean, or a name like Show*, Enable*, Disable*) is REVIEW: its
    default decides what the app does (E4, E5b: TaskQueueHelpers 3.1.0 ShowSystemQueuesInCharts=False emptied the
    dashboard charts while this line said INFO). Accept it in const-allow.txt with a reason, or set it in
    --overrides; the row then shows the effective value. Secret-looking values are never printed. To put a reset

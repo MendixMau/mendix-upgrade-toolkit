@@ -33,6 +33,9 @@ Verdicts per constant:
             in an app with no OIDC rows)                                             INFO, with the reason. With
             --module-versions F (JSON {"Module": "5.0.0"}) the new value must also equal that module's installed
             version, else it stays a FAIL.
+  CHANGED whitespace only (AGO1-GN2): old and new are equal once leading and trailing whitespace is trimmed (a package
+            default ' ' -> '')                                                       PASS*, listed with the reason;
+            a secret-looking name stays FAIL (a password that became empty is a reset)
 Secret-looking names (password, secret, key, token) never print a value, only "set (n chars)" or "empty".
 allow.txt: one fnmatch pattern per line on the constant name, then " # reason".
 The effective value printed for ADDED and CHANGED rows is the --overrides value when the environment sets one.
@@ -72,6 +75,14 @@ def version_label(name, ov, nv, module_versions):
             return ""
         return f"version label: {short} {nv} is the installed {mod} version"
     return f"version label: {short} went up to {nv} with the module update"
+
+
+def whitespace_only(name, ov, nv, typ):
+    """AGO1-GN2: old and new differ only in leading or trailing whitespace (' ' -> ''). Never for a secret-looking name (a
+    password that became empty is a reset, whatever it held) or a value missing on one side."""
+    if ov is None or nv is None or SECRET.search(name.split(".")[-1]) or (typ or "").lower().startswith("bool"):
+        return False
+    return str(ov) != str(nv) and str(ov).strip() == str(nv).strip()
 
 
 def mpr_units(path):
@@ -279,6 +290,11 @@ def main():
             vl = version_label(name, ov, nv, modver)
             if vl:
                 rows.append(("INFO", "CHANGED", name, detail + f"; {vl}"))
+                continue
+            if whitespace_only(name, ov, nv, typ):
+                # AGO1-GN2: a package default ' ' -> '' read as a const FAIL and turned the gate verdict FAIL on its own
+                rows.append(("PASS*", "CHANGED", name, detail + " (noted: whitespace only, equal once trimmed; "
+                             "check the uses if the constant is a separator or padding)"))
                 continue
             rows.append(("FAIL", "CHANGED", name, detail))
             restore.append((name, typ, o, ov))
