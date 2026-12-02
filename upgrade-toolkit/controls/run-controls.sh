@@ -777,6 +777,22 @@ ctl constcheck-restore-secret-catch 1 'CHANGED +Administration\.KeystorePassword
 ctl constcheck-restore-file-pass 0 "^CREATE OR MODIFY CONSTANT Administration\.KeystorePassword TYPE String DEFAULT 'old-k3y''store-value';$" '^-rw-------' -- sh -c "cat $T/restore.mdl; ls -l $T/restore.mdl"
 ctl constcheck-restore-config-pass 1 "restore: 1 statement" -- python3 $B/constcheck.py $M/base $M/const-reset --restore-to $T/restore2.mdl
 ctl constcheck-restore-config-file-pass 0 "^ALTER SETTINGS CONSTANT 'MFAmodule\.EnabledMFA' VALUE 'True' IN CONFIGURATION 'Default';$" -- cat $T/restore2.mdl
+# AGO1-GN2 (field run AGO1, gate rung 1: a package default ' ' -> '' was the const rung's only FAIL and made the gate verdict FAIL):
+# whitespace only is PASS*, listed; a real change, and a secret that became empty, stay FAIL. Synthetic .mda pairs (metadata.json only)
+python3 - "$T" <<'PY'
+import json, sys, zipfile
+t = sys.argv[1]
+def mda(name, consts):
+    with zipfile.ZipFile(f"{t}/{name}.mda", "w") as z:
+        z.writestr("model/metadata.json", json.dumps({"Constants": [{"Name": n, "Type": "String", "DefaultValue": v} for n, v in consts]}))
+mda("gn2-old", [("APDAgent.AdvancedSettings", " "), ("APDAgent.Endpoint", "https://old.example"), ("APDAgent.ApiToken", " ")])
+mda("gn2-ws", [("APDAgent.AdvancedSettings", ""), ("APDAgent.Endpoint", "https://old.example"), ("APDAgent.ApiToken", " ")])
+mda("gn2-real", [("APDAgent.AdvancedSettings", "x"), ("APDAgent.Endpoint", "https://old.example"), ("APDAgent.ApiToken", " ")])
+mda("gn2-secret", [("APDAgent.AdvancedSettings", " "), ("APDAgent.Endpoint", "https://old.example"), ("APDAgent.ApiToken", "")])
+PY
+ctl ago1-gn2-whitespace-only-listed-catch 0 "PASS\* +CHANGED +APDAgent\.AdvancedSettings +' ' -> '' .*whitespace only" 'FAIL 0' -- python3 $B/constcheck.py $T/gn2-old.mda $T/gn2-ws.mda
+ctl ago1-gn2-real-change-stays-fail-pass 1 "FAIL +CHANGED +APDAgent\.AdvancedSettings +' ' -> 'x'" '!whitespace only' -- python3 $B/constcheck.py $T/gn2-old.mda $T/gn2-real.mda
+ctl ago1-gn2-secret-emptied-stays-fail-pass 1 'FAIL +CHANGED +APDAgent\.ApiToken +set \(1 chars\) -> empty' '!whitespace only' -- python3 $B/constcheck.py $T/gn2-old.mda $T/gn2-secret.mda
 
 # --- gate: start log beyond ERROR lines (E1 18, E1 24) -------------------------------------------------------------
 ctl logdiff-mfa-off-catch 1 'REVIEW +CHANGED.*MFA module login NOT active' 'was: .*MFA module login active' -- python3 $B/logdiff.py $FX/logs/old.log $FX/logs/new-mfa-off.log
