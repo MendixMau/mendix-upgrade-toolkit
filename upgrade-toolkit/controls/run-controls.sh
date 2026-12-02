@@ -10517,6 +10517,17 @@ ctl doctor-podman-with-docker-shim-pass 0 'ok    docker +podman daemon up' '!FAI
 # Darwin arm64, DOCKER_HOST unset: the old ${DOCKER_HOST#unix://} died with "unbound variable"; now the Rosetta check runs and says it cannot tell (WARN)
 UND=$T/darwin-arm64; mkdir -p $UND; printf '#!/bin/sh\n[ "$1" = "-sm" ] && { echo "Darwin arm64"; exit 0; }\nexec /usr/bin/env uname "$@"\n' > $UND/uname; sed -i.sedi 's|exec /usr/bin/env uname|exec "$(PATH=${PATH#*:} command -v uname)"|' $UND/uname; rm -f $UND/uname.sedi; cp $PDK/docker $UND/docker; chmod +x $UND/uname $UND/docker
 ctl doctor-darwin-arm64-docker-host-unset-pass 0 'WARN  rosetta +cannot tell whether amd64 runs through Rosetta' '!unbound variable' -- sh -c "env -u DOCKER_HOST PATH=$UND:\$PATH bash $B/doctor.sh; exit 0"
+# AGO1-SETUP-2 (field run AGO1, Docker Desktop 29.9 with Rosetta on): the doctor said "cannot tell" for every non-colima docker, while
+# an amd64 container showed vendor_id VirtualApple. It now runs dockerhost.sh's probe (binfmt rosetta or VirtualApple) in an amd64
+# image already there: exit 0 = ok, else FAIL; no amd64 image = the WARN, and no image is pulled (the doctor changes nothing).
+URO=$T/doctor-rosetta; mkdir -p $URO; cp $UND/uname $URO/uname
+printf '#!/bin/sh\necho "$*" >> "$DLOG"\ncase "$1" in\n  info) echo "29.9 aarch64";;\n  context) exit 1;;\n  image) case "$*" in *Architecture*) [ -z "${FAKE_IMG_ARCH:-}" ] || echo "$FAKE_IMG_ARCH";; esac;;\n  run) exit ${FAKE_RUN:-0};;\nesac\nexit 0\n' > $URO/docker; chmod +x $URO/uname $URO/docker
+ctl doctor-ago1-rosetta-virtualapple-ok-catch 0 'ok    rosetta +amd64 runs through Rosetta \(probe in eclipse-temurin:21-jdk' '!WARN  rosetta' '!FAIL  rosetta' -- sh -c "env -u DOCKER_HOST DLOG=$URO/ok.log FAKE_IMG_ARCH=amd64 FAKE_RUN=0 PATH=$URO:\$PATH bash $B/doctor.sh; exit 0"
+ctl doctor-ago1-rosetta-probe-same-as-dockerhost-pass 0 '^run --rm --name upg-rosetta-doctor-[0-9]+-[0-9]+ --platform linux/amd64 --entrypoint sh eclipse-temurin:21-jdk -c test -e /proc/sys/fs/binfmt_misc/rosetta \|\| grep -q VirtualApple /proc/cpuinfo$' -- cat $URO/ok.log
+ctl doctor-ago1-rosetta-qemu-fail-catch 0 'FAIL  rosetta +amd64 does not run through Rosetta \(probe in eclipse-temurin:21-jdk, exit 1\)' 'Use Rosetta for x86_64/amd64' -- sh -c "env -u DOCKER_HOST DLOG=$URO/q.log FAKE_IMG_ARCH=amd64 FAKE_RUN=1 PATH=$URO:\$PATH bash $B/doctor.sh; exit 0"
+ctl doctor-ago1-rosetta-qemu-probe-removed-pass 0 '^rm -f upg-rosetta-doctor-[0-9]+-[0-9]+$' -- cat $URO/q.log
+ctl doctor-ago1-rosetta-arm64-image-not-a-probe-catch 0 'WARN  rosetta +cannot tell whether amd64 runs through Rosetta .*no amd64 image' '!ok    rosetta' -- sh -c "env -u DOCKER_HOST DLOG=$URO/arm.log FAKE_IMG_ARCH=arm64 FAKE_RUN=0 PATH=$URO:\$PATH bash $B/doctor.sh; exit 0"
+ctl doctor-ago1-rosetta-no-image-no-run-no-pull-pass 0 '^none$' -- sh -c "grep -E '^(run|pull) ' $URO/arm.log || echo none"
 # doctor.sh on Windows (lessons from the mxcli project toolkit): Git Bash and WSL1 FAIL with the WSL2 route; WSL2 with the
 # runs on /mnt/c FAILs (Windows disk + Defender on every file), low WSL memory and a OneDrive folder WARN; a clean WSL2 passes them all
 WD=$T/winfacts; mkdir -p $WD; printf 'Linux version 5.15.167.4-microsoft-standard-WSL2\n' > $WD/pv2; printf 'Linux version 4.4.0-19041-Microsoft\n' > $WD/pv1; printf 'MemTotal:        8029384 kB\n' > $WD/mem8; printf 'MemTotal:       16029384 kB\n' > $WD/mem16
