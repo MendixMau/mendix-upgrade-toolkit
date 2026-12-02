@@ -721,6 +721,8 @@ Add new items at the end with status open; the next triage round gives each one 
 | AGO1-K1 | Field run AGO1 (9.24.35 to 10.24.29 to 11.12.8, macOS arm64; inbox `2026-11-26-ago1-keep-decision-not-applied`, `2026-11-27-ago1-ladder-module-plan` point 1): the owner answered keep on the "modules cannot be picked" stop (SW-25); decisions.json marked it consumed, but nothing wrote plan.txt, the rerun stopped again as `stop:triage:1.2`, the agent ran modplan `--allow-unresolved` by hand, and rung 2 asked the same 6 modules again (exit 13 in interview mode auto) | unproved (synthetic controls, no field rerun) | bin/cloud/upgrade-pipeline.sh: the keep answer writes `keep <Module> ...` into `modplan-keep.txt` through `nj_writes`; the next triage runs modplan `--allow-unresolved` itself (`modplan_keep_apply`, before the release impact reads the jumps, plus `--pre-target` on a 10 to 11 rung), only when every module it leaves NOT PICKED is named by a keep line; rung 2 also reads rung 1's file; steps/triage.md item 3 | modplan-keep-answer-writes-keep-file-catch, modplan-keep-applied-writes-plan-catch, modplan-keep-rung2-reads-rung1-answer-catch, modplan-keep-module-not-named-still-stops-catch, modplan-keep-no-answer-writes-nothing-pass, modplan-keep-wired-before-release-impact-pass |
 | AGO1-K2 | Field run AGO1 (9.24.35 to 10.24.29, triage; inbox `2026-11-26-ago1-keep-decision-not-applied`): three delisted modules were NOT PICKED with "mxcli listed no versions" on the fetching modplan run, but the owner question ("modules cannot be picked", read with `--no-fetch`) listed only the 6 modules without a content id, so the owner never saw them: an empty listing was not kept, and the question leaves "versions not cached" out as the agent's to fetch | unproved (synthetic controls, fake mxcli on the field's real answer `No versions.`, no field rerun) | bin/modplan.py: an empty listing is kept as `modvers/versions-<cid>.txt` with a first line `# mxcli listed no versions: delete this file to fetch again`; a `--no-fetch` read of it says NOT PICKED "mxcli listed no versions (delisted or not public); kept in ..., delete it to fetch again", which the owner question counts and shows | modplan-delisted-fetch-says-listed-none-pass, modplan-delisted-kept-for-no-fetch-catch, modplan-delisted-in-owner-question-catch |
 | AGO1-JAR | Field run AGO1 (10.24.29 to 11.12.8, rung 2 pre-convert pass; inbox `2026-11-27-ago1-ladder-module-plan` point 4): stepupdate printed "jar cleanup REFUSED, vendorlib is stale: run mx sync-java-dependencies (repair row 2), then repair/jardedupe.py --apply (repair row 3)"; the agent read it as work left undone, but the pipeline's build step runs both before the first build (commit "repair: sync java dependencies, jardedupe", seen in rung 1): only the message was stale | unproved (synthetic controls, no field rerun) | bin/stepupdate.sh: with `UPG_JARS_BY_REPAIR=1` the refusal says the run's build step does the sync and jardedupe --apply and that nothing is to be done by hand; bin/cloud/upgrade-pipeline.sh sets it for every stepupdate call; outside the pipeline the old instruction stays | jarclean-stepupdate-stale-under-pipeline-says-repair-catch, jarclean-stepupdate-stale-under-pipeline-keeps-jar-pass, jarclean-pipeline-sets-jars-by-repair-pass |
+| AGO1-UT10 | Field run AGO1 (10.24.29 to 11.12.8, rung 2 pre-convert pass; inbox `2026-11-27-ago1-ladder-module-plan` point 3): UnitTesting 9.4.1 to 10.0.8 added 85 model errors (CE0462 Accordion widget missing, 23 CE0463, 57 CE6083, 2 CE6085); stepcheck reverted the step cleanly. The AGO1 field reporter proposes a module-caps row; module-caps.tsv holds version caps while another module is installed, not a widget a module needs, so it does not fit there | backlog (BACKLOG 168; the fix is not proven) | playbooks/10-to-11.md blockers row 13 | none (docs) |
+| AGO1-VH | Field run AGO1 (9.24.35, triage; inbox `2026-11-26-ago1-version-hints-without-content-id`): 6 modules with content id 0 were NOT PICKED with only the `--cid` hint; folder names (`_Version 1.0.0`), Documentation pages and README snippets inside the modules named a version or publisher and settled 1 of the 6 | backlog (issue #256, next to BACKLOG 75) | bin/modplan.py, bin/localedits.py | none |
 
 ## Counts
 | TC-1 | Silent mock fallback: two of five Teamcenter demo apps show mock data when the external call fails, so a rendered connector page proves nothing | fixed (the gate side; marking steps in generated journeys is backlog #45) | bin/run_journeys.py `proof_problems` (a `connector` step needs a `proof` that its ui.textPresent asserts, else INVALID, exit 2), steps/journeys.md "Connector pages", steps/gate.md 11b | journeys-connector-noproof-catch, journeys-connector-proof-not-asserted-catch, journeys-connector-proof-pass |
@@ -1328,3 +1330,18 @@ AGO1-JAR added after that (new row, unproved). Counted from the table rows as ab
 | partly | 5 |
 | new | 1 |
 | total | 818 |
+
+AGO1-UT10 and AGO1-VH added after that (new rows, backlog). Counted from the table rows as above: 820 rows, 455 fixed, 100 doc, 14 closed, 7 won't fix, 21 unproved, 176 backlog, 41 open, 5 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 455 |
+| doc (closed by guidance) | 100 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 21 |
+| backlog | 176 |
+| open | 41 |
+| partly | 5 |
+| new | 1 |
+| total | 820 |
