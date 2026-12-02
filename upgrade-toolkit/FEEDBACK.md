@@ -47,6 +47,8 @@ FN = the finish pass on the notification-service runs (rows FN-1 to FN-48: the j
 
 GH = issues filed on GitHub by outside users (rows GH-<issue number>; the first batch is #212 to #222 of 27 Nov 2026, one reporter, a 10.24.24 to 11.12.8 upgrade of a large app on macOS with Docker Desktop, toolkit fd333c1). Duplicates of an older row name it in the item text.
 
+AGO1 = the 9.24.35 to 10.24.29 to 11.12.8 attended run on a 74-module operations app on a macOS arm64 host (the AGO1 field reporter's inbox-format notes of 26 and 27 Nov 2026); rows AGO1-<topic>.
+
 Status words:
 - **fixed**: code changed, and a control in `controls/run-controls.sh` (`make test`) has a case it must catch and a
   case it must pass. Control names are the ones `make test` prints.
@@ -731,6 +733,7 @@ Add new items at the end with status open; the next triage round gives each one 
 | APPE-1 | readiness.py predicted INVALID on both rungs and the gate gave INVALID: a match, but the real rung 2 outcome was FAIL (a page crashes on a widget); readiness has no widget-runtime input | backlog #101 | BACKLOG.md item 101 | |
 | APPE-2 | the widgets rung warning (23 of 29 unrendered) was proven real: List view controls 1.3.16 threw on the start page of 11.12.6 and smoke, journeys and screens all passed | backlog #107 | BACKLOG.md item 107 (steps/triage.md step 10 now names the risk on the plan side) | |
 | APPE-3 | replacement_check had no row for mx.logger in widget packages (LVC 1.3.16 calls it in 6 runtime files; 11.12 mxui.js no longer defines it) | fixed (the 10.x runtime log line DEPRECATED mx.logger is backlog #102) | playbooks/replacements.tsv R38 (`mpkjs:\bmx\.logger\b`, applies ->11.0, widgets a page uses; `--no-newer` makes it a BLOCKER), steps/triage.md step 10 | replace-mxlogger-catch, replace-mxlogger-blocker-catch, replace-mxlogger-unused-pass, replace-mxlogger-jump-na-pass |
+| AGO1-LOGGER | AGO1 (10.24.29 to 11.12.8): Dojo widgets threw `ReferenceError: logger is not defined` (the bare global, not only `mx.logger`) and pages hung on the progress indicator; a shim in the app's own `theme/web/index.html` (`window.logger` before mxui.js, `mx.logger = window.logger` after it) fixed it, the second app after APPE A37. The old app's runtime log already printed `Client: DEPRECATED: logger, use console.debug instead -- will be removed in version: 11.0` per page load | doc (the log-line finding stays backlog #102) | playbooks/rearchitecture.md RA-11 (names the bare logger, two-part shim, status proven), playbooks/remedies.tsv widget-mxlogger B3, playbooks/replacements.tsv R38 unchecked column, steps/triage.md step 10, BACKLOG.md item 102 | |
 | APPE-4 | remedy.py gave "no remedy row" for the widget blockers (LVC, mx.logger): same option set every time | fixed | playbooks/remedies.tsv card `widget-mxlogger` (B newer clean version checked with R38 first, B2 rebuild on Data Widgets, B3 local shim, C fork, D stay with the render-on-stay evidence); R35 and R36 blockers already use generic-react19-widget | remedy-mxlogger-card-catch |
 | APPE-5 | remedy.py wrote work/remediation.md, one file with REMEDIATION.md on a case-insensitive disk; `--gate <dir>` crashed with IsADirectoryError | fixed | bin/remedy.py: default output remedy-cards.md (json stays remediation.json, remedy_apply.sh reads it), `--gate` takes the folder and says so when it holds no gate-summary.md; steps/remedy.md, steps/gate.md | remedy-default-name-catch, remedy-default-name-pass, remedy-gate-folder-nosummary-catch |
 | APPE-6 | update-widgets on Slider 1.3.2 to 3.0.4 (Dojo to pluggable) kept only valueAttribute and every attribute then gave CE7006 | doc | steps/repair.md row 25 (a Dojo-to-pluggable jump is a swap: list the property set before and after; re-bind by BSON; wrap in a data view on the snippet parameter; empty ParameterMappings) | |
@@ -1151,3 +1154,18 @@ GH-215 updated after that (backlog to unproved: synthetic fixtures, one control 
 | partly | 4 |
 | new | 1 |
 | total | 807 |
+
+AGO1-LOGGER added after that. Counted from the table rows as above: 808 rows, 453 fixed, 101 doc, 14 closed, 7 won't fix, 13 unproved, 174 backlog, 41 open, 4 partly, 1 new (other AGO1 PRs open at the same time: recount on rebase).
+
+| status | count |
+|---|---|
+| fixed | 453 |
+| doc (closed by guidance) | 101 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 13 |
+| backlog | 174 |
+| open | 41 |
+| partly | 4 |
+| new | 1 |
+| total | 808 |
