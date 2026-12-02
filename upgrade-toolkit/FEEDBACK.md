@@ -711,6 +711,7 @@ Add new items at the end with status open; the next triage round gives each one 
 | GH-221 | Issue #221: `mx module-import` and `mx check` segfault (rc 139) now and then; a retry always works. Same family as AM-M1, NR2-15, FM-2, APPE-9; host was Apple Silicon running the amd64 tools under emulation. `mx check` via mxrun.sh crashed rc 139 on all tries on several runs and passed a rerun a minute later | partly (rc 139 half fixed, synthetic controls, no field run; the first-call loader exception on `mx check` without an earlier crash is still open, backlog 106) | bin/stepupdate.sh runupd: one retry on rc 139 or a loader NullReferenceException, tree reverted first (module-import, PR #234); bin/mxrun.sh: the crash retries back off (`UPG_RETRY_CRASH_SLEEP` base, default 30 s, then 60 s: three tries in about 90 s instead of the 3 s that never outlasted the emulation flake), each says `tool crash (rc N), retry k of N, waiting S s`, and when the last try crashed too the message says the tool itself crashed and, on an arm64 host, that amd64 emulation is a known cause; a real check failure (rc 1, no crash text) is never retried | stepupdate-crash-139-retry-pass, stepupdate-crash-139-retry-reverted-pass, stepupdate-crash-139-twice-catch, stepupdate-crash-139-twice-one-retry-pass, stepupdate-loader-nre-retry-pass, mx10-crash-twice-then-pass-retried-pass, mx10-crash-all-tries-arm64-catch, mx10-crash-all-tries-amd64-says-no-emulation-catch, mx10-real-failure-not-retried-no-crash-note-catch |
 | GH-222 | Issue #222: three small findings: refs under `refs/remotes/<name>` for a remote that does not exist crash Studio Pro's LibGit2; a pre-5.12 `System.FileDocument` row without contents that Mendix 11 accepted; encryption keys after a database restore look like an upgrade bug | doc (PR #228, docs in playbooks/10-to-11.md) | playbooks/10-to-11.md tooling list | none (docs) |
 | AGO1-SUBMIT | AGO1 field reporter (9.24.35 to 10.24.29 to 11.12.8, macOS Apple Silicon; inbox draft 2026-11-26-ago1-submit-credential-check-off-on-macos): `submit-learnings.sh toolkit --dry-run` printed `grep: empty (sub)expression` once per draft and then `checks clean`. The credential pattern ended in an empty alternative (`BEGIN (RSA\|OPENSSH\|EC \|DSA \|)PRIVATE KEY`), BSD grep (macOS `/usr/bin/grep`) refuses the whole pattern with exit 2, and the script read exit 2 as no hit, so no token or key was checked on macOS. Same exit-2-as-clean hole: an inbox reached through a symlinked path (macOS /tmp, /var) made every check grep a file that is not there | fixed | bin/submit-learnings.sh: one `scan` helper for every check, grep exit 2 is a refusal line (`... check could not run: grep exit 2, so not clean`, exit 1); key pattern `BEGIN ([A-Z]+ )?PRIVATE KEY` (any PEM private key, no empty alternative); the inbox path is resolved physically like the repo root | submit-credential-token-catch, submit-credential-openssh-key-catch, submit-credential-symlinked-inbox-catch, submit-grep-refused-catch, submit-credential-prose-pass, submit-no-empty-alternative-pass |
+| AGO1-LEAKSWEEP | Sweep of the other leak checks after the AGO1 submit finding (inbox draft 2026-11-26-ago1-submit-credential-check-off-on-macos asked for it): no other empty alternative, but (1) `export-public.sh`, the CI secret scan and the CONTRIBUTING command used `BEGIN (RSA\|OPENSSH\|PRIVATE) KEY`, which matches only the PKCS#8 header (the one with no key-type word), so an RSA, OpenSSH, EC, DSA or encrypted private key passed; (2) a names-list line grep cannot read made `customer_names_check.sh` say clean and `export-public.sh` export (grep exit 2, no output, read as no hit); the CI scan read exit 2 as clean too | fixed | one key pattern `BEGIN ([A-Z]+ )?PRIVATE KEY` in bin/export-public.sh, .github/workflows/controls.yml and CONTRIBUTING.md; bin/export-public.sh refuses before exporting when grep cannot read one of its patterns; bin/customer_names_check.sh reports grep exit 2 on a file as a hit; the CI secret scan fails on grep exit 2 | export-public-private-key-catch, export-public-bad-pattern-catch, customer-names-bad-pattern-catch, leak-key-pattern-agree-pass |
 
 ## Counts
 | TC-1 | Silent mock fallback: two of five Teamcenter demo apps show mock data when the external call fails, so a rendered connector page proves nothing | fixed (the gate side; marking steps in generated journeys is backlog #45) | bin/run_journeys.py `proof_problems` (a `connector` step needs a `proof` that its ui.textPresent asserts, else INVALID, exit 2), steps/journeys.md "Connector pages", steps/gate.md 11b | journeys-connector-noproof-catch, journeys-connector-proof-not-asserted-catch, journeys-connector-proof-pass |
@@ -1168,3 +1169,18 @@ AGO1-SUBMIT added after that (fixed). Counted from the table rows as above: 808 
 | partly | 4 |
 | new | 1 |
 | total | 808 |
+
+AGO1-LEAKSWEEP added after that (fixed). Counted from the table rows as above: 809 rows, 455 fixed, 100 doc, 14 closed, 7 won't fix, 13 unproved, 174 backlog, 41 open, 4 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 455 |
+| doc (closed by guidance) | 100 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 13 |
+| backlog | 174 |
+| open | 41 |
+| partly | 4 |
+| new | 1 |
+| total | 809 |
