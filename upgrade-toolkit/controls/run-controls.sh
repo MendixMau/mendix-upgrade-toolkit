@@ -9748,6 +9748,12 @@ python3 $B/../controls/lib/mkmodel.py $FX/models/module-only.json $BT2/mod > /de
 ctl bt2-appshape-module-only-catch 1 '^appshape: MODULE-ONLY; modules: IncentroLayouts; navigation profiles: 1; home pages set: 0; theme: no design-properties' -- python3 $B/appshape.py $BT2/mod
 ctl bt2-appshape-app-pass 0 '^appshape: APP; .*home pages set: [1-9]' -- python3 $B/appshape.py $BT2/app/App.mpr
 ctl bt2-appshape-unreadable-pass 2 '^appshape: UNKNOWN' -- python3 $B/appshape.py $(model base)
+# FL1: a python without bson made mprmodel exit 1 at import, which appshape passed on as 1 = MODULE-ONLY (triage stop, wrong
+# question). Catch: a bson that fails to import; the verdict must be UNKNOWN (2, never a stop), never MODULE-ONLY.
+mkdir -p $T/nobson; echo 'raise ImportError("no bson (control)")' > $T/nobson/bson.py
+ctl fl1-appshape-nobson-catch 2 '^appshape: UNKNOWN \(mprmodel: needs' '!MODULE-ONLY' -- env PYTHONPATH=$T/nobson python3 $B/appshape.py $BT2/app/App.mpr
+# FL1: the pipeline puts UPG_PYTHON's folder first on PATH, so its bare python3 calls use the run's python
+ctl fl1-pipeline-upg-python-pass 0 -- grep -q 'PATH="$(dirname "$UPG_PYTHON"):$PATH"' $B/cloud/upgrade-pipeline.sh
 bt2() { local d=$1; shift; rm -rf $BT2/r-$d; mkdir -p $BT2/r-$d/work/state; cp -r $BT2/$d $BT2/r-$d/app; git init -q $BT2/r-$d/app; cp -r $BTR/tools $BT2/r-$d/tools
   env MXCLI= "$@" bash $B/cloud/upgrade-pipeline.sh --app-dir $BT2/r-$d/app --source 10.24.26.1 --target 11.15.0.1 --work $BT2/r-$d/work --only triage; local rc=$?
   [ ! -f $BT2/r-$d/work/NEEDS-JUDGMENT.md ] || cat $BT2/r-$d/work/NEEDS-JUDGMENT.md; return $rc; }

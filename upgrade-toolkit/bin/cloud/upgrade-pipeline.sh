@@ -195,6 +195,10 @@ fi
 set +u
 if [ -f "$WORK/env.sh" ]; then . "$WORK/env.sh"; elif [ -f "$RUN/env.sh" ]; then . "$RUN/env.sh"; fi
 set -u
+# FL1 (field run, macOS): UPG_PYTHON named the venv with bson, but the steps call a bare python3 (160+ call sites) and got
+# the system one; appshape.py then exited 1 and triage stopped with "a module template, not an app". Put UPG_PYTHON's
+# folder first on PATH so every bare python3 is the one the run named.
+if [ -n "${UPG_PYTHON:-}" ] && [ -x "$(dirname "$UPG_PYTHON")/python3" ]; then PATH="$(dirname "$UPG_PYTHON"):$PATH"; export PATH; fi
 if [ -n "$_tk" ] && [ "$TK" != "$_tk" ]; then echo "upgrade-pipeline.sh: ignoring TK=$TK from env.sh: this pipeline runs from $_tk"; TK=$_tk; fi
 : "${RUN:=$(dirname "$WORK")}"
 : "${UPG_TOOLS:=$RUN/tools}"
