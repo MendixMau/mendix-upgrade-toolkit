@@ -2233,6 +2233,17 @@ sed 's/"Shop\.Orders_Overview"/"Shop_Ext.Orders_Overview"/' $SF/new-pass.json > 
 sed 's/"Shop\.Orders_Overview"/"Shop_Ext.Orders_List"/' $SF/new-pass.json > $T/smoke-other.json
 ctl smoke-judge-menu-copy-same-step-pass 0 '^  moved Clerk \| menu \| Orders \| Shop\.Orders_Overview -> Shop_Ext\.Orders_Overview: the same menu entry' 'coverage lost\): 0$' 'regressions: 0$' '!step gone' -- $SW --rejudge $T/smoke-moved.json --compare $SF/old-pass.json
 ctl smoke-judge-other-page-gone-catch 2 '^  step gone Clerk \| menu \| Orders \| Shop\.Orders_Overview \(was PASS\)' '!moved' -- $SW --rejudge $T/smoke-other.json --compare $SF/old-pass.json
+# AGO1 (walk-and-journeys 1): one role hung the walk 20+ minutes (page.evaluate has no timeout). Each role has a limit
+# (--role-timeout SECONDS, UPG_SMOKE_ROLE_TIMEOUT, default 120 + 60 per step): the role is INVALID "role timed out", its
+# unreached steps are listed INVALID, and the next role is walked. A fake Playwright (fixtures/smoke/fake-playwright-hang)
+# never answers page.evaluate for user "hang"; the old walk hung until bounded.sh killed it (124)
+RTP="env PLAYWRIGHT_DIR=$SF/fake-playwright-hang bash $B/bounded.sh 30 node $B/smokewalk.js --plan $SF/plan-role-timeout.json --url http://fake --repeat 1"
+ctl smokewalk-role-timeout-catch 2 '^== Stuck: INVALID \(role timed out after 2 s during step "Home"' '^  INVALID home +Home -> P\.Home \(role timed out after 2 s during this step\)' \
+  '^  INVALID home +Again -> P\.Home \(not walked: the role timed out\)' '^== Calm: PASS$' -- env UPG_SMOKE_ROLE_TIMEOUT=2 $RTP --user Stuck=hang:x --user Calm=calm:x
+ctl smokewalk-role-timeout-shot-pass 0 '^shot: fake png$' -- sh -c "$RTP --user Stuck=hang:x --user Calm=calm:x --role-timeout 2 --shots $T/rt-shots > $T/rt-shots.out; grep -q 'screenshot .*shots-Stuck/role-timeout.png' $T/rt-shots.out && echo shot: \$(cat $T/rt-shots/shots-Stuck/role-timeout.png)"
+ctl smokewalk-role-timeout-no-hang-pass 0 '^== Stuck: PASS$' '^== Calm: PASS$' '!timed out' -- $RTP --user Stuck=calm:x --user Calm=calm:x --role-timeout 2
+ctl smokewalk-role-timeout-limit-pass 0 '^default 300 env 7 flag 9$' -- env UPG_SMOKE_ROLE_TIMEOUT= node -e "const m=require('$B/smokewalk.js'); process.env.UPG_SMOKE_ROLE_TIMEOUT=''; const d=m.roleLimit({},3); process.env.UPG_SMOKE_ROLE_TIMEOUT='7'; console.log('default', d, 'env', m.roleLimit({},3), 'flag', m.roleLimit({roleTimeout:9},3))"
+ctl smokewalk-role-timeout-bad-catch 2 'needs seconds above 0' -- node $B/smokewalk.js --plan p --url http://h:1 --role-timeout 0
 # every browser the toolkit launches carries the mock keychain (the owner's rule: no macOS keychain dialog from an unattended run)
 ctl browser-launch-mock-keychain-pass 0 '^launch files without the mock keychain: 0 of [1-9][0-9]*$' -- sh -c "n=0; t=0; for f in \$(grep -rlE 'chromium\.launch *\(|launchPersistentContext *\(' $B $here $B/../vendor $B/../research | grep -v node_modules); do t=\$((t+1)); grep -qE 'use-mock-keychain|pwLaunchOpts\(' \$f || { n=\$((n+1)); echo \"missing: \$f\"; }; done; echo launch files without the mock keychain: \$n of \$t"
 ctl browser-launch-pwlaunch-keeps-mock-keychain-pass 0 '"--use-mock-keychain","--password-store=basic"' -- env -u PW_EXECUTABLE -u UPG_BROWSER_SPKI node $B/pwlaunch.js
@@ -2259,7 +2270,7 @@ ctl smokewalk-api-only-pass 0 '^ok +apiOnlyHome login page home: got true' '^ok 
 ctl smokewalk-menu-fallback-opened-directly-pass 0 '^ok +openDirect page opens: got null' '^ok +openDirect microflow runs: got null' '^ok +directUrl page with a url' '^ok +directNote says the menu is not proven' '^ok +mergeWalks keeps "opened directly"' '!^FAIL' -- node $here/smokewalk_predicates.js
 ctl smokewalk-menu-lost-catch 0 '^ok +judge MENU-LOST counted' '^ok +judge MENU-LOST line' '^ok +judge clicked both: no MENU-LOST' '^ok +judge direct on both: no MENU-LOST' '!^FAIL' -- node $here/smokewalk_predicates.js
 ctl smokewalk-menu-fallback-both-fail-catch 0 '^ok +openDirect page fails with its reason' '^ok +openDirect microflow fails with its reason' '^ok +both failures named' '^ok +openDirect without client helpers' '!^FAIL' -- node $here/smokewalk_predicates.js
-else skip smokewalk-predicates "no node"; for n in single-regression-catch intermittent-catch flaky-both-pass flaky-new-error-catch flaky-baseline-pass partial-walk-pass menu-copy-same-step-pass other-page-gone-catch; do skip smoke-judge-$n "no node"; done; skip smoke-rejudge-needs-compare-catch "no node" ; skip smokewalk-api-only-pass "no node"; skip smokewalk-menu-lost-catch "no node"; fi
+else skip smokewalk-predicates "no node"; for n in single-regression-catch intermittent-catch flaky-both-pass flaky-new-error-catch flaky-baseline-pass partial-walk-pass menu-copy-same-step-pass other-page-gone-catch; do skip smoke-judge-$n "no node"; done; skip smoke-rejudge-needs-compare-catch "no node" ; skip smokewalk-api-only-pass "no node"; skip smokewalk-menu-lost-catch "no node"; for n in catch shot-pass no-hang-pass limit-pass bad-catch; do skip smokewalk-role-timeout-$n "no node"; done; fi
 
 # --- safety guards: frozen DB, DB prefix, heavy lock (E1 1, E1 3, E5 F10, E5 F11) ----------------------------------------
 ctl smoke-users-refuse-catch 2 'REFUSED' -- python3 $B/smoke_users.py appdb

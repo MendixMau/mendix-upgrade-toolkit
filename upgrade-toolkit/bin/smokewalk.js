@@ -6,14 +6,15 @@
 //           not show the login form, an "An error occurred" dialog or a widget's own error box (landedOk, T3-6; also checked
 //           after the home step).
 // FAIL    = an error, or it landed somewhere else / nothing opened.
-// INVALID = could not judge (no credentials for the role, login failed, menu link not rendered AND the direct open failed too).
+// INVALID = could not judge (no credentials for the role, login failed, menu link not rendered AND the direct open failed too,
+//           the role ran past its time limit: --role-timeout, AGO1).
 // GM-31: a menu link that is not rendered (pluggable navigation widget) opens the page (/p/<url> or mx.ui.openForm) or microflow
 //           (mx.data.action) directly; the step then says "opened directly" and proves the target, not the menu.
 //
 // Usage:
 //   node smokewalk.js --plan plan.json --url http://localhost:8380 --user Administrator=MxAdmin:pass \
 //        [--user Role=name:pass ...] [--microflows] [--out results.json] [--compare old-results.json ...] [--shots DIR]
-//        [--repeat N] [--runtime-log FILE] [--login-path /login-without-sso.html]   (T5: where the walk signs in, default /login.html, as run_journeys.py)
+//        [--repeat N] [--role-timeout SECONDS] [--runtime-log FILE] [--login-path /login-without-sso.html]   (T5: where the walk signs in, default /login.html, as run_journeys.py)
 //   node smokewalk.js --rejudge new.json [--rejudge new2.json ...] --compare old.json [--compare ...]   (no browser: judge
 //        again; several --rejudge files are pooled as the walks of one new run)
 // T6R-9: one walk is a coin flip for an intermittent client error (T6R DepartmentManager Settings, React #409 "attempt to
@@ -78,6 +79,7 @@ function args() {
     else if (k === '--rejudge') (o.rejudge = o.rejudge || []).push(a[++i]);
     else if (k === '--role') (o.roles = o.roles || []).push(a[++i]);
     else if (k === '--timeout') o.timeout = +a[++i];
+    else if (k === '--role-timeout') { o.roleTimeout = +a[++i]; if (!(o.roleTimeout > 0)) { console.error('--role-timeout needs seconds above 0'); process.exit(2); } }
     else if (k === '--shots') o.shots = a[++i];
     else if (k === '--login-path') { o.loginPath = a[++i]; if (!o.loginPath || o.loginPath[0] !== '/') { console.error('--login-path needs a path starting with /'); process.exit(2); } }
     else { console.error('unknown arg ' + k); process.exit(2); }
@@ -424,7 +426,112 @@ function apiOnlyHome(plan, s) {
     ? 'API-only role: its home page is the login page ' + s.page + ', no signed-in home to walk' : null;
 }
 
-module.exports = { sessionUser, loginFailure, homeErrorFromLog, runtimeLogMark, runtimeLogText, loggedIn, contentPath, homeReady, landedWhere, landedOk, pageSettled, mergeWalks, judge, errSig, apiOnlyHome, args, loginUrl, directUrl, openDirect, directNote, directFailure };
+// AGO1 (walk-and-journeys 1): one role waited 20+ minutes (an informational modal after login, node at 1 % CPU, no
+// output) and the pipeline stood still. page.evaluate has no timeout of its own, so one call into a page that never
+// answers hangs the walk. Each role now has a time limit: --role-timeout SECONDS, else UPG_SMOKE_ROLE_TIMEOUT, else
+// 120 s + 60 s per step (a normal step takes seconds, the slowest legal one about 60). On the limit the role is INVALID
+// "role timed out", the steps it finished keep their verdict, the step it was on is INVALID, a screenshot is saved
+// (DIR/shots-<Role>/role-timeout.png with --shots, else beside --out) and the walk goes on with the next role.
+const TIMED_OUT = Symbol('timed out');
+function withTimeout(promise, ms) {
+  let tm;
+  return Promise.race([promise, new Promise(res => { tm = setTimeout(() => res(TIMED_OUT), ms); })]).finally(() => clearTimeout(tm));
+}
+function roleLimit(o, nSteps) {
+  if (o.roleTimeout > 0) return o.roleTimeout;
+  const env = +process.env.UPG_SMOKE_ROLE_TIMEOUT;
+  return env > 0 ? env : 120 + 60 * nSteps;
+}
+// work: a copy of the walker's state at the moment the limit hit -> the role's fields for the results
+// planSteps: the role's plan steps; those never reached are listed INVALID "not walked", so a compare does not read them as gone
+function roleTimedOut(work, limit, shot, planSteps) {
+  const steps = work.steps;
+  const cur = steps.find(s => !s.verdict);
+  if (cur) { cur.verdict = 'INVALID'; cur.reason = 'role timed out after ' + limit + ' s during this step'; }
+  const where = cur ? 'during step "' + cur.caption + '"' : steps.length ? 'after ' + steps.length + ' step(s)' : 'before the first step (login or home)';
+  for (const s of (planSteps || []).slice(steps.length))
+    steps.push({ caption: s.caption, kind: s.kind, via: s.via, target: s.page || s.microflow, verdict: 'INVALID', reason: 'not walked: the role timed out' });
+  return { steps, verdict: 'INVALID', timedOut: true,
+           reason: 'role timed out after ' + limit + ' s ' + where + ' (--role-timeout / UPG_SMOKE_ROLE_TIMEOUT)' + (shot ? '; screenshot ' + shot : '; no screenshot') };
+}
+async function roleTimeoutShot(page, dir, role) {
+  if (!dir) return null;
+  try {
+    const d = path.join(dir, 'shots-' + role); fs.mkdirSync(d, { recursive: true });
+    const f = path.join(d, 'role-timeout.png');
+    const r = await withTimeout(page.screenshot({ path: f, fullPage: true, timeout: 10000 }).then(() => f, () => null), 15000);
+    return r === TIMED_OUT ? null : r;
+  } catch (e) { return null; }
+}
+
+// One role of one walk: log in, walk its steps. Writes only into `work` ({ steps, verdict, reason, apiOnly });
+// the caller copies it into the results, so a walker abandoned by the role timeout cannot change them afterwards.
+async function walkRole(page, r, o, plan, shots, cred, work) {
+  let errs = [];
+  page.on('pageerror', e => errs.push('pageerror: ' + String(e.message).slice(0, 300)));
+  page.on('console', m => { if (m.type() === 'error' && !IGNORE_CONSOLE.some(re => re.test(m.text()))) errs.push('console: ' + m.text().slice(0, 300)); });
+  const le = await login(page, o.url, cred[0], cred[1], o.timeout, o.loginPath, o.runtimeLog);
+  if (le) { work.verdict = 'INVALID'; work.reason = le; return; }
+  for (const s of r.steps) {
+    if (work.stopped) return;   // the role ran out of time: the caller already wrote its verdict
+    const res = { caption: s.caption, kind: s.kind, via: s.via, target: s.page || s.microflow };
+    work.steps.push(res);
+    if (s.kind === 'microflow' && !o.microflows) { res.verdict = 'SKIPPED'; res.reason = 'microflow (use --microflows)'; continue; }
+    const api = apiOnlyHome(plan, s);
+    if (api) { res.verdict = 'SKIPPED'; res.reason = api; work.apiOnly = true; continue; }
+    try {
+      await goHome(page, o.url, o.timeout);
+      const homeBad = await page.evaluate(landedOk).catch(e => 'page could not be inspected: ' + String(e.message).split('\n')[0]);
+      if (homeBad) { res.verdict = 'FAIL'; res.errors = ['home: ' + homeBad]; continue; }
+      await hookErrors(page);
+      errs = [];
+      const before = await page.evaluate(contentPath);
+      const t0 = Date.now();
+      let ce = await clickStep(page, s), l;
+      if (ce && s.via === 'menu') {   // GM-31: no menu link, open the target directly
+        const du = directUrl(s, o.url);
+        let de = null;
+        try {
+          if (du) await page.goto(du, { waitUntil: 'domcontentloaded' });
+          else {
+            let tm; const lim = new Promise(r => { tm = setTimeout(() => r('direct open timed out after ' + o.timeout + ' ms'), o.timeout); });
+            de = await Promise.race([page.evaluate(openDirect, s), lim]); clearTimeout(tm);
+          }
+        } catch (e) { de = String(e.message).split('\n')[0]; }
+        if (!de) { l = await landed(page, s, before, o.timeout); if (!l.ok) de = 'did not land on the page (' + l.where + ')'; }
+        if (de) { res.verdict = 'INVALID'; res.reason = directFailure(ce, de); continue; }
+        res.direct = directNote(ce); ce = null;
+        try { await hookErrors(page); } catch (e) { res.direct += '; error hook NOT installed after the direct open (' + String(e.message).split('\n')[0] + '): mx.ui.error/exception not captured'; }
+      }
+      if (ce) { res.verdict = 'INVALID'; res.reason = ce; continue; }
+      if (!l) l = await landed(page, s, before, o.timeout);
+      const mxErr = await page.evaluate(() => window.__swErrors || []).catch(() => []);
+      const dlg = await page.evaluate(() => [...document.querySelectorAll('.mx-dialog-error, .mx-window .alert-danger')].filter(e => e.offsetParent !== null).map(e => e.textContent.trim().slice(0, 200)));
+      const bad = await page.evaluate(landedOk).catch(e => 'page could not be inspected: ' + String(e.message).split('\n')[0]);
+      res.ms = Date.now() - t0; res.landed = l.where;
+      // E2E-14: the step's time window, matched against the API stand-in's request log (apimock.py attribute-smoke)
+      res.t0 = new Date(t0).toISOString(); res.t1 = new Date().toISOString();
+      res.errors = [...errs, ...mxErr.map(e => 'mx.ui.' + e), ...dlg.map(d => 'dialog: ' + d), ...(bad ? ['landed: ' + bad] : [])];
+      res.verdict = l.ok && !res.errors.length ? 'PASS' : 'FAIL';
+      if (shots) {
+        const d = path.join(shots, 'shots-' + r.role); fs.mkdirSync(d, { recursive: true });
+        // E6-17: wait until the page has settled (no progress bar or loading state, DOM stable) before the shot;
+        // a page still loading is saved as -LOADING.png, which shotdiff marks INVALID instead of comparing it
+        // T7-22: an indicator that stays on a DOM that stands still (empty grid, error page) is -STUCK, not -LOADING
+        const st = l.ok ? await settle(page) : { ok: true };
+        if (!st.ok) res.screen = (st.stuck ? 'STUCK (' : 'LOADING (') + st.reason + ', ' + st.ms + 'ms)';
+        else if (st.topbar) res.screen = 'settled, ' + st.reason;   // B4N1-14: said, so a reader can check the shot
+        const f = 'smoke-' + (s.caption + '-' + (s.page || s.microflow || '')).replace(/[^A-Za-z0-9_.]+/g, '_').slice(0, 90) + (l.ok ? (st.ok ? '' : st.stuck ? '-STUCK' : '-LOADING') : '-NOT-REACHED') + '.png';
+        clearStaleShots(d, f);
+        await page.screenshot({ path: path.join(d, f), fullPage: true }).catch(() => {});
+        // NR1-25: the visible text beside the shot, so shotdiff sees a lost caption the pixels hide
+        try { fs.writeFileSync(path.join(d, f.replace(/\.png$/, '.txt')), await page.evaluate(() => document.body.innerText)); } catch (e) { /* no sidecar: pixels only */ }
+      }
+    } catch (e) { res.verdict = 'FAIL'; res.errors = [...errs, 'runner: ' + String(e.message).split('\n')[0]]; }
+  }
+}
+
+module.exports = { roleLimit, roleTimedOut, withTimeout, TIMED_OUT, sessionUser, loginFailure, homeErrorFromLog, runtimeLogMark, runtimeLogText, loggedIn, contentPath, homeReady, landedWhere, landedOk, pageSettled, mergeWalks, judge, errSig, apiOnlyHome, args, loginUrl, directUrl, openDirect, directNote, directFailure };
 if (require.main === module) (async () => {
   const o = args();
   let results;
@@ -448,70 +555,22 @@ if (require.main === module) (async () => {
         const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, screen: { width: 1440, height: 900 } }); const page = await ctx.newPage();   // desktop size like run_journeys (config.js): a field app's snippet sends screen.width <= 1280 to the Tablet profile
         try { const st = process.env.UPG_BROWSER_STORAGE ? JSON.parse(process.env.UPG_BROWSER_STORAGE) : null;   // UPG_BROWSER_STORAGE: localStorage a person's browser keeps (same for old and new)
           if (st) await ctx.addInitScript(it => { try { for (const k of Object.keys(it)) if (window.localStorage.getItem(k) === null) window.localStorage.setItem(k, it[k]); } catch (e) {} }, st); } catch (e) { /* bad JSON: no seed */ }
-        let errs = [];
-        page.on('pageerror', e => errs.push('pageerror: ' + String(e.message).slice(0, 300)));
-        page.on('console', m => { if (m.type() === 'error' && !IGNORE_CONSOLE.some(re => re.test(m.text()))) errs.push('console: ' + m.text().slice(0, 300)); });
-        const le = await login(page, o.url, cred[0], cred[1], o.timeout, o.loginPath, o.runtimeLog);
-        if (le) { rr.verdict = 'INVALID'; rr.reason = le; await ctx.close(); continue; }
-        for (const s of r.steps) {
-          const res = { caption: s.caption, kind: s.kind, via: s.via, target: s.page || s.microflow };
-          rr.steps.push(res);
-          if (s.kind === 'microflow' && !o.microflows) { res.verdict = 'SKIPPED'; res.reason = 'microflow (use --microflows)'; continue; }
-          const api = apiOnlyHome(plan, s);
-          if (api) { res.verdict = 'SKIPPED'; res.reason = api; rr.apiOnly = true; continue; }
-          try {
-            await goHome(page, o.url, o.timeout);
-            const homeBad = await page.evaluate(landedOk).catch(e => 'page could not be inspected: ' + String(e.message).split('\n')[0]);
-            if (homeBad) { res.verdict = 'FAIL'; res.errors = ['home: ' + homeBad]; continue; }
-            await hookErrors(page);
-            errs = [];
-            const before = await page.evaluate(contentPath);
-            const t0 = Date.now();
-            let ce = await clickStep(page, s), l;
-            if (ce && s.via === 'menu') {   // GM-31: no menu link, open the target directly
-              const du = directUrl(s, o.url);
-              let de = null;
-              try {
-                if (du) await page.goto(du, { waitUntil: 'domcontentloaded' });
-                else {
-                  let tm; const lim = new Promise(r => { tm = setTimeout(() => r('direct open timed out after ' + o.timeout + ' ms'), o.timeout); });
-                  de = await Promise.race([page.evaluate(openDirect, s), lim]); clearTimeout(tm);
-                }
-              } catch (e) { de = String(e.message).split('\n')[0]; }
-              if (!de) { l = await landed(page, s, before, o.timeout); if (!l.ok) de = 'did not land on the page (' + l.where + ')'; }
-              if (de) { res.verdict = 'INVALID'; res.reason = directFailure(ce, de); continue; }
-              res.direct = directNote(ce); ce = null;
-              try { await hookErrors(page); } catch (e) { res.direct += '; error hook NOT installed after the direct open (' + String(e.message).split('\n')[0] + '): mx.ui.error/exception not captured'; }
-            }
-            if (ce) { res.verdict = 'INVALID'; res.reason = ce; continue; }
-            if (!l) l = await landed(page, s, before, o.timeout);
-            const mxErr = await page.evaluate(() => window.__swErrors || []).catch(() => []);
-            const dlg = await page.evaluate(() => [...document.querySelectorAll('.mx-dialog-error, .mx-window .alert-danger')].filter(e => e.offsetParent !== null).map(e => e.textContent.trim().slice(0, 200)));
-            const bad = await page.evaluate(landedOk).catch(e => 'page could not be inspected: ' + String(e.message).split('\n')[0]);
-            res.ms = Date.now() - t0; res.landed = l.where;
-            // E2E-14: the step's time window, matched against the API stand-in's request log (apimock.py attribute-smoke)
-            res.t0 = new Date(t0).toISOString(); res.t1 = new Date().toISOString();
-            res.errors = [...errs, ...mxErr.map(e => 'mx.ui.' + e), ...dlg.map(d => 'dialog: ' + d), ...(bad ? ['landed: ' + bad] : [])];
-            res.verdict = l.ok && !res.errors.length ? 'PASS' : 'FAIL';
-            if (shots) {
-              const d = path.join(shots, 'shots-' + r.role); fs.mkdirSync(d, { recursive: true });
-              // E6-17: wait until the page has settled (no progress bar or loading state, DOM stable) before the shot;
-              // a page still loading is saved as -LOADING.png, which shotdiff marks INVALID instead of comparing it
-              // T7-22: an indicator that stays on a DOM that stands still (empty grid, error page) is -STUCK, not -LOADING
-              const st = l.ok ? await settle(page) : { ok: true };
-              if (!st.ok) res.screen = (st.stuck ? 'STUCK (' : 'LOADING (') + st.reason + ', ' + st.ms + 'ms)';
-              else if (st.topbar) res.screen = 'settled, ' + st.reason;   // B4N1-14: said, so a reader can check the shot
-              const f = 'smoke-' + (s.caption + '-' + (s.page || s.microflow || '')).replace(/[^A-Za-z0-9_.]+/g, '_').slice(0, 90) + (l.ok ? (st.ok ? '' : st.stuck ? '-STUCK' : '-LOADING') : '-NOT-REACHED') + '.png';
-              clearStaleShots(d, f);
-              await page.screenshot({ path: path.join(d, f), fullPage: true }).catch(() => {});
-              // NR1-25: the visible text beside the shot, so shotdiff sees a lost caption the pixels hide
-              try { fs.writeFileSync(path.join(d, f.replace(/\.png$/, '.txt')), await page.evaluate(() => document.body.innerText)); } catch (e) { /* no sidecar: pixels only */ }
-            }
-          } catch (e) { res.verdict = 'FAIL'; res.errors = [...errs, 'runner: ' + String(e.message).split('\n')[0]]; }
+        const work = { steps: [], stopped: false };
+        const limit = roleLimit(o, r.steps.length);
+        const out = await withTimeout(walkRole(page, r, o, plan, shots, cred, work).then(() => 'done', e => 'runner: ' + String(e && e.message || e).split('\n')[0]), limit * 1000);
+        if (out === TIMED_OUT) {
+          work.stopped = true;
+          const shot = await roleTimeoutShot(page, shots || (o.out ? path.dirname(o.out) : null), r.role);
+          Object.assign(rr, roleTimedOut(JSON.parse(JSON.stringify(work)), limit, shot, r.steps));
+          await withTimeout(ctx.close().catch(() => {}), 10000);
+          continue;
         }
-        rr.verdict = roleVerdict(rr);
-        await logout(page);
-        await ctx.close();
+        rr.steps = work.steps; if (work.apiOnly) rr.apiOnly = true;
+        if (out !== 'done') { rr.verdict = 'INVALID'; rr.reason = out; }
+        else if (work.verdict) { rr.verdict = work.verdict; rr.reason = work.reason; }
+        if (!work.verdict && out === 'done') rr.verdict = roleVerdict(rr);
+        await withTimeout(logout(page), 10000);
+        await withTimeout(ctx.close().catch(() => {}), 10000);
       }
     }
     await browser.close();
