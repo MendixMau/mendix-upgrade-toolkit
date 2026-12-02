@@ -2705,6 +2705,15 @@ ctl mxrun-network-given-pass 0 '--network bridge' '!--network host' -- $NOPX HTT
 ctl mxrun-ca-missing-catch 2 'UPG_CA=/nonexistent/ca\.crt is not a file' -- $NOPX UPG_CA=/nonexistent/ca.crt zsh $B/mxrun.sh img cmd
 ctl mxrun-env-file-pass 0 "--env-file $T/env\.list" -- $NOPX UPG_ENV_FILE=$T/env.list zsh $B/mxrun.sh img cmd
 ctl mxrun-env-file-missing-catch 2 'UPG_ENV_FILE=/nonexistent/env is not a file' -- $NOPX UPG_ENV_FILE=/nonexistent/env zsh $B/mxrun.sh img cmd
+# AGO1 (hypothesis, not proven beyond 7 builds): on an arm64 host the amd64 .NET tools get DOTNET_PROCESSOR_COUNT=2 and DOTNET_TieredPGO=0;
+# with them the field run's next three mxbuild calls passed first time. Not on amd64, not with UPG_DOTNET_TAME=0, never over the caller's value.
+printf 'DOTNET_PROCESSOR_COUNT=4\n' > $T/ago1-dotnet.env
+ctl ago1-mxrun-dotnet-tame-arm64-catch 0 '-e DOTNET_PROCESSOR_COUNT=2 -e DOTNET_TieredPGO=0' '-e DOTNET_EnableWriteXorExecute=0' -- $NOPX UPG_HOST_ARCH=arm64 zsh $B/mxrun.sh img cmd
+ctl ago1-mxrun-dotnet-tame-amd64-pass 0 'docker run .* img cmd$' '!DOTNET_PROCESSOR_COUNT' '!DOTNET_TieredPGO' -- $NOPX UPG_HOST_ARCH=x86_64 zsh $B/mxrun.sh img cmd
+ctl ago1-mxrun-dotnet-tame-off-pass 0 'docker run .* img cmd$' '!DOTNET_PROCESSOR_COUNT' '!DOTNET_TieredPGO' -- $NOPX UPG_HOST_ARCH=arm64 UPG_DOTNET_TAME=0 zsh $B/mxrun.sh img cmd
+ctl ago1-mxrun-dotnet-tame-forced-pass 0 '-e DOTNET_PROCESSOR_COUNT=2 -e DOTNET_TieredPGO=0' -- $NOPX UPG_HOST_ARCH=x86_64 UPG_DOTNET_TAME=1 zsh $B/mxrun.sh img cmd
+ctl ago1-mxrun-dotnet-env-file-wins-catch 0 '-e DOTNET_TieredPGO=0' '!DOTNET_PROCESSOR_COUNT=2' "--env-file $T/ago1-dotnet\.env" -- $NOPX UPG_HOST_ARCH=arm64 UPG_ENV_FILE=$T/ago1-dotnet.env zsh $B/mxrun.sh img cmd
+ctl ago1-mxrun-dotnet-extra-wins-catch 0 '-e DOTNET_PROCESSOR_COUNT=2' '-e DOTNET_TieredPGO=1' '!DOTNET_TieredPGO=0' -- $NOPX UPG_HOST_ARCH=arm64 UPG_EXTRA="-e DOTNET_TieredPGO=1" zsh $B/mxrun.sh img cmd
 # T7-13: a HOME set for the container moves mxcli's config; the credential and toolsets follow it
 mkdir -p $T/home/.mxcli; echo '{}' > $T/home/.mxcli/auth.json
 ctl mxcli-container-home-pass 0 ':/tmp/\.mxcli/auth\.json:ro' ':/tmp/\.mxcli/mxbuild/10\.24\.16\.96987:ro' '!:/root/\.mxcli/' -- $NOPX HOME=$T/home UPG_TOOLS=$T/tools UPG_EXTRA="-e HOME=/tmp" zsh $B/mxcli-container.sh version
@@ -5114,6 +5123,11 @@ rm -f $T/crash10.n; ctl mx10-crash-backoff-formula-catch 139 'retry 1 of 2, wait
 rm -f $T/crash7.n; ctl mx10-crash-all-tries-amd64-says-no-emulation-catch 139 'on all 3 tries' '!emulation, a known cause' -- env "PATH=$T/crashdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH_SLEEP=0 UPG_HOST_ARCH=x86_64 CRASH_COUNT=$T/crash7.n CRASH_FIRST=9 zsh $B/mx10.sh 10.24.16 mx check x.mpr
 rm -f $T/crash8.n; ctl mx10-crash-twice-then-pass-retried-pass 0 'retry 2 of 2, waiting 0 s' 'mx check done' '!on all' -- env "PATH=$T/crashdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH_SLEEP=0 UPG_HOST_ARCH=arm64 CRASH_COUNT=$T/crash8.n CRASH_FIRST=2 zsh $B/mx10.sh 10.24.16 mx check x.mpr
 rm -f $T/crash9.n; ctl mx10-real-failure-not-retried-no-crash-note-catch 1 '!retry' '!on all' '!emulation' -- env "PATH=$T/crashdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH_SLEEP=0 UPG_HOST_ARCH=arm64 CRASH_COUNT=$T/crash9.n CRASH_FIRST=9 CRASH_RC=1 zsh $B/mx10.sh 10.24.16 mx check x.mpr
+# AGO1 (hypothesis): mxbuild 11.12.8 failed in 'Reading project file' with a different .NET exception each time, all in BsonUnitBuilder
+# inside Parallel.ForEach, on an unchanged model that built fine in between: a non-zero rc naming BsonUnitBuilder is retried as a crash
+rm -f $T/race1.n; ctl ago1-reader-race-retried-catch 0 'suspected \.NET thread race under emulation, retry 1 of 2, waiting 0 s' 'mx check done' -- env "PATH=$T/crashdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH_SLEEP=0 UPG_HOST_ARCH=arm64 CRASH_COUNT=$T/race1.n CRASH_FIRST=1 CRASH_RC=1 CRASH_MSG='System.EntryPointNotFoundException: Entry point was not found. at Mendix.Modeler.Storage.BsonUnitBuilder.Build() at System.Threading.Tasks.Parallel.ForEach' zsh $B/mx10.sh 11.12.2 mxbuild --target=package x.mpr
+rm -f $T/race2.n; ctl ago1-reader-race-gives-up-catch 1 'retry 2 of 2' '!mx check done' -- env "PATH=$T/crashdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH_SLEEP=0 UPG_HOST_ARCH=arm64 CRASH_COUNT=$T/race2.n CRASH_FIRST=9 CRASH_RC=1 CRASH_MSG='System.NullReferenceException at Mendix.Modeler.Storage.BsonUnitBuilder.Build()' zsh $B/mx10.sh 11.12.2 mxbuild --target=package x.mpr
+rm -f $T/race3.n; ctl ago1-model-error-not-a-race-pass 1 '!retry' '!race' -- env "PATH=$T/crashdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH_SLEEP=0 UPG_HOST_ARCH=arm64 CRASH_COUNT=$T/race3.n CRASH_FIRST=9 CRASH_RC=1 CRASH_MSG='Error CE1613: the selected attribute no longer exists' zsh $B/mx10.sh 11.12.2 mxbuild --target=package x.mpr
 # GH-220: a direct runapp start without UPG_SESSION_TIMEOUT runs with the pipeline's 30000 and says so; 0 keeps the runtime default
 ctl runapp-session-timeout-default-source-pass 0 'int\(os.environ.get\("UPG_SESSION_TIMEOUT"\) or 30000\)' 'session timeout \{st\} ms' -- cat $B/runapp.py
 ctl login-form-hint-session-limit-pass 0 'trial runtime allows 6 concurrent sessions; log out after each login or start the app with UPG_SESSION_TIMEOUT=30000, see bin/runapp.py' -- cat $here/../vendor/e2e/helpers.js
