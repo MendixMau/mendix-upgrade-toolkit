@@ -47,6 +47,8 @@ FN = the finish pass on the notification-service runs (rows FN-1 to FN-48: the j
 
 GH = issues filed on GitHub by outside users (rows GH-<issue number>; the first batch is #212 to #222 of 27 Nov 2026, one reporter, a 10.24.24 to 11.12.8 upgrade of a large app on macOS with Docker Desktop, toolkit fd333c1). Duplicates of an older row name it in the item text.
 
+AGO1 = a field reporter's 9.24.35 to 10.24.29 to 11.12.8 run on a 74-module operations app (macOS Apple Silicon, toolkit 5ccb11c), findings sent as inbox notes of 26 Nov 2026; rows AGO1-<topic>.
+
 Status words:
 - **fixed**: code changed, and a control in `controls/run-controls.sh` (`make test`) has a case it must catch and a
   case it must pass. Control names are the ones `make test` prints.
@@ -723,6 +725,7 @@ Add new items at the end with status open; the next triage round gives each one 
 | AGO1-JAR | Field run AGO1 (10.24.29 to 11.12.8, rung 2 pre-convert pass; inbox `2026-11-27-ago1-ladder-module-plan` point 4): stepupdate printed "jar cleanup REFUSED, vendorlib is stale: run mx sync-java-dependencies (repair row 2), then repair/jardedupe.py --apply (repair row 3)"; the agent read it as work left undone, but the pipeline's build step runs both before the first build (commit "repair: sync java dependencies, jardedupe", seen in rung 1): only the message was stale | unproved (synthetic controls, no field rerun) | bin/stepupdate.sh: with `UPG_JARS_BY_REPAIR=1` the refusal says the run's build step does the sync and jardedupe --apply and that nothing is to be done by hand; bin/cloud/upgrade-pipeline.sh sets it for every stepupdate call; outside the pipeline the old instruction stays | jarclean-stepupdate-stale-under-pipeline-says-repair-catch, jarclean-stepupdate-stale-under-pipeline-keeps-jar-pass, jarclean-pipeline-sets-jars-by-repair-pass |
 | AGO1-UT10 | Field run AGO1 (10.24.29 to 11.12.8, rung 2 pre-convert pass; inbox `2026-11-27-ago1-ladder-module-plan` point 3): UnitTesting 9.4.1 to 10.0.8 added 85 model errors (CE0462 Accordion widget missing, 23 CE0463, 57 CE6083, 2 CE6085); stepcheck reverted the step cleanly. The AGO1 field reporter proposes a module-caps row; module-caps.tsv holds version caps while another module is installed, not a widget a module needs, so it does not fit there | backlog (BACKLOG 168; the fix is not proven) | playbooks/10-to-11.md blockers row 13 | none (docs) |
 | AGO1-VH | Field run AGO1 (9.24.35, triage; inbox `2026-11-26-ago1-version-hints-without-content-id`): 6 modules with content id 0 were NOT PICKED with only the `--cid` hint; folder names (`_Version 1.0.0`), Documentation pages and README snippets inside the modules named a version or publisher and settled 1 of the 6 | backlog (issue #256, next to BACKLOG 75) | bin/modplan.py, bin/localedits.py | none |
+| AGO1-DOJO | Triage ran `dojo_report.py` on `$WORK/original.mpr`, a bare .mpr copy with no `widgets/` beside it, and wrote a clean "0 packages, 0 ready, ... 0 unreadable" for an app with 42 widget packages (16 Dojo: MicroflowTimer, HTMLSnippet, FormatString, ClipboardTextCopy, three own widgets); the same script on the app folder gave 42 packages, 26 ready, 4 can move, 2 delete, 1 can't move, 9 not researched. Same family as NMR-3 (widgetcover) | unproved (fixed in code and synthetic controls; the pipeline has not been rerun on AGO1, though the reporter's own run of the script on the app folder gave the right count) | bin/cloud/upgrade-pipeline.sh `dojo_report` reads `$APP` (the app folder, like `replacement_report`), and an exit 2 note quotes the INVALID line; bin/dojo_report.py: pages that use custom widgets while no `widgets/*.mpk` sits next to the .mpr print `dojo-react <app>: INVALID: no widgets/ folder ... never read this as 0 packages`, exit 2, and write no `--out`/`--json` (an older one is removed, so the proposal says "not measured: dojo-react.md"); an app whose pages use no custom widget still reports 0 packages. Fixture `dojo-clean` (replace-clean plus its Markdown.mpk) replaces replace-clean in the dojo pass controls | dojo-react-bare-mpr-invalid-catch, dojo-react-no-widgets-folder-invalid-catch, dojo-react-empty-widgets-folder-invalid-catch, dojo-react-overview-invalid-named-catch, pipeline-dojo-report-app-folder-catch, pipeline-dojo-report-invalid-note-pass, dojo-react-no-custom-widgets-no-folder-pass, dojo-react-clean-12-pass |
 
 ## Counts
 | TC-1 | Silent mock fallback: two of five Teamcenter demo apps show mock data when the external call fails, so a rendered connector page proves nothing | fixed (the gate side; marking steps in generated journeys is backlog #45) | bin/run_journeys.py `proof_problems` (a `connector` step needs a `proof` that its ui.textPresent asserts, else INVALID, exit 2), steps/journeys.md "Connector pages", steps/gate.md 11b | journeys-connector-noproof-catch, journeys-connector-proof-not-asserted-catch, journeys-connector-proof-pass |
@@ -1345,3 +1348,18 @@ AGO1-UT10 and AGO1-VH added after that (new rows, backlog). Counted from the tab
 | partly | 5 |
 | new | 1 |
 | total | 820 |
+
+AGO1-DOJO added after that (new row, unproved: synthetic controls, no pipeline rerun on AGO1). Counted from the table rows as above: 821 rows, 455 fixed, 100 doc, 14 closed, 7 won't fix, 22 unproved, 176 backlog, 41 open, 5 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 455 |
+| doc (closed by guidance) | 100 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 22 |
+| backlog | 176 |
+| open | 41 |
+| partly | 5 |
+| new | 1 |
+| total | 821 |

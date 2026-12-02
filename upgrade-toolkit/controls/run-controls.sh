@@ -6140,9 +6140,11 @@ ctl dojo-react-11-advisory-pass 0 '^dojo-react dojo-react: 5 packages, 1 ready, 
 ctl dojo-react-12-blocking-catch 1 'BLOCKING for 12\.0$' -- $DR $M/dojo-react --to 12.0 --table $DRT
 ctl dojo-react-md-catch 0 '^\| can.t move \| Stuck\.mpk \| 1\.1 \| Stuck\.widget\.Stuck \(1\) \| rebuild' '^\| can move \| Moving\.mpk \| 2\.0\.0 \| Moving\.widget\.Moving \(2\) \| newer-pluggable: .*\(Mendix 10\.6\.0\+\) \| .*\[partial\] \|$' '^\| not researched \| Fresh\.mpk ' '^\| delete \| Unused\.mpk \| 3\.0\.0 \| none ' '^\| Template grid \(legacy\) \| 1 \| MyOwn\.Home \| Gallery ' '^\| javascriptsource/myown/actions/Dlg\.js \| myown \(own\) \| dojo, mx\.ui\.openForm \|$' '^theme/web/index\.html: compare' '^\| Old Chart module \| OldChart \| New Chart widget \| https://example\.invalid/oldchart \[partial\] \|$' 'pluggable-widget-tools 9\.4\.1' '!Clean\.js' -- sh -c "$DR $M/dojo-react --to 11.12.5 --table $DRT --out $T/dojo-react.md >/dev/null && cat $T/dojo-react.md"
 ctl dojo-react-removal-note-pass 0 'Moving\.widget\.Moving \(1\) \[removing it removes: widgets/Moving\.mpk widget Moving\.widget\.Moving has properties describe page leaves out: pageContent \(form\) holds page MyOwn\.Lazy_Content in 1 instance\(s\)' -- sh -c "$DR $M/dojo-react-form --to 11.12.5 --table $DRT --out $T/dojo-form.md >/dev/null && cat $T/dojo-form.md"
-ctl dojo-react-clean-12-pass 0 '^dojo-react replace-clean: 0 packages, .* Dojo JS 0 files; ready for 12\.0$' -- $DR $M/replace-clean --to 12.0 --table $DRT
-ctl dojo-react-overview-pass 0 '^\| Moving\.mpk \| 1 \| 2 \| dojo-react: can move \|' '!Markdown\.mpk' -- sh -c "$DR $M/dojo-react $M/replace-clean --to 11.12.5 --table $DRT --out $T/dojo-out --overview $T/dojo-ov.md >/dev/null && test -f $T/dojo-out/replace-clean.md && cat $T/dojo-ov.md"
-ctl dojo-react-playbook-pass 0 'ADVISORY for 11\.12\.5$' -- $DR $M/replace-clean --to 11.12.5
+# dojo-clean = replace-clean plus the pluggable Markdown.mpk its home page uses (AGO1: a used custom widget with no package is INVALID, below)
+model dojo-clean > /dev/null
+ctl dojo-react-clean-12-pass 0 '^dojo-react dojo-clean: 1 packages, 1 ready, .* Dojo JS 0 files; ready for 12\.0$' -- $DR $M/dojo-clean --to 12.0 --table $DRT
+ctl dojo-react-overview-pass 0 '^\| Moving\.mpk \| 1 \| 2 \| dojo-react: can move \|' '!Markdown\.mpk' '!Not read' -- sh -c "$DR $M/dojo-react $M/dojo-clean --to 11.12.5 --table $DRT --out $T/dojo-out --overview $T/dojo-ov.md >/dev/null && test -f $T/dojo-out/dojo-clean.md && cat $T/dojo-ov.md"
+ctl dojo-react-playbook-pass 0 'ADVISORY for 11\.12\.5$' -- $DR $M/dojo-clean --to 11.12.5
 # RA-22: a widget source project in the app repo (package.json naming @mendix/pluggable-widgets-tools, outside node_modules) is reported at triage, read only
 rm -rf $T/wsrc $T/wsrc-none; cp -R $M/dojo-react $T/wsrc; cp -R $M/dojo-react $T/wsrc-none
 mkdir -p $T/wsrc/widgets-src/MyChart $T/wsrc/widgets-src/MyChart/node_modules/dep $T/wsrc-none/tools/helper
@@ -6159,6 +6161,22 @@ ctl dojo-react-widget-source-under-widgets-catch 0 '^widget source found: widget
 ctl dojo-react-widget-source-absent-pass 0 '^dojo-react ' '!widget source found' -- $DR $T/wsrc-none --to 11.12.5 --table $DRT
 printf 'match\tcomponent\tinstalled\tstatus\treact_path\tmin_mendix\tsource\tverified\tnote\nX\tX\t-\tmaybe\t-\t-\t-\tno\t-\n' > $T/dojo-bad.tsv
 ctl dojo-react-badtable-catch 2 "status 'maybe' is not one of" -- $DR $M/replace-clean --to 11.12.5 --table $T/dojo-bad.tsv
+# AGO1: the pipeline ran dojo_report on $WORK/original.mpr, a bare .mpr copy with no widgets/ beside it, and the report said
+# a clean "0 packages" for an app with 42 (16 Dojo). Pages that use custom widgets while no .mpk can be read: INVALID,
+# exit 2, no --out or --json file (an older one is removed).
+DRB=$T/dojo-bare; rm -rf $DRB; mkdir -p $DRB/work; cp $M/dojo-react/App.mpr $DRB/work/original.mpr; cp -R $M/dojo-react $DRB/nowidgets; rm -rf $DRB/nowidgets/widgets
+ctl dojo-react-bare-mpr-invalid-catch 2 '^dojo-react work: INVALID: no widgets/ folder next to .*original\.mpr while 1 document\(s\) use 4 custom widget id\(s\)' 'never read this as 0 packages' '!0 packages, ' -- $DR $DRB/work/original.mpr --to 11.12.5 --table $DRT
+ctl dojo-react-no-widgets-folder-invalid-catch 2 '^dojo-react nowidgets: INVALID: no widgets/ folder ' '^no-old-report$' '!0 packages, ' -- sh -c "echo stale > $DRB/old.md; echo stale > $DRB/old.json; $DR $DRB/nowidgets --to 11.12.5 --table $DRT --out $DRB/old.md --json $DRB/old.json; rc=\$?; test -e $DRB/old.md || test -e $DRB/old.json || echo no-old-report; exit \$rc"
+mkdir -p $DRB/nowidgets/widgets
+ctl dojo-react-empty-widgets-folder-invalid-catch 2 '^dojo-react nowidgets: INVALID: no widgets/\*\.mpk next to ' -- $DR $DRB/nowidgets --to 11.12.5 --table $DRT
+DRA=$(model access-base)   # pages without any custom widget and no widgets/ folder: nothing to read, 0 packages is true
+ctl dojo-react-no-custom-widgets-no-folder-pass 0 '^dojo-react access-base: 0 packages, 0 ready, .*ADVISORY for 11\.12\.5$' '!INVALID' -- $DR $DRA --to 11.12.5 --table $DRT
+ctl dojo-react-overview-invalid-named-catch 2 '^Not read \(INVALID, widget packages missing\): nowidgets$' '^\| Moving\.mpk \| 1 \| 2 \| dojo-react: can move \|' -- sh -c "$DR $M/dojo-react $DRB/nowidgets --to 11.12.5 --table $DRT --out $DRB/ov-out --overview $DRB/ov.md >/dev/null; rc=\$?; cat $DRB/ov.md; exit \$rc"
+# the pipeline reads the app folder (widgets/ beside the .mpr), not $WORK/original.mpr
+mkdir -p $DRB/pw; cp $M/dojo-react/App.mpr $DRB/pw/original.mpr
+{ sed -n '/^dojo_report() {/,/^}/p' ${PIPE:-$B/cloud/upgrade-pipeline.sh}; echo 'xo() { local o=$1; shift; "$@" > "$o" 2>&1; }'; echo 'note() { echo "NOTE $*"; }'; echo "DRY=0 B=$B TARGET=11.12.5 TARGET2= WORK=$DRB/pw"; } > $DRB/stub.sh
+ctl pipeline-dojo-report-app-folder-catch 0 '^dojo-react dojo-react: 5 packages, ' '!INVALID' '!^NOTE' -- bash -c "set -Eeuo pipefail; . $DRB/stub.sh; APP=$M/dojo-react; dojo_report; cat \$WORK/dojo-react.out; test -s \$WORK/dojo-react.md"
+ctl pipeline-dojo-report-invalid-note-pass 0 '^NOTE dojo_report\.py exit 2: dojo-react nowidgets: INVALID: no widgets/\*\.mpk ' 'not measured' -- bash -c "set -Eeuo pipefail; . $DRB/stub.sh; APP=$DRB/nowidgets; dojo_report"
 # NS-5: bin/vendorjava.py, Marketplace Java switched off by hand. DatadogConnector before and after 076dca76 (three
 # metric bodies commented out); ported = the same file on the 11 API; own = the same edit in an own module.
 model vendorjava > /dev/null; VJ=$T/vj; VJF=$FX/vendorjava; VJB="python3 $B/vendorjava.py"; VJD=javasource/datadogconnector/connector/DatadogConnector.java
