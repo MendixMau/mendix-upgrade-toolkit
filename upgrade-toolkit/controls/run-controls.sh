@@ -11617,6 +11617,30 @@ ctl gf51-start-noise-no-control-row-catch 1 'FAIL \| db\.attr\.Administration\.A
 # check, same count detail, different values: must stay FAIL, never START-NOISE
 python3 -c "import json,sys; d=json.load(open(sys.argv[1])); d['db']['attributes']['Administration.Account.Email']['md5']='b3'; json.dump(d, open(sys.argv[2],'w'))" $T/sa.json $T/sr-other.json
 ctl gf51-start-noise-other-values-catch 1 'FAIL \| db\.attr\.Administration\.Account\.Email \| values changed \(non-null 3 -> 3\) \(also changes between two old starts; values differ from the control\)' 'FAIL 1' '!START-NOISE \| db\.attr' -- python3 $B/diff.py $T/sb.json $T/sa.json --restart $T/sr-other.json
+# AGO1-GN1 (field run AGO1, gate rung 1: <Module>.AutoFixAction.changedDate, 17 rows, FAIL although the restart control showed it): a
+# module's after-startup commits the same rows at every start, so changedDate holds each start's time and no two starts share an md5.
+# Same check and counts in the control: START-NOISE. Other values in an ordinary column stay FAIL (gf51-start-noise-other-values-catch);
+# a changedDate the control does not change stays FAIL; a changedDate that lost values stays FAIL.
+python3 - "$T" <<'PY'
+import json, sys
+t = sys.argv[1]
+def mk(src, dst, cd=None, email=None):
+    d = json.load(open(f"{t}/{src}"))
+    if cd: d["db"]["attributes"]["AutoFix.AutoFixAction.changedDate"] = {"nonnull": cd[0], "md5": cd[1]}
+    if email: d["db"]["attributes"]["Administration.Account.Email"]["md5"] = email
+    json.dump(d, open(f"{t}/{dst}", "w"))
+mk("sb.json", "gn1-b.json", cd=(17, "c1"))
+mk("sb.json", "gn1-a.json", cd=(17, "c2"))
+mk("sb.json", "gn1-r.json", cd=(17, "c3"))                       # restart: rewritten again, other timestamps
+mk("sb.json", "gn1-r-same.json", cd=(17, "c1"))                  # restart: changedDate untouched
+mk("sb.json", "gn1-a-lost.json", cd=(15, "c2"))                  # after: 2 values lost
+mk("sa.json", "gn1-a-email.json", cd=(17, "c2"))                 # after: Email changed by the upgrade too
+mk("sb.json", "gn1-r-email.json", cd=(17, "c3"), email="b3")     # restart: Email also rewritten, other values
+PY
+ctl ago1-gn1-changeddate-start-noise-catch 0 'START-NOISE \| db\.attr\.AutoFix\.AutoFixAction\.changedDate \| values changed \(non-null 17 -> 17\) \(system changedDate' 'FAIL 0 \| REVIEW 0' '!FAIL \| db\.attr\.AutoFix' -- python3 $B/diff.py $T/gn1-b.json $T/gn1-a.json --restart $T/gn1-r.json --db-only
+ctl ago1-gn1-changeddate-not-in-control-pass 1 'FAIL \| db\.attr\.AutoFix\.AutoFixAction\.changedDate \| values changed' '!START-NOISE \| db\.attr' -- python3 $B/diff.py $T/gn1-b.json $T/gn1-a.json --restart $T/gn1-r-same.json --db-only
+ctl ago1-gn1-changeddate-lost-values-pass 1 'FAIL \| db\.attr\.AutoFix\.AutoFixAction\.changedDate \| non-null 17 -> 15' '!START-NOISE \| db\.attr' -- python3 $B/diff.py $T/gn1-b.json $T/gn1-a-lost.json --restart $T/gn1-r.json --db-only
+ctl ago1-gn1-other-column-keeps-md5-rule-pass 1 'START-NOISE \| db\.attr\.AutoFix\.AutoFixAction\.changedDate' 'FAIL \| db\.attr\.Administration\.Account\.Email \| values changed \(non-null 3 -> 3\) \(also changes between two old starts; values differ from the control\)' -- python3 $B/diff.py $T/gn1-b.json $T/gn1-a-email.json --restart $T/gn1-r-email.json --db-only
 # no md5 in the control's snapshot: the control diff cannot be read, nothing proves the values are the same, so FAIL
 python3 -c "import json,sys; d=json.load(open(sys.argv[1])); del d['db']['attributes']['Administration.Account.Email']['md5']; json.dump(d, open(sys.argv[2],'w'))" $T/sa.json $T/sr-nomd5.json
 ctl gf51-start-noise-restart-without-md5-pass 1 '^start noise not measured' 'FAIL \| db\.attr\.Administration\.Account\.Email \| values changed' '!START-NOISE \| db\.attr' -- python3 $B/diff.py $T/sb.json $T/sa.json --restart $T/sr-nomd5.json
