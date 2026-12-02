@@ -1610,12 +1610,18 @@ The run stopped on purpose; no step after propose has run. Resume: remove the \`
 }
 # Dojo to React (B6-4) on every run, against the last rung: the move is part of each upgrade, not a later project. Cold
 # test WM1: the pipeline never ran dojo_report.py, so 144 legacy core widgets in 83 documents showed up nowhere.
+# AGO1: it read $WORK/original.mpr, a bare .mpr copy with no widgets/, javascriptsource/ or theme/ beside it, and said
+# "0 packages" for an app with 42 (16 Dojo). It reads the app folder, like replacement_report.
 dojo_report() {
-  [ "$DRY" != 1 ] || { say "+ dojo_report.py $WORK/original.mpr --to ${TARGET2:-$TARGET} --out $WORK/dojo-react.md"; return 0; }
-  [ -f "$WORK/original.mpr" ] || return 0
+  [ "$DRY" != 1 ] || { say "+ dojo_report.py $APP --to ${TARGET2:-$TARGET} --out $WORK/dojo-react.md"; return 0; }
+  [ -d "${APP:-/nonexistent}" ] || return 0
   local rc=0
-  xo "$WORK/dojo-react.out" python3 "$B/dojo_report.py" "$WORK/original.mpr" --to "${TARGET2:-$TARGET}" --out "$WORK/dojo-react.md" || rc=$?
-  [ "$rc" = 0 ] || note "dojo_report.py exit $rc, see $WORK/dojo-react.out"
+  xo "$WORK/dojo-react.out" python3 "$B/dojo_report.py" "$APP" --to "${TARGET2:-$TARGET}" --out "$WORK/dojo-react.md" || rc=$?
+  case "$rc" in
+    0) ;;
+    2) note "dojo_report.py exit 2: $(grep -m1 -E 'INVALID|cannot read' "$WORK/dojo-react.out" 2> /dev/null || echo 'the app or a table could not be read'); the proposal says dojo-react.md not measured, see $WORK/dojo-react.out" ;;
+    *) note "dojo_report.py exit $rc, see $WORK/dojo-react.out" ;;
+  esac
 }
 
 # Replacements (B6) on every run, against the last rung, like dojo_report. Cold CMM: rung 2 built and walked 11.12.7 with
