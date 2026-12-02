@@ -10941,7 +10941,24 @@ printf '# CE9987 frob\nfrom the Acmecorp run\n' > $SI/2026-01-02-HV1-deny.md
 ctl submit-denylist-catch 1 '2026-01-02-HV1-deny\.md:2:.*denylisted name' 'REFUSED' -- sl toolkit --inbox $SI
 rm $SI/2026-01-02-HV1-deny.md; printf '# x\nlog at /home/jdoe/run/check.log\nlog at /home/<user>/run/ok.log\n' > $SI/2026-01-02-HV1-home.md
 ctl submit-home-path-catch 1 'HV1-home\.md:2:.*home folder path' '!HV1-home\.md:3:' -- sl toolkit --inbox $SI
-rm $SI/2026-01-02-HV1-home.md; cp $HV/bi/2026-01-02-HV1-upgrade.md $SI/
+# AGO1 (2026-11-26-ago1-submit-credential-check-off-on-macos): an empty alternative in the credential pattern made BSD
+# grep (macOS) refuse it with exit 2, read as no hit, and the run said "checks clean". Token and key are built at run
+# time so no token-shaped string is committed. The grep stand-in refuses every check, the way BSD grep refused that one,
+# so the catch goes red on old code on GNU grep too.
+rm $SI/2026-01-02-HV1-home.md; printf 'token ghp_%s here\n' "$(printf 'a%.0s' $(seq 24))" > $SI/2026-01-02-HV1-token.md
+ctl submit-credential-token-catch 1 'HV1-token\.md:1:.*\(credential\)' 'REFUSED' '!checks clean' -- sl toolkit --inbox $SI --dry-run
+printf 'key\n-----BEGIN %s PRIVATE %s-----\n' OPENSSH KEY > $SI/2026-01-02-HV1-token.md
+ctl submit-credential-openssh-key-catch 1 'HV1-token\.md:2:.*\(credential\)' '!checks clean' -- sl toolkit --inbox $SI --dry-run
+# the same draft through a symlinked path to the repo (macOS /tmp and /var are links to /private): the inbox and the repo
+# root were spelled differently, every check grepped a file that is not there (exit 2) and the run said clean
+ln -s $SL $T/submit-link
+ctl submit-credential-symlinked-inbox-catch 1 'HV1-token\.md:2:.*\(credential\)' '!checks clean' -- sl toolkit --inbox $T/submit-link/repo/upgrade-toolkit/contrib/inbox --dry-run
+printf 'a ghp_ token or a PRIVATE KEY block is refused; see BEGIN marker docs\n' > $SI/2026-01-02-HV1-token.md
+ctl submit-credential-prose-pass 0 'checks clean, 1 file' '!credential' -- sl toolkit --inbox $SI --dry-run
+mkdir -p $SL/grep2; printf '#!/bin/sh\ncase "$1" in -nIHE) echo "grep: empty (sub)expression" >&2; exit 2;; esac\nexec %s "$@"\n' "$(command -v grep)" > $SL/grep2/grep; chmod +x $SL/grep2/grep
+ctl submit-grep-refused-catch 1 'HV1-token\.md:0:  \(credential check could not run: grep exit 2, so not clean\)' 'REFUSED' '!checks clean' -- env PATH=$SL/grep2:$PATH bash $B/submit-learnings.sh toolkit --inbox $SI --dry-run
+ctl submit-no-empty-alternative-pass 0 '^none$' -- sh -c "grep -nE '\|\)|\(\||\|\|' $B/submit-learnings.sh | grep -E 'grep -[a-zA-Z]*E|CRED=' | grep -vE '\|\| *(true|exit|echo|\{)' || echo none"
+rm $SI/2026-01-02-HV1-token.md; cp $HV/bi/2026-01-02-HV1-upgrade.md $SI/
 ctl submit-internal-to-toolkit-catch 1 'internal text, belongs in the brain' -- sl toolkit --inbox $SI
 git clone -q $SL/origin.git $SL/brain 2> /dev/null
 ctl submit-brain-in-toolkit-catch 1 'inside the toolkit repo' -- env UPG_BRAIN=$SL/brain bash $B/submit-learnings.sh brain --inbox $TK/contrib/inbox
