@@ -9630,6 +9630,25 @@ BTF=$FX/batch-bt
 ctl bt10-diskcheck-enospc-log-catch 1 'DISK FULL: the log holds an out-of-space error' 'This is the host, not the app' 'Fix: free ' -- env UPG_FREE_MB=50000 bash $B/diskcheck.sh --need-mb 300 --log $BTF/baseline-enospc.log $T
 ctl bt10-diskcheck-low-free-catch 1 'DISK FULL: only 235 MB are free' -- env UPG_FREE_MB=235 bash $B/diskcheck.sh --need-mb 2000 --log $BTF/baseline-plain-fail.log $T
 ctl bt10-diskcheck-plain-failure-pass 0 'disk ok: 50000 MB free' '!DISK FULL' -- env UPG_FREE_MB=50000 bash $B/diskcheck.sh --need-mb 300 --log $BTF/baseline-plain-fail.log $T
+# AGO1: the shared Postgres container's VM disk filled after about 20 copies and Postgres went into a restart loop ("could not write lock
+# file postmaster.pid: No space left on device"). copy_db now checks the room in the container before createdb -T. A fake docker answers
+# df and psql like the container: 600 MB free, the template 1800 MB.
+mkdir -p $T/pgfulldocker; cat > $T/pgfulldocker/docker <<'EOF2'
+#!/bin/sh
+case "$*" in
+  *" df -Pm "*) printf 'Filesystem 1048576-blocks Used Available Capacity Mounted on\n/dev/vda1 60000 59400 %s 99%% /var/lib/postgresql/data\n' "${PGFREE:-600}" ;;
+  *"pg_database_size('"*"')/1048576"*) echo " 1800" ;;
+  *"ORDER BY pg_database_size"*) printf 'app_x_frozen 1800\napp_x_smoke_jold 1790\n' ;;
+  *) exit 1 ;;
+esac
+EOF2
+chmod +x $T/pgfulldocker/docker
+ctl ago1-pg-diskcheck-full-catch 1 'PG DISK FULL: only 600 MB are free in the Postgres container mig-pg .*a copy of app_x_frozen \(1800 MB\) needs about 2824 MB' 'container VM.s disk' 'Largest databases in mig-pg' '  app_x_smoke_jold 1790' 'Fix: drop the copies' '!pg disk ok' -- env "PATH=$T/pgfulldocker:$PATH" bash $B/diskcheck.sh --pg mig-pg --copy-of app_x_frozen
+ctl ago1-pg-diskcheck-room-pass 0 '^pg disk ok: 50000 MB free in mig-pg, copy of app_x_frozen needs about 2824 MB$' '!FULL' -- env "PATH=$T/pgfulldocker:$PATH" PGFREE=50000 bash $B/diskcheck.sh --pg mig-pg --copy-of app_x_frozen
+ctl ago1-pg-diskcheck-override-catch 1 'PG DISK FULL: only 900 MB .*\(1800 MB\) needs about 2300 MB' -- env UPG_PG_FREE_MB=900 UPG_PG_DB_MB=1800 bash $B/diskcheck.sh --pg mig-pg --copy-of x --need-mb 500
+ctl ago1-pg-diskcheck-unreadable-passes-pass 0 '^disk unknown: could not read' -- env "PATH=$T/fakedocker-none:/usr/bin:/bin" bash $B/diskcheck.sh --pg nosuch --copy-of x
+ctl ago1-pg-diskcheck-host-mode-unchanged-pass 0 'disk ok: 50000 MB free' -- env UPG_FREE_MB=50000 bash $B/diskcheck.sh $T
+ctl ago1-pipeline-copy-db-checks-pg-disk-catch 0 'diskcheck\.sh" --pg "\$PGC" --copy-of "\$1"' 'createdb -U mendix -T "\$1" "\$2"' -- grep -A6 '^copy_db()' $B/cloud/upgrade-pipeline.sh
 # a minimal run folder for pipeline controls of the batch-templates fixes: fake docker (preflight asks `docker info`), an empty app
 BTR=$T/btrun; mkdir -p $BTR/app $BTR/bin $BTR/tools/mxbuild-10.24.26.1 $BTR/tools/mxbuild-11.15.0.1 $BTR/tools/runtime-10.24.26.1 $BTR/tools/runtime-11.15.0.1 $BTR/work/state; touch $BTR/app/App.mpr; git init -q $BTR/app
 printf '#!/bin/sh\nexit 0\n' > $BTR/tools/mxcli-linux; chmod +x $BTR/tools/mxcli-linux

@@ -569,7 +569,14 @@ fresh_name() { # fresh_name BASE: a database name no earlier snapshot, walk or p
   while db_exists "$n" || { [ -f "$WORK/db-ledger.txt" ] && grep -q "^$n " "$WORK/db-ledger.txt"; }; do i=$((i + 1)); n="${1}_r$i"; done
   echo "$n"
 }
-copy_db() { must docker exec "$PGC" createdb -U mendix -T "$1" "$2"; }
+copy_db() { # AGO1: every copy lands on the container VM's disk; stop with the cause before Postgres runs out (exit 3, environment)
+  if [ "$DRY" != 1 ]; then
+    local out rc=0
+    out=$("$B/diskcheck.sh" --pg "$PGC" --copy-of "$1") || rc=$?
+    [ "$rc" = 0 ] || { echo "upgrade-pipeline.sh: step '$STEP': $out" >&2; exit 3; }
+  fi
+  must docker exec "$PGC" createdb -U mendix -T "$1" "$2"
+}
 # FR-6: --seed-from copies into the working database X. A rerun after an environment stop found X already there ("createdb:
 # database already exists"). Only a copy this run made is dropped: seed_copy stamps it with the run folder (like the frozen
 # one); an X without that stamp may be the person's, so it is refused with the name and the exact command, never dropped.
