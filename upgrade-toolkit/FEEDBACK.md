@@ -47,6 +47,8 @@ FN = the finish pass on the notification-service runs (rows FN-1 to FN-48: the j
 
 GH = issues filed on GitHub by outside users (rows GH-<issue number>; the first batch is #212 to #222 of 27 Nov 2026, one reporter, a 10.24.24 to 11.12.8 upgrade of a large app on macOS with Docker Desktop, toolkit fd333c1). Duplicates of an older row name it in the item text.
 
+AGO1 = the 9.24.35 to 10.24.29 to 11.12.8 attended run on a 74-module operations app on a macOS arm64 host (the AGO1 field reporter's inbox-format notes of 26 and 27 Nov 2026); rows AGO1-<topic>.
+
 Status words:
 - **fixed**: code changed, and a control in `controls/run-controls.sh` (`make test`) has a case it must catch and a
   case it must pass. Control names are the ones `make test` prints.
@@ -528,6 +530,7 @@ Add new items at the end with status open; the next triage round gives each one 
 | PV-3 | crosscalls listed association and entity references into a module but missed a Show page activity to a page the target version removed; it surfaced only as CE1613 at mx check after the update | fixed (checks against a cached package only) | bin/crosscalls.py lists pages, snippets and layouts first, and for a same-major plan version whose .mpk is in the cache (`--cache`) prints GONE and caps the module for each missing target; without the package the NOTE says the targets were not checked | crosscalls-page-gone-catch, crosscalls-page-present-pass, crosscalls-page-unchecked-pass, crosscalls-page-listed-first-catch |
 | PV-4 | release_impact marked a removed Core API row "not relevant (auto): java-symbol-absent" because the auto pass ran on the tree after the Java port; the kept modules did use the API | fixed | bin/release_impact.py reads javasource and userlib from the run-start commit (`--java-rev`, else the newest commit whose subject matches `^original:`); a symbol present there and gone now gives `handled (auto): java-symbol-ported` with the commit, one still present stays open | release-impact-java-ported-catch, release-impact-java-ported-check-pass, release-impact-java-unported-catch, release-impact-java-rev-explicit-catch |
 | PV-5 | the pre-convert scan has no entry for IMendixIdentifier.getEntityId() (removed in 11); it appeared only as a javac error | fixed (replacement row here; the shared scanner entry MX11-JAVA-IDENTIFIER-GET-ENTITY-ID is outside this repo and is handed over, as in NR2-4) | playbooks/replacements.tsv R18 detector also matches `Core.isSubClassOf` and `.getEntityId()` with replacement text | replace-java-entityid-catch, replace-java-entityid-ok-pass |
+| AGO1-JAVA11 | AGO1 (10.24.29 to 11.12.8): javac refused Java API removed in 11 that R18 did not list: `ICoreAction.getMetaInfo()` (7 calls: an own helper and two other modules), `IContext.clone()` (UnitTesting TestManager), `IMetaObject.getId()`; `Core.retrieveXPathQueryAggregate` and the 5-argument `Core.retrieveXPathQuery` (an APD agent module, fixed by its 3.77.92) were already matched by R18. The replacements that compiled and started there: `getActionName()`, `getClass().getSimpleName()`, `createSudoClone()` (the 11.0 notes name `createClone()`), `Core.createXPathQuery(..).executeAggregateLong(ctx)`, `createXPathQuery(..).setAmount/setOffset/addSort(..).execute(ctx)` | fixed | playbooks/replacements.tsv R18 detect (`.getMetaInfo()`, `clone()` on a receiver named `*Context` or on `getContext()`, `getMetaObject(..).getId()`) and its replacement text; bin/cloud/upgrade-pipeline.sh `kept_java_check` also stops on `.getMetaInfo()`; playbooks/10-to-11.md row 11 | replace-java-ago1-catch, replace-java-ago1-ok-pass, triage-kept-java-getmetainfo-catch, triage-kept-java-getmetainfo-replaced-pass |
 | PV-6 | smokewalk_gen writes microflow steps that the runner skips unless --microflows; in an app whose homes and menus are all microflows the walk proves nothing and baseline.md did not say so | fixed | bin/smokewalk_gen.py prints `WARN <role>` when the home is a microflow or over half the menu items are; steps/baseline.md item 6 names --microflows | smokewalk-gen-microflow-home-warn-catch |
 | PV-7 | the restart control (two starts of the same old app, then diff) was not in baseline.md item 4; an app that re-imports demo data at start showed 14 differing rows that the gate would have blamed on the upgrade | fixed | bin/diff.py `--emit-allow FILE` writes each FAIL or REVIEW row as a start-noise allow line; steps/baseline.md item 4 names the restart control | diff-emit-allow-catch, diff-emit-allow-lines-pass, diff-emit-allow-roundtrip-pass, diff-emit-allow-clean-pass |
 | PV-8 | gate screens and journeys rungs REVIEW on a gallery without sort order (cards swap places between starts on the old app too); a plain sha pin cannot accept it, a masked pin was needed | backlog #74 | shotdiff mask suggestion and READING-THE-VERDICT.md text on masked pins | n/a |
@@ -1151,3 +1154,18 @@ GH-215 updated after that (backlog to unproved: synthetic fixtures, one control 
 | partly | 4 |
 | new | 1 |
 | total | 807 |
+
+AGO1-JAVA11 added after that. Counted from the table rows as above: 808 rows, 454 fixed, 100 doc, 14 closed, 7 won't fix, 13 unproved, 174 backlog, 41 open, 4 partly, 1 new (other AGO1 PRs open at the same time: recount on rebase).
+
+| status | count |
+|---|---|
+| fixed | 454 |
+| doc (closed by guidance) | 100 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 13 |
+| backlog | 174 |
+| open | 41 |
+| partly | 4 |
+| new | 1 |
+| total | 808 |
