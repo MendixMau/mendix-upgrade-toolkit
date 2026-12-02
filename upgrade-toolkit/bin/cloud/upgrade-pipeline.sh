@@ -1050,6 +1050,14 @@ todo_hsql_replay() {
 demo_snapshot() { [ -n "${APP:-}" ] && find "$APP" -maxdepth 2 -name 'data-snapshot.zip' -print -quit 2> /dev/null || true; }
 # seed_demo: load the package's demo rows into $X (the old app made the schema). 1 = no snapshot or nothing loaded:
 # the caller seeds synthetic rows. The file contents go to $WORK/demo-files, which runapp.py copies into every start.
+# AGO1: the synthetic seed ran without --mpr, so every enum column stayed NULL (167 in the field) and pages that read an
+# enum broke on the baseline (T6R-13: seed_pg.py fills an enum with its first value only when it can read the model).
+seed_synthetic() {
+  local mp=()
+  if [ -f "$WORK/original.mpr" ]; then mp=(--mpr "$WORK/original.mpr"); elif [ -f "${MPR:-}" ]; then mp=(--mpr "$MPR"); fi
+  [ ${#mp[@]} -gt 0 ] || note "seed_pg.py without --mpr: no model file found, enum columns stay NULL"
+  must python3 "$B/seed_pg.py" --psql "$(psql_str "$X")" --per-entity 5 ${mp[@]+"${mp[@]}"}
+}
 seed_demo() {
   local snap rc=0
   snap=$(demo_snapshot); [ -n "$snap" ] || return 1
@@ -1426,7 +1434,7 @@ step_baseline() {
     app_up old "$old" "$SOURCE" "$X" || die4 "old app did not start on $X (log: $LOG, $WORK/logs/runtime-old.log)"
     app_down old
     if [ -z "$SEED_FROM" ]; then
-      seed_demo || must python3 "$B/seed_pg.py" --psql "$(psql_str "$X")" --per-entity 5
+      seed_demo || seed_synthetic
       app_up old "$old" "$SOURCE" "$X" || die4 "old app did not start after the seed (log: $LOG)"
       app_down old
     fi

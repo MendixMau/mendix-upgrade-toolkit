@@ -730,6 +730,7 @@ Add new items at the end with status open; the next triage round gives each one 
 | AGO1-GN2 | Field run AGO1, gate rung 1 (9.24 to 10.24): the const rung FAILed on a module constant whose new package default is `''` where the old one was `' '` (a single space). Whitespace only, yet it was one of the two noise FAILs (with AGO1-GN1) that made the overall verdict FAIL | unproved (synthetic .mda pairs; the AGO1 const.out was not available) | bin/constcheck.py: a CHANGED constant whose old and new values are equal once leading and trailing whitespace is trimmed is PASS*, listed with "whitespace only" and a note to check uses as a separator or padding; a secret-looking name, a boolean, or a value missing on one side stays FAIL | ago1-gn2-whitespace-only-listed-catch, ago1-gn2-real-change-stays-fail-pass, ago1-gn2-secret-emptied-stays-fail-pass |
 | AGO1-GN3 | Field run AGO1, idcheck on rung 10.24 to 11.12: one open RED, `System.TokenInformation.ReadOnlyHashKey` REMOVED. That is the platform's own System module changing with the target version (remember-me tokens), not an app change; the gate stayed FAIL until someone accepted it | unproved (synthetic .mdp pairs; not rerun on the AGO1 .mda files; the release-note row the reporter asked for next to it is not done: no brain lookup) | bin/idcheck.py: a data-bearing REMOVED in the System module (both inputs .mda / .mdp; an MPR has no System) is tagged PLAT and counted as approved ("platform: the System module of the target Mendix version changed"), not open; GUID_CHANGED, READDED_NEW_GUID and PERSISTENCE_LOST in System stay RED; diff.py derives no data allow rows from it (only "approved:" lines do) | ago1-gn3-system-removal-platform-catch, ago1-gn3-app-removal-stays-red-pass, ago1-gn3-system-guid-change-stays-red-pass |
 | AGO1-WALK1 | AGO1 (9.24 to 10.24 to 11.12, field report `2026-11-27-ago1-walk-and-journeys.md` item 1): the smoke walk waited 20+ minutes on one role (an informational modal after login, node at 1 % CPU, no output) and the pipeline stood still. `page.evaluate` has no timeout of its own, so a page that never answers hangs the walk; every other wait in smokewalk.js was bounded | unproved (code and controls done; the field hang's exact call is not known and no real browser run against a hanging page was made) | bin/smokewalk.js: a time limit per role (`--role-timeout SECONDS`, `UPG_SMOKE_ROLE_TIMEOUT`, default 120 s + 60 s per step); on the limit the role is INVALID "role timed out ... during step X", the steps it finished keep their verdict, the step it was on and the unreached ones are INVALID (so a compare reads them as not judged, not as gone), `shots-<Role>/role-timeout.png` is saved (with `--shots`, else beside `--out`) and the next role is walked; logout and context close are bounded too. steps/baseline.md 6 | smokewalk-role-timeout-catch, smokewalk-role-timeout-shot-pass, smokewalk-role-timeout-no-hang-pass, smokewalk-role-timeout-limit-pass, smokewalk-role-timeout-bad-catch (fake Playwright in controls/fixtures/smoke/fake-playwright-hang) |
+| AGO1-SEED1 | AGO1 (9.24 to 10.24 to 11.12, field report `2026-11-27-ago1-seed-and-test-users.md` item 1): the pipeline's synthetic seed `seed_pg.py --per-entity 5` ran without `--mpr`, so 167 enum columns stayed NULL (T6R-13: the first value is set only with the model); it also put 1102 into a thread-priority attribute (the old app did not start after the seed) and `s<n>x<m>` strings into attributes the model parses as numbers | partly (enum part: code and controls; ranges, parsed strings, a skip list / `UPG_SEED_ARGS` and the `--seed-from` docs are issue #251) | bin/cloud/upgrade-pipeline.sh: new `seed_synthetic` passes `--mpr $WORK/original.mpr` (else the app's `$MPR`) to `seed_pg.py`, and notes when neither file exists | pipeline-seed-mpr-catch, pipeline-seed-no-model-noted-pass |
 
 ## Counts
 | TC-1 | Silent mock fallback: two of five Teamcenter demo apps show mock data when the external call fails, so a rendered connector page proves nothing | fixed (the gate side; marking steps in generated journeys is backlog #45) | bin/run_journeys.py `proof_problems` (a `connector` step needs a `proof` that its ui.textPresent asserts, else INVALID, exit 2), steps/journeys.md "Connector pages", steps/gate.md 11b | journeys-connector-noproof-catch, journeys-connector-proof-not-asserted-catch, journeys-connector-proof-pass |
@@ -1427,3 +1428,18 @@ AGO1-WALK1 added after that (unproved: a fake Playwright, no real browser agains
 | partly | 5 |
 | new | 1 |
 | total | 825 |
+
+AGO1-SEED1 added after that (partly: the enum part is in, the rest is issue #251). Counted as the previous block plus this row: 826 rows, 455 fixed, 100 doc, 14 closed, 7 won't fix, 26 unproved, 176 backlog, 41 open, 6 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 455 |
+| doc (closed by guidance) | 100 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 26 |
+| backlog | 176 |
+| open | 41 |
+| partly | 6 |
+| new | 1 |
+| total | 826 |

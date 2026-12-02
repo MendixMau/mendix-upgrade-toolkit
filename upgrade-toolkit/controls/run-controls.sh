@@ -2102,6 +2102,13 @@ ctl seed-filedocs-skipped-pass 0 'FileDocument entities NOT seeded .*: 2 \(Encry
 ctl seed-filedocs-skipped-says-not-exercised-pass 0 'FileDocument entities NOT seeded .*; file storage not exercised by this data' -- python3 $B/seed_pg.py --psql "$FPE" --dry-run --mpr $SE/App.mpr
 ctl seed-filedocs-optin-no-not-exercised-pass 0 '!file storage not exercised' -- python3 $B/seed_pg.py --psql "$FPE" --dry-run --mpr $SE/App.mpr --with-filedocuments
 ctl seed-filedocs-optin-catch 0 'INSERT INTO "system\$filedocument" .*Encryption\.LogoImage' 'INSERT INTO "encryption\$pgpcertificate_keyfile"' '!NOT seeded' -- python3 $B/seed_pg.py --psql "$FPE" --dry-run --mpr $SE/App.mpr --with-filedocuments
+# AGO1: the pipeline's synthetic seed gets the old model (--mpr), so enum columns get a value instead of NULL; without a model
+# file it says so. The seed line is cut out of step_baseline and run with stubs (seed_demo finds no snapshot).
+SPM=$T/seedmpr; mkdir -p $SPM/w $SPM/none; : > $SPM/w/original.mpr
+SPM() { bash -c 'WORK=$1; MPR=$2; B=/b; X=app; must() { echo "MUST $*"; }; psql_str() { echo "$1"; }; note() { echo "NOTE: $*"; }; seed_demo() { return 1; }
+  eval "$(sed -n "/^seed_synthetic() {/,/^}/p" "$3")"; eval "$(grep -m1 "seed_demo || " "$3")"' _ "$1" "$2" ${PIPE:-$B/cloud/upgrade-pipeline.sh}; }
+ctl pipeline-seed-mpr-catch 0 "^MUST python3 /b/seed_pg\.py --psql app --per-entity 5 --mpr $SPM/w/original\.mpr$" -- SPM $SPM/w ''
+ctl pipeline-seed-no-model-noted-pass 0 '^NOTE: seed_pg\.py without --mpr: no model file found' '^MUST python3 /b/seed_pg\.py --psql app --per-entity 5$' -- SPM $SPM/none ''
 ctl seed-mpr-missing-catch 1 'no such file' -- python3 $B/seed_pg.py --psql "$FPE" --dry-run --mpr $T/nope.mpr
 # N3-7, T7-9, T7R-3, T6-3: System objects are never seeded (also with --skip-module), nor singletons (1 row); override wins
 FS="python3 $here/lib/fakepsql.py $FX/seed/system-and-singleton.json"
