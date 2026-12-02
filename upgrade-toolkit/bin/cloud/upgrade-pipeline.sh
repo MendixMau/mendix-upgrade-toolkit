@@ -1787,7 +1787,7 @@ run_stepupdate() { # run_stepupdate PLAN label
   [ -f "$WORK/approved.txt" ] || { [ "$DRY" = 1 ] || printf '# accepted step-idcheck findings: <pattern> # reason\n' > "$WORK/approved.txt"; }
   # an MPR name with a space broke the unquoted {mpr} in T1, T4, T8: quote it
   if [ -n "$cmd" ] && [[ "$cmd" != *"'{mpr}'"* ]] && [[ "$cmd" != *'"{mpr}"'* ]]; then cmd=${cmd//\{mpr\}/\'\{mpr\}\'}; fi
-  local envs=("UPG_ROOT=$RUN")
+  local envs=("UPG_ROOT=$RUN" "UPG_JARS_BY_REPAIR=1")   # AGO1: step_build runs sync-java-dependencies and jardedupe (repair rows 2 and 3)
   [ -z "$cmd" ] || envs+=("UPG_UPDATE_CMD=$cmd")
   # F1 (Purchase Request 10.24, real run): an edited module the judgment says to update anyway (and replay the edits) was
   # always KEPT, since --unattended keeps every refused module. $WORK/force-ui.txt names them, one per line.
