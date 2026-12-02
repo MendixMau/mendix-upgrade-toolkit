@@ -3028,6 +3028,14 @@ mkdir -p $S/jc2/userlib $S/jc2/vendorlib; : > $S/jc2/userlib/pdfbox-2.0.30.jar; 
 (cd $S/jc2 && git add userlib vendorlib && git commit -qm "base jars")
 ctl jarclean-stepupdate-stale-refused 0 'jar cleanup REFUSED, vendorlib is stale \(nothing removed\)' '!jar cleanup \(jardedupe --apply\)' -- bash $B/stepupdate.sh $S/jc2 $S/jc2.plan
 ctl jarclean-stepupdate-stale-keeps 0 -- bash -c "[ -f $S/jc2/userlib/pdfbox-2.0.30.jar ]"
+# AGO1 (2026-11-27): under the pipeline the same refusal told the agent to run the sync and jardedupe by hand, while the run's build
+# step did both itself (repair rows 2 and 3, commit "repair: sync java dependencies, jardedupe"). The pipeline sets UPG_JARS_BY_REPAIR=1.
+newapp jcr '1 1.0 Fine\n'
+mkdir -p $S/jcr/userlib $S/jcr/vendorlib; : > $S/jcr/userlib/pdfbox-2.0.30.jar; : > $S/jcr/vendorlib/pdfbox-3.0.7.jar
+(cd $S/jcr && git add userlib vendorlib && git commit -qm "base jars")
+ctl jarclean-stepupdate-stale-under-pipeline-says-repair-catch 0 "jar cleanup REFUSED, vendorlib is stale \(nothing removed\): the run's build step runs mx sync-java-dependencies" 'nothing to do by hand' '!then repair/jardedupe\.py --apply \(repair row 3\)' -- env UPG_JARS_BY_REPAIR=1 bash $B/stepupdate.sh $S/jcr $S/jcr.plan
+ctl jarclean-stepupdate-stale-under-pipeline-keeps-jar-pass 0 -- bash -c "[ -f $S/jcr/userlib/pdfbox-2.0.30.jar ]"
+ctl jarclean-pipeline-sets-jars-by-repair-pass 0 'UPG_JARS_BY_REPAIR=1' -- grep -E '^  local envs=\("UPG_ROOT=\$RUN" "UPG_JARS_BY_REPAIR=1"\)' $B/cloud/upgrade-pipeline.sh
 # B4T2-10: CommunityCommons was committed by an EARLIER pass; this pass updates another module. stepupdate's jardedupe
 # call reads the "step:" commits, so the old-major jar its leftover marker names goes; without that commit it stays CONFLICT.
 for k in jc3 jc4; do
