@@ -1,0 +1,5 @@
+{ "_why": "GH-252 runtime-log controls (synthetic plan, the shape smokewalk_gen.py writes)",
+  "roles": [ { "role": "Clerk", "steps": [
+    { "via": "home", "kind": "page", "caption": "Home", "page": "Shop.Home_Overview", "page_path": "Shop/Home_Overview.page.xml" },
+    { "via": "menu", "kind": "page", "caption": "Orders", "page": "Shop.Orders_Overview", "page_path": "Shop/Orders_Overview.page.xml", "menu_path": ["Orders"] },
+    { "via": "menu", "kind": "page", "caption": "Inbox", "page": "Shop.Inbox_Overview", "page_path": "Shop/Inbox_Overview.page.xml", "menu_path": ["Inbox"] } ] } ] }

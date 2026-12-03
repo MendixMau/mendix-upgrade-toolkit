@@ -22,7 +22,13 @@ Verdicts:
             why the difference is expected (accept.txt), or treat it as a regression. Also REVIEW: the progress-bar
             detector fires on BOTH sides at the same row (within SAME_Y px) and the pair is under the thresholds
             ("indicator on both sides, images equal"; T5-18 a file-upload field, T6-15 a static line in a dashboard
-            card): retaking cannot change it, so look at the pair once and accept it
+            card): retaking cannot change it, so look at the pair once and accept it.
+            Also REVIEW, "not comparable: DOM never settled" (GH-254): either side is named ...-UNSETTLED.png, the
+            settle wait found no stable window because the DOM mutated all the time (a ticking widget; settle.js
+            TICKING). The shot is taken at a fixed point between ticks, so neither PASS nor a loading INVALID is a
+            real verdict: open both images and accept with what you saw (PASS*). Checked after LOADING, NOT-REACHED
+            and ERROR SCREEN, which still win. Limit: a ticker slower than settle's 250 ms poll is not detected and
+            its pair is compared as before.
   PASS*     a REVIEW, or a closable INVALID (STUCK, BASELINE DEFECT), accepted in accept.txt with a reason
   INVALID   a screenshot exists on one side only, or the NEW step was NOT-REACHED, or an image cannot be read,
             or there are no pairs at all, or either side was taken while the page was still loading (E6-17): the file
@@ -106,6 +112,7 @@ import argparse, fnmatch, hashlib, json, os, re, struct, sys, zlib
 NR = re.compile(r"-NOT-REACHED(?=\.png$)")
 LOADING = re.compile(r"-LOADING(?=\.png$)")
 STUCK = re.compile(r"-STUCK(?=\.png$)")
+UNSETTLED = re.compile(r"-UNSETTLED(?=\.png$)")   # GH-254: settle.js found no stable window (ticking DOM)
 BAND = 10              # px: top rows where the theme's thin top bar counts as a loading indicator (N1-8)
 SAME_Y = 4             # px: the indicator row on both sides counts as the same place within this distance
 PIN = re.compile(r"^(?P<pat>.*?)(?:\s+@mask:(?P<mask>\S+))?(?:\s+@sha256:(?P<sha>[0-9a-fA-F]{12,64}))?$")
@@ -151,8 +158,9 @@ def shots(root):
             if f.lower().endswith(".png"):
                 full = os.path.join(dp, f)
                 rel = os.path.relpath(full, root)
-                key = STUCK.sub("", LOADING.sub("", NR.sub("", rel)))
-                out[key] = (full, bool(NR.search(rel)), bool(LOADING.search(rel)), bool(STUCK.search(rel)))
+                key = UNSETTLED.sub("", STUCK.sub("", LOADING.sub("", NR.sub("", rel))))
+                out[key] = (full, bool(NR.search(rel)), bool(LOADING.search(rel)), bool(STUCK.search(rel)),
+                            bool(UNSETTLED.search(rel)))
     return out
 
 
@@ -500,6 +508,17 @@ def run(ro, rn, threshold=0.06, lost=0.03, accept=()):
             else:
                 judge("INVALID", f'ERROR SCREEN: OLD shows "{eo}", NEW does not: the baseline shot shows no page to '
                                  "compare with; fix the baseline, or accept it after a look", True)
+            continue
+        if o[4] or n[4]:
+            # GH-254: the DOM never stood still (a ticking widget): the shot is a chance moment, not a settled page
+            side = " and ".join(s for s, v in (("OLD", o[4]), ("NEW", n[4])) if v)
+            try:
+                cg = f"; changed {compare(o[0], n[0])['changed']:.1%} (not a verdict)"
+            except Exception:
+                cg = ""
+            judge("REVIEW", f"not comparable: DOM never settled ({side} -UNSETTLED: settle.js saw the DOM mutate in "
+                            f"every poll, no stable window; the walk or journey log has the rate){cg}: open both "
+                            "images and accept with what you saw", True)
             continue
         if o[3] != n[3]:
             # N1-8: STUCK on one side only. settle.js reads the theme's thin top bar as an indicator, so the same page

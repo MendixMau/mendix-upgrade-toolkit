@@ -1,0 +1,6 @@
+2026-11-27 10:41:18.204 ERROR - MicroflowEngine: An error occurred while executing microflow Shop.DS_Orders_Totals
+com.mendix.modules.microflowengine.MicroflowException: java.lang.NullPointerException: Cannot invoke "java.math.BigDecimal.add(java.math.BigDecimal)" because "total" is null
+	at Shop.DS_Orders_Totals (JavaAction : 'Sum totals')
+Caused by: java.lang.NullPointerException: Cannot invoke "java.math.BigDecimal.add(java.math.BigDecimal)" because "total" is null
+	at shop.actions.SumTotals.executeAction(SumTotals.java:31)
+	... 18 more
