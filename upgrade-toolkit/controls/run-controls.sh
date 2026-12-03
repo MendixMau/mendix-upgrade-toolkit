@@ -1171,6 +1171,11 @@ ctl orphan-javasource-clean-pass 0 '1 action file\(s\) checked, 0 orphan' '!ORPH
 ctl orphan-javasource-unreadable-model-catch 2 'UNKNOWN +javasource/appmod/actions/Gone\.java' 'not judged' '!ORPHAN' '!Traceback' -- python3 $B/repair/orphan_javasource.py $OJ/unreadable
 ctl orphan-javasource-no-mpr-unknown-pass 2 'UNKNOWN +javasource/appmod/actions/Present\.java' '!ORPHAN' -- python3 $B/repair/orphan_javasource.py $OJ/nompr
 ctl orphan-javasource-deletes-nothing-pass 0 -- bash -c "python3 $B/repair/orphan_javasource.py $OJ/orphan > /dev/null; [ -f $OJ/orphan/javasource/appmod/actions/Gone.java ]"
+# GH-281: javasource/system/ is the built-in System module (never in the MPR's modules, its files regenerated): never orphan,
+# while a real orphan beside it is still listed; a System-only javasource needs no model read.
+python3 $here/lib/mkmodel.py $FX/models/orphan-java-system.json $OJ/system > /dev/null; mkdir -p $OJ/sysonly/javasource; cp -r $OJ/system/javasource/system $OJ/sysonly/javasource/
+ctl orphan-javasource-system-builtin-catch 1 'ORPHAN +javasource/appmod/actions/Gone\.java' '!ORPHAN.*VerifyPassword' '!git rm.*VerifyPassword' 'git rm -- javasource/appmod/actions/Gone\.java$' '3 action file\(s\) checked, 1 orphan, 1 with a model Java action, 1 in the built-in System module' -- python3 $B/repair/orphan_javasource.py $OJ/system
+ctl orphan-javasource-system-only-pass 0 '1 action file\(s\) checked, 0 orphan, 1 in the built-in System module' '!ORPHAN' '!UNKNOWN' -- python3 $B/repair/orphan_javasource.py $OJ/sysonly
 ctl missing-deps-catch 1 'UserCommons' 'PopupMenu' -- python3 $B/repair/missing_deps.py --catalog $FX/catalog/catalog.json $M/missing-deps
 # E4-27: content ids from mxcli's local catalog; a widget matches a Widget entry only, and no match is said, not guessed
 ctl missing-deps-catalog-catch 1 '^  Marketplace: content 223053 .UserCommons. latest 2\.4\.0' '^  Marketplace: content 115826 .Pop-up Menu. latest 4\.3\.1 \(min Mendix 9\.24\.0, Mendix\)$' -- python3 $B/repair/missing_deps.py --catalog $FX/catalog/catalog.json $M/missing-deps

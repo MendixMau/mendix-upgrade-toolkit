@@ -1,0 +1,18 @@
+{
+ "modules": [
+  {
+   "name": "AppMod",
+   "docs": [
+    {
+     "type": "JavaActions$JavaAction",
+     "name": "Present"
+    }
+   ]
+  }
+ ],
+ "files": {
+  "javasource/appmod/actions/Present.java": "package appmod.actions;\nimport com.mendix.webui.CustomJavaAction;\npublic class Present extends CustomJavaAction<Boolean> {\n  public Boolean executeAction() { return true; }\n}\n",
+  "javasource/appmod/actions/Gone.java": "package appmod.actions;\nimport com.mendix.webui.CustomJavaAction;\npublic class Gone extends CustomJavaAction<Boolean> {\n  public Boolean executeAction() { return true; }\n}\n",
+  "javasource/system/actions/VerifyPassword.java": "package system.actions;\nimport com.mendix.webui.CustomJavaAction;\npublic class VerifyPassword extends CustomJavaAction<java.lang.Boolean> {\n  public java.lang.Boolean executeAction() throws Exception { return true; }\n}\n"
+ }
+}
