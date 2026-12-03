@@ -70,7 +70,7 @@ def main():
             bad.append(f"R18-NO-PROBE /{alt}/: add a probe line to {os.path.basename(a.probes)} and a java-api.tsv row")
     used = set()
     for pid, p in probes:
-        clean = javaapi.blank_comments(p)
+        clean = javaapi.code_only(p)
         rhit = any(re.search(rx, p) for rx in java)
         jhit = [r["id"] for r in rows if r["rx"].search(clean)]
         used |= set(jhit)

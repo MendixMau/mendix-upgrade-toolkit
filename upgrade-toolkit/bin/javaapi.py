@@ -12,8 +12,11 @@ release note row; a 1:1 rewrite is marked mechanical and can be applied by the t
   javaapi.py <app dir> --rewrite                     dry run: the unified diff of the mechanical rewrites, nothing written
   javaapi.py <app dir> --rewrite --apply [--commit]  write them; --commit makes them one commit of their own in the app repo
                                                      (Changed-By: toolkit, Upgrade-Change: repair java-api-rewrite)
+  javaapi.py --approved <DECISIONS.md>               exit 0 when a person answered an R18/R30 Java item with the rewrite option
+                                                     (the build step's allow-list in interview mode), else 1 with what is missing
 
-Read: javasource/**/*.java, proxies/ excluded, comments blanked (strings kept, so line numbers and offsets stay). Every row of
+Read: javasource/**/*.java, proxies/ excluded, comments and the contents of string, char and text-block literals blanked (line
+numbers and offsets stay), so a call written inside a literal is never a hit and never rewritten. Every row of
 the table (R18, R30) is reported: "HIT" with its call sites, or "checked: not used in this app" when no call site matched.
 A rewrite is applied only where the whole call matches the entry's pattern on the original text and its guard holds; any
 other call site stays for a person (the line says "by hand").
@@ -80,6 +83,31 @@ def blank_comments(s):
     return "".join(out)
 
 
+def code_only(s):
+    """Comments AND the contents of string literals, char literals and text blocks (\"\"\"...\"\"\") as spaces, delimiters and newlines
+    kept: offsets and line numbers stay those of the original text, and no find pattern matches inside a literal (a call written
+    in a string or a text block is text, never rewritten; PR #45 review)."""
+    s = blank_comments(s)
+    out, i, n = [], 0, len(s)
+    blank = lambda t: re.sub(r"[^\n]", " ", t)
+    while i < n:
+        if s.startswith('"""', i):
+            j = i + 3
+            while j < n and not s.startswith('"""', j):
+                j += 2 if s[j] == "\\" else 1
+            end = min(j, n)
+            out.append('"""' + blank(s[i + 3:end]) + ('"""' if j < n else "")); i = end + 3 if j < n else n
+        elif s[i] in "\"'":
+            q, j = s[i], i + 1
+            while j < n and s[j] != q and s[j] != "\n":
+                j += 2 if s[j] == "\\" else 1
+            j = min(j, n)
+            out.append(q + blank(s[i + 1:j]) + (s[j] if j < n else "")); i = j + 1
+        else:
+            out.append(s[i]); i += 1
+    return "".join(out)
+
+
 def java_files(root):
     """{posix path from the app (javasource/...): text}, proxies excluded; None without a javasource folder."""
     root = Path(root)
@@ -137,7 +165,7 @@ def scan(files, rows):
     """Call sites: [{row, id, file, line, module, code, removed, replacement, effort, kind, source, mechanical, span}]."""
     hits = []
     for rel, text in files.items():
-        clean = blank_comments(text)
+        clean = code_only(text)
         taken = set()
         for r in rows:
             if r["guard"] == "action" and not guard_ok(r, text, None):
@@ -213,7 +241,38 @@ def md(lines, hits, ids):
     return "\n".join(L) + "\n"
 
 
+REWRITE_OPTION = "let the toolkit rewrite"   # proposal.py javaapi_item: the option (and recommendation) that allows the rewrite
+JUNK_SIGNER = ("", "-", "agent", "toolkit")
+
+
+def rewrite_approved(path):
+    """(True, why) when DECISIONS.md holds a person's answer to an R18/R30 Java item whose chosen option is the rewrite option:
+    a `P-n | R18 ... | Java | let the toolkit rewrite ... | ... | <signer> | CONFIRMED/APPROVED/DECIDED | ...` line, the LAST line of
+    that P-n. An allow-list: a signed proposal alone, no Java item, any other answer, an ASSUMED or agent line never approve."""
+    try:
+        lines = open(path, encoding="utf-8").read().splitlines()
+    except OSError:
+        return False, "no DECISIONS.md: answer the Java item of the proposal with \"let the toolkit rewrite the mechanical calls\""
+    last = {}
+    for ln in lines:
+        c = [x.strip() for x in ln.split("|")]
+        if len(c) >= 7 and re.fullmatch(r"P-\d+", c[0]) and re.match(r"R(18|30) ", c[1]) and c[2].lower() == "java":
+            last[c[0]] = c
+    for pid, c in sorted(last.items()):
+        if (c[3].lower().startswith(REWRITE_OPTION) and c[6].upper() in ("CONFIRMED", "APPROVED", "DECIDED")
+                and c[5].lower() not in JUNK_SIGNER):
+            return True, f"{pid} ({c[1]}): {c[3][:60]} ({c[5]}, {c[6]})"
+    if not last:
+        return False, "DECISIONS.md has no answer to an R18/R30 Java item: answer it with \"let the toolkit rewrite the mechanical calls\""
+    got = "; ".join(f"{p}: {c[3][:50]} ({c[6]})" for p, c in sorted(last.items()))
+    return False, f"the Java item was not answered with \"let the toolkit rewrite the mechanical calls\" ({got})"
+
+
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--approved":
+        ok, why = rewrite_approved(sys.argv[2])
+        print(("approved: " if ok else "not approved: ") + why)
+        return 0 if ok else 1
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("app", help="app folder (with javasource/) or the javasource folder")
     ap.add_argument("--table", default=str(DEFAULT_TABLE))

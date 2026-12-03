@@ -2427,30 +2427,35 @@ $pjl"
     say "        repair: $(sed -n 's/^SAY //p' "$WORK/gridlayout.out")"
   elif [ "$rc" != 0 ]; then note "gridlayout exit $rc (see $WORK/gridlayout.out): not repaired"; fi
   # removed Java API, 1:1 rewrites (javaapi.py, steps/repair.md row 39): on an 11 target, after the convert and the module updates.
-  # Always the dry-run diff first. Written and committed as one change of its own (the test build is a copy, the commit reverts) in
-  # Interview mode unattended/auto (the proposal lists it as "fixed by the toolkit"), on UPG_JAVA_REWRITE=1, or in interview mode
-  # once the proposal is signed (its Java item recommends the rewrite) and the owner did not answer that item with "port the calls
-  # by hand", a named person or the module update; before that the diff waits for a person.
+  # Always the dry-run diff first. Written and committed as one change of its own (the test build is a copy, the commit reverts)
+  # only on an ALLOW-list: Interview mode unattended/auto (the proposal lists it as "fixed by the toolkit"), UPG_JAVA_REWRITE=1, or
+  # in interview mode a person's answer "let the toolkit rewrite ..." to the proposal's R18/R30 Java item in DECISIONS.md
+  # (javaapi.py --approved: CONFIRMED/APPROVED/DECIDED, a named signer). A signed proposal alone, no Java item, any other answer or
+  # a proposal signed before the item existed: the diff waits, and the note says what the owner must answer (PR #45 review).
   if [ "$(major "$TARGET")" -ge 11 ]; then
     rc=0; xo "$WORK/java-rewrite.diff" python3 "$B/javaapi.py" "$APP" --rewrite || rc=$?
     [ "$DRY" != 1 ] || rc=1
     if [ "$rc" = 1 ]; then
-      # a signed proposal is the owner's OK, unless the owner answered the Java item otherwise (port by hand, a named person, the module)
-      jdecl=0
-      grep -qiE '^P-[0-9]+[[:space:]]*\|[[:space:]]*R(18|30) [^|]*\|[[:space:]]*Java[[:space:]]*\|[[:space:]]*(port the calls by hand|hand to a named person|update the module)' "$WORK/DECISIONS.md" 2> /dev/null && jdecl=1
-      if [ "${UPG_JAVA_REWRITE:-0}" = 1 ] || interview_unattended || { [ "$DRY" != 1 ] && [ "$jdecl" = 0 ] && [ "$(python3 "$B/proposal.py" --status --work "$WORK" 2> /dev/null)" = signed ]; }; then
-        # its own commit, so one revert undoes it: never on top of other uncommitted app changes (commit_app adds everything)
-        if [ "$DRY" != 1 ] && [ -n "$(git_app status --porcelain --untracked-files=no 2> /dev/null)" ]; then
-          note "javaapi.py: Java API rewrites not applied: the app has other uncommitted changes, so they could not be one commit of their own; see $WORK/java-rewrite.diff"
+      jok=0; jwhy=$(python3 "$B/javaapi.py" --approved "$WORK/DECISIONS.md" 2> /dev/null) && jok=1
+      if [ "${UPG_JAVA_REWRITE:-0}" = 1 ] || interview_unattended || { [ "$DRY" != 1 ] && [ "$jok" = 1 ]; }; then
+        # its own commit, so one revert undoes it: never on top of other changes, untracked files included (commit_app adds everything)
+        if [ "$DRY" != 1 ] && [ -n "$(git_app status --porcelain 2> /dev/null)" ]; then
+          note "javaapi.py: Java API rewrites not applied: the app has other uncommitted or untracked files, so they could not be one commit of their own; see $WORK/java-rewrite.diff"
         else
           x python3 "$B/javaapi.py" "$APP" --rewrite --apply || true
           if commit_app "repair: Java API rewrites (javaapi.py)" repair repair-row-39; then
             [ "$DRY" = 1 ] || note "fixed by the toolkit: $(sed -n 's/^javaapi: \([0-9]*\) mechanical rewrites.*/\1/p' "$WORK/java-rewrite.diff") Java calls rewritten, one commit of its own (see $WORK/java-rewrite.diff)"
-          else note "Java rewrite commit refused and undone (storage format): the calls stay for a person, see $WORK/java-rewrite.diff"; fi
+          else
+            # refused (storage format): put exactly the rewritten files back, then say whether they are back
+            mapfile -t jfiles < <(sed -n 's#^+++ b/##p' "$WORK/java-rewrite.diff")
+            [ "${#jfiles[@]}" = 0 ] || git_app checkout -q -- "${jfiles[@]}" 2> /dev/null || true
+            if [ "${#jfiles[@]}" = 0 ] || git_app diff --quiet -- "${jfiles[@]}" 2> /dev/null; then
+              note "Java rewrite commit refused (storage format): the ${#jfiles[@]} rewritten Java files are restored, the calls stay for a person, see $WORK/java-rewrite.diff"
+            else note "Java rewrite commit refused (storage format) and the rewritten Java files could NOT be restored: check git -C $APP status (${jfiles[*]})"; fi
+          fi
         fi
-      elif [ "$DRY" = 1 ]; then say "  (the 1:1 Java rewrite waits for the signed proposal; Interview mode unattended/auto writes it)"
-      elif [ "$jdecl" = 1 ]; then note "javaapi.py: mechanical Java API rewrites not applied: the owner chose to port the Java calls by hand (DECISIONS.md); the diff is $WORK/java-rewrite.diff"
-      else note "javaapi.py: mechanical Java API rewrites waiting for approval (sign the proposal or UPG_JAVA_REWRITE=1), see $WORK/java-rewrite.diff"; fi
+      elif [ "$DRY" = 1 ]; then say "  (the 1:1 Java rewrite waits for the answer \"let the toolkit rewrite the mechanical calls\" to the proposal's Java item; Interview mode unattended/auto writes it)"
+      else note "javaapi.py: mechanical Java API rewrites waiting, $jwhy (or UPG_JAVA_REWRITE=1); the diff is $WORK/java-rewrite.diff"; fi
     fi
   fi
   # all fixed rows done: where do we stand
