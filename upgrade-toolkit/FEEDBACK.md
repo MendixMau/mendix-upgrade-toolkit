@@ -735,6 +735,7 @@ Add new items at the end with status open; the next triage round gives each one 
 | AGO1-WALK1 | AGO1 (9.24 to 10.24 to 11.12, field report `2026-11-27-ago1-walk-and-journeys.md` item 1): the smoke walk waited 20+ minutes on one role (an informational modal after login, node at 1 % CPU, no output) and the pipeline stood still. `page.evaluate` has no timeout of its own, so a page that never answers hangs the walk; every other wait in smokewalk.js was bounded | unproved (code and controls done; the field hang's exact call is not known and no real browser run against a hanging page was made) | bin/smokewalk.js: a time limit per role (`--role-timeout SECONDS`, `UPG_SMOKE_ROLE_TIMEOUT`, default 120 s + 60 s per step); on the limit the role is INVALID "role timed out ... during step X", the steps it finished keep their verdict, the step it was on and the unreached ones are INVALID (so a compare reads them as not judged, not as gone), `shots-<Role>/role-timeout.png` is saved (with `--shots`, else beside `--out`) and the next role is walked; logout and context close are bounded too. steps/baseline.md 6 | smokewalk-role-timeout-catch, smokewalk-role-timeout-shot-pass, smokewalk-role-timeout-no-hang-pass, smokewalk-role-timeout-limit-pass, smokewalk-role-timeout-bad-catch (fake Playwright in controls/fixtures/smoke/fake-playwright-hang) |
 | AGO1-SEED1 | AGO1 (9.24 to 10.24 to 11.12, field report `2026-11-27-ago1-seed-and-test-users.md` item 1): the pipeline's synthetic seed `seed_pg.py --per-entity 5` ran without `--mpr`, so 167 enum columns stayed NULL (T6R-13: the first value is set only with the model); it also put 1102 into a thread-priority attribute (the old app did not start after the seed) and `s<n>x<m>` strings into attributes the model parses as numbers | partly (enum part: code and controls; ranges, parsed strings, a skip list / `UPG_SEED_ARGS` and the `--seed-from` docs are issue #251) | bin/cloud/upgrade-pipeline.sh: new `seed_synthetic` passes `--mpr $WORK/original.mpr` (else the app's `$MPR`) to `seed_pg.py`, and notes when neither file exists | pipeline-seed-mpr-catch, pipeline-seed-no-model-noted-pass |
 | AGO1-SEED2 | AGO1 (9.24 to 10.24 to 11.12, field report `2026-11-27-ago1-seed-and-test-users.md` item 2): `step_basewalk` and `step_afterwalk` made the smoke users but never applied `test-setup.sql` / `test-setup-users.sql`; only the journeys, heal and API-direct runs did. The app needs each user linked to a station, else a blocking modal on every page, so the smoke walks judged the modal | unproved (code and controls done with stubs; no real walk with a test-setup file was run) | bin/cloud/upgrade-pipeline.sh: new `setup_sql_db` (only `test-setup.sql`; the test broker is not up in the walks, so no NATS seed), called after `copy_db` on the basewalk smoke-walk and always-on journeys copies and on the afterwalk copy, and `fixture_users_db` after each `smoke_users.py` there; `fixture_db` now calls `setup_sql_db` for its SQL part. afterwalk notes a test-setup file newer than `smoke-before.json` (rerun basewalk). steps/heal.md Test-setup rows | pipeline-basewalk-test-setup-sql-catch, pipeline-afterwalk-test-setup-sql-catch, pipeline-walk-no-test-setup-pass, pipeline-afterwalk-stale-baseline-note-pass |
+| AGO1-WALK5 | AGO1 (9.24 to 10.24 to 11.12, field report `2026-11-27-ago1-walk-and-journeys.md` item 5): an overview page showed the same "An error occured, please contact your system administrator" dialog on the old and the new app; text and pixels matched, so shotdiff called the pair equal and the load time it measured was the error path | unproved (code and controls done on synthetic shots; no real before/after pair with an error dialog was run through it) | bin/shotdiff.py: a shot whose text sidecar has a line that starts with the error dialog's message ("An error occurred", also spelled "occured", ending the line or followed straight away by punctuation, e.g. ", please contact your system administrator. Details"; U+00A0 counts as a space; not a label such as "Error log", nor a grid row or help sentence with other text before the phrase) is INVALID "ERROR SCREEN", never PASS. Limits: "An error occurred while ..." with no punctuation straight after "occurred" is not caught; a Data grid 2 cell whose whole text is exactly "An error occurred" counts as the dialog (a known false positive); the dialog's innerText layout is not yet proved against a captured real dialog. Both sides: closable as a baseline defect with an accept line and a reason, shown as PASS*. Only the new side: the error is new, never closable. Only the old side: closable. The hint names ERROR SCREEN with REVIEW / STUCK / BASELINE DEFECT | shotdiff-error-screen-both-catch, shotdiff-error-screen-new-catch, shotdiff-error-screen-both-accept-pass, shotdiff-error-screen-word-pass, shotdiff-error-screen-row-pass, shotdiff-error-screen-help-pass, shotdiff-error-screen-details-catch, shotdiff-error-screen-close-catch, shotdiff-error-screen-nbsp-catch |
 
 ## Counts
 | TC-1 | Silent mock fallback: two of five Teamcenter demo apps show mock data when the external call fails, so a rendered connector page proves nothing | fixed (the gate side; marking steps in generated journeys is backlog #45) | bin/run_journeys.py `proof_problems` (a `connector` step needs a `proof` that its ui.textPresent asserts, else INVALID, exit 2), steps/journeys.md "Connector pages", steps/gate.md 11b | journeys-connector-noproof-catch, journeys-connector-proof-not-asserted-catch, journeys-connector-proof-pass |
@@ -1509,7 +1510,7 @@ AGO1-LOGGER added after that (doc: RA-11 covers the bare global logger; the log-
 | new | 1 |
 | total | 830 |
 
-G-2 added after that (unproved: per-call-site Java rows, synthetic controls, no field rerun); GM-28 text updated, status unchanged. Counted from the table rows as above: 831 rows, 456 fixed, 102 doc, 14 closed, 7 won't fix, 28 unproved, 176 backlog, 41 open, 6 partly, 1 new.
+AGO1-WALK5 added after that (unproved: synthetic shots; the real dialog's innerText layout is not captured yet). Counted from the table rows as above: 831 rows, 456 fixed, 102 doc, 14 closed, 7 won't fix, 28 unproved, 176 backlog, 41 open, 6 partly, 1 new.
 
 | status | count |
 |---|---|
@@ -1523,3 +1524,18 @@ G-2 added after that (unproved: per-call-site Java rows, synthetic controls, no 
 | partly | 6 |
 | new | 1 |
 | total | 831 |
+
+G-2 added after that (unproved: per-call-site Java rows, synthetic controls, no field rerun); GM-28 text updated, status unchanged. Counted from the table rows as above: 832 rows, 456 fixed, 102 doc, 14 closed, 7 won't fix, 29 unproved, 176 backlog, 41 open, 6 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 456 |
+| doc (closed by guidance) | 102 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 29 |
+| backlog | 176 |
+| open | 41 |
+| partly | 6 |
+| new | 1 |
+| total | 832 |

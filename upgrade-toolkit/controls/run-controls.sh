@@ -4213,6 +4213,34 @@ ctl shotdiff-text-lost-catch 1 '^REVIEW +shots-Administrator/overview.*visible t
 ctl shotdiff-text-doubled-catch 1 '^REVIEW +shots-Administrator/overview.*visible text changed: new currently, of, showing, to' -- python3 $B/shotdiff.py $SH/textold $SH/textdup
 ctl shotdiff-text-same-pass 0 '^PASS +shots-Administrator/overview.*text same' '!^REVIEW' -- python3 $B/shotdiff.py $SH/textold $SH/textsame
 ctl shotdiff-text-one-side-pass 0 '^PASS +shots-Administrator/overview' '!text same' -- python3 $B/shotdiff.py $SH/textold $SH/textnone
+echo 'shots-*/overview-* # control: both sides show the baseline error page' > $T/shot-accept-overview.txt
+# AGO1 (walk-and-journeys 5): an overview page showed the same "An error occured, please contact your system administrator"
+# on old and new; pixels and text matched and the pair PASSed. An error text beside the shot is INVALID ERROR SCREEN: on both
+# sides closable as a baseline defect after a look, on the NEW side only never. "Error log" in a menu is not an error screen
+ERRMSG='An error occured, please contact your system administrator.'
+for v in errboth-old errboth-new errnew-new errword-old errword-new; do rm -rf $SH/$v; cp -R $SH/textold $SH/$v; done
+for v in errboth-old errboth-new errnew-new; do printf '%s\n' "$ERRMSG" >> $SH/$v/shots-Administrator/overview-Administrator-step1.txt; done
+for v in errword-old errword-new; do printf 'Error log\n' >> $SH/$v/shots-Administrator/overview-Administrator-step1.txt; done
+ctl shotdiff-error-screen-both-catch 2 '^INVALID +shots-Administrator/overview.*ERROR SCREEN: OLD and NEW both show "An error occured, please contact your system administrator' '!^PASS +shots-Administrator/overview' -- python3 $B/shotdiff.py $SH/errboth-old $SH/errboth-new
+ctl shotdiff-error-screen-new-catch 2 '^INVALID +shots-Administrator/overview.*ERROR SCREEN: NEW shows "An error occured.*the error is new.*accept line refused' -- python3 $B/shotdiff.py $SH/textold $SH/errnew-new --accept $T/shot-accept-overview.txt
+ctl shotdiff-error-screen-both-accept-pass 0 '^PASS\* +shots-Administrator/overview.*ERROR SCREEN.*accepted: control: both sides show the baseline error' -- python3 $B/shotdiff.py $SH/errboth-old $SH/errboth-new --accept $T/shot-accept-overview.txt
+ctl shotdiff-error-screen-word-pass 0 '^PASS +shots-Administrator/overview.*text same' '!ERROR SCREEN' -- python3 $B/shotdiff.py $SH/errword-old $SH/errword-new
+# PR #273 review: page CONTENT that quotes the phrase is not the dialog. A NEW-only mail-queue grid row and a help sentence
+# are a text change (REVIEW), closable by an accept line (PASS*); before the whole-line match both were a never-closable ERROR SCREEN
+for v in errrow-new errhelp-new; do rm -rf $SH/$v; cp -R $SH/textold $SH/$v; done
+printf 'ops\tFailed\tAn error occurred while sending the message\n' >> $SH/errrow-new/shots-Administrator/overview-Administrator-step1.txt
+printf 'If an error occurred during import, retry the import.\n' >> $SH/errhelp-new/shots-Administrator/overview-Administrator-step1.txt
+echo 'shots-*/overview-* # control: the new text is page content, looked at' > $T/shot-accept-row.txt
+ctl shotdiff-error-screen-row-pass 0 '^PASS\* +shots-Administrator/overview.*accepted: control: the new text is page content' '!ERROR SCREEN' -- python3 $B/shotdiff.py $SH/textold $SH/errrow-new --accept $T/shot-accept-row.txt
+ctl shotdiff-error-screen-help-pass 0 '^PASS\* +shots-Administrator/overview.*accepted: control: the new text is page content' '!ERROR SCREEN' -- python3 $B/shotdiff.py $SH/textold $SH/errhelp-new --accept $T/shot-accept-row.txt
+# PR #273 re-review: the dialog line may go on after punctuation (a close "×", "Details", an error code) and may hold U+00A0
+for v in errdet-new errx-new errnbsp-new; do rm -rf $SH/$v; cp -R $SH/textold $SH/$v; done
+printf 'An error occurred, please contact your system administrator. Details\n' >> $SH/errdet-new/shots-Administrator/overview-Administrator-step1.txt
+printf 'An error occurred, please contact your system administrator. \303\227\n' >> $SH/errx-new/shots-Administrator/overview-Administrator-step1.txt
+printf '\302\240An\302\240error occurred,\302\240please contact your system administrator.\n' >> $SH/errnbsp-new/shots-Administrator/overview-Administrator-step1.txt
+ctl shotdiff-error-screen-details-catch 2 '^INVALID +shots-Administrator/overview.*ERROR SCREEN: NEW shows "An error occurred, please contact your system administrator. Details".*the error is new' -- python3 $B/shotdiff.py $SH/textold $SH/errdet-new
+ctl shotdiff-error-screen-close-catch 2 '^INVALID +shots-Administrator/overview.*ERROR SCREEN: NEW shows "An error occurred, please contact your system administrator. ×".*the error is new' -- python3 $B/shotdiff.py $SH/textold $SH/errx-new
+ctl shotdiff-error-screen-nbsp-catch 2 '^INVALID +shots-Administrator/overview.*ERROR SCREEN: NEW shows "An error occurred, please contact your system administrator\.".*the error is new' -- python3 $B/shotdiff.py $SH/textold $SH/errnbsp-new
 # GF-54: content that vanished outranks a colour/tone change. The tone page (aaa-) sorts first by name, so only the
 # ranking puts the vanished page (zzz-) on the first REVIEW line; a tone-only pair is still a plain REVIEW (same word, exit 1).
 ctl shotdiff-content-lost-ranks-first-catch 1 '^FIRST-REVIEW: REVIEW +shots-Administrator/zzz-vanish.*CONTENT LOST .*empty now' '^CONTENT LOST: 1 open pair\(s\).*zzz-vanish' -- bash -c "python3 $B/shotdiff.py $SH/rank-old $SH/rank-new > $T/rank.out; r=\$?; cat $T/rank.out; echo \"FIRST-REVIEW: \$(grep -m1 '^REVIEW' $T/rank.out)\"; exit \$r"
