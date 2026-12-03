@@ -28,7 +28,7 @@
 # Why this file (SETUP-1): every batch-1 to batch-3 worker copied T1's runs/t1-purchase-request/setup.sh by hand and
 # re-learned its traps. Each step below was needed in a real run (T1, T2, N1 JOURNAL.md):
 #  1 ~/Mendix/mendix-upgrade-toolkit symlink (old-style link)       6 mxbuild + runtime per version from cdn.mendix.com
-#  2 zsh (the bin/*.sh wrappers are zsh scripts)                7 python modules (pymongo for bson, bcrypt), rsync
+#  2 zsh (the bin/*.sh wrappers are zsh scripts), bash >= 4.4  7 python modules (pymongo for bson, bcrypt), rsync
 #  3 dockerd (installed but not running in the cloud image)    8 Playwright module (Chromium is preinstalled there)
 #  4 base images via mirror.gcr.io (Docker Hub 429), toolkit   9 mxcli marketplace auth from $MENDIX_PAT
 #    images built with --network host                         10 env.sh: proxy + CA for mxcli in its container
@@ -104,7 +104,26 @@ outside_plan() {
   want auth && [ -n "${MENDIX_PAT:-}" ] && [ ! -f "$MXCLI_AUTH" ] && command -v mxcli >/dev/null && echo "  - $MXCLI_AUTH (mxcli auth login)"
   return 0
 }
+# AGO1-SETUP-1: the scripts need bash 4.4 or newer (GF-8; step 11's toolcheck.sh --host refuses older). On a fresh Mac (bash 3.2) that
+# refusal came only at the very end, after the images, the mxcli build and GBs of toolset downloads. Now step 2 stops on it, before
+# anything long, and --plan says it up front; GNU timeout and GNU sed stay warnings, as in toolcheck. UPG_ASSUME_BASH=M.N stands in (controls).
+bash_ver() { echo "${UPG_ASSUME_BASH:-$(bash -c 'echo ${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}' 2>/dev/null)}"; }
+bash_too_old() {
+  local v M m; v=$(bash_ver); [ -n "$v" ] || return 1
+  M=${v%%.*}; m=${v#*.}; m=${m%%.*}
+  [ "$M" -lt 4 ] || { [ "$M" = 4 ] && [ "$m" -lt 4 ]; }
+}
+BASH_FIX="brew install bash coreutils gnu-sed, then put Homebrew first on PATH: export PATH=\"\$(brew --prefix)/bin:\$PATH\" (add it to ~/.zshrc), open a new terminal, check that 'bash --version' says 5.x, and rerun"
+host_prereqs() {   # prints what the host lacks; the bash line only when it is too old
+  if bash_too_old; then echo "  - bash $(bash_ver) on PATH is too old (the scripts need 4.4 or newer; macOS ships 3.2): setup stops at step 2, before the long downloads. Fix first: $BASH_FIX"; fi
+  command -v timeout >/dev/null 2>&1 || command -v gtimeout >/dev/null 2>&1 || echo "  - warning: no GNU timeout or gtimeout (macOS: brew install coreutils): gate.sh limits rungs with a bash watchdog instead"
+  sed --version 2>/dev/null | grep -q GNU || command -v gsed >/dev/null 2>&1 || echo "  - warning: sed is not GNU sed and no gsed (macOS: brew install gnu-sed)"
+  return 0
+}
 outside_plan
+if [ $PLAN = 1 ] && want zsh; then
+  hp=$(host_prereqs); [ -z "$hp" ] || { echo "Host tools to fix before setup (checked at step 2):"; echo "$hp"; }
+fi
 [ $PLAN = 0 ] || exit 0
 mkdir -p "$R"/{tools,work,dl} "$MX_HOME"
 antlr_jar() {  # B4T2-1: pre-place the jar; repo1.maven.org answers 429, so try mirrors; a non-zip answer (proxy page) is no jar
@@ -146,6 +165,10 @@ if want zsh && ! command -v zsh >/dev/null; then
   apt-get install -y -q zsh >/dev/null 2>&1 || true   # dpkg postinst may report an error; the binary still works
 fi
 command -v zsh >/dev/null || { echo "setup: zsh missing and apt-get could not install it" >&2; exit 1; }
+if want zsh; then
+  if bash_too_old; then echo "setup: REFUSED, bash $(bash_ver) on PATH is too old (the scripts need 4.4 or newer; macOS ships 3.2). Nothing long has run yet. $BASH_FIX" >&2; exit 1; fi
+  host_prereqs | sed -n 's/^  - warning: /WARNING: /p' | while IFS= read -r l; do log "$l"; done
+fi
 
 # 3 docker daemon
 if want docker; then

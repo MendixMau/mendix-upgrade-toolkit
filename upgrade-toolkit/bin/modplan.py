@@ -21,6 +21,8 @@ One line per module:
   STRANDED  Module 3.0.0: no version at all has a min Mendix at or below 11.12.2 (list it in stranded.md, steps/triage.md)
   SKIP      Module: renamed / republished (renamed_modules.py) or named in --skip; not a version update
   NOT PICKED Module: <why>   no content id, versions not fetched, table unreadable: never a pass
+An empty listing from mxcli (a delisted module) is kept as a table that starts with "# mxcli listed no versions", so a later
+--no-fetch run says that reason again instead of "versions not cached" (AGO1).
 Prereleases (a letter in the version) and rows whose version or min Mendix cannot be read are ignored and counted.
 
 --out writes the plan ("<content id> <version> <Module>   # was <installed>"; refuses an existing file unless --force,
@@ -55,6 +57,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 VER = re.compile(r"^\d+(?:\.\d+){1,3}$")
+NONE_MARK = "# mxcli listed no versions"   # first line of a kept table whose listing was empty (delisted, or not public)
+NONE_WHY = "mxcli listed no versions (delisted or not public)"
 
 
 def tup(s):
@@ -87,7 +91,16 @@ def fetch(cid, path):
         return False, ("network error fetching versions" if net else
                        "mxcli marketplace versions failed: " + ((r.stderr or r.stdout).strip().splitlines() or ["?"])[-1][:80])
     if not parse_versions(r.stdout)[0]:
-        return False, "mxcli listed no versions"
+        # AGO1: kept as a table too, so a later --no-fetch read (the pipeline's owner question) names the module NOT PICKED with
+        # this reason instead of "versions not cached", which the question leaves out as the agent's to fetch: 3 delisted modules
+        # were never shown to the owner. The marker line says how to fetch again.
+        try:
+            os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(f"{NONE_MARK}: delete this file to fetch again\n{r.stdout}")
+        except OSError:
+            pass
+        return False, NONE_WHY
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(r.stdout)
@@ -237,7 +250,8 @@ def main():
         rows, ign = parse_versions(open(path, encoding="utf-8", errors="replace").read())
         ignored_total += ign
         if not rows:
-            not_picked(n, f"{path} has no readable version rows")
+            listed_none = open(path, encoding="utf-8", errors="replace").readline().startswith(NONE_MARK)
+            not_picked(n, f"{NONE_WHY}; kept in {path}, delete it to fetch again" if listed_none else f"{path} has no readable version rows")
             continue
         kind, v = pick(inst, rows, target)
         if kind == "STRANDED":

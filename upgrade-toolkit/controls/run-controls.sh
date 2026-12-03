@@ -222,6 +222,29 @@ python3 $here/lib/mkmodel.py $T/nz-new.json $M/nz-new > /dev/null
 ctl idcheck-netzero-same-guid-catch 1 '^RED +REMOVED +attribute +MFAmodule\.MFA\.QR_Url2' '!transient' -- python3 $B/idcheck.py $M/nz-old/App.mpr $M/nz-new/App.mpr --baseline $M/base/App.mpr
 # the real transient (neither the name nor the GUID in the original) is still approved
 ctl idcheck-netzero-new-element-pass 0 'transient: not in the original app \(name or GUID\), net zero' -- python3 $B/idcheck.py $M/step1-adds/App.mpr $M/base/App.mpr --baseline $M/base/App.mpr
+# AGO1-GN3 (field run AGO1, idcheck on rung 10.24 -> 11.12: System.TokenInformation.ReadOnlyHashKey REMOVED kept the gate FAIL until
+# someone accepted it): a data-bearing REMOVED in the System module is the target version's platform model, listed PLAT, not open. An
+# app removal next to it stays RED; a GUID change in System stays RED. Synthetic .mdp pairs (two domain models, no MDA)
+python3 - "$T" <<'PY'
+import sys, bson
+t = sys.argv[1]
+def ent(qn, eid, guid, attrs):
+    return {"$ID": eid, "QualifiedName": qn, "GUID": guid, "MaybeGeneralization": {"$Type": "DomainModels$NoGeneralization", "Persistable": True},
+            "Attributes": [3] + [{"Name": n, "GUID": g, "Value": {"$Type": "DomainModels$StoredValue"}, "Type": {"$Type": "DomainModels$StringAttributeType"}} for n, g in attrs]}
+def mdp(name, sys_attrs, app_attrs, sys_guid="s-ent"):
+    docs = [{"$Type": "DomainModels$DomainModel", "Entities": [3, ent("System.TokenInformation", b"\x01" * 16, sys_guid, sys_attrs)]},
+            {"$Type": "DomainModels$DomainModel", "Entities": [3, ent("Shop.Order", b"\x02" * 16, "o-ent", app_attrs)]}]
+    open(f"{t}/{name}.mdp", "wb").write(b"".join(bson.encode(d) for d in docs))
+full_sys = [("Token", "s-tok"), ("ReadOnlyHashKey", "s-rohk")]
+full_app = [("Number", "o-num"), ("Note", "o-note")]
+mdp("gn3-old", full_sys, full_app)
+mdp("gn3-sys-removed", [("Token", "s-tok")], full_app)                       # 11.x: System dropped ReadOnlyHashKey
+mdp("gn3-app-removed", [("Token", "s-tok")], [("Number", "o-num")])          # and the app lost Shop.Order.Note too
+mdp("gn3-sys-guid", [("Token", "s-tok2"), ("ReadOnlyHashKey", "s-rohk")], full_app)  # System GUID change: not expected, stays RED
+PY
+ctl ago1-gn3-system-removal-platform-catch 0 '^PLAT REMOVED +attribute +System\.TokenInformation\.ReadOnlyHashKey .*platform: the System module of the target' '1 PLATFORM' '0 open' 'verdict: PASS' -- python3 $B/idcheck.py $T/gn3-old.mdp $T/gn3-sys-removed.mdp
+ctl ago1-gn3-app-removal-stays-red-pass 1 '^RED +REMOVED +attribute +Shop\.Order\.Note' '^PLAT REMOVED +attribute +System\.TokenInformation\.ReadOnlyHashKey' '1 open' 'verdict: REVIEW' -- python3 $B/idcheck.py $T/gn3-old.mdp $T/gn3-app-removed.mdp
+ctl ago1-gn3-system-guid-change-stays-red-pass 1 '^RED +GUID_CHANGED +attribute +System\.TokenInformation\.Token' '!^PLAT' 'verdict: FAIL' -- python3 $B/idcheck.py $T/gn3-old.mdp $T/gn3-sys-guid.mdp
 
 # GM-23 / A-1: stepcheck.py, the model check read after each step. Captured-shape logs (fixtures/check): worse adds errors, better only drops
 SC=$FX/check
@@ -777,6 +800,22 @@ ctl constcheck-restore-secret-catch 1 'CHANGED +Administration\.KeystorePassword
 ctl constcheck-restore-file-pass 0 "^CREATE OR MODIFY CONSTANT Administration\.KeystorePassword TYPE String DEFAULT 'old-k3y''store-value';$" '^-rw-------' -- sh -c "cat $T/restore.mdl; ls -l $T/restore.mdl"
 ctl constcheck-restore-config-pass 1 "restore: 1 statement" -- python3 $B/constcheck.py $M/base $M/const-reset --restore-to $T/restore2.mdl
 ctl constcheck-restore-config-file-pass 0 "^ALTER SETTINGS CONSTANT 'MFAmodule\.EnabledMFA' VALUE 'True' IN CONFIGURATION 'Default';$" -- cat $T/restore2.mdl
+# AGO1-GN2 (field run AGO1, gate rung 1: a package default ' ' -> '' was the const rung's only FAIL and made the gate verdict FAIL):
+# whitespace only is PASS*, listed; a real change, and a secret that became empty, stay FAIL. Synthetic .mda pairs (metadata.json only)
+python3 - "$T" <<'PY'
+import json, sys, zipfile
+t = sys.argv[1]
+def mda(name, consts):
+    with zipfile.ZipFile(f"{t}/{name}.mda", "w") as z:
+        z.writestr("model/metadata.json", json.dumps({"Constants": [{"Name": n, "Type": "String", "DefaultValue": v} for n, v in consts]}))
+mda("gn2-old", [("APDAgent.AdvancedSettings", " "), ("APDAgent.Endpoint", "https://old.example"), ("APDAgent.ApiToken", " ")])
+mda("gn2-ws", [("APDAgent.AdvancedSettings", ""), ("APDAgent.Endpoint", "https://old.example"), ("APDAgent.ApiToken", " ")])
+mda("gn2-real", [("APDAgent.AdvancedSettings", "x"), ("APDAgent.Endpoint", "https://old.example"), ("APDAgent.ApiToken", " ")])
+mda("gn2-secret", [("APDAgent.AdvancedSettings", " "), ("APDAgent.Endpoint", "https://old.example"), ("APDAgent.ApiToken", "")])
+PY
+ctl ago1-gn2-whitespace-only-listed-catch 0 "PASS\* +CHANGED +APDAgent\.AdvancedSettings +' ' -> '' .*whitespace only" 'FAIL 0' -- python3 $B/constcheck.py $T/gn2-old.mda $T/gn2-ws.mda
+ctl ago1-gn2-real-change-stays-fail-pass 1 "FAIL +CHANGED +APDAgent\.AdvancedSettings +' ' -> 'x'" '!whitespace only' -- python3 $B/constcheck.py $T/gn2-old.mda $T/gn2-real.mda
+ctl ago1-gn2-secret-emptied-stays-fail-pass 1 'FAIL +CHANGED +APDAgent\.ApiToken +set \(1 chars\) -> empty' '!whitespace only' -- python3 $B/constcheck.py $T/gn2-old.mda $T/gn2-secret.mda
 
 # --- gate: start log beyond ERROR lines (E1 18, E1 24) -------------------------------------------------------------
 ctl logdiff-mfa-off-catch 1 'REVIEW +CHANGED.*MFA module login NOT active' 'was: .*MFA module login active' -- python3 $B/logdiff.py $FX/logs/old.log $FX/logs/new-mfa-off.log
@@ -1767,6 +1806,17 @@ ctl modplan-min-mendix-respected-catch 0 '^CURRENT Administration 4\.4\.0: no ne
 ctl modplan-stranded-pass 0 '^STRANDED Administration 4\.4\.0: no version at all has a min Mendix at or below 5\.0\.0' '!^PICK' -- python3 -I $B/modplan.py $MP/le.json --target 5.0.0 --versions-dir $MF --no-fetch
 ctl modplan-unresolved-is-not-a-pass-catch 3 '^NOT PICKED Gone: versions not cached and --no-fetch given' '^NOT PICKED Empty: .*has no readable version rows' '^NOT PICKED NoId: no content id' '^PICK Administration' 'not picked is not a pass' -- python3 -I $B/modplan.py $MP/le-bad.json --target 11.12.2 --versions-dir $MF --no-fetch
 ctl modplan-no-mxcli-not-picked-catch 3 '^NOT PICKED Gone: no table cached and no mxcli to fetch it' -- env UPG_MXCLI=$MP/no-such-mxcli PATH=/usr/bin:/bin "$(command -v python3)" -I $B/modplan.py $MP/le-bad.json --target 11.12.2 --versions-dir $MF
+# AGO1 (2026-11-26): a delisted module (mxcli answers "No versions.", the real answer kept in versions-120743.txt) was NOT PICKED with
+# "mxcli listed no versions" on a fetching run, but nothing was kept, so the pipeline's --no-fetch owner question read it as "versions not
+# cached" and left it out: 3 delisted modules were never shown to the owner. The empty listing is kept with a marker line now.
+MD=$T/modplan-delisted; rm -rf $MD; mkdir -p $MD/bin $MD/vers $MD/w
+printf '#!/bin/sh\ncat %s\n' "$MF/versions-120743.txt" > $MD/bin/mxcli; chmod +x $MD/bin/mxcli
+printf '[{"name":"Delisted","cid":4242,"version":"1.0.0"}]' > $MD/le.json; cp $MD/le.json $MD/w/localedits.json
+ctl modplan-delisted-fetch-says-listed-none-pass 3 '^NOT PICKED Delisted: mxcli listed no versions \(delisted or not public\)$' -- env UPG_MXCLI=$MD/bin/mxcli python3 -I $B/modplan.py $MD/le.json --target 10.24.29 --versions-dir $MD/vers
+ctl modplan-delisted-kept-for-no-fetch-catch 3 '^NOT PICKED Delisted: mxcli listed no versions \(delisted or not public\); kept in .*versions-4242\.txt, delete it to fetch again$' '!versions not cached' -- python3 -I $B/modplan.py $MD/le.json --target 10.24.29 --versions-dir $MD/vers --no-fetch
+mkdir -p $MD/w/modvers; cp $MD/vers/versions-4242.txt $MD/w/modvers/ 2> /dev/null
+for fn in nj_meta nj_add modplan_np modplan_stop_meta; do awk -v n="$fn" '$0 ~ "^"n"\\(\\) \\{"{p=1} p{print} p&&/^}/{exit}' $B/cloud/upgrade-pipeline.sh; done > $MD/fns.sh   # modplan_np: in once the keep fix (AGO1) is merged; absent, awk prints nothing
+ctl modplan-delisted-in-owner-question-catch 0 '^owner: person$' '^question: 1 module\(s\) cannot be picked' '^NOT PICKED Delisted: mxcli listed no versions' -- bash -c "B=$B; NJ_CODE=0; NJ_TMP=$MD/nj.tmp; : > \$NJ_TMP; . $MD/fns.sh; WORK=$MD/w TARGET=10.24.29; modplan_stop_meta; nj_add 13 'Module plan missing' \"\$MODPLAN_HEAD\"; cat \$NJ_TMP"
 ctl modplan-out-and-jumps-pass 0 '^2888 7\.0\.6 DatabaseConnector   # was 7\.0\.2$' '^Administration 4\.4\.0 -> 4\.5\.0 23513$' '^DatabaseConnector 7\.0\.2 -> 7\.0\.6 2888$' '!^23513 4\.5\.0 Administration 4\.4\.0$' -- bash -c "python3 -I $B/modplan.py $MP/le.json --target 11.12.2 --versions-dir $MF --no-fetch --out $MP/plan.txt --jumps $MP/jumps.txt > /dev/null; cat $MP/plan.txt $MP/jumps.txt"
 ctl modplan-out-refuses-existing-catch 2 'exists; --force keeps it' -- python3 -I $B/modplan.py $MP/le.json --target 11.12.2 --versions-dir $MF --no-fetch --out $MP/plan.txt
 ctl modplan-force-keeps-backup-pass 0 'wrote .*plan\.txt \(2 line' -- bash -c "python3 -I $B/modplan.py $MP/le.json --target 11.12.2 --versions-dir $MF --no-fetch --out $MP/plan.txt --force && test -s $MP/plan.txt.pre-modplan && echo backup-ok" 
@@ -2052,6 +2102,13 @@ ctl seed-filedocs-skipped-pass 0 'FileDocument entities NOT seeded .*: 2 \(Encry
 ctl seed-filedocs-skipped-says-not-exercised-pass 0 'FileDocument entities NOT seeded .*; file storage not exercised by this data' -- python3 $B/seed_pg.py --psql "$FPE" --dry-run --mpr $SE/App.mpr
 ctl seed-filedocs-optin-no-not-exercised-pass 0 '!file storage not exercised' -- python3 $B/seed_pg.py --psql "$FPE" --dry-run --mpr $SE/App.mpr --with-filedocuments
 ctl seed-filedocs-optin-catch 0 'INSERT INTO "system\$filedocument" .*Encryption\.LogoImage' 'INSERT INTO "encryption\$pgpcertificate_keyfile"' '!NOT seeded' -- python3 $B/seed_pg.py --psql "$FPE" --dry-run --mpr $SE/App.mpr --with-filedocuments
+# AGO1: the pipeline's synthetic seed gets the old model (--mpr), so enum columns get a value instead of NULL; without a model
+# file it says so. The seed line is cut out of step_baseline and run with stubs (seed_demo finds no snapshot).
+SPM=$T/seedmpr; mkdir -p $SPM/w $SPM/none; : > $SPM/w/original.mpr
+SPM() { bash -c 'WORK=$1; MPR=$2; B=/b; X=app; must() { echo "MUST $*"; }; psql_str() { echo "$1"; }; note() { echo "NOTE: $*"; }; seed_demo() { return 1; }
+  eval "$(sed -n "/^seed_synthetic() {/,/^}/p" "$3")"; eval "$(grep -m1 "seed_demo || " "$3")"' _ "$1" "$2" ${PIPE:-$B/cloud/upgrade-pipeline.sh}; }
+ctl pipeline-seed-mpr-catch 0 "^MUST python3 /b/seed_pg\.py --psql app --per-entity 5 --mpr $SPM/w/original\.mpr$" -- SPM $SPM/w ''
+ctl pipeline-seed-no-model-noted-pass 0 '^NOTE: seed_pg\.py without --mpr: no model file found' '^MUST python3 /b/seed_pg\.py --psql app --per-entity 5$' -- SPM $SPM/none ''
 ctl seed-mpr-missing-catch 1 'no such file' -- python3 $B/seed_pg.py --psql "$FPE" --dry-run --mpr $T/nope.mpr
 # N3-7, T7-9, T7R-3, T6-3: System objects are never seeded (also with --skip-module), nor singletons (1 row); override wins
 FS="python3 $here/lib/fakepsql.py $FX/seed/system-and-singleton.json"
@@ -2183,8 +2240,31 @@ sed 's/"Shop\.Orders_Overview"/"Shop_Ext.Orders_Overview"/' $SF/new-pass.json > 
 sed 's/"Shop\.Orders_Overview"/"Shop_Ext.Orders_List"/' $SF/new-pass.json > $T/smoke-other.json
 ctl smoke-judge-menu-copy-same-step-pass 0 '^  moved Clerk \| menu \| Orders \| Shop\.Orders_Overview -> Shop_Ext\.Orders_Overview: the same menu entry' 'coverage lost\): 0$' 'regressions: 0$' '!step gone' -- $SW --rejudge $T/smoke-moved.json --compare $SF/old-pass.json
 ctl smoke-judge-other-page-gone-catch 2 '^  step gone Clerk \| menu \| Orders \| Shop\.Orders_Overview \(was PASS\)' '!moved' -- $SW --rejudge $T/smoke-other.json --compare $SF/old-pass.json
+# AGO1 (walk-and-journeys 1): one role hung the walk 20+ minutes (page.evaluate has no timeout). Each role has a limit
+# (--role-timeout SECONDS, UPG_SMOKE_ROLE_TIMEOUT, default 120 + 60 per step): the role is INVALID "role timed out", its
+# unreached steps are listed INVALID, and the next role is walked. A fake Playwright (fixtures/smoke/fake-playwright-hang)
+# never answers page.evaluate for user "hang"; the old walk hung until bounded.sh killed it (124)
+RTP="env PLAYWRIGHT_DIR=$SF/fake-playwright-hang bash $B/bounded.sh 30 node $B/smokewalk.js --plan $SF/plan-role-timeout.json --url http://fake --repeat 1"
+ctl smokewalk-role-timeout-catch 2 '^== Stuck: INVALID \(role timed out after 2 s during step "Home"' '^  INVALID home +Home -> P\.Home \(role timed out after 2 s during this step\)' \
+  '^  INVALID home +Again -> P\.Home \(not walked: the role timed out\)' '^== Calm: PASS$' -- env UPG_SMOKE_ROLE_TIMEOUT=2 $RTP --user Stuck=hang:x --user Calm=calm:x
+ctl smokewalk-role-timeout-shot-pass 0 '^shot: fake png$' -- sh -c "$RTP --user Stuck=hang:x --user Calm=calm:x --role-timeout 2 --shots $T/rt-shots > $T/rt-shots.out; grep -q 'screenshot .*shots-Stuck/role-timeout.png' $T/rt-shots.out && echo shot: \$(cat $T/rt-shots/shots-Stuck/role-timeout.png)"
+ctl smokewalk-role-timeout-no-hang-pass 0 '^== Stuck: PASS$' '^== Calm: PASS$' '!timed out' -- $RTP --user Stuck=calm:x --user Calm=calm:x --role-timeout 2
+ctl smokewalk-role-timeout-limit-pass 0 '^default 300 env 7 flag 9$' -- env UPG_SMOKE_ROLE_TIMEOUT= node -e "const m=require('$B/smokewalk.js'); process.env.UPG_SMOKE_ROLE_TIMEOUT=''; const d=m.roleLimit({},3); process.env.UPG_SMOKE_ROLE_TIMEOUT='7'; console.log('default', d, 'env', m.roleLimit({},3), 'flag', m.roleLimit({roleTimeout:9},3))"
+ctl smokewalk-role-timeout-bad-catch 2 'needs seconds above 0' -- node $B/smokewalk.js --plan p --url http://h:1 --role-timeout 0
 # every browser the toolkit launches carries the mock keychain (the owner's rule: no macOS keychain dialog from an unattended run)
-ctl browser-launch-mock-keychain-pass 0 '^launch files without the mock keychain: 0 of [1-9][0-9]*$' -- sh -c "n=0; t=0; for f in \$(grep -rlE 'chromium\.launch *\(|launchPersistentContext *\(' $B $here $B/../vendor $B/../research | grep -v node_modules); do t=\$((t+1)); grep -q use-mock-keychain \$f || { n=\$((n+1)); echo \"missing: \$f\"; }; done; echo launch files without the mock keychain: \$n of \$t"
+ctl browser-launch-mock-keychain-pass 0 '^launch files without the mock keychain: 0 of [1-9][0-9]*$' -- sh -c "n=0; t=0; for f in \$(grep -rlE 'chromium\.launch *\(|launchPersistentContext *\(' $B $here $B/../vendor $B/../research | grep -v node_modules); do t=\$((t+1)); grep -qE 'use-mock-keychain|pwLaunchOpts\(' \$f || { n=\$((n+1)); echo \"missing: \$f\"; }; done; echo launch files without the mock keychain: \$n of \$t"
+ctl browser-launch-pwlaunch-keeps-mock-keychain-pass 0 '"--use-mock-keychain","--password-store=basic"' -- env -u PW_EXECUTABLE -u UPG_BROWSER_SPKI node $B/pwlaunch.js
+# AGO1-SETUP-3 (field run AGO1, macOS): PW_EXECUTABLE reached only the journeys (vendor/e2e/helpers.js); the walks and the doctor launched the
+# pinned Chromium, whose download hung. Every launcher now takes pwlaunch.js's options: a stand-in playwright prints what launch() gets.
+PWF=$T/pwlaunch; mkdir -p $PWF/fakepw $PWF/dr/node_modules/playwright; echo '[]' > $PWF/plan.json; echo '{"roles":[]}' > $PWF/splan.json
+echo "module.exports={chromium:{launch: async (o)=>{ console.log('LAUNCH '+JSON.stringify(o)); process.exit(7); }}}" > $PWF/fakepw/index.js
+echo "module.exports={chromium:{launch: async (o)=>{ if (o.executablePath !== '/fake/chrome') throw new Error('Executable doesn\\'t exist at /pinned/chromium-1194'); return {close: async()=>{}}; }}}" > $PWF/dr/node_modules/playwright/index.js
+for pwt in "layoutwalk:--plan $PWF/plan.json --url http://127.0.0.1:1 --out $PWF/lo" "filecheck:--url http://127.0.0.1:1 --user u --password p --entity E" "widgetrender:--url http://127.0.0.1:1 --widget W --user R=a:b" "smokewalk:--plan $PWF/splan.json --url http://127.0.0.1:1 --out $PWF/so.json"; do
+  ctl "pwlaunch-ago1-${pwt%%:*}-pw-executable-catch" 0 '^LAUNCH .*"--use-mock-keychain","--password-store=basic".*"executablePath":"/fake/chrome"' -- sh -c "env PLAYWRIGHT_DIR=$PWF/fakepw PW_EXECUTABLE=/fake/chrome node $B/${pwt%%:*}.js ${pwt#*:}; exit 0"
+  ctl "pwlaunch-ago1-${pwt%%:*}-pinned-by-default-pass" 0 '^LAUNCH .*"--use-mock-keychain"' '!executablePath' -- sh -c "env -u PW_EXECUTABLE PLAYWRIGHT_DIR=$PWF/fakepw node $B/${pwt%%:*}.js ${pwt#*:}; exit 0"
+done
+ctl pwlaunch-ago1-doctor-pw-executable-catch 0 'ok    chromium +launches \(Playwright in .*; PW_EXECUTABLE=/fake/chrome\)' '!FAIL  chromium' -- sh -c "env DOCKER_HOST=unix://$T/no.sock UPG_PW_DIR=$PWF/dr PW_EXECUTABLE=/fake/chrome bash $B/doctor.sh; exit 0"
+ctl pwlaunch-ago1-doctor-no-pw-executable-fails-pass 0 'FAIL  chromium +Chromium does not launch' 'PW_EXECUTABLE=<a Chromium already installed>' -- sh -c "env -u PW_EXECUTABLE DOCKER_HOST=unix://$T/no.sock UPG_PW_DIR=$PWF/dr bash $B/doctor.sh; exit 0"
 # T5: --login-path (default /login.html), also through the gate (SMOKE_LOGIN_PATH)
 lp() { node -e "process.argv=['node','x','--plan','p','--url','http://h:1','--rejudge','r','--compare','c'$1]; const m=require('$B/smokewalk.js'); const o=m.args(); console.log('loginPath', o.loginPath, 'url', m.loginUrl(o.url, o.loginPath))"; }
 ctl smokewalk-login-path-catch 0 '^loginPath /login-without-sso.html url http://h:1/login-without-sso.html$' -- lp ",'--login-path','/login-without-sso.html'"
@@ -2197,7 +2277,7 @@ ctl smokewalk-api-only-pass 0 '^ok +apiOnlyHome login page home: got true' '^ok 
 ctl smokewalk-menu-fallback-opened-directly-pass 0 '^ok +openDirect page opens: got null' '^ok +openDirect microflow runs: got null' '^ok +directUrl page with a url' '^ok +directNote says the menu is not proven' '^ok +mergeWalks keeps "opened directly"' '!^FAIL' -- node $here/smokewalk_predicates.js
 ctl smokewalk-menu-lost-catch 0 '^ok +judge MENU-LOST counted' '^ok +judge MENU-LOST line' '^ok +judge clicked both: no MENU-LOST' '^ok +judge direct on both: no MENU-LOST' '!^FAIL' -- node $here/smokewalk_predicates.js
 ctl smokewalk-menu-fallback-both-fail-catch 0 '^ok +openDirect page fails with its reason' '^ok +openDirect microflow fails with its reason' '^ok +both failures named' '^ok +openDirect without client helpers' '!^FAIL' -- node $here/smokewalk_predicates.js
-else skip smokewalk-predicates "no node"; for n in single-regression-catch intermittent-catch flaky-both-pass flaky-new-error-catch flaky-baseline-pass partial-walk-pass menu-copy-same-step-pass other-page-gone-catch; do skip smoke-judge-$n "no node"; done; skip smoke-rejudge-needs-compare-catch "no node" ; skip smokewalk-api-only-pass "no node"; skip smokewalk-menu-lost-catch "no node"; fi
+else skip smokewalk-predicates "no node"; for n in single-regression-catch intermittent-catch flaky-both-pass flaky-new-error-catch flaky-baseline-pass partial-walk-pass menu-copy-same-step-pass other-page-gone-catch; do skip smoke-judge-$n "no node"; done; skip smoke-rejudge-needs-compare-catch "no node" ; skip smokewalk-api-only-pass "no node"; skip smokewalk-menu-lost-catch "no node"; for n in catch shot-pass no-hang-pass limit-pass bad-catch; do skip smokewalk-role-timeout-$n "no node"; done; fi
 
 # --- safety guards: frozen DB, DB prefix, heavy lock (E1 1, E1 3, E5 F10, E5 F11) ----------------------------------------
 ctl smoke-users-refuse-catch 2 'REFUSED' -- python3 $B/smoke_users.py appdb
@@ -2693,6 +2773,15 @@ ctl mxrun-network-given-pass 0 '--network bridge' '!--network host' -- $NOPX HTT
 ctl mxrun-ca-missing-catch 2 'UPG_CA=/nonexistent/ca\.crt is not a file' -- $NOPX UPG_CA=/nonexistent/ca.crt zsh $B/mxrun.sh img cmd
 ctl mxrun-env-file-pass 0 "--env-file $T/env\.list" -- $NOPX UPG_ENV_FILE=$T/env.list zsh $B/mxrun.sh img cmd
 ctl mxrun-env-file-missing-catch 2 'UPG_ENV_FILE=/nonexistent/env is not a file' -- $NOPX UPG_ENV_FILE=/nonexistent/env zsh $B/mxrun.sh img cmd
+# AGO1 (hypothesis, not proven beyond 7 builds): on an arm64 host the amd64 .NET tools get DOTNET_PROCESSOR_COUNT=2 and DOTNET_TieredPGO=0;
+# with them the field run's next three mxbuild calls passed first time. Not on amd64, not with UPG_DOTNET_TAME=0, never over the caller's value.
+printf 'DOTNET_PROCESSOR_COUNT=4\n' > $T/ago1-dotnet.env
+ctl ago1-mxrun-dotnet-tame-arm64-catch 0 '-e DOTNET_PROCESSOR_COUNT=2 -e DOTNET_TieredPGO=0' '-e DOTNET_EnableWriteXorExecute=0' -- $NOPX UPG_HOST_ARCH=arm64 zsh $B/mxrun.sh img cmd
+ctl ago1-mxrun-dotnet-tame-amd64-pass 0 'docker run .* img cmd$' '!DOTNET_PROCESSOR_COUNT' '!DOTNET_TieredPGO' -- $NOPX UPG_HOST_ARCH=x86_64 zsh $B/mxrun.sh img cmd
+ctl ago1-mxrun-dotnet-tame-off-pass 0 'docker run .* img cmd$' '!DOTNET_PROCESSOR_COUNT' '!DOTNET_TieredPGO' -- $NOPX UPG_HOST_ARCH=arm64 UPG_DOTNET_TAME=0 zsh $B/mxrun.sh img cmd
+ctl ago1-mxrun-dotnet-tame-forced-pass 0 '-e DOTNET_PROCESSOR_COUNT=2 -e DOTNET_TieredPGO=0' -- $NOPX UPG_HOST_ARCH=x86_64 UPG_DOTNET_TAME=1 zsh $B/mxrun.sh img cmd
+ctl ago1-mxrun-dotnet-env-file-wins-catch 0 '-e DOTNET_TieredPGO=0' '!DOTNET_PROCESSOR_COUNT=2' "--env-file $T/ago1-dotnet\.env" -- $NOPX UPG_HOST_ARCH=arm64 UPG_ENV_FILE=$T/ago1-dotnet.env zsh $B/mxrun.sh img cmd
+ctl ago1-mxrun-dotnet-extra-wins-catch 0 '-e DOTNET_PROCESSOR_COUNT=2' '-e DOTNET_TieredPGO=1' '!DOTNET_TieredPGO=0' -- $NOPX UPG_HOST_ARCH=arm64 UPG_EXTRA="-e DOTNET_TieredPGO=1" zsh $B/mxrun.sh img cmd
 # T7-13: a HOME set for the container moves mxcli's config; the credential and toolsets follow it
 mkdir -p $T/home/.mxcli; echo '{}' > $T/home/.mxcli/auth.json
 ctl mxcli-container-home-pass 0 ':/tmp/\.mxcli/auth\.json:ro' ':/tmp/\.mxcli/mxbuild/10\.24\.16\.96987:ro' '!:/root/\.mxcli/' -- $NOPX HOME=$T/home UPG_TOOLS=$T/tools UPG_EXTRA="-e HOME=/tmp" zsh $B/mxcli-container.sh version
@@ -2996,6 +3085,14 @@ mkdir -p $S/jc2/userlib $S/jc2/vendorlib; : > $S/jc2/userlib/pdfbox-2.0.30.jar; 
 (cd $S/jc2 && git add userlib vendorlib && git commit -qm "base jars")
 ctl jarclean-stepupdate-stale-refused 0 'jar cleanup REFUSED, vendorlib is stale \(nothing removed\)' '!jar cleanup \(jardedupe --apply\)' -- bash $B/stepupdate.sh $S/jc2 $S/jc2.plan
 ctl jarclean-stepupdate-stale-keeps 0 -- bash -c "[ -f $S/jc2/userlib/pdfbox-2.0.30.jar ]"
+# AGO1 (2026-11-27): under the pipeline the same refusal told the agent to run the sync and jardedupe by hand, while the run's build
+# step did both itself (repair rows 2 and 3, commit "repair: sync java dependencies, jardedupe"). The pipeline sets UPG_JARS_BY_REPAIR=1.
+newapp jcr '1 1.0 Fine\n'
+mkdir -p $S/jcr/userlib $S/jcr/vendorlib; : > $S/jcr/userlib/pdfbox-2.0.30.jar; : > $S/jcr/vendorlib/pdfbox-3.0.7.jar
+(cd $S/jcr && git add userlib vendorlib && git commit -qm "base jars")
+ctl jarclean-stepupdate-stale-under-pipeline-says-repair-catch 0 "jar cleanup REFUSED, vendorlib is stale \(nothing removed\): the run's build step runs mx sync-java-dependencies" 'nothing to do by hand' '!then repair/jardedupe\.py --apply \(repair row 3\)' -- env UPG_JARS_BY_REPAIR=1 bash $B/stepupdate.sh $S/jcr $S/jcr.plan
+ctl jarclean-stepupdate-stale-under-pipeline-keeps-jar-pass 0 -- bash -c "[ -f $S/jcr/userlib/pdfbox-2.0.30.jar ]"
+ctl jarclean-pipeline-sets-jars-by-repair-pass 0 'UPG_JARS_BY_REPAIR=1' -- grep -E '^  local envs=\("UPG_ROOT=\$RUN" "UPG_JARS_BY_REPAIR=1"\)' $B/cloud/upgrade-pipeline.sh
 # B4T2-10: CommunityCommons was committed by an EARLIER pass; this pass updates another module. stepupdate's jardedupe
 # call reads the "step:" commits, so the old-major jar its leftover marker names goes; without that commit it stays CONFLICT.
 for k in jc3 jc4; do
@@ -4923,6 +5020,15 @@ ctl setup-playwright-skip-nextstep-catch 0 'NEXT-STEP: Chromium not installed .*
 ctl setup-playwright-skip-no-npx-pass 1 -- test -e $SC/mac-pws/npx.log
 ctl setup-playwright-cloud-pass 0 '!installing Chromium' '!NEXT-STEP' -- macsetup mac-pwc UPG_PW_OPT=$SC/haspw UPG_SETUP_STEPS=playwright
 ctl setup-playwright-cloud-no-npx-pass 1 -- test -e $SC/mac-pwc/npx.log
+# AGO1-SETUP-1 (field run AGO1, macOS bash 3.2): the bash >= 4.4 refusal came at step 11, after the images, the mxcli build and the
+# toolset downloads. Step 2 now refuses first (nothing after it runs: no docker call) and --plan lists it; 4.4 passes.
+ctl setup-ago1-bash32-step2-refused-catch 1 'REFUSED, bash 3\.2 on PATH is too old' 'Nothing long has run yet' 'brew install bash' -- macsetup ago1-b32 UPG_ASSUME_BASH=3.2 UPG_SETUP_STEPS=zsh,images
+ctl setup-ago1-bash32-no-docker-after-pass 1 -- test -e $SC/ago1-b32/docker.log
+ctl setup-ago1-bash43-step2-refused-catch 1 'REFUSED, bash 4\.3 on PATH is too old' -- macsetup ago1-b43 UPG_ASSUME_BASH=4.3 UPG_SETUP_STEPS=zsh
+ctl setup-ago1-bash44-goes-on-pass 0 '!too old' -- macsetup ago1-b44 UPG_ASSUME_BASH=4.4 UPG_SETUP_STEPS=zsh,images
+ctl setup-ago1-bash44-images-ran-pass 0 '^pull --platform linux/amd64 ' -- cat $SC/ago1-b44/docker.log
+ctl setup-ago1-plan-lists-old-bash-catch 0 '^Host tools to fix before setup \(checked at step 2\):' 'bash 3\.2 on PATH is too old.*setup stops at step 2' -- env HOME=$SC/ago1-p UPG_ASSUME_BASH=3.2 UPG_PW_OPT=$SC/nopw bash $B/setup-container.sh --plan $SC/run-ago1-p 11.6.3
+ctl setup-ago1-plan-bash52-no-host-line-pass 0 '^This setup writes outside' '!too old' -- env HOME=$SC/ago1-p UPG_ASSUME_BASH=5.2 UPG_PW_OPT=$SC/nopw bash $B/setup-container.sh --plan $SC/run-ago1-p 11.6.3
 # a fresh container has no rsync and mxcli's Makefile needs it: "make: rsync: No such file or directory", exit 2 (found 2026-11-18, step 5 ran before the rsync install of step 7)
 MR=$T/mrs; mkdir -p $MR; cp -a $MAC/. $MR/
 printf '#!/bin/sh\ncommand -v rsync >/dev/null || { echo "make: rsync: No such file or directory" >&2; exit 2; }\n' > $MR/make; sed -n '2,$p' $MAC/make >> $MR/make
@@ -5093,6 +5199,11 @@ rm -f $T/crash10.n; ctl mx10-crash-backoff-formula-catch 139 'retry 1 of 2, wait
 rm -f $T/crash7.n; ctl mx10-crash-all-tries-amd64-says-no-emulation-catch 139 'on all 3 tries' '!emulation, a known cause' -- env "PATH=$T/crashdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH_SLEEP=0 UPG_HOST_ARCH=x86_64 CRASH_COUNT=$T/crash7.n CRASH_FIRST=9 zsh $B/mx10.sh 10.24.16 mx check x.mpr
 rm -f $T/crash8.n; ctl mx10-crash-twice-then-pass-retried-pass 0 'retry 2 of 2, waiting 0 s' 'mx check done' '!on all' -- env "PATH=$T/crashdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH_SLEEP=0 UPG_HOST_ARCH=arm64 CRASH_COUNT=$T/crash8.n CRASH_FIRST=2 zsh $B/mx10.sh 10.24.16 mx check x.mpr
 rm -f $T/crash9.n; ctl mx10-real-failure-not-retried-no-crash-note-catch 1 '!retry' '!on all' '!emulation' -- env "PATH=$T/crashdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH_SLEEP=0 UPG_HOST_ARCH=arm64 CRASH_COUNT=$T/crash9.n CRASH_FIRST=9 CRASH_RC=1 zsh $B/mx10.sh 10.24.16 mx check x.mpr
+# AGO1 (hypothesis): mxbuild 11.12.8 failed in 'Reading project file' with a different .NET exception each time, all in BsonUnitBuilder
+# inside Parallel.ForEach, on an unchanged model that built fine in between: a non-zero rc naming BsonUnitBuilder is retried as a crash
+rm -f $T/race1.n; ctl ago1-reader-race-retried-catch 0 'suspected \.NET thread race under emulation, retry 1 of 2, waiting 0 s' 'mx check done' -- env "PATH=$T/crashdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH_SLEEP=0 UPG_HOST_ARCH=arm64 CRASH_COUNT=$T/race1.n CRASH_FIRST=1 CRASH_RC=1 CRASH_MSG='System.EntryPointNotFoundException: Entry point was not found. at Mendix.Modeler.Storage.BsonUnitBuilder.Build() at System.Threading.Tasks.Parallel.ForEach' zsh $B/mx10.sh 11.12.2 mxbuild --target=package x.mpr
+rm -f $T/race2.n; ctl ago1-reader-race-gives-up-catch 1 'retry 2 of 2' '!mx check done' -- env "PATH=$T/crashdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH_SLEEP=0 UPG_HOST_ARCH=arm64 CRASH_COUNT=$T/race2.n CRASH_FIRST=9 CRASH_RC=1 CRASH_MSG='System.NullReferenceException at Mendix.Modeler.Storage.BsonUnitBuilder.Build()' zsh $B/mx10.sh 11.12.2 mxbuild --target=package x.mpr
+rm -f $T/race3.n; ctl ago1-model-error-not-a-race-pass 1 '!retry' '!race' -- env "PATH=$T/crashdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH_SLEEP=0 UPG_HOST_ARCH=arm64 CRASH_COUNT=$T/race3.n CRASH_FIRST=9 CRASH_RC=1 CRASH_MSG='Error CE1613: the selected attribute no longer exists' zsh $B/mx10.sh 11.12.2 mxbuild --target=package x.mpr
 # GH-220: a direct runapp start without UPG_SESSION_TIMEOUT runs with the pipeline's 30000 and says so; 0 keeps the runtime default
 ctl runapp-session-timeout-default-source-pass 0 'int\(os.environ.get\("UPG_SESSION_TIMEOUT"\) or 30000\)' 'session timeout \{st\} ms' -- cat $B/runapp.py
 ctl login-form-hint-session-limit-pass 0 'trial runtime allows 6 concurrent sessions; log out after each login or start the app with UPG_SESSION_TIMEOUT=30000, see bin/runapp.py' -- cat $here/../vendor/e2e/helpers.js
@@ -6086,9 +6197,11 @@ ctl dojo-react-11-advisory-pass 0 '^dojo-react dojo-react: 5 packages, 1 ready, 
 ctl dojo-react-12-blocking-catch 1 'BLOCKING for 12\.0$' -- $DR $M/dojo-react --to 12.0 --table $DRT
 ctl dojo-react-md-catch 0 '^\| can.t move \| Stuck\.mpk \| 1\.1 \| Stuck\.widget\.Stuck \(1\) \| rebuild' '^\| can move \| Moving\.mpk \| 2\.0\.0 \| Moving\.widget\.Moving \(2\) \| newer-pluggable: .*\(Mendix 10\.6\.0\+\) \| .*\[partial\] \|$' '^\| not researched \| Fresh\.mpk ' '^\| delete \| Unused\.mpk \| 3\.0\.0 \| none ' '^\| Template grid \(legacy\) \| 1 \| MyOwn\.Home \| Gallery ' '^\| javascriptsource/myown/actions/Dlg\.js \| myown \(own\) \| dojo, mx\.ui\.openForm \|$' '^theme/web/index\.html: compare' '^\| Old Chart module \| OldChart \| New Chart widget \| https://example\.invalid/oldchart \[partial\] \|$' 'pluggable-widget-tools 9\.4\.1' '!Clean\.js' -- sh -c "$DR $M/dojo-react --to 11.12.5 --table $DRT --out $T/dojo-react.md >/dev/null && cat $T/dojo-react.md"
 ctl dojo-react-removal-note-pass 0 'Moving\.widget\.Moving \(1\) \[removing it removes: widgets/Moving\.mpk widget Moving\.widget\.Moving has properties describe page leaves out: pageContent \(form\) holds page MyOwn\.Lazy_Content in 1 instance\(s\)' -- sh -c "$DR $M/dojo-react-form --to 11.12.5 --table $DRT --out $T/dojo-form.md >/dev/null && cat $T/dojo-form.md"
-ctl dojo-react-clean-12-pass 0 '^dojo-react replace-clean: 0 packages, .* Dojo JS 0 files; ready for 12\.0$' -- $DR $M/replace-clean --to 12.0 --table $DRT
-ctl dojo-react-overview-pass 0 '^\| Moving\.mpk \| 1 \| 2 \| dojo-react: can move \|' '!Markdown\.mpk' -- sh -c "$DR $M/dojo-react $M/replace-clean --to 11.12.5 --table $DRT --out $T/dojo-out --overview $T/dojo-ov.md >/dev/null && test -f $T/dojo-out/replace-clean.md && cat $T/dojo-ov.md"
-ctl dojo-react-playbook-pass 0 'ADVISORY for 11\.12\.5$' -- $DR $M/replace-clean --to 11.12.5
+# dojo-clean = replace-clean plus the pluggable Markdown.mpk its home page uses (AGO1: a used custom widget with no package is INVALID, below)
+model dojo-clean > /dev/null
+ctl dojo-react-clean-12-pass 0 '^dojo-react dojo-clean: 1 packages, 1 ready, .* Dojo JS 0 files; ready for 12\.0$' -- $DR $M/dojo-clean --to 12.0 --table $DRT
+ctl dojo-react-overview-pass 0 '^\| Moving\.mpk \| 1 \| 2 \| dojo-react: can move \|' '!Markdown\.mpk' '!Not read' -- sh -c "$DR $M/dojo-react $M/dojo-clean --to 11.12.5 --table $DRT --out $T/dojo-out --overview $T/dojo-ov.md >/dev/null && test -f $T/dojo-out/dojo-clean.md && cat $T/dojo-ov.md"
+ctl dojo-react-playbook-pass 0 'ADVISORY for 11\.12\.5$' -- $DR $M/dojo-clean --to 11.12.5
 # RA-22: a widget source project in the app repo (package.json naming @mendix/pluggable-widgets-tools, outside node_modules) is reported at triage, read only
 rm -rf $T/wsrc $T/wsrc-none; cp -R $M/dojo-react $T/wsrc; cp -R $M/dojo-react $T/wsrc-none
 mkdir -p $T/wsrc/widgets-src/MyChart $T/wsrc/widgets-src/MyChart/node_modules/dep $T/wsrc-none/tools/helper
@@ -6105,6 +6218,22 @@ ctl dojo-react-widget-source-under-widgets-catch 0 '^widget source found: widget
 ctl dojo-react-widget-source-absent-pass 0 '^dojo-react ' '!widget source found' -- $DR $T/wsrc-none --to 11.12.5 --table $DRT
 printf 'match\tcomponent\tinstalled\tstatus\treact_path\tmin_mendix\tsource\tverified\tnote\nX\tX\t-\tmaybe\t-\t-\t-\tno\t-\n' > $T/dojo-bad.tsv
 ctl dojo-react-badtable-catch 2 "status 'maybe' is not one of" -- $DR $M/replace-clean --to 11.12.5 --table $T/dojo-bad.tsv
+# AGO1: the pipeline ran dojo_report on $WORK/original.mpr, a bare .mpr copy with no widgets/ beside it, and the report said
+# a clean "0 packages" for an app with 42 (16 Dojo). Pages that use custom widgets while no .mpk can be read: INVALID,
+# exit 2, no --out or --json file (an older one is removed).
+DRB=$T/dojo-bare; rm -rf $DRB; mkdir -p $DRB/work; cp $M/dojo-react/App.mpr $DRB/work/original.mpr; cp -R $M/dojo-react $DRB/nowidgets; rm -rf $DRB/nowidgets/widgets
+ctl dojo-react-bare-mpr-invalid-catch 2 '^dojo-react work: INVALID: no widgets/ folder next to .*original\.mpr while 1 document\(s\) use 4 custom widget id\(s\)' 'never read this as 0 packages' '!0 packages, ' -- $DR $DRB/work/original.mpr --to 11.12.5 --table $DRT
+ctl dojo-react-no-widgets-folder-invalid-catch 2 '^dojo-react nowidgets: INVALID: no widgets/ folder ' '^no-old-report$' '!0 packages, ' -- sh -c "echo stale > $DRB/old.md; echo stale > $DRB/old.json; $DR $DRB/nowidgets --to 11.12.5 --table $DRT --out $DRB/old.md --json $DRB/old.json; rc=\$?; test -e $DRB/old.md || test -e $DRB/old.json || echo no-old-report; exit \$rc"
+mkdir -p $DRB/nowidgets/widgets
+ctl dojo-react-empty-widgets-folder-invalid-catch 2 '^dojo-react nowidgets: INVALID: no widgets/\*\.mpk next to ' -- $DR $DRB/nowidgets --to 11.12.5 --table $DRT
+DRA=$(model access-base)   # pages without any custom widget and no widgets/ folder: nothing to read, 0 packages is true
+ctl dojo-react-no-custom-widgets-no-folder-pass 0 '^dojo-react access-base: 0 packages, 0 ready, .*ADVISORY for 11\.12\.5$' '!INVALID' -- $DR $DRA --to 11.12.5 --table $DRT
+ctl dojo-react-overview-invalid-named-catch 2 '^Not read \(INVALID, widget packages missing\): nowidgets$' '^\| Moving\.mpk \| 1 \| 2 \| dojo-react: can move \|' -- sh -c "$DR $M/dojo-react $DRB/nowidgets --to 11.12.5 --table $DRT --out $DRB/ov-out --overview $DRB/ov.md >/dev/null; rc=\$?; cat $DRB/ov.md; exit \$rc"
+# the pipeline reads the app folder (widgets/ beside the .mpr), not $WORK/original.mpr
+mkdir -p $DRB/pw; cp $M/dojo-react/App.mpr $DRB/pw/original.mpr
+{ sed -n '/^dojo_report() {/,/^}/p' ${PIPE:-$B/cloud/upgrade-pipeline.sh}; echo 'xo() { local o=$1; shift; "$@" > "$o" 2>&1; }'; echo 'note() { echo "NOTE $*"; }'; echo "DRY=0 B=$B TARGET=11.12.5 TARGET2= WORK=$DRB/pw"; } > $DRB/stub.sh
+ctl pipeline-dojo-report-app-folder-catch 0 '^dojo-react dojo-react: 5 packages, ' '!INVALID' '!^NOTE' -- bash -c "set -Eeuo pipefail; . $DRB/stub.sh; APP=$M/dojo-react; dojo_report; cat \$WORK/dojo-react.out; test -s \$WORK/dojo-react.md"
+ctl pipeline-dojo-report-invalid-note-pass 0 '^NOTE dojo_report\.py exit 2: dojo-react nowidgets: INVALID: no widgets/\*\.mpk ' 'not measured' -- bash -c "set -Eeuo pipefail; . $DRB/stub.sh; APP=$DRB/nowidgets; dojo_report"
 # NS-5: bin/vendorjava.py, Marketplace Java switched off by hand. DatadogConnector before and after 076dca76 (three
 # metric bodies commented out); ported = the same file on the 11 API; own = the same edit in an own module.
 model vendorjava > /dev/null; VJ=$T/vj; VJF=$FX/vendorjava; VJB="python3 $B/vendorjava.py"; VJD=javasource/datadogconnector/connector/DatadogConnector.java
@@ -9233,6 +9362,10 @@ UPG_PRIVATE_NAMES=$T/cn-names.txt ctl customer-names-exempt-pass 0 'customer-nam
 UPG_PRIVATE_NAMES=$T/no-such-list ctl customer-names-no-list-pass 0 'no private list' -- bash $B/customer_names_check.sh $T/cn-catch
 UPG_PRIVATE_NAMES=$T/cn-names.txt ctl customer-names-list-not-in-repo-pass 0 '!Acmecorp' -- cat $B/customer_names_check.sh $B/private_names.sh
 ctl customer-names-tracked-toolkit-pass 0 'customer-names: (clean|no private list)' -- bash $B/customer_names_check.sh $TK
+# AGO1 sweep (2026-11-26-ago1-submit-credential-check-off-on-macos): a list line grep cannot read made it exit 2 with no
+# output, and the check said clean. Now it is a hit. '(unclosed' is refused by GNU and BSD grep alike.
+printf '\\bAcmecorp\\b\n(unclosed\n' > $T/cn-bad.txt
+UPG_PRIVATE_NAMES=$T/cn-bad.txt ctl customer-names-bad-pattern-catch 1 'notes\.md:0: the name check could not run' '!customer-names: clean' -- bash $B/customer_names_check.sh $T/cn-pass
 
 # export-public.sh: whitelist export of committed files, refused on a real deployment host (a mendixcloud.com or an
 # internal domain) and exported with the licence; the public sandbox.mxapps.io of the release notes passes. Mini repo.
@@ -9248,6 +9381,13 @@ xp_repo $T/xp-pass 'license check for sandbox.mxapps.io domain, advisory on advi
 UPG_PRIVATE_NAMES=$T/cn-names.txt ctl export-public-host-catch 1 'REFUSED: real deployment or internal hostnames' 'steps/x\.md:1:acme-accp\.mendixcloud\.com' -- bash $T/xp-catch/upgrade-toolkit/bin/export-public.sh $T/xp-out-catch
 UPG_PRIVATE_NAMES=$T/cn-names.txt ctl export-public-sandbox-pass 0 '^export .* Not pushed\.$' '!REFUSED' -- bash $T/xp-pass/upgrade-toolkit/bin/export-public.sh $T/xp-out-pass
 ctl export-public-licence-pass 0 'Apache License' -- head -3 $T/xp-out-pass/LICENSE
+# AGO1 sweep: the key pattern 'BEGIN (RSA|OPENSSH|PRIVATE) KEY' only matched the PKCS#8 header; an RSA, OpenSSH, EC or
+# encrypted key went out. One pattern now, in export-public.sh, the CI secret scan and CONTRIBUTING.md. A names list line
+# grep cannot read refuses the export instead of reading as no hits. The key header is split so this file passes the scan.
+xp_repo $T/xp-key "deploy key -----BEGIN RSA"" PRIVATE KEY-----"
+UPG_PRIVATE_NAMES=$T/cn-names.txt ctl export-public-private-key-catch 1 'REFUSED: tokens or home-folder paths' 'steps/x\.md:1:' -- bash $T/xp-key/upgrade-toolkit/bin/export-public.sh $T/xp-out-key
+UPG_PRIVATE_NAMES=$T/cn-bad.txt ctl export-public-bad-pattern-catch 1 'grep cannot read a leak-check pattern' '!Not pushed' -- bash $T/xp-pass/upgrade-toolkit/bin/export-public.sh $T/xp-out-bad
+ctl leak-key-pattern-agree-pass 0 '^3$' -- sh -c "grep -lF 'BEGIN ([A-Z]+ )?PRIVATE KEY' $B/export-public.sh $TK/../.github/workflows/controls.yml $TK/../CONTRIBUTING.md | wc -l | tr -d ' '"
 
 # run log (bin/runlog.py -> FIELD-RUNS.md). Fixture controls/fixtures/runlog/b6checklist = a real gate-summary, SCORECARD,
 # HANDWORK, DECISIONS and the journeys lines of a field run (Checklist 9.24 to 11.12.5, branch runs/b6-checklist), with the
@@ -9584,6 +9724,25 @@ BTF=$FX/batch-bt
 ctl bt10-diskcheck-enospc-log-catch 1 'DISK FULL: the log holds an out-of-space error' 'This is the host, not the app' 'Fix: free ' -- env UPG_FREE_MB=50000 bash $B/diskcheck.sh --need-mb 300 --log $BTF/baseline-enospc.log $T
 ctl bt10-diskcheck-low-free-catch 1 'DISK FULL: only 235 MB are free' -- env UPG_FREE_MB=235 bash $B/diskcheck.sh --need-mb 2000 --log $BTF/baseline-plain-fail.log $T
 ctl bt10-diskcheck-plain-failure-pass 0 'disk ok: 50000 MB free' '!DISK FULL' -- env UPG_FREE_MB=50000 bash $B/diskcheck.sh --need-mb 300 --log $BTF/baseline-plain-fail.log $T
+# AGO1: the shared Postgres container's VM disk filled after about 20 copies and Postgres went into a restart loop ("could not write lock
+# file postmaster.pid: No space left on device"). copy_db now checks the room in the container before createdb -T. A fake docker answers
+# df and psql like the container: 600 MB free, the template 1800 MB.
+mkdir -p $T/pgfulldocker; cat > $T/pgfulldocker/docker <<'EOF2'
+#!/bin/sh
+case "$*" in
+  *" df -Pm "*) printf 'Filesystem 1048576-blocks Used Available Capacity Mounted on\n/dev/vda1 60000 59400 %s 99%% /var/lib/postgresql/data\n' "${PGFREE:-600}" ;;
+  *"pg_database_size('"*"')/1048576"*) echo " 1800" ;;
+  *"ORDER BY pg_database_size"*) printf 'app_x_frozen 1800\napp_x_smoke_jold 1790\n' ;;
+  *) exit 1 ;;
+esac
+EOF2
+chmod +x $T/pgfulldocker/docker
+ctl ago1-pg-diskcheck-full-catch 1 'PG DISK FULL: only 600 MB are free in the Postgres container mig-pg .*a copy of app_x_frozen \(1800 MB\) needs about 2824 MB' 'container VM.s disk' 'Largest databases in mig-pg' '  app_x_smoke_jold 1790' 'Fix: drop the copies' '!pg disk ok' -- env "PATH=$T/pgfulldocker:$PATH" bash $B/diskcheck.sh --pg mig-pg --copy-of app_x_frozen
+ctl ago1-pg-diskcheck-room-pass 0 '^pg disk ok: 50000 MB free in mig-pg, copy of app_x_frozen needs about 2824 MB$' '!FULL' -- env "PATH=$T/pgfulldocker:$PATH" PGFREE=50000 bash $B/diskcheck.sh --pg mig-pg --copy-of app_x_frozen
+ctl ago1-pg-diskcheck-override-catch 1 'PG DISK FULL: only 900 MB .*\(1800 MB\) needs about 2300 MB' -- env UPG_PG_FREE_MB=900 UPG_PG_DB_MB=1800 bash $B/diskcheck.sh --pg mig-pg --copy-of x --need-mb 500
+ctl ago1-pg-diskcheck-unreadable-passes-pass 0 '^disk unknown: could not read' -- env "PATH=$T/fakedocker-none:/usr/bin:/bin" bash $B/diskcheck.sh --pg nosuch --copy-of x
+ctl ago1-pg-diskcheck-host-mode-unchanged-pass 0 'disk ok: 50000 MB free' -- env UPG_FREE_MB=50000 bash $B/diskcheck.sh $T
+ctl ago1-pipeline-copy-db-checks-pg-disk-catch 0 'diskcheck\.sh" --pg "\$PGC" --copy-of "\$1"' 'createdb -U mendix -T "\$1" "\$2"' -- grep -A6 '^copy_db()' $B/cloud/upgrade-pipeline.sh
 # a minimal run folder for pipeline controls of the batch-templates fixes: fake docker (preflight asks `docker info`), an empty app
 BTR=$T/btrun; mkdir -p $BTR/app $BTR/bin $BTR/tools/mxbuild-10.24.26.1 $BTR/tools/mxbuild-11.15.0.1 $BTR/tools/runtime-10.24.26.1 $BTR/tools/runtime-11.15.0.1 $BTR/work/state; touch $BTR/app/App.mpr; git init -q $BTR/app
 printf '#!/bin/sh\nexit 0\n' > $BTR/tools/mxcli-linux; chmod +x $BTR/tools/mxcli-linux
@@ -9737,6 +9896,12 @@ python3 $B/../controls/lib/mkmodel.py $FX/models/module-only.json $BT2/mod > /de
 ctl bt2-appshape-module-only-catch 1 '^appshape: MODULE-ONLY; modules: IncentroLayouts; navigation profiles: 1; home pages set: 0; theme: no design-properties' -- python3 $B/appshape.py $BT2/mod
 ctl bt2-appshape-app-pass 0 '^appshape: APP; .*home pages set: [1-9]' -- python3 $B/appshape.py $BT2/app/App.mpr
 ctl bt2-appshape-unreadable-pass 2 '^appshape: UNKNOWN' -- python3 $B/appshape.py $(model base)
+# FL1: a python without bson made mprmodel exit 1 at import, which appshape passed on as 1 = MODULE-ONLY (triage stop, wrong
+# question). Catch: a bson that fails to import; the verdict must be UNKNOWN (2, never a stop), never MODULE-ONLY.
+mkdir -p $T/nobson; echo 'raise ImportError("no bson (control)")' > $T/nobson/bson.py
+ctl fl1-appshape-nobson-catch 2 '^appshape: UNKNOWN \(mprmodel: needs' '!MODULE-ONLY' -- env PYTHONPATH=$T/nobson python3 $B/appshape.py $BT2/app/App.mpr
+# FL1: the pipeline puts UPG_PYTHON's folder first on PATH, so its bare python3 calls use the run's python
+ctl fl1-pipeline-upg-python-pass 0 -- grep -q 'PATH="$(dirname "$UPG_PYTHON"):$PATH"' $B/cloud/upgrade-pipeline.sh
 bt2() { local d=$1; shift; rm -rf $BT2/r-$d; mkdir -p $BT2/r-$d/work/state; cp -r $BT2/$d $BT2/r-$d/app; git init -q $BT2/r-$d/app; cp -r $BTR/tools $BT2/r-$d/tools
   env MXCLI= "$@" bash $B/cloud/upgrade-pipeline.sh --app-dir $BT2/r-$d/app --source 10.24.26.1 --target 11.15.0.1 --work $BT2/r-$d/work --only triage; local rc=$?
   [ ! -f $BT2/r-$d/work/NEEDS-JUDGMENT.md ] || cat $BT2/r-$d/work/NEEDS-JUDGMENT.md; return $rc; }
@@ -9891,6 +10056,48 @@ ctl bt1-mx9-missing-image-says-how-catch 3 'needs the image e5-mx9-mono: docker 
 ctl bt1-dockerfile-mono-pass 0 '^FROM eclipse-temurin:11-jdk$' 'mono-runtime mono-devel' 'libicu-dev libgdiplus git' -- grep -E '^FROM|apt-get install' $B/docker/Dockerfile.mx9-mono
 ctl bt1-setup-builds-mono-image-pass 0 'need_mono\(\)' 'docker build .* -t e5-mx9-mono -f "\$TK/bin/docker/Dockerfile\.mx9-mono"' 'mono-shim\.sh' -- grep -E 'need_mono|e5-mx9-mono|mono-shim' $B/cloud/setup.sh
 ctl bt1-setup-container-builds-mono-image-pass 0 '-t e5-mx9-mono -f "\$TK/bin/docker/Dockerfile\.mx9-mono"' 'mono-shim\.sh' -- grep -E 'e5-mx9-mono|mono-shim' $B/setup-container.sh
+
+# AGO1 (2026-11-27 run on Apple Silicon): a 9.24 project set to Java 21 failed the old-app build with "error: release version 21 not
+# supported": mx9.sh built on e5-mx9 (JDK 11) and runapp.py started the 9.x runtime on temurin 11, both picked by the Mendix version.
+# Fixtures: hand-written MPR v1 / v2 / .mda holding only a Settings$ModelSettings unit (JavaVersion as Studio Pro writes it).
+JV=$T/ago1jv; mkdir -p $JV
+python3 -I - "$JV" <<'PYEOF'
+import json, os, sqlite3, struct, sys, zipfile
+out = sys.argv[1]
+def doc(fields):
+    body = b"".join(b"\x02" + k.encode() + b"\x00" + struct.pack("<i", len(v) + 1) + v.encode() + b"\x00" for k, v in fields)
+    return struct.pack("<i", len(body) + 5) + body + b"\x00"
+def v1(name, fields):
+    os.makedirs(f"{out}/{name}", exist_ok=True); c = sqlite3.connect(f"{out}/{name}/App.mpr")
+    c.execute("create table Unit (UnitID blob, ContainerID blob, ContainmentName text, Contents blob)")
+    c.execute("insert into Unit values (x'01', x'00', 'Settings', ?)", (doc(fields),)); c.commit()
+ms = [("$Type", "Settings$ModelSettings"), ("HashAlgorithm", "SSHA256")]
+v1("j21", ms + [("JavaVersion", "Java21"), ("RoundingMode", "HalfUp")])
+v1("none", ms + [("RoundingMode", "HalfUp")])
+os.makedirs(f"{out}/v2/mprcontents/ab/cd", exist_ok=True); c = sqlite3.connect(f"{out}/v2/App.mpr")
+c.execute("create table Unit (UnitID blob, ContainerID blob, ContainmentName text, ContentsHash text)"); c.commit()
+open(f"{out}/v2/mprcontents/ab/cd/abcd.mxunit", "wb").write(doc(ms + [("JavaVersion", "Java17")]))
+for n, meta in (("j21.mda", {"JavaVersion": 21, "Constants": []}), ("none.mda", {"Constants": []})):
+    with zipfile.ZipFile(f"{out}/{n}", "w") as z: z.writestr("model/metadata.json", json.dumps(meta))
+open(f"{out}/not-a-project.mpr", "w").write("plain text\n")
+PYEOF
+ctl ago1-javaversion-mpr-v1-catch 0 '^21$' -- python3 -I $B/javaversion.py $JV/j21/App.mpr
+ctl ago1-javaversion-mpr-v2-catch 0 '^17$' -- python3 -I $B/javaversion.py $JV/v2
+ctl ago1-javaversion-mda-catch 0 '^21$' -- python3 -I $B/javaversion.py $JV/j21.mda
+ctl ago1-javaversion-unset-exit1-pass 1 '!.' -- python3 -I $B/javaversion.py $JV/none/App.mpr
+ctl ago1-javaversion-mda-unset-exit1-pass 1 '!.' -- python3 -I $B/javaversion.py $JV/none.mda
+ctl ago1-javaversion-not-a-project-exit2-catch 2 'javaversion: .*not-a-project\.mpr' -- python3 -I $B/javaversion.py $JV/not-a-project.mpr
+ctl ago1-mx9-project-java21-image-catch 0 'the project sets Java 21: mxbuild image e5-mx9-j21' 'e5-mx9-j21 /.*mxbuild-9\.24\.32\.1/modeler/mxbuild' '!e5-mx9 /' -- env "PATH=$T/fakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$M1/native zsh $B/mx9.sh 9.24.32.1 mxbuild --target=package $JV/j21/App.mpr
+ctl ago1-mx9-project-unset-keeps-image-pass 0 'e5-mx9 /.*mxbuild-9\.24\.32\.1/modeler/mxbuild' '!e5-mx9-j' '!sets Java' -- env "PATH=$T/fakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$M1/native zsh $B/mx9.sh 9.24.32.1 mxbuild --target=package $JV/none/App.mpr
+ctl ago1-mx9-project-java21-missing-image-says-how-catch 3 'needs the image e5-mx9-j21: docker build --network host --build-arg JDK=21 -t e5-mx9-j21 -f .*Dockerfile\.mx9 ' '!^docker run' -- env "PATH=$T/noimgdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$M1/native zsh $B/mx9.sh 9.24.32.1 mxbuild --target=package $JV/j21/App.mpr
+ctl ago1-mx9-image-override-wins-pass 0 'myimage /' '!e5-mx9' -- env "PATH=$T/fakedocker:$PATH" UPG_IMAGE9=myimage UPG_ROOT=$T UPG_TOOLS=$M1/native zsh $B/mx9.sh 9.24.32.1 mxbuild --target=package $JV/j21/App.mpr
+ctl ago1-mx9-dockerfile-jdk-arg-pass 0 '^ARG JDK=11$' '^FROM eclipse-temurin:\$\{JDK\}-jdk$' -- grep -E '^ARG|^FROM' $B/docker/Dockerfile.mx9
+ctl ago1-runapp-image-9-project-java21-catch 0 '^eclipse-temurin:21-jdk$' -- python3 -c "import sys; sys.path.insert(0,'$B'); import runapp; print(runapp.image_for('9.24.35.1', 21))"
+ctl ago1-runapp-image-9-project-java21-string-pass 0 '^eclipse-temurin:21-jdk$' -- python3 -c "import sys; sys.path.insert(0,'$B'); import runapp; print(runapp.image_for('9.24.35.1', 'Java21'))"
+ctl ago1-runapp-image-9-project-unset-pass 0 '^eclipse-temurin:11-jdk$' -- python3 -c "import sys; sys.path.insert(0,'$B'); import runapp; print(runapp.image_for('9.24.35.1', None))"
+ctl ago1-runapp-image-10-24-project-java17-not-lowered-pass 0 '^eclipse-temurin:21-jdk$' -- python3 -c "import sys; sys.path.insert(0,'$B'); import runapp; print(runapp.image_for('10.24.29.1', 17))"
+ctl ago1-runapp-image-rt-image-wins-pass 0 '^myjdk$' -- env RT_IMAGE=myjdk python3 -c "import sys; sys.path.insert(0,'$B'); import runapp; print(runapp.image_for('9.24.35.1', 21))"
+ctl ago1-runapp-start-reads-metadata-java-catch 0 'image_for\(rtv, meta\.get\("JavaVersion"\)\)' -- grep -F 'image_for(rtv, meta.get("JavaVersion"))' $B/runapp.py
 
 # --- jquery_classify (RA-19 recipe step 1): synthetic fixtures, hand-written (fixtures/jquery/README) ---
 JQ=$FX/jquery
@@ -10213,6 +10420,33 @@ ctl nats-ws-token-main-broker-no-websocket-pass 0 '^main-broker-websocket: none$
 import sys; sys.path.insert(0, '$B'); import natsfixture as n; from pathlib import Path
 n.write_conf(Path('$NF'), 'standin-tok'); print('main-broker-websocket:', 'present' if 'websocket' in open('$NF/nats-server.conf').read() else 'none')"
 ctl pipeline-fixture-users-hook-pass 0 'fixture_users_db "\$db"' -- grep -o 'fixture_users_db "[$]db"' $B/cloud/upgrade-pipeline.sh
+# AGO1: the smoke walks get the test-setup rows too (test-setup.sql before the app starts, test-setup-users.sql after
+# smoke_users.py), on every walk database, like the journeys: an app that needs a row per user was walked on its blocking modal.
+# step_basewalk / step_afterwalk are cut out of the pipeline and run with stubs that print one token per database action.
+WSQ=$T/walksql; mkdir -p $WSQ/w; : > $WSQ/w/test-setup.sql; : > $WSQ/w/test-setup-users.sql
+cat > $WSQ/run.sh <<'WSQEOF'
+PIPE=$1; WORK=$2; STEPFN=$3; B=/b; X=app; X_FROZEN=app_frozen; DRY=0; LOG=$WORK/log; SOURCE=10.24; TARGET=11.12; APP_PORT=1; ADMIN_PORT=2; UARGS=()
+must() { case "$*" in *setup_sql.py*) echo "SETUP $4 ${6##*/}" ;; *smoke_users.py*) echo "USERS $3" ;; esac; }
+psql_str() { echo "$1"; }
+copy_db() { echo "COPY $2"; }
+app_up() { echo "UP $1"; }
+fresh_name() { echo "$1"; }
+roles_all() { echo Role1; }
+note() { echo "NOTE: $*"; }
+mda_old() { :; }; mda_new() { :; }; write_users() { :; }; user_args() { :; }; app_down() { :; }; mark_used() { :; }
+x() { :; }; xo() { :; }; nj_meta() { :; }; nj_add() { :; }; nj_file() { :; }; nj_flush() { :; }; nj_park() { :; }; die4() { echo "DIE4 $*"; }
+smoke_entity_args() { :; }; smoke_mf() { :; }; login_path() { echo /login.html; }; nats_on() { return 1; }
+eval "$(sed -n '/^setup_sql_db() {/,/^}/p; /^fixture_users_db() {/,/^}/p; /^'"$STEPFN"'() {/,/^}/p' "$PIPE")"
+"$STEPFN" 2> /dev/null | tr '\n' ' '; echo
+WSQEOF
+WSQ() { bash $WSQ/run.sh ${PIPE:-$B/cloud/upgrade-pipeline.sh} $WSQ/w "$1"; }
+ctl pipeline-basewalk-test-setup-sql-catch 0 'COPY app_smoke_walk SETUP app_smoke_walk test-setup\.sql UP oldwalk USERS app_smoke_walk SETUP app_smoke_walk test-setup-users\.sql ' \
+  'COPY app_smoke_jbase SETUP app_smoke_jbase test-setup\.sql UP oldj USERS app_smoke_jbase SETUP app_smoke_jbase test-setup-users\.sql ' -- WSQ step_basewalk
+ctl pipeline-afterwalk-test-setup-sql-catch 0 'COPY app_smoke_new SETUP app_smoke_new test-setup\.sql UP newwalk USERS app_smoke_new SETUP app_smoke_new test-setup-users\.sql ' '!NOTE' -- WSQ step_afterwalk
+# no setup file, no setup step: an app without test-setup SQL is walked exactly as before
+ctl pipeline-walk-no-test-setup-pass 0 'COPY app_smoke_walk UP oldwalk USERS app_smoke_walk COPY' '!SETUP' -- bash -c "$(declare -f WSQ); B=$B; WSQ=$WSQ; rm -f $WSQ/w/test-setup*.sql; WSQ step_basewalk; : > $WSQ/w/test-setup.sql; : > $WSQ/w/test-setup-users.sql"
+# a setup file written after the baseline walk: the new walk says the baseline must be walked again
+ctl pipeline-afterwalk-stale-baseline-note-pass 0 'NOTE: test-setup-users\.sql is newer than smoke-before\.json: the baseline walk ran without it' '!NOTE: test-setup\.sql ' -- bash -c "$(declare -f WSQ); B=$B; WSQ=$WSQ; touch -t 202601010000 $WSQ/w/test-setup.sql; touch -t 202601020000 $WSQ/w/smoke-before.json; touch -t 202601030000 $WSQ/w/test-setup-users.sql; WSQ step_afterwalk"
 ctl fixtures-wired-pass 0 'fixture_db' 'fixtures_start' 'setup_sql\.py' 'UPG_BROWSER_SPKI' -- grep -ho 'fixture_db\|fixtures_start\|setup_sql\.py\|UPG_BROWSER_SPKI' $B/cloud/upgrade-pipeline.sh
 ctl fixtures-browser-trust-and-storage-pass 0 'ignore-certificate-errors-spki-list' 'UPG_BROWSER_STORAGE' -- grep -ho 'ignore-certificate-errors-spki-list\|UPG_BROWSER_STORAGE' $here/../vendor/e2e/helpers.js
 # the data result column: diff.py again with the effective allow files says what was accepted and why
@@ -10313,7 +10547,7 @@ ctl cockpit-matrix-plan-txt-before-proposal-catch 0 '^r0 :: .*Version read / Mod
 ctl cockpit-matrix-nothing-run-stays-not-yet-pass 0 '^r0 :: id="r0"> / Mendix runtime / Not yet / Not yet / Not yet / Not yet' '^r1 :: id="r1"> / Marketplace modules / Not yet / Not yet / Not yet / Not yet' '!Version read' '!picked' -- $CK matrixrow-empty
 # SW-25: the plan.txt stop with NOT PICKED modules is the owner's decision (options), not "Nothing you can answer here"
 MP=$T/modplan-stop; mkdir -p $MP/w
-for fn in nj_meta nj_add modplan_stop_meta; do awk -v n="$fn" '$0 ~ "^"n"\\(\\) \\{"{p=1} p{print} p&&/^}/{exit}' $B/cloud/upgrade-pipeline.sh; done > $MP/fns.sh
+for fn in nj_meta nj_add modplan_np modplan_stop_meta; do awk -v n="$fn" '$0 ~ "^"n"\\(\\) \\{"{p=1} p{print} p&&/^}/{exit}' $B/cloud/upgrade-pipeline.sh; done > $MP/fns.sh
 printf '%s\n' 'NJ_CODE=0; NJ_TMP='"$MP"'/nj.tmp' > $MP/stub.sh
 echo '[{"name": "Alpha", "cid": 1, "version": "5001"}]' > $MP/w/localedits.json
 ctl modplan-stop-not-picked-asks-owner-catch 0 '^owner: person$' '^question: 1 module\(s\) cannot be picked' '^why: the right release' '^option: pick\|' '^option: keep\|' -- bash -c "B=$B; . $MP/stub.sh; . $MP/fns.sh; : > \$NJ_TMP; WORK=$MP/w TARGET=10.24.0.5; modplan_stop_meta; nj_add 13 'Module plan missing' x; cat \$NJ_TMP"
@@ -10321,6 +10555,24 @@ mkdir -p $MP/w3 $MP/cache; echo '[{"name": "Alpha", "cid": 1, "version": "1.0.0"
 ctl modplan-stop-cache-miss-stays-agent-catch 0 '^owner: agent$' '!^option:' '!^question:' -- bash -c "B=$B UPG_CACHE=$MP/cache; export UPG_CACHE; . $MP/stub.sh; . $MP/fns.sh; : > \$NJ_TMP; WORK=$MP/w3 TARGET=10.24.0.5; modplan_stop_meta; nj_add 13 'Module plan missing' x; cat \$NJ_TMP"
 mkdir -p $MP/w2; echo '[]' > $MP/w2/localedits.json
 ctl modplan-stop-nothing-not-picked-stays-agent-pass 0 '^owner: agent$' '!^option:' '!^question:' -- bash -c "B=$B; . $MP/stub.sh; . $MP/fns.sh; : > \$NJ_TMP; WORK=$MP/w2 TARGET=10.24.0.5; modplan_stop_meta; nj_add 13 'Module plan missing' x; cat \$NJ_TMP"
+# AGO1 (2026-11-26, 9.24 -> 10.24 -> 11.12): the owner's keep on that stop was recorded and consumed, but nothing wrote plan.txt; the
+# rerun asked again as stop:triage:1.2 and rung 2 asked the same modules once more. Keep now writes modplan-keep.txt (nj_writes,
+# decisions.py apply) and the next triage writes the plan with modplan --allow-unresolved (modplan_keep_apply); rung 2 reads rung 1's answer.
+MK=$T/modplan-keep; rm -rf $MK; mkdir -p $MK/w/rung2 $MK/w2 $MK/w3
+for fn in nj_meta nj_add modplan_np modplan_stop_meta modplan_keep_apply; do awk -v n="$fn" '$0 ~ "^"n"\\(\\) \\{"{p=1} p{print} p&&/^}/{exit}' $B/cloud/upgrade-pipeline.sh; done > $MK/fns.sh
+grep -E '^(major|nj_writes)\(\) \{' $B/cloud/upgrade-pipeline.sh >> $MK/fns.sh
+printf '%s\n' 'NJ_CODE=0; NJ_TMP='"$MK"'/nj.tmp; DRY=0; STEP=triage' 'note() { echo "note: $*"; }' 'say() { echo "$*"; }' 'xo() { local o=$1; shift; "$@" > "$o" 2>&1; }' \
+  'nj_flush() { { printf "# NEEDS JUDGMENT: step triage, exit 13\n\nrerun:\n\n    ./x --from triage\n"; cat $NJ_TMP; } > $WORK/NEEDS-JUDGMENT.md; }' > $MK/stub.sh
+echo '[{"name": "Alpha", "cid": 1, "version": "5001"}, {"name": "NoId", "cid": 0, "version": "1.0.0"}]' > $MK/le.json
+for d in w w/rung2 w2 w3; do cp $MK/le.json $MK/$d/localedits.json; done
+bash -c "B=$B; . $MK/stub.sh; . $MK/fns.sh; : > \$NJ_TMP; WORK=$MK/w TARGET=10.24.29; modplan_stop_meta; nj_add 13 'Module plan missing' x; nj_flush" > /dev/null 2>&1 || true
+ctl modplan-keep-answer-writes-keep-file-catch 0 '^keep Alpha NoId # \[item:stop:triage:[0-9]+\] by Owner via chat' -- sh -c "python3 $B/decisions.py add --work $MK/w --item \$(python3 $B/decisions.py pending --work $MK/w | awk '/^stop:triage/{print \$1; exit}') --choice keep --by Owner --source chat > /dev/null && python3 $B/decisions.py apply --work $MK/w > /dev/null; cat $MK/w/modplan-keep.txt"
+ctl modplan-keep-applied-writes-plan-catch 0 '^rc=0$' '^# NOT PICKED Alpha: installed version not comparable' '^# NOT PICKED NoId: no content id' '^jumps=yes$' '^note: module plan written by modplan --allow-unresolved on the owner.s keep \(2 module\(s\) stay as installed: Alpha, NoId\)' -- bash -c "B=$B; . $MK/stub.sh; . $MK/fns.sh; WORK=$MK/w APP=$MK/w SOURCE=9.24.35 TARGET=10.24.29; modplan_keep_apply; echo rc=\$?; cat $MK/w/plan.txt; [ -f $MK/w/module-jumps.txt ] && echo jumps=yes"
+ctl modplan-keep-rung2-reads-rung1-answer-catch 0 '^rc=0$' '^# NOT PICKED Alpha' '^pre=yes$' -- bash -c "B=$B; . $MK/stub.sh; . $MK/fns.sh; WORK=$MK/w/rung2 APP=$MK/w SOURCE=10.24.29 TARGET=11.12.8; modplan_keep_apply; echo rc=\$?; cat $MK/w/rung2/plan.txt; [ -f $MK/w/rung2/plan-pre.txt ] && echo pre=yes"
+echo 'keep Alpha # [item:stop:triage:1] by Owner via chat: Keep them' > $MK/w2/modplan-keep.txt
+ctl modplan-keep-module-not-named-still-stops-catch 0 '^rc=1$' '^note: owner kept Alpha, but modplan also leaves NoId NOT PICKED' '^plan=none$' -- bash -c "B=$B; . $MK/stub.sh; . $MK/fns.sh; WORK=$MK/w2 APP=$MK/w2 SOURCE=9.24.35 TARGET=10.24.29; modplan_keep_apply; echo rc=\$?; [ -f $MK/w2/plan.txt ] || echo plan=none"
+ctl modplan-keep-no-answer-writes-nothing-pass 0 '^rc=1$' '^plan=none$' '!^note:' -- bash -c "B=$B; . $MK/stub.sh; . $MK/fns.sh; WORK=$MK/w3 APP=$MK/w3 SOURCE=9.24.35 TARGET=10.24.29; modplan_keep_apply; echo rc=\$?; [ -f $MK/w3/plan.txt ] || echo plan=none"
+ctl modplan-keep-wired-before-release-impact-pass 0 '^keep [0-9]+ < ri [0-9]+$' -- sh -c "s=\$(sed -n '/^step_triage() {/,/^}/p' $B/cloud/upgrade-pipeline.sh); k=\$(printf '%s\n' \"\$s\" | grep -n 'modplan_keep_apply' | head -1 | cut -d: -f1); r=\$(printf '%s\n' \"\$s\" | grep -n 'local riargs=' | head -1 | cut -d: -f1); [ -n \"\$k\" ] && [ \"\$k\" -lt \"\$r\" ] && echo \"keep \$k < ri \$r\""
 ctl cockpit-brief-who-approved-catch 0 "Nobody has approved the plan yet; the AI made 2 choices on its own \(unattended run\)\." 'The plan is not approved by a person yet\.' 'The plan was approved by Ana on 2026-01-02\.' '!ASSUMED' -- $CK brief-approval
 ctl cockpit-brief-resolve-opens-on-a-copy-catch 0 'resolve wired on a copy: 1' 'running bar detail: \.nowrun small\{display:none' 'tap opens it: nr\.addEventListener\("click"' -- $CK brief-live-bits
 # stop files say who each section is for (nj_meta): a person section is its real question with options, an agent or info section is no card
@@ -10497,6 +10749,17 @@ ctl doctor-podman-with-docker-shim-pass 0 'ok    docker +podman daemon up' '!FAI
 # Darwin arm64, DOCKER_HOST unset: the old ${DOCKER_HOST#unix://} died with "unbound variable"; now the Rosetta check runs and says it cannot tell (WARN)
 UND=$T/darwin-arm64; mkdir -p $UND; printf '#!/bin/sh\n[ "$1" = "-sm" ] && { echo "Darwin arm64"; exit 0; }\nexec /usr/bin/env uname "$@"\n' > $UND/uname; sed -i.sedi 's|exec /usr/bin/env uname|exec "$(PATH=${PATH#*:} command -v uname)"|' $UND/uname; rm -f $UND/uname.sedi; cp $PDK/docker $UND/docker; chmod +x $UND/uname $UND/docker
 ctl doctor-darwin-arm64-docker-host-unset-pass 0 'WARN  rosetta +cannot tell whether amd64 runs through Rosetta' '!unbound variable' -- sh -c "env -u DOCKER_HOST PATH=$UND:\$PATH bash $B/doctor.sh; exit 0"
+# AGO1-SETUP-2 (field run AGO1, Docker Desktop 29.9 with Rosetta on): the doctor said "cannot tell" for every non-colima docker, while
+# an amd64 container showed vendor_id VirtualApple. It now runs dockerhost.sh's probe (binfmt rosetta or VirtualApple) in an amd64
+# image already there: exit 0 = ok, else FAIL; no amd64 image = the WARN, and no image is pulled (the doctor changes nothing).
+URO=$T/doctor-rosetta; mkdir -p $URO; cp $UND/uname $URO/uname
+printf '#!/bin/sh\necho "$*" >> "$DLOG"\ncase "$1" in\n  info) echo "29.9 aarch64";;\n  context) exit 1;;\n  image) case "$*" in *Architecture*) [ -z "${FAKE_IMG_ARCH:-}" ] || echo "$FAKE_IMG_ARCH";; esac;;\n  run) exit ${FAKE_RUN:-0};;\nesac\nexit 0\n' > $URO/docker; chmod +x $URO/uname $URO/docker
+ctl doctor-ago1-rosetta-virtualapple-ok-catch 0 'ok    rosetta +amd64 runs through Rosetta \(probe in eclipse-temurin:21-jdk' '!WARN  rosetta' '!FAIL  rosetta' -- sh -c "env -u DOCKER_HOST DLOG=$URO/ok.log FAKE_IMG_ARCH=amd64 FAKE_RUN=0 PATH=$URO:\$PATH bash $B/doctor.sh; exit 0"
+ctl doctor-ago1-rosetta-probe-same-as-dockerhost-pass 0 '^run --rm --name upg-rosetta-doctor-[0-9]+-[0-9]+ --platform linux/amd64 --entrypoint sh eclipse-temurin:21-jdk -c test -e /proc/sys/fs/binfmt_misc/rosetta \|\| grep -q VirtualApple /proc/cpuinfo$' -- cat $URO/ok.log
+ctl doctor-ago1-rosetta-qemu-fail-catch 0 'FAIL  rosetta +amd64 does not run through Rosetta \(probe in eclipse-temurin:21-jdk, exit 1\)' 'Use Rosetta for x86_64/amd64' -- sh -c "env -u DOCKER_HOST DLOG=$URO/q.log FAKE_IMG_ARCH=amd64 FAKE_RUN=1 PATH=$URO:\$PATH bash $B/doctor.sh; exit 0"
+ctl doctor-ago1-rosetta-qemu-probe-removed-pass 0 '^rm -f upg-rosetta-doctor-[0-9]+-[0-9]+$' -- cat $URO/q.log
+ctl doctor-ago1-rosetta-arm64-image-not-a-probe-catch 0 'WARN  rosetta +cannot tell whether amd64 runs through Rosetta .*no amd64 image' '!ok    rosetta' -- sh -c "env -u DOCKER_HOST DLOG=$URO/arm.log FAKE_IMG_ARCH=arm64 FAKE_RUN=0 PATH=$URO:\$PATH bash $B/doctor.sh; exit 0"
+ctl doctor-ago1-rosetta-no-image-no-run-no-pull-pass 0 '^none$' -- sh -c "grep -E '^(run|pull) ' $URO/arm.log || echo none"
 # doctor.sh on Windows (lessons from the mxcli project toolkit): Git Bash and WSL1 FAIL with the WSL2 route; WSL2 with the
 # runs on /mnt/c FAILs (Windows disk + Defender on every file), low WSL memory and a OneDrive folder WARN; a clean WSL2 passes them all
 WD=$T/winfacts; mkdir -p $WD; printf 'Linux version 5.15.167.4-microsoft-standard-WSL2\n' > $WD/pv2; printf 'Linux version 4.4.0-19041-Microsoft\n' > $WD/pv1; printf 'MemTotal:        8029384 kB\n' > $WD/mem8; printf 'MemTotal:       16029384 kB\n' > $WD/mem16
@@ -10941,7 +11204,24 @@ printf '# CE9987 frob\nfrom the Acmecorp run\n' > $SI/2026-01-02-HV1-deny.md
 ctl submit-denylist-catch 1 '2026-01-02-HV1-deny\.md:2:.*denylisted name' 'REFUSED' -- sl toolkit --inbox $SI
 rm $SI/2026-01-02-HV1-deny.md; printf '# x\nlog at /home/jdoe/run/check.log\nlog at /home/<user>/run/ok.log\n' > $SI/2026-01-02-HV1-home.md
 ctl submit-home-path-catch 1 'HV1-home\.md:2:.*home folder path' '!HV1-home\.md:3:' -- sl toolkit --inbox $SI
-rm $SI/2026-01-02-HV1-home.md; cp $HV/bi/2026-01-02-HV1-upgrade.md $SI/
+# AGO1 (2026-11-26-ago1-submit-credential-check-off-on-macos): an empty alternative in the credential pattern made BSD
+# grep (macOS) refuse it with exit 2, read as no hit, and the run said "checks clean". Token and key are built at run
+# time so no token-shaped string is committed. The grep stand-in refuses every check, the way BSD grep refused that one,
+# so the catch goes red on old code on GNU grep too.
+rm $SI/2026-01-02-HV1-home.md; printf 'token ghp_%s here\n' "$(printf 'a%.0s' $(seq 24))" > $SI/2026-01-02-HV1-token.md
+ctl submit-credential-token-catch 1 'HV1-token\.md:1:.*\(credential\)' 'REFUSED' '!checks clean' -- sl toolkit --inbox $SI --dry-run
+printf 'key\n-----BEGIN %s PRIVATE %s-----\n' OPENSSH KEY > $SI/2026-01-02-HV1-token.md
+ctl submit-credential-openssh-key-catch 1 'HV1-token\.md:2:.*\(credential\)' '!checks clean' -- sl toolkit --inbox $SI --dry-run
+# the same draft through a symlinked path to the repo (macOS /tmp and /var are links to /private): the inbox and the repo
+# root were spelled differently, every check grepped a file that is not there (exit 2) and the run said clean
+ln -s $SL $T/submit-link
+ctl submit-credential-symlinked-inbox-catch 1 'HV1-token\.md:2:.*\(credential\)' '!checks clean' -- sl toolkit --inbox $T/submit-link/repo/upgrade-toolkit/contrib/inbox --dry-run
+printf 'a ghp_ token or a PRIVATE KEY block is refused; see BEGIN marker docs\n' > $SI/2026-01-02-HV1-token.md
+ctl submit-credential-prose-pass 0 'checks clean, 1 file' '!credential' -- sl toolkit --inbox $SI --dry-run
+mkdir -p $SL/grep2; printf '#!/bin/sh\ncase "$1" in -nIHE) echo "grep: empty (sub)expression" >&2; exit 2;; esac\nexec %s "$@"\n' "$(command -v grep)" > $SL/grep2/grep; chmod +x $SL/grep2/grep
+ctl submit-grep-refused-catch 1 'HV1-token\.md:0:  \(credential check could not run: grep exit 2, so not clean\)' 'REFUSED' '!checks clean' -- env PATH=$SL/grep2:$PATH bash $B/submit-learnings.sh toolkit --inbox $SI --dry-run
+ctl submit-no-empty-alternative-pass 0 '^none$' -- sh -c "grep -nE '\|\)|\(\||\|\|' $B/submit-learnings.sh | grep -E 'grep -[a-zA-Z]*E|CRED=' | grep -vE '\|\| *(true|exit|echo|\{)' || echo none"
+rm $SI/2026-01-02-HV1-token.md; cp $HV/bi/2026-01-02-HV1-upgrade.md $SI/
 ctl submit-internal-to-toolkit-catch 1 'internal text, belongs in the brain' -- sl toolkit --inbox $SI
 git clone -q $SL/origin.git $SL/brain 2> /dev/null
 ctl submit-brain-in-toolkit-catch 1 'inside the toolkit repo' -- env UPG_BRAIN=$SL/brain bash $B/submit-learnings.sh brain --inbox $TK/contrib/inbox
@@ -11427,6 +11707,30 @@ ctl gf51-start-noise-no-control-row-catch 1 'FAIL \| db\.attr\.Administration\.A
 # check, same count detail, different values: must stay FAIL, never START-NOISE
 python3 -c "import json,sys; d=json.load(open(sys.argv[1])); d['db']['attributes']['Administration.Account.Email']['md5']='b3'; json.dump(d, open(sys.argv[2],'w'))" $T/sa.json $T/sr-other.json
 ctl gf51-start-noise-other-values-catch 1 'FAIL \| db\.attr\.Administration\.Account\.Email \| values changed \(non-null 3 -> 3\) \(also changes between two old starts; values differ from the control\)' 'FAIL 1' '!START-NOISE \| db\.attr' -- python3 $B/diff.py $T/sb.json $T/sa.json --restart $T/sr-other.json
+# AGO1-GN1 (field run AGO1, gate rung 1: <Module>.AutoFixAction.changedDate, 17 rows, FAIL although the restart control showed it): a
+# module's after-startup commits the same rows at every start, so changedDate holds each start's time and no two starts share an md5.
+# Same check and counts in the control: START-NOISE. Other values in an ordinary column stay FAIL (gf51-start-noise-other-values-catch);
+# a changedDate the control does not change stays FAIL; a changedDate that lost values stays FAIL.
+python3 - "$T" <<'PY'
+import json, sys
+t = sys.argv[1]
+def mk(src, dst, cd=None, email=None):
+    d = json.load(open(f"{t}/{src}"))
+    if cd: d["db"]["attributes"]["AutoFix.AutoFixAction.changedDate"] = {"nonnull": cd[0], "md5": cd[1]}
+    if email: d["db"]["attributes"]["Administration.Account.Email"]["md5"] = email
+    json.dump(d, open(f"{t}/{dst}", "w"))
+mk("sb.json", "gn1-b.json", cd=(17, "c1"))
+mk("sb.json", "gn1-a.json", cd=(17, "c2"))
+mk("sb.json", "gn1-r.json", cd=(17, "c3"))                       # restart: rewritten again, other timestamps
+mk("sb.json", "gn1-r-same.json", cd=(17, "c1"))                  # restart: changedDate untouched
+mk("sb.json", "gn1-a-lost.json", cd=(15, "c2"))                  # after: 2 values lost
+mk("sa.json", "gn1-a-email.json", cd=(17, "c2"))                 # after: Email changed by the upgrade too
+mk("sb.json", "gn1-r-email.json", cd=(17, "c3"), email="b3")     # restart: Email also rewritten, other values
+PY
+ctl ago1-gn1-changeddate-start-noise-catch 0 'START-NOISE \| db\.attr\.AutoFix\.AutoFixAction\.changedDate \| values changed \(non-null 17 -> 17\) \(system changedDate' 'FAIL 0 \| REVIEW 0' '!FAIL \| db\.attr\.AutoFix' -- python3 $B/diff.py $T/gn1-b.json $T/gn1-a.json --restart $T/gn1-r.json --db-only
+ctl ago1-gn1-changeddate-not-in-control-pass 1 'FAIL \| db\.attr\.AutoFix\.AutoFixAction\.changedDate \| values changed' '!START-NOISE \| db\.attr' -- python3 $B/diff.py $T/gn1-b.json $T/gn1-a.json --restart $T/gn1-r-same.json --db-only
+ctl ago1-gn1-changeddate-lost-values-pass 1 'FAIL \| db\.attr\.AutoFix\.AutoFixAction\.changedDate \| non-null 17 -> 15' '!START-NOISE \| db\.attr' -- python3 $B/diff.py $T/gn1-b.json $T/gn1-a-lost.json --restart $T/gn1-r.json --db-only
+ctl ago1-gn1-other-column-keeps-md5-rule-pass 1 'START-NOISE \| db\.attr\.AutoFix\.AutoFixAction\.changedDate' 'FAIL \| db\.attr\.Administration\.Account\.Email \| values changed \(non-null 3 -> 3\) \(also changes between two old starts; values differ from the control\)' -- python3 $B/diff.py $T/gn1-b.json $T/gn1-a-email.json --restart $T/gn1-r-email.json --db-only
 # no md5 in the control's snapshot: the control diff cannot be read, nothing proves the values are the same, so FAIL
 python3 -c "import json,sys; d=json.load(open(sys.argv[1])); del d['db']['attributes']['Administration.Account.Email']['md5']; json.dump(d, open(sys.argv[2],'w'))" $T/sa.json $T/sr-nomd5.json
 ctl gf51-start-noise-restart-without-md5-pass 1 '^start noise not measured' 'FAIL \| db\.attr\.Administration\.Account\.Email \| values changed' '!START-NOISE \| db\.attr' -- python3 $B/diff.py $T/sb.json $T/sa.json --restart $T/sr-nomd5.json

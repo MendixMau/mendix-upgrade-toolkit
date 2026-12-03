@@ -139,8 +139,8 @@ if (require.main === module) (async () => {
   const dirs = [process.env.PLAYWRIGHT_DIR, path.join(os.homedir(), 'mendix-playwright/node_modules/playwright'), 'playwright'].filter(Boolean);
   let pw; for (const d of dirs) { try { pw = require(d); break; } catch (e) { /* next */ } }
   if (!pw) { console.error('widgetrender: playwright not found (set PLAYWRIGHT_DIR)'); process.exit(2); }
-  // no keychain prompt on macOS: Playwright's own profile, a mock keychain and a plain password store
-  const browser = await pw.chromium.launch({ args: ['--use-mock-keychain', '--password-store=basic'] });
+  // no keychain prompt on macOS (mock keychain, plain password store), PW_EXECUTABLE honoured: pwlaunch.js
+  const browser = await pw.chromium.launch(require('./pwlaunch').pwLaunchOpts());
   let code = 0; const out = [];
   for (const u of o.users) {
     const role = u.slice(0, u.indexOf('=')), cred = u.slice(u.indexOf('=') + 1);

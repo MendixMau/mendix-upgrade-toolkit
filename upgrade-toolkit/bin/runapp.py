@@ -27,7 +27,8 @@ Env:
                    Both layouts are found: runtime-<ver>/runtime/launcher/runtimelauncher.jar, and the tarball as it
                    unpacks, runtime-<ver>/<full version>/runtime/launcher/... (E5b-2). <runtime-version> may be the short
                    (10.24.16) or the full form (10.24.16.96987, as mxversion.py prints it) (E5b-31).
-  RT_IMAGE         Java image (default: by Mendix version, 9 and 10.0 to 10.9 -> eclipse-temurin:11-jdk, 10.10 and up -> eclipse-temurin:21-jdk)
+  RT_IMAGE         Java image (default: by Mendix version, 9 and 10.0 to 10.9 -> eclipse-temurin:11-jdk, 10.10 and up -> eclipse-temurin:21-jdk;
+                   AGO1: an app whose model/metadata.json sets a higher JavaVersion, a 9.24 app on Java 21, gets eclipse-temurin:<N>-jdk)
   XMX              runtime heap (default 1g)
   PORT_OFF         admin port 8090+PORT_OFF, app port 8080+PORT_OFF (default 0; controls use 800 -> 8890/8880)
   CONST_OVERRIDES  JSON {"Module.Constant": "value"}, or the path of a file holding it: give old and new runs the SAME
@@ -93,14 +94,20 @@ def sh(*a, check=True):
     return subprocess.run(a, capture_output=True, text=True, check=check).stdout.strip()
 
 
-def image_for(rtv):
+def image_for(rtv, java=None):
+    """java: the app's own JavaVersion (model/metadata.json, 21 or "Java21"); it raises the default, never lowers it (AGO1)."""
     if os.environ.get("RT_IMAGE"):
         return os.environ["RT_IMAGE"]
     parts = rtv.split(".")
     # CHK-1, DVS: the 10.6 and the 10.9 runtime stop with "Mendix required Java 11"; 10.10 to 10.23 are not field-tested and keep the default
     if parts[0] in ("7", "8", "9") or (parts[0] == "10" and len(parts) > 1 and int(parts[1]) <= 9):
-        return "eclipse-temurin:11-jdk"
-    return "eclipse-temurin:21-jdk"
+        jdk = 11
+    else:
+        jdk = 21
+    m = re.search(r"(\d+)", str(java if java is not None else ""))
+    if m and int(m.group(1)) > jdk:  # AGO1: a 9.24 app set to Java 21 failed on JDK 11 ("release version 21 not supported")
+        jdk = int(m.group(1))
+    return f"eclipse-temurin:{jdk}-jdk"
 
 
 def ensure_pg():
@@ -438,7 +445,7 @@ def start(name, mda, rtv, db, port_off=0, login_override=None, harness=None):
     sh("docker", "rm", "-f", cname, check=False)  # only our own name: <prefix>-<name>
     if check_ports(port_off):
         return 3
-    img = image_for(rtv)
+    img = image_for(rtv, meta.get("JavaVersion"))
     print(f"runapp: {cname} image {img}, runtime {rtv}, db {db}, ports {rport}/{aport}")
     sh("docker", "run", "-d", "--name", cname, "--network", NET, "-v", f"{WORK}:/w", "-v", f"{rt}:/rt:ro",
        "-p", f"{aport}:8090", "-p", f"{rport}:8080", "-e", "M2EE_ADMIN_PORT=8090", "-e", "M2EE_ADMIN_LISTEN_ADDRESSES=*",

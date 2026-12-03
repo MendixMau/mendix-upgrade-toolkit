@@ -14,7 +14,7 @@ ALLOW=(upgrade-toolkit/bin upgrade-toolkit/steps upgrade-toolkit/playbooks upgra
 DROP=(upgrade-toolkit/bin/sync_gitlab.sh upgrade-toolkit/bin/export-public.sh upgrade-toolkit/bin/private_names.sh)
 source "$TK/bin/private_names.sh"
 [ -n "$DENY" ] || { echo "REFUSED: no private names list (UPG_PRIVATE_NAMES); the export cannot be checked" >&2; exit 1; }
-TOKENS='ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{10,}|xox[bp]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|BEGIN (RSA|OPENSSH|PRIVATE) KEY|sk-[A-Za-z0-9]{20,}'
+TOKENS='ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{10,}|xox[bp]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|BEGIN ([A-Z]+ )?PRIVATE KEY|sk-[A-Za-z0-9]{20,}'
 SL=/   # built up from a variable so this detector's own source text never reads as a literal path
 HOMES="${SL}Users${SL}[A-Za-z]|${SL}home${SL}[a-z][a-z0-9_-]+${SL}"
 # hosts of real deployments and internal domains; the company's own domains live outside this repo (bin/private_hosts.sh,
@@ -24,6 +24,12 @@ HOSTS='[a-z0-9-]+\.(mendixcloud\.com|mxapps\.io)'"${HOSTS_DENY:+|$HOSTS_DENY}"
 MAILS='[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}'
 MAIL_OK='@([a-z0-9.-]+\.)?(example(\.(com|org|invalid))?|test(\.invalid)?|t|noreply\.[a-z.]+|users\.noreply\.github\.com)\b|noreply@'
 
+# A pattern this grep cannot read makes it exit 2 with no hits, which the checks below would read as clean (BSD grep on
+# macOS refuses some patterns GNU grep takes, a denylist line can be malformed): refuse before exporting anything.
+for re in "$DENY" "$TOKENS|$HOMES" "$HOSTS" "$MAILS" "$MAIL_OK"; do
+  rc=0; grep -E -- "$re" < /dev/null > /dev/null 2>&1 || rc=$?
+  [ "$rc" -le 1 ] || { echo "REFUSED: grep cannot read a leak-check pattern (exit $rc), so the export cannot be checked (names list, token, host or mail pattern)" >&2; exit 1; }
+done
 [ -d "$DST/.git" ] || git init -q -b main "$DST"
 find "$DST" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
 # committed content only (git archive), never the working tree: untracked files cannot leak in

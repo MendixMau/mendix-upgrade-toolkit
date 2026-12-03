@@ -16,7 +16,7 @@ opening the finished app afterward to look at it.
 | Docker, or Podman with a working `docker` command (podman-docker shim or alias) | mxbuild, mx check, app start, Postgres run in containers (Apple Silicon: amd64 must run through Rosetta, see below; Windows: WSL2, see "Windows (WSL2)") | images: eclipse-temurin 11/21, postgres:16 (pulled), mig-mx10/e5-mx9 (built from `bin/docker/`; e5-mx9-mono for Mendix 9 below 9.20, see below). The pipeline scripts call `docker`, so under Podman install `podman-docker` or alias docker to podman; `bin/doctor.sh` FAILs until `docker info` answers. `UPG_CONTAINER_RUNTIME=podman` makes only the doctor probe podman first; the pipeline does not read it |
 | mxcli | Marketplace updates, model reads, diffs | public repo `mendixlabs/mxcli`, built from source at `MXCLI_REF` (default the commit `78bdfa5`; see "The mxcli version" below), or a release binary at `tools/mxcli-linux` |
 | mxbuild + runtime per Mendix version on the path | build and run old and new app | `cdn.mendix.com/runtime/` (public) |
-| python3 with pymongo, bcrypt; node with Playwright; zsh | the scripts | pip / npm / apt |
+| python3 with pymongo, bcrypt; node with Playwright; zsh; bash 4.4 or newer | the scripts (macOS ships bash 3.2: setup stops at step 2 until a newer bash is first on PATH; `--plan` says so up front) | pip / npm / apt; macOS: `brew install bash coreutils gnu-sed` with Homebrew first on PATH |
 
 Not needed: `MendixMau/mxcli-project-toolkit` (the journey engine is vendored in `vendor/e2e`; set `TOOLKIT_E2E` to
 use a live clone instead). The release-note "brain" is in this repo (`brain/baseline/versions`);
@@ -35,12 +35,18 @@ cloud container (it also links toolsets under `~/.mxcli`). Both write the one fi
 each keeps the other's lines when it rewrites it; `upg-env.sh` is only a line that sources `env.sh`. A laptop uses `setup-container.sh`
 and `source <run>/env.sh`.
 
+**Chromium.** Setup step 8 installs the Chromium build Playwright 1.56.1 pins. When that download hangs (a proxy) and another Chromium is
+installed (a newer `chromium-<rev>` in the Playwright cache), `export PW_EXECUTABLE=<its executable>` in `<run>/env.sh`, outside the setup
+block: the walks, the journeys and the doctor's probe then launch that one. Playwright only guarantees its pinned build (one field run, AGO1,
+launched 1.56.1 on a newer build); setup reusing a cached build itself is issue #247.
+
 <a id="apple-silicon"></a>
 **Apple Silicon.** The Linux mxcli and mxbuild are amd64. Under qemu the Go mxcli crashes at random (all 10 module updates exit 2 in the
 cold test that found it), so `bin/dockerhost.sh` refuses any Docker whose amd64 containers do not run through Rosetta, and setup runs it in
 step 3 and stops there, before it pulls the build images (on a fresh Mac it pulls one small amd64 probe image, `alpine:3`, for the Rosetta test; every docker call of the probe is time-bounded). Two Dockers pass: Docker Desktop with "Use Rosetta for x86_64/amd64 emulation on Apple
-Silicon" ticked (Settings, General; an amd64 container then shows `/proc/sys/fs/binfmt_misc/rosetta` or a "VirtualApple" cpu; this probe is
-ASSUMED from that documented behaviour, not yet run on a Mac by this toolkit), or a colima VM with Rosetta:
+Silicon" ticked (Settings, General; an amd64 container then shows `/proc/sys/fs/binfmt_misc/rosetta` or a "VirtualApple" cpu; field run
+AGO1 saw `vendor_id : VirtualApple` on Docker Desktop 29.9, with no `binfmt_misc/rosetta` visible inside the container; `bin/doctor.sh` runs the
+same probe in an amd64 image already there), or a colima VM with Rosetta:
 `colima start -p upgrade --vm-type vz --vz-rosetta --cpu 6 --memory 12 --disk 60` (mxbuild and the runtime of two Mendix versions plus
 Postgres). `colima start` switches the machine's docker context to `colima-upgrade`; run `docker context use <the previous one>` right
 after, and give the pipeline the VM through `export DOCKER_HOST=unix://$HOME/.colima/upgrade/docker.sock` so other Docker users on the
