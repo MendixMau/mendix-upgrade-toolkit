@@ -1541,7 +1541,7 @@ step_basewalk() {
   rc=0; x node "$B/smokewalk.js" --plan "$WORK/plan.json" --url "http://localhost:$APP_PORT" "${UARGS[@]}" $(smoke_mf) --login-path "$(login_path)" \
     --out "$WORK/smoke-before.json" --shots "$WORK/smoke-before-shots" || rc=$?
   app_down oldwalk
-  mark_used "$db" walk; drop_copy "$db"
+  mark_used "$db" walk; drop_copy_if "$rc" "$db"
   [ "$rc" -le 1 ] || { nj_meta agent; nj_file 11 "Smoke walk on the OLD app is INVALID (exit $rc)" "$LOG" 30 'INVALID|FAIL|credential'; }
   ! grep -q 'microflow (use --microflows)' "$LOG" 2> /dev/null ||
     note "the smoke walk SKIPPED microflow steps (UPG_SMOKE_MICROFLOWS=0): roles that reach pages only through them are judged on less; unset it to walk them on the walk's own DB copy"
@@ -1568,7 +1568,7 @@ step_basewalk() {
   rc=0; xo "$WORK/journeys-base.out" python3 "$B/run_journeys.py" "$WORK/journeys-base" --label before --port "$APP_PORT" --psql "$(psql_str "$db")" \
     --admin-port "$ADMIN_PORT" --admin-pass "$M2EE_PASS" --users "$WORK/users.json" --login-path "$(login_path)" --work "$WORK/e2e-base" --pause 50 ${ev[@]+"${ev[@]}"} || rc=$?
   app_down oldj
-  mark_used "$db" journeys; drop_copy "$db"
+  mark_used "$db" journeys; drop_copy_if "$rc" "$db"
   if [ "$rc" != 0 ]; then
     nj_meta agent; nj_file 11 "Always-on journeys are not all PASS on the OLD app (exit $rc): fix the journey, drop it, or write the todo" "$WORK/journeys-base.out" 40 'FAIL|INVALID|todo|skipped|INFO'
     nj_meta info; nj_add 11 "Plan items" "plan: $WORK/journeys-base/plan.json (skipped, todo, not_browser). An MFA journey needs a user with an MFA type (users.json \`_mfa\`); this script cannot create one."
@@ -2527,7 +2527,7 @@ step_afterwalk() {
   x node "$B/smokewalk.js" --plan "$WORK/plan-new.json" --url "http://localhost:$APP_PORT" "${UARGS[@]}" $(smoke_mf) --login-path "$(login_path)" \
     --compare "$WORK/smoke-before.json" --out "$WORK/smoke-after.json" --shots "$WORK/smoke-after-shots" || rc=$?
   app_down newwalk
-  mark_used "$db" walk; drop_copy "$db"
+  mark_used "$db" walk; drop_copy_if "$rc" "$db"
   if [ "$rc" != 0 ]; then
     nj_meta person "A step that passed on the old app fails or breaks on the new one. What should we do?" "fix" "fix|Fix the app, then rerun|The old app passes it, so the upgrade changed behaviour (steps/heal.md: heal the test, never the app)." "accept|Accept it as intended, in writing|A reason per line in the allow files (steps/gate.md)." "test|The test is wrong: fix the test|Only when the step fails the same way on the old app."; nj_file 12 "Smoke walk vs baseline (exit $rc: 1 = a PASS step regressed or broke, 2 = INVALID): a gate FAIL/INVALID, not a pass" "$LOG" 40 'REGRESS|FAIL|INVALID'
     nj_park
@@ -2608,7 +2608,7 @@ step_journeys() {
   rc=0; xo "$WORK/journeys-before-picked.out" "${jb[@]}" || rc=$?
   local r0=$rc; rc=0; journeys_resume oldjp "$old" "$SOURCE" "$db" "$WORK/journeys-before-picked.out" "$r0" -- "${jb[@]}" || rc=$?
   app_down oldjp
-  mark_used "$db" journeys; drop_copy "$db"
+  mark_used "$db" journeys; drop_copy_if "$rc" "$db"
   [ "$rc" = 0 ] || note "before-picked journeys on the old app exit $rc (baseline defects are listed apart): $WORK/journeys-before-picked.out"
   db=$(fresh_name "${X}_smoke_jnew"); copy_db "$X_FROZEN" "$db"; fixture_db "$db"
   app_up newjp "$(mda_new)" "$TARGET" "$db" || { nj_meta agent; nj_file 10 "New app did not start for the journeys" "$WORK/logs/runtime-newjp.log" 20 'ERROR|CRITICAL|Exception'; nj_flush; }
@@ -2626,7 +2626,7 @@ step_journeys() {
   rc=0; xo "$WORK/journeys-after.out" "${ja[@]}" || rc=$?
   local r0=$rc; rc=0; journeys_resume newjp "$(mda_new)" "$TARGET" "$db" "$WORK/journeys-after.out" "$r0" -- "${ja[@]}" || rc=$?
   app_down newjp
-  mark_used "$db" journeys; drop_copy "$db"
+  mark_used "$db" journeys; drop_copy_if "$rc" "$db"
   [ "${#si[@]}" = 0 ] || heal_standin_stop
   if [ "$rc" != 0 ] && heal_on; then
     # the heal step classifies every failing row next; the gate (diff step) still judges the journeys rung and stops on what is left
@@ -2676,12 +2676,15 @@ drop_copy() { # drop_copy DB...: only this run's ${X}_* copies; never X or a *_f
   local d
   for d in "$@"; do
     case "$d" in ""|"$X"|*_frozen) db_copies_log kept "${d:--}" "never dropped (working or frozen database)"; continue ;; esac
+    case "$d" in "${X}_base"*|"${X}_after"*) db_copies_log kept "$d" "never dropped (snapshot copy: step diff and a data FAIL read it)"; continue ;; esac
     case "$d" in "${X}_"*) ;; *) db_copies_log kept "$d" "not a copy of $X"; continue ;; esac
     if [ "${UPG_KEEP_DB_COPIES:-0}" = 1 ]; then db_copies_log kept "$d" "UPG_KEEP_DB_COPIES=1"; continue; fi
     if x docker exec "$PGC" dropdb -U mendix --if-exists "$d"; then db_copies_log dropped "$d"
     else db_copies_log kept "$d" "dropdb failed (step log $LOG): docker exec $PGC dropdb -U mendix $d"; fi
   done
 }
+# a walk or journeys copy is dropped only after a passing step: a FAIL keeps its copy for the person to look at
+drop_copy_if() { if [ "$1" = 0 ]; then drop_copy "$2"; else db_copies_log kept "$2" "step FAIL: kept to investigate; drop when done: docker exec $PGC dropdb -U mendix $2"; fi; }
 heal_drop() { drop_copy "$@"; }   # the heal copies are ~20 MB each and never read again
 heal_twin() { # the restart control (steps/baseline.md item 4, PV-7): a second start of the OLD app on a fresh copy of the frozen DB
   if [ -f "$WORK/twin-old.md" ] && [ "$WORK/twin-old.md" -nt "$WORK/before.json" ]; then return 0; fi
