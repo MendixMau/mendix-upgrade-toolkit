@@ -42,7 +42,11 @@ Verdicts:
                                text matched and the pair PASSed although neither side shows the page. Accept it only as a
                                baseline defect after a look. On the NEW side only it is INVALID and never accepted (the
                                error is new). A pair without both .txt sidecars is judged on pixels only and this check
-                               cannot fire.
+                               cannot fire. Matched: a line that starts with "An error (has) occurred" (or "occured") and
+                               ends there or goes on after punctuation straight after it. Limits: "An error occurred while
+                               ..." (no punctuation straight after "occurred") is not caught; a Data grid 2 cell whose
+                               whole text is "An error occurred" counts as the dialog (a known false positive); the
+                               dialog's innerText layout is not yet proved against a captured real dialog.
 
 accept.txt, one line per accepted pair (T7-28: pair NAMES repeat on every rung, an accept for rung 1 silently accepted
 a different, broken rung-2 image):
@@ -111,11 +115,15 @@ TOL_MEAN, TOL_SPREAD, FLAT = 14.0, 10.0, 4.0
 MOVED_ROWS = 1         # GF-54 r3: grid rows around the lost rows in which gained cells count toward a reflow (cells are ~10 px)
 MOVED_BAND = 0.15      # GF-54 r2: gained and lost shares within this fraction of the larger = a reflow (content moved, not gone); ASSUMED (field: 4 % apart = reflow, 29 % apart = real loss)
 # AGO1 (walk-and-journeys 5): the Mendix client's generic error text, in the visible text beside a shot. "occured" too: the
-# field report quoted the dialog with that spelling. The message must be a whole line of the text (the dialog body is its
-# own line in innerText): a page that only mentions "error" (an "Error log" menu), a grid row "ops<TAB>Failed<TAB>An error
-# occurred while sending the message" or help text "if an error occurred during import, retry" is page content, not the dialog.
-ERROR_TEXT = re.compile(r"^[ \t]*an error (?:has )?occurr?ed(?:[ \t]*[,.;]?[ \t]*(?:please[ \t]+)?contact your (?:system )?"
-                        r"administrator)?[ \t]*[.!]?[ \t]*$", re.I | re.M)
+# field report quoted the dialog with that spelling. The phrase must start a line of the text (the dialog body starts its own
+# line in innerText) and either end it or be followed straight away by punctuation, after which anything may follow on that
+# line ("..., please contact your system administrator. x", "... Details", "... Error code 500"). Not the dialog: a page that
+# only mentions "error" (an "Error log" menu), a grid row "ops<TAB>Failed<TAB>An error occurred while sending the message",
+# help text "if an error occurred during import, retry", and "An error occurred while ..." alone on a line (no punctuation
+# straight after "occurred": not caught, also when a real dialog says so). Known false positive: a Data grid 2 cell whose
+# whole text is "An error occurred". U+00A0 counts as a space. Not yet proved against a captured real dialog's innerText.
+_SP = "[ \\t\\r\\u00a0]"
+ERROR_TEXT = re.compile(rf"^{_SP}*an{_SP}+error{_SP}+(?:has{_SP}+)?occurr?ed(?:{_SP}*$|[,.;:!][^\n]*)", re.I | re.M)
 LOST_SEVERE = 0.05     # GF-54: lost share at which a REVIEW is ranked above a tone change (floor --lost 0.03; field case 0.17, one chart of three ~0.067; a guess)
 
 
