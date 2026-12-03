@@ -43,6 +43,30 @@
 // credentials, an INVALID step, PASS steps lost in --compare, nothing judged) or runner error.
 // Each judged step stores t0/t1 (ISO): gate.sh's smoke rung, with EXCLUDE_SYSTEMS, asks apimock.py attribute-smoke
 // whether every FAIL step only failed on a call into an excluded system (E2E-14).
+// Runtime log per step (GH-252): with --runtime-log FILE, else the output of $UPG_RUNTIME_LOG_CMD (the pipeline sets it to
+// `docker logs <app container>` of the app it started for the walk), each judged step keeps the runtime-log ERROR and
+// CRITICAL lines written in its window ("log" in the results; the report lists them as "runtime-log:"). A step's own
+// verdict does not change. The compare judges them per step on both sides:
+//   BASELINE DEFECT (runtime log on both sides)  the old walks had the same ERROR at this step (signature: level, node,
+//                                   message and cause line, ids, quoted values and digits masked), and every new client
+//                                   error (console, pageerror, mx.ui) shares a 4-word phrase with it: listed, exit 0 (the
+//                                   old app hit it too; its client error just came after the step's wait)
+//   runtime-log ERROR on both sides at different steps  the old walks logged it at another step (a periodic job, a late
+//                                   line): listed, not a regression
+//   REGRESSION                      an ERROR the old walks never logged at any step, even when the page PASSed in the browser;
+//                                   and, as before, any browser error those shared ERRORs do not explain. A login form, an
+//                                   error dialog, a widget error box or a page not reached is never explained by the log.
+//   not judged                      the old walk has no runtime log for the step (an old results file, or no log source):
+//                                   listed, the verdict is the browser's alone, as before
+// Limits: the window runs from just before the click to just before the next step's home page (the last step: to the end
+// of the role; a home step's page has loaded before its window opens). It is cut by content, not by clock: the log is read at both ends and the new lines are the window, so
+// clock skew between the app and the walk does not matter and log timestamps are not read. A line the app writes later
+// than that (a slow request, a scheduled event, another session) counts for a later step or for none, on either side, so
+// an ERROR caused by something else in the app lands on whatever step was open: read a REGRESSION's line before healing.
+// Each step reads the whole log twice (docker logs: about a second on a large log). A log that loses lines during a
+// step (the app restarted, the log rotated) makes that step "not read"; one vanished line is tolerated, because the log's
+// last line can still be half written at the first read and whole at the second. Stack frames ("at ...") are not kept; a
+// signature carries every "Caused by:" line, and package-qualified names do not count toward the shared phrase.
 // Playwright: PLAYWRIGHT_DIR or ~/mendix-playwright/node_modules/playwright.
 const fs = require('fs');
 // BEGIN clearStaleShots
@@ -68,7 +92,8 @@ function args() {
   const a = process.argv.slice(2), o = { users: {}, microflows: false, timeout: 15000, loginPath: '/login.html' };
   for (let i = 0; i < a.length; i++) {
     const k = a[i];
-    if (k === '--plan') o.plan = a[++i];
+    if (k === '--help' || k === '-h') { console.log(fs.readFileSync(__filename, 'utf8').split('\n').slice(1).filter(l => l.startsWith('//')).join('\n').split('\n// Playwright:')[0].replace(/^\/\/ ?/gm, '')); process.exit(0); }
+    else if (k === '--plan') o.plan = a[++i];
     else if (k === '--url') o.url = a[++i].replace(/\/$/, '');
     else if (k === '--user') { const [r, cred] = a[++i].split(/=(.*)/s); const j = cred.indexOf(':'); o.users[r] = [cred.slice(0, j), cred.slice(j + 1)]; }
     else if (k === '--microflows') o.microflows = true;
@@ -205,6 +230,82 @@ function runtimeLogAll(file) {
 }
 function runtimeLogMark(file) { return (runtimeLogAll(file).match(/\n/g) || []).length; }   // complete lines, as runtimeLogText slices them
 function runtimeLogText(file, mark) { return runtimeLogAll(file).split('\n').slice(mark || 0).join('\n').slice(-300000); }
+
+// ---- GH-252 (AGO1 walk-and-journeys 2): runtime-log ERROR lines per step, judged on both sides ----
+// The same server error on the old and the new app was scored as a regression: on the old app the client error came
+// after the step's wait (PASS), on the new one inside it (FAIL). Each judged step now keeps the runtime-log ERROR and
+// CRITICAL lines written in its window ("log": {read, errors: [{sig, n, text}]}); the compare (judge) reads them.
+// The window runs from just before the click to just before the next step's home page (or the role's logout), so a
+// line that arrives after the step's own wait still counts for it. It is cut by CONTENT, not by clock: the log is read
+// at both ends and the lines of the second read that the first did not have are the window (no timestamps, so no
+// clock skew between the app container and the walk, and stdout/stderr interleaving of `docker logs` does not move a line).
+// null = the log could not be read; '' never stands for "no log" here (runtimeLogAll's '' would open a window on the whole log).
+function stepLogSource(o) { return !!(o.runtimeLog || process.env.UPG_RUNTIME_LOG_CMD); }
+function stepLogRead(o) {
+  try {
+    if (o.runtimeLog) return fs.readFileSync(o.runtimeLog, 'utf8');
+    const c = process.env.UPG_RUNTIME_LOG_CMD;
+    if (c) return require('child_process').execSync('(' + c + ') 2>&1', { encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 << 20 });
+  } catch (e) { /* unreadable: the step's log is "not read" */ }
+  return null;
+}
+const LOG_ERR = /^(?:\S+\s+){0,3}?(ERROR|CRITICAL) - ([^:]+?): ?(.*)$/, LOG_ANY = /^(?:\S+\s+){0,3}?(TRACE|DEBUG|INFO|WARNING|WARN|ERROR|CRITICAL) - /;
+const logMask = s => String(s).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '~').replace(/\b[0-9a-f]{12,}\b/gi, '~')
+  .replace(/'[^']*'/g, "'~'").replace(/\d+/g, '#').replace(/\s+/g, ' ').trim();
+// ERROR/CRITICAL entries of a list of log lines, each with its stack lines; one per signature (level, node, message and
+// the cause line, ids, quoted values and digits masked), with its count
+function logErrors(lines) {
+  const ents = []; let cur = null;
+  for (const l of lines) {
+    const m = LOG_ERR.exec(l);
+    if (m) { cur = { lvl: m[1], node: m[2].trim(), msg: m[3], cont: [] }; ents.push(cur); continue; }
+    if (LOG_ANY.test(l)) { cur = null; continue; }
+    // review of #290: stack frames ("at ...", "... N more") are neither kept nor counted, so a real trace of 50+ frames
+    // keeps its "Caused by:" lines (they decide the signature); other own lines are capped at 40, "Caused by:" never
+    const c = l.trim();
+    if (!cur || !c || /^at\s/.test(c) || /^\.\.\. \d+ more/.test(c)) continue;
+    if (cur.cont.length < 40 || /^Caused by:/.test(c)) cur.cont.push(c);
+  }
+  const by = new Map();
+  for (const e of ents) {
+    const own = e.cont;
+    // every "Caused by:" line, the root cause first, each cut on its own so none is lost to the length cap; else the first own line
+    const causes = own.filter(c => /^Caused by:/.test(c)).reverse();
+    const parts = (causes.length ? causes : own.slice(0, 1)).map(c => logMask(c).slice(0, 200));
+    const sig = [(e.lvl + ' ' + e.node + ': ' + logMask(e.msg)).slice(0, 200), ...parts].join(' | ');
+    const g = by.get(sig);
+    if (g) g.n++; else by.set(sig, { sig, n: 1, text: [e.node + ': ' + e.msg, ...own].join(' ').slice(0, 2000) });
+  }
+  return [...by.values()];
+}
+// the window: lines of `after` that `before` did not have (a multiset, so order does not matter)
+function stepLogWindow(before, after) {
+  if (before == null || after == null) return { read: false, why: 'the runtime log could not be read' };
+  const seen = new Map();
+  for (const l of before.split('\n')) if (l) seen.set(l, (seen.get(l) || 0) + 1);
+  const fresh = [];
+  for (const l of after.split('\n')) { const n = seen.get(l) || 0; if (n) seen.set(l, n - 1); else fresh.push(l); }
+  let gone = 0; seen.forEach(n => { gone += n; });
+  if (gone > 1) return { read: false, why: gone + ' line(s) of the log went away during the step (the app restarted or the log rotated)' };
+  return { read: true, errors: logErrors(fresh) };
+}
+// A client error (console, pageerror, mx.ui.error) is the same failure as a runtime-log entry when they share a phrase of
+// 4 words, digits masked, that is not all generic words ("not parsable to decimal" counts, "an error occurred while" does not)
+// Package-qualified names (com.mendix.core.CoreRuntimeException, Shop.DS_Orders_Totals, java.math.BigDecimal.add) are
+// removed before matching: a shared exception class or package chain says nothing about the cause (review of #290)
+const LOG_GENERIC = new Set(('a an the of to in on at for and or is was be been has have had error errors occurred occured occurs while when request requests handling handle executing execute exception exceptions failed failure fail could not cannot with from this that action java lang com mendix # '
+  + 'microflow nanoflow core runtime connector session user roles id microflowengine coreruntimeexception mendixruntimeexception systemwideinterfaces microflowexception nullpointerexception invoke because null').split(' '));
+const logWords = t => String(t).replace(/\b[a-z]+(\.[a-z_$][\w$]*)+/gi, ' ').toLowerCase().replace(/\d+/g, '#').split(/[^a-z#]+/).filter(Boolean);
+function sharesPhrase(a, b, n = 4) {
+  const wa = logWords(a), hay = ' ' + logWords(b).join(' ') + ' ';
+  for (let i = 0; i + n <= wa.length; i++) {
+    const ph = wa.slice(i, i + n);
+    if (ph.every(w => LOG_GENERIC.has(w))) continue;
+    if (hay.includes(' ' + ph.join(' ') + ' ')) return true;
+  }
+  return false;
+}
+const CLIENT_ERR = /^(console|pageerror|mx\.ui\.)/;
 function loginFailure({ status, url, user, error, logError }) {
   if (status === 402) return 'login refused: license session limit (a trial runtime allows 6 sessions; end other sessions or restart the app)';
   if (user) return 'home failed for this user: ' + (error || 'the home page did not render (no server error captured)') + ' (session exists, HTTP ' + status + ', on ' + url + ')';
@@ -318,8 +419,15 @@ async function landed(page, step, before, timeout) {
 
 // ---- T6R-9: repeated walks and the compare over pooled runs (pure: controls/smokewalk_judge.js) ----
 const stepKey = (role, s) => role + ' | ' + s.via + ' | ' + s.caption + ' | ' + s.target;
-const stepRuns = s => s.runs || [{ direct: s.direct, verdict: s.verdict, errors: s.errors, reason: s.reason, landed: s.landed, t0: s.t0, t1: s.t1 }];
+const stepRuns = s => s.runs || [{ direct: s.direct, verdict: s.verdict, errors: s.errors, reason: s.reason, landed: s.landed, t0: s.t0, t1: s.t1, log: s.log }];
 const RANK = { FAIL: 3, INVALID: 2, SKIPPED: 1, PASS: 0 };
+// GH-252: the step's runtime-log lines for the report (the worst run's, else the first run with errors)
+function stepLogLines(s) {
+  const rs = stepRuns(s).filter(x => x.log), x = rs.find(r => r.log.read && r.log.errors.length) || rs.find(r => !r.log.read);
+  if (!x) return '';
+  if (!x.log.read) return '\n            runtime-log: not read (' + x.log.why + ')';
+  return x.log.errors.map(g => '\n            runtime-log: ' + g.sig + (g.n > 1 ? ' (x' + g.n + ')' : '')).join('');
+}
 
 // one error signature per error line; digits do not count (React #409, timeouts, ids); a run without error lines is
 // known by its verdict and reason
@@ -373,7 +481,12 @@ function judge(olds, results) {
   for (const old of olds) for (const r of old.roles || []) for (const s of r.steps || []) {
     const k = stepKey(r.role, s); om.set(k, (om.get(k) || []).concat(stepRuns(s)));
   }
-  const lines = [], tot = { regressions: 0, intermittent: 0, flaky_both: 0, flaky_baseline: 0, coverage_lost: 0, menu_lost: 0 };
+  const lines = [], tot = { regressions: 0, intermittent: 0, flaky_both: 0, flaky_baseline: 0, coverage_lost: 0, menu_lost: 0, log_both: 0, log_moved: 0, log_unjudged: 0 };
+  let logSeen = false;
+  // review of #290: every signature the old walks logged at any step; one the new walk logs at another step (a periodic
+  // background job, a late line) is on both sides, not new
+  const oldAll = new Set();
+  for (const old of olds) for (const r of old.roles || []) for (const s of r.steps || []) for (const x of stepRuns(s)) for (const g of (x.log && x.log.read && x.log.errors) || []) oldAll.add(g.sig);
   const rate = (rs, v) => rs.filter(x => x.verdict === v).length;
   for (const r of results.roles) for (const s of r.steps) {
     const k = stepKey(r.role, s), N = stepRuns(s);
@@ -388,24 +501,36 @@ function judge(olds, results) {
     }
     if (O === undefined) { lines.push('  new step ' + k + ': ' + s.verdict); continue; }
     const oldPass = rate(O, 'PASS');
+    if ([...O, ...N].some(x => x.log && x.log.read)) logSeen = true;
     if (!oldPass) continue;   // never PASSed on the old app: a baseline defect, not a regression
-    const newBad = N.filter(x => x.verdict !== 'PASS');
+    const lg = stepLogJudge(O, N, oldAll);
+    if (lg.moved.size) { tot.log_moved++; lines.push(`  runtime-log ERROR on both sides at different steps ${k}: logged at another step on the old app, not a regression: ${[...lg.moved][0]}`); }
+    if (lg.unjudged) { tot.log_unjudged++; lines.push(`  runtime log not read on the old walk: ${k} has ${lg.unjudged} runtime-log ERROR signature(s) on the new app, not judged (walk the old app with the runtime log)`); }
+    // GH-252: a new run is bad when the browser saw an error the shared runtime-log errors do not explain, or when the
+    // runtime log has an ERROR in the step's window that the old walks never had there
+    const newBad = N.filter(x => (x.verdict !== 'PASS' && !lg.explained(x)) || lg.newOnly(x).length);
     const oldBad = O.filter(x => x.verdict !== 'PASS');
     if (!newBad.length) {
       // GM-31: PASSed by a menu click on the old app, PASSes only by a direct open now: the menu was lost in the upgrade
       if (O.every(x => !x.direct) && N.some(x => x.direct)) { tot.menu_lost++; lines.push(`  MENU-LOST ${k}: was clicked, now opened directly (the page works, the menu link is gone)`); }
-      if (oldBad.length) { tot.flaky_baseline++; lines.push(`  FLAKY-BASELINE ${k}: old not PASS ${oldBad.length} of ${O.length}, new PASS ${N.length} of ${N.length}`); }
+      if (lg.shared.size) {
+        const nb = N.filter(x => x.verdict !== 'PASS').length;
+        tot.log_both++;
+        lines.push(`  BASELINE DEFECT (runtime log on both sides) ${k}: ` + (nb ? `new not PASS ${nb} of ${N.length}, only on errors the old app's runtime log had at this step: ` : 'the same runtime-log ERROR on the old and the new app: ') + [...lg.shared][0]);
+      }
+      else if (oldBad.length) { tot.flaky_baseline++; lines.push(`  FLAKY-BASELINE ${k}: old not PASS ${oldBad.length} of ${O.length}, new PASS ${N.length} of ${N.length}`); }
       continue;
     }
     const seen = new Set(oldBad.flatMap(errSig));
-    const first = errSig(newBad[0])[0];
-    if (oldBad.length && newBad.every(x => errSig(x).every(e => seen.has(e)))) {
+    const sigOf = x => [...(x.verdict !== 'PASS' ? errSig({ ...x, errors: lg.unexplained(x) }) : []), ...lg.newOnly(x).map(g => 'runtime-log: ' + g)];
+    const first = sigOf(newBad[0])[0];
+    if (oldBad.length && newBad.every(x => sigOf(x).every(e => seen.has(e)))) {
       tot.flaky_both++;
       lines.push(`  FLAKY on both ${k}: old not PASS ${oldBad.length} of ${O.length}, new ${newBad.length} of ${N.length}, same error: ${first}`);
       continue;
     }
     tot.regressions++;
-    if (O.length === 1 && N.length === 1) { lines.push('  REGRESSION ' + k + ': PASS -> ' + s.verdict); continue; }
+    if (O.length === 1 && N.length === 1) { lines.push('  REGRESSION ' + k + ': PASS -> ' + (lg.newOnly(N[0]).length ? (s.verdict === 'PASS' ? '' : s.verdict + ', ') + 'runtime-log ERROR only on the new app: ' + lg.newOnly(N[0])[0] : s.verdict)); continue; }
     const inter = newBad.length < N.length;
     if (inter) tot.intermittent++;
     lines.push(`  REGRESSION${inter ? ` (intermittent: ${newBad.length} of ${N.length})` : ''} ${k}: old PASS ${oldPass} of ${O.length}, `
@@ -415,8 +540,32 @@ function judge(olds, results) {
   lines.push(`  PASS steps no longer judged (coverage lost): ${tot.coverage_lost}`);
   lines.push(`  menu links lost (clicked on the old app, opened directly now; exit 2): ${tot.menu_lost}`);
   if (tot.flaky_baseline || tot.flaky_both) lines.push(`  flaky: ${tot.flaky_baseline} only on the old app (listed), ${tot.flaky_both} on both (not a regression and not a pass: exit 2; walk again or pin it)`);
+  if (logSeen || tot.log_unjudged) lines.push(`  runtime log per step: ${tot.log_both} step(s) with the same ERROR on both sides (baseline defects, listed), ${tot.log_moved} with an ERROR the old app logged at another step (listed), ${tot.log_unjudged} not judged (old walk without the runtime log)`);
   lines.push(`  regressions: ${tot.regressions}` + (tot.intermittent ? ` (${tot.intermittent} intermittent: the error never showed on the old app)` : ''));
   return { lines, tot };
+}
+
+// GH-252: the runtime-log side of one step. O, N: the old and new runs. shared: signatures the old walks had at this step
+// that a new run has too. explained(x): a not-PASS new run that reached the page and whose every browser error is a client
+// error (console, pageerror, mx.ui) sharing a phrase with a shared runtime-log entry of that run; a login form, an error
+// dialog, a widget error box or a page not reached are never explained. newOnly(x): the run's signatures the old walks
+// never had at this step nor at any other (oldAll; moved: those the old walks had at another step), only when every old run
+// that reached the page had its log read (else they are "unjudged").
+function stepLogJudge(O, N, oldAll) {
+  const sigs = x => (x.log && x.log.read && x.log.errors || []);
+  const oldSig = new Map(); for (const x of O) for (const g of sigs(x)) oldSig.set(g.sig, g);
+  const oldRead = O.some(x => x.log && x.log.read) && O.every(x => !x.landed || (x.log && x.log.read));
+  const shared = new Set();
+  for (const x of N) for (const g of sigs(x)) if (oldSig.has(g.sig)) shared.add(g.sig);
+  const sharedOf = x => sigs(x).filter(g => oldSig.has(g.sig));
+  const unexplained = x => (x.errors || []).filter(e => !(CLIENT_ERR.test(e) && sharedOf(x).some(g => sharesPhrase(e, g.text) || sharesPhrase(e, oldSig.get(g.sig).text))));
+  const reached = x => !!x.landed && !/^still on /.test(x.landed);
+  const explained = x => x.verdict === 'FAIL' && reached(x) && sharedOf(x).length > 0 && (x.errors || []).length > 0 && !unexplained(x).length;
+  const elsewhere = g => !oldSig.has(g.sig) && !!oldAll && oldAll.has(g.sig);
+  const newOnly = x => oldRead ? sigs(x).filter(g => !oldSig.has(g.sig) && !elsewhere(g)).map(g => g.sig) : [];
+  const moved = new Set(oldRead ? N.flatMap(x => sigs(x).filter(elsewhere).map(g => g.sig)) : []);
+  const unjudged = oldRead ? 0 : new Set(N.flatMap(x => sigs(x).map(g => g.sig))).size;
+  return { shared, explained, unexplained, newOnly, moved, unjudged };
 }
 
 // T8R B2-3: a role whose home page is the plan's login page (an API-only role: FSM FSMAPIConsumer, home General.Login_Web)
@@ -472,8 +621,13 @@ async function walkRole(page, r, o, plan, shots, cred, work) {
   page.on('console', m => { if (m.type() === 'error' && !IGNORE_CONSOLE.some(re => re.test(m.text()))) errs.push('console: ' + m.text().slice(0, 300)); });
   const le = await login(page, o.url, cred[0], cred[1], o.timeout, o.loginPath, o.runtimeLog);
   if (le) { work.verdict = 'INVALID'; work.reason = le; return; }
+  // GH-252: the open runtime-log window of the step before ({ res, before }); closed before the next step's home page
+  const logOn = stepLogSource(o);
+  let win = null;
+  const closeWin = () => { if (win) { win.res.log = stepLogWindow(win.before, stepLogRead(o)); win = null; } };
   for (const s of r.steps) {
     if (work.stopped) return;   // the role ran out of time: the caller already wrote its verdict
+    closeWin();
     const res = { caption: s.caption, kind: s.kind, via: s.via, target: s.page || s.microflow };
     work.steps.push(res);
     if (s.kind === 'microflow' && !o.microflows) { res.verdict = 'SKIPPED'; res.reason = 'microflow (use --microflows)'; continue; }
@@ -486,6 +640,7 @@ async function walkRole(page, r, o, plan, shots, cred, work) {
       await hookErrors(page);
       errs = [];
       const before = await page.evaluate(contentPath);
+      if (logOn) win = { res, before: stepLogRead(o) };
       const t0 = Date.now();
       let ce = await clickStep(page, s), l;
       if (ce && s.via === 'menu') {   // GM-31: no menu link, open the target directly
@@ -530,9 +685,10 @@ async function walkRole(page, r, o, plan, shots, cred, work) {
       }
     } catch (e) { res.verdict = 'FAIL'; res.errors = [...errs, 'runner: ' + String(e.message).split('\n')[0]]; }
   }
+  if (!work.stopped) closeWin();
 }
 
-module.exports = { roleLimit, roleTimedOut, withTimeout, TIMED_OUT, sessionUser, loginFailure, homeErrorFromLog, runtimeLogMark, runtimeLogText, loggedIn, contentPath, homeReady, landedWhere, landedOk, pageSettled, mergeWalks, judge, errSig, apiOnlyHome, args, loginUrl, directUrl, openDirect, directNote, directFailure };
+module.exports = { stepLogWindow, logErrors, sharesPhrase, stepLogJudge, roleLimit, roleTimedOut, withTimeout, TIMED_OUT, sessionUser, loginFailure, homeErrorFromLog, runtimeLogMark, runtimeLogText, loggedIn, contentPath, homeReady, landedWhere, landedOk, pageSettled, mergeWalks, judge, errSig, apiOnlyHome, args, loginUrl, directUrl, openDirect, directNote, directFailure };
 if (require.main === module) (async () => {
   const o = args();
   let results;
@@ -583,12 +739,14 @@ if (require.main === module) (async () => {
   const lines = [];
   for (const r of results.roles) {
     lines.push(`== ${r.role}: ${r.verdict}${r.reason ? ' (' + r.reason + ')' : ''}`);
-    for (const s of r.steps) lines.push(`  ${s.verdict.padEnd(7)} ${s.via.padEnd(6)} ${s.caption} -> ${s.target}${s.flaky ? ' [not PASS in ' + s.flaky + ' walks]' : ''}${s.landed ? ' [' + s.landed + ', ' + s.ms + 'ms]' : ''}${s.direct ? ' [' + s.direct + ']' : ''}${s.reason ? ' (' + s.reason + ')' : ''}${s.screen ? ' [screen ' + s.screen + ']' : ''}${(s.errors || []).map(e => '\n            ' + e).join('')}`);
+    for (const s of r.steps) lines.push(`  ${s.verdict.padEnd(7)} ${s.via.padEnd(6)} ${s.caption} -> ${s.target}${s.flaky ? ' [not PASS in ' + s.flaky + ' walks]' : ''}${s.landed ? ' [' + s.landed + ', ' + s.ms + 'ms]' : ''}${s.direct ? ' [' + s.direct + ']' : ''}${s.reason ? ' (' + s.reason + ')' : ''}${s.screen ? ' [screen ' + s.screen + ']' : ''}${(s.errors || []).map(e => '\n            ' + e).join('')}${stepLogLines(s)}`);
   }
   const tot = { PASS: count('PASS'), FAIL: count('FAIL'), INVALID: count('INVALID'), SKIPPED: count('SKIPPED'),
                 roles_invalid: results.roles.filter(r => r.verdict === 'INVALID').length };
   results.totals = tot;
   lines.push('', `steps: PASS ${tot.PASS}, FAIL ${tot.FAIL}, INVALID ${tot.INVALID}, SKIPPED ${tot.SKIPPED}, direct ${results.roles.reduce((n, r) => n + r.steps.filter(x => x.direct).length, 0)}; roles not run (INVALID): ${tot.roles_invalid}`);
+  const logd = results.roles.flatMap(r => r.steps.flatMap(stepRuns)).filter(x => x.log);
+  if (logd.length) lines.push(`runtime log per step (GH-252): ${logd.filter(x => x.log.read && x.log.errors.length).length} step run(s) with ERROR lines in their window, ${logd.filter(x => !x.log.read).length} not read; judged against the old walk with --compare`);
   if (o.compare) {
     const olds = o.compare.map(f => JSON.parse(fs.readFileSync(f, 'utf8')));
     const j = judge(olds, results);

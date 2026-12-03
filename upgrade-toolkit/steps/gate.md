@@ -72,6 +72,18 @@ endpoints listed by name (E2E-15); both together: `PASS (on stand-in APIs: App A
    (`UPG_SMOKE_REPEAT=2` walks the new app twice). The old app's own intermittent error on the new side is
    `FLAKY on both`: not a regression and not a pass (exit 2); walk again, or pin it per playbooks/widgets.md section 2.
    `node $B/smokewalk.js --rejudge new.json [--rejudge new2.json] --compare old.json ...` judges saved walks again.
+   Runtime log per step (GH-252): with `--runtime-log FILE` or `UPG_RUNTIME_LOG_CMD` (the pipeline sets it to `docker logs`
+   of the walk's app), each step keeps the runtime-log ERROR/CRITICAL lines of its window and the compare judges them on
+   both sides. The same ERROR at the same step on the old app, and every new client error sharing a 4-word phrase with it,
+   is `BASELINE DEFECT (runtime log on both sides)`: listed, exit 0 (the old app's client error only came after its wait).
+   An ERROR the old walks never logged at any step is a REGRESSION even when the page PASSed (one they logged at
+   another step, a periodic job, is listed "on both sides at different steps"; the gate report says "runtime-log ERROR
+   only on the new app"); a login form, error dialog, widget error box,
+   page not reached or unrelated console error still FAILs as before. An old walk without the log is "not judged" (the
+   browser verdict alone, as before): rerun basewalk with the log. Limits: the window runs from the click to the next
+   step's home page and is cut by content (the log is read at both ends), not by timestamps, so clock skew does not
+   matter; a line written later than that window counts for another step or none, and an ERROR from a scheduled event or
+   another session lands on whatever step was open. Read a REGRESSION's log line before healing (`smokewalk.js --help`).
 7b. Layout (optional rung `layout`, LAY-1, runs BEFORE journeys, LAY-9): a page can show every value and still be squeezed or stretched, which no journey and
    no smoke shot sees. Walk the same page list on the old and the new app, then compare widget by widget:
    `node $B/layoutwalk.js --plan layout-plan.json --url http://localhost:8080 --user Role=name:pass --out $W/layout-old`

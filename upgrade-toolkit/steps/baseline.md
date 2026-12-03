@@ -70,6 +70,11 @@ copy's converted model.
    is recorded: `snapshot.py --ledger $W/db-ledger.txt --mark-used <db> --use probe`. With `--ledger` the snapshot
    refuses (exit 2) a database already in the ledger, and it always refuses a `*_frozen` database. Without
    `--ledger` it warns.
+   The pipeline drops each probe, walk, journeys, quick-start, restart, heal and apidirect copy once its step is
+   done with it (GH-250: about 20 copies filled the Postgres container's VM disk); a walk or journeys run that did not
+   pass (exit not 0) keeps its copy to investigate, with the `dropdb` command to run when done. X, X_frozen, X_base
+   (step diff reads it) and X_after are never dropped. Each drop or keep is a line in `$W/db-copies.txt`;
+   `UPG_KEEP_DB_COPIES=1` keeps every copy.
 4. Controls: `diff.py before.json before.json` 0 FAIL. The restart control (PV-7): a start can change data by itself
    (Product View 360 deletes and re-imports its demo data in an after-startup microflow: 14 rows differ between two
    starts of the SAME old binary, and the gate would have blamed the upgrade). Fresh copy `createdb -T X_frozen
@@ -125,6 +130,10 @@ copy's converted model.
    out", its unreached steps are INVALID "not walked", a `shots-<Role>/role-timeout.png` is saved, and the walk goes
    on with the next role. Open that shot: a blocking modal at login usually means the smoke user lacks data the app
    needs (journeys.md test-setup SQL).
+   With a runtime log (`--runtime-log FILE`, or `UPG_RUNTIME_LOG_CMD`, which the pipeline sets), each step also keeps
+   the runtime-log ERROR lines written in its window (GH-252); the step's own verdict does not change, the gate's compare
+   judges them on both sides ([gate.md](gate.md) 7). Walk the baseline with the log, or the gate cannot tell a shared
+   server error from a new one.
 7. Journeys, always-on set: [journeys.md](journeys.md) "At baseline". Plan the whole old-app side here, not at the
    gate: run `gen_journeys.py --actions` and the old-app before-picked pass now, on their own database and stand-in
    (NR1-30: left to the gate this was an extra 68 minute old-app run). After the journeys run

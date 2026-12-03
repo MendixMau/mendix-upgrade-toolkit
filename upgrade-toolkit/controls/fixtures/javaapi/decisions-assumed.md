@@ -1,0 +1,1 @@
+P-4 | R18 Runtime Java API removals | Java | let the toolkit rewrite the mechanical calls and port the rest by hand: 3 of the 5 calls | appeared after sign-off; signer did not see it | - | ASSUMED | closes by: a person answers it

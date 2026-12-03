@@ -1,0 +1,6 @@
+2026-11-27 09:12:02.037 INFO - Core: Mendix Runtime 10.24.29.12345 starting
+2026-11-27 09:12:02.111 INFO - ConnectionBus: Initializing connection pool for database 'app' on postgres (jdbc:postgresql://localhost:5432/app)
+2026-11-27 09:12:02.296 INFO - Core: Running after-startup-action: Shop.ASU_Startup
+2026-11-27 09:12:02.407 INFO - Core: Successfully ran after-startup-action
+2026-11-27 09:12:02.444 INFO - Core: Mendix Runtime successfully started, the application is now available.
+2026-11-27 09:13:40.010 ERROR - Core: An earlier error before the walk: Shop.SE_Nightly failed
