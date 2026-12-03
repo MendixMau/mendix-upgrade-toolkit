@@ -1,0 +1,15 @@
+{"old": "m/defaulttexts/App.mpr", "new": "m/defaulttexts/App.mpr",
+ "_why": "GH-253 (AGO1): a login journey must not expect a Studio Pro default caption (Item) or a page document name (Item_Overview); it still expects a real label and a menu caption",
+ "user_roles": {"admin": null, "guest": null, "all": ["Clerk", "Planner", "Reporter", "Viewer"]},
+ "roles": {
+  "Viewer": {"home_page": "Shop.Item_Overview", "home_microflow": "", "landing": {"widget": "label2", "type": "Forms$Label", "generic_name": true},
+             "menu_visible": [], "menu_hidden": [], "sign_out_item": null, "is_admin": false, "is_guest": false},
+  "Clerk": {"home_page": "Shop.Orders", "home_microflow": "", "landing": {"widget": "label3", "type": "Forms$Label", "generic_name": true},
+            "menu_visible": ["Orders"], "menu_hidden": [], "sign_out_item": null, "is_admin": false, "is_guest": false},
+  "Planner": {"home_page": "Shop.Dashboard", "home_microflow": "", "landing": {"widget": "pageTitle1", "type": "Forms$Title", "generic_name": true},
+              "menu_visible": [], "menu_hidden": [], "sign_out_item": null, "is_admin": false, "is_guest": false},
+  "Reporter": {"home_page": "Shop.Report_View", "home_microflow": "", "landing": {"widget": "pageTitle1", "type": "Forms$Title", "generic_name": true},
+               "menu_visible": [], "menu_hidden": [], "sign_out_item": null, "is_admin": false, "is_guest": false}},
+ "login": {"login_page": "Shop.Login", "id": "usernameInput", "password": "passwordInput", "button": "loginButton", "other_text_boxes": [], "docs": ["Shop.Login"]},
+ "auth": {"modules": []},
+ "candidates": []}

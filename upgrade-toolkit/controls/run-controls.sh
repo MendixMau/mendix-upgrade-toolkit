@@ -1181,6 +1181,11 @@ ctl orphan-javasource-clean-pass 0 '1 action file\(s\) checked, 0 orphan' '!ORPH
 ctl orphan-javasource-unreadable-model-catch 2 'UNKNOWN +javasource/appmod/actions/Gone\.java' 'not judged' '!ORPHAN' '!Traceback' -- python3 $B/repair/orphan_javasource.py $OJ/unreadable
 ctl orphan-javasource-no-mpr-unknown-pass 2 'UNKNOWN +javasource/appmod/actions/Present\.java' '!ORPHAN' -- python3 $B/repair/orphan_javasource.py $OJ/nompr
 ctl orphan-javasource-deletes-nothing-pass 0 -- bash -c "python3 $B/repair/orphan_javasource.py $OJ/orphan > /dev/null; [ -f $OJ/orphan/javasource/appmod/actions/Gone.java ]"
+# GH-281: javasource/system/ is the built-in System module (never in the MPR's modules, its files regenerated): never orphan,
+# while a real orphan beside it is still listed; a System-only javasource needs no model read.
+python3 $here/lib/mkmodel.py $FX/models/orphan-java-system.json $OJ/system > /dev/null; mkdir -p $OJ/sysonly/javasource; cp -r $OJ/system/javasource/system $OJ/sysonly/javasource/
+ctl orphan-javasource-system-builtin-catch 1 'ORPHAN +javasource/appmod/actions/Gone\.java' '!ORPHAN.*VerifyPassword' '!git rm.*VerifyPassword' 'git rm -- javasource/appmod/actions/Gone\.java$' '3 action file\(s\) checked, 1 orphan, 1 with a model Java action, 1 in the built-in System module' -- python3 $B/repair/orphan_javasource.py $OJ/system
+ctl orphan-javasource-system-only-pass 0 '1 action file\(s\) checked, 0 orphan, 1 in the built-in System module' '!ORPHAN' '!UNKNOWN' -- python3 $B/repair/orphan_javasource.py $OJ/sysonly
 ctl missing-deps-catch 1 'UserCommons' 'PopupMenu' -- python3 $B/repair/missing_deps.py --catalog $FX/catalog/catalog.json $M/missing-deps
 # E4-27: content ids from mxcli's local catalog; a widget matches a Widget entry only, and no match is said, not guessed
 ctl missing-deps-catalog-catch 1 '^  Marketplace: content 223053 .UserCommons. latest 2\.4\.0' '^  Marketplace: content 115826 .Pop-up Menu. latest 4\.3\.1 \(min Mendix 9\.24\.0, Mendix\)$' -- python3 $B/repair/missing_deps.py --catalog $FX/catalog/catalog.json $M/missing-deps
@@ -1492,6 +1497,33 @@ ctl pipeline-patch-window-override-note-catch 0 '^patch-window: target 10\.24\.7
 ctl pipeline-patch-window-override-note-source-catch 0 'BAD_PATCH_NOTE=.*UPG_ALLOW_BAD_PATCH=1' -- grep -n 'BAD_PATCH_NOTE=' ${PIPE:-$B/cloud/upgrade-pipeline.sh}
 ctl pipeline-patch-window-notsv-pass 0 'patch-window check not run for 10\.24\.7\.1 \(exit 2\)' -- env UPG_PATCH_WINDOWS=$FR/no-such.tsv bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir $FR/app --source 10.24.1.1 --target 10.24.7.1 --work $FR/w5 --dry-run
 ctl pipeline-from-skips-optional-undone-pass 0 '^from +--from diff skips heal \(not done, optional\)$' '!refused' '!^heal +running' '!^fetch +running' '!^journeys +running' '^diff +running' -- bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir $FR/app --source 10.24.26.1 --target 11.15.0.1 --work $FR/w2 --from diff --dry-run
+# GH-282: a relaunch from a fresh shell reuses the run's DOCKER_HOST and UPG_PYTHON from <work>/state/env (one line each), a
+# shell value wins with a line naming the difference, and UPG_INTERVIEW_MODE=auto is never restored (a line says how to keep it).
+# The launch is a quick real refusal (--from propose, basewalk not done: exit 2) after the record and the restore have run; the
+# stand-in venv python3 logs the DOCKER_HOST and interview mode it was called with, so the reuse is seen in a child, not only said.
+RE=$T/gh282; rm -rf $RE; mkdir -p $RE/venv/bin
+printf '#!/bin/sh\necho "venv python3 DOCKER_HOST=$DOCKER_HOST UPG_INTERVIEW_MODE=$UPG_INTERVIEW_MODE" >> %s/venv-used\nexec %s "$@"\n' "$RE" "$(command -v python3)" > $RE/venv/bin/python3; chmod +x $RE/venv/bin/python3
+g282() { # g282 NAME RECORD ENV-ARGS...: a run folder with RECORD (printf %b) as state/env, launched under env ENV-ARGS
+  local d=$RE/$1 rec=$2 rc=0; shift 2; rm -rf $d; mkdir -p $d/app $d/w/state; touch $d/app/App.mpr
+  for s in fetch triage baseline; do echo x > $d/w/state/$s.done; done
+  [ -z "$rec" ] || printf '%b\n' "$rec" > $d/w/state/env
+  rm -f $RE/venv-used; env "$@" bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir $d/app --source 10.24.26.1 --target 11.15.0.1 --work $d/w --from propose || rc=$?
+  echo "-- record"; cat $d/w/state/env 2> /dev/null; echo "-- children"; cat $RE/venv-used 2> /dev/null; return $rc; }
+G282R="DOCKER_HOST=unix:///gh282/colima/docker.sock\nUPG_PYTHON=$RE/venv/bin/python3"
+ctl gh282-record-written-catch 2 '^-- record$' '^DOCKER_HOST=unix:///gh282/colima/docker\.sock$' '^UPG_PYTHON=.*/gh282/venv/bin/python3$' '^UPG_INTERVIEW_MODE=auto$' '!GH282_TOKEN' '!s3cret' \
+  -- g282 rec "" DOCKER_HOST=unix:///gh282/colima/docker.sock UPG_PYTHON=$RE/venv/bin/python3 UPG_INTERVIEW_MODE=auto GH282_TOKEN=s3cret
+ctl gh282-resume-reuse-catch 2 "^upgrade-pipeline\.sh: resume: DOCKER_HOST=unix:///gh282/colima/docker\.sock reused from the run's first launch" \
+  "^upgrade-pipeline\.sh: resume: UPG_PYTHON=.*/gh282/venv/bin/python3 reused from the run's first launch" '^venv python3 DOCKER_HOST=unix:///gh282/colima/docker\.sock ' \
+  -- g282 reuse "$G282R\nUPG_INTERVIEW_MODE=" -u DOCKER_HOST -u UPG_PYTHON -u UPG_INTERVIEW_MODE
+ctl gh282-resume-shell-wins-pass 2 '^upgrade-pipeline\.sh: resume: DOCKER_HOST differs from the run.s first launch: this shell unix:///gh282/other\.sock, first launch unix:///gh282/colima/docker\.sock' \
+  '^upgrade-pipeline\.sh: resume: UPG_PYTHON differs from the run.s first launch: this shell ' '!reused from' '!^venv python3' '^DOCKER_HOST=unix:///gh282/colima/docker\.sock$' \
+  -- g282 wins "$G282R\nUPG_INTERVIEW_MODE=" -u UPG_INTERVIEW_MODE DOCKER_HOST=unix:///gh282/other.sock UPG_PYTHON=$(command -v python3)
+ctl gh282-resume-auto-not-restored-catch 2 '^upgrade-pipeline\.sh: this run was started with UPG_INTERVIEW_MODE=auto; this launch is attended .*: export UPG_INTERVIEW_MODE=auto to continue unattended$' \
+  '^venv python3 .* UPG_INTERVIEW_MODE=$' '!UPG_INTERVIEW_MODE=auto reused' '!^venv python3 .*UPG_INTERVIEW_MODE=auto' \
+  -- g282 auto "$G282R\nUPG_INTERVIEW_MODE=auto" -u DOCKER_HOST -u UPG_PYTHON -u UPG_INTERVIEW_MODE
+ctl gh282-resume-auto-in-shell-pass 2 '!this launch is attended' '!UPG_INTERVIEW_MODE differs' '^venv python3 .* UPG_INTERVIEW_MODE=auto$' \
+  -- g282 autoset "$G282R\nUPG_INTERVIEW_MODE=auto" -u DOCKER_HOST -u UPG_PYTHON UPG_INTERVIEW_MODE=auto
+ctl gh282-dry-run-records-nothing-pass 0 '^no record$' -- bash -c "rm -rf $RE/dry; mkdir -p $RE/dry/app $RE/dry/w; touch $RE/dry/app/App.mpr; bash \${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir $RE/dry/app --source 10.24.26.1 --target 11.15.0.1 --work $RE/dry/w --only fetch --dry-run > /dev/null 2>&1; [ -e $RE/dry/w/state/env ] && echo record || echo 'no record'"
 # the converted stop (nj_meta shape, no legacy parsing in cockpitpage.py): widgetroute.py's own --ok-report, put in a NEEDS-JUDGMENT.md the way
 # nj_sections does, renders as a question in reader words with the recommended option and the lines each answer writes; answering applies it
 cat > $WR/stop.sh <<SH
@@ -2131,6 +2163,18 @@ ctl seed-override-unknown-catch 1 'no such persistent entity: Nope.X' -- python3
 ctl seed-sequence-next-pass 0 "SET object_sequence = 5 WHERE id = 'e2'" "SET object_sequence = 4 WHERE id = 'e6'" -- python3 $B/seed_pg.py --psql "$FS" --dry-run
 sed 's/{seq0 + cnt + 1} WHERE/{seq0 + cnt} WHERE/' $B/seed_pg.py > $T/seed_pg_bt5.py
 ctl seed-sequence-next-catch 0 "!SET object_sequence = 5 WHERE id = 'e2'" -- python3 $T/seed_pg_bt5.py --psql "$FS" --dry-run
+# GH-251 (AGO1): an Integer named *priority* got 1000+seq (1102 > 10 stopped the old app's after-startup); other Integers get
+# 1..100; with --mpr a String the model reads with parseDecimal/parseInteger($x/.../Attr) gets digits, not "s<n>x<m>".
+# Synthetic fixture: entity sequence 101 gives the field value 1102 on the old formula.
+FPR="python3 $here/lib/fakepsql.py $FX/seed/ranges-parsed.json"; SR=$(model seed-parsed)
+ctl seed-int-priority-range-catch 0 'integer columns in a range their name implies: 1 \(Queue\.QueueConfig\.ThreadPriority\)' \
+    "INSERT INTO \"queue\\\$queueconfig\" \(\"id\", \"threadpriority\"[^)]*\) VALUES \('[0-9]+', '([1-9]|10)'," \
+    "!INSERT INTO \"queue\\\$queueconfig\" \(\"id\", \"threadpriority\"[^)]*\) VALUES \('[0-9]+', '(1[1-9]|[2-9][0-9]|[0-9]{3,})'," -- python3 $B/seed_pg.py --psql "$FPR" --dry-run --per-entity 5
+ctl seed-int-default-small-catch 0 "!INSERT INTO \"queue\\\$queueconfig\" .* VALUES \('[0-9]+', '[0-9]+', '[0-9]{3,}'," -- python3 $B/seed_pg.py --psql "$FPR" --dry-run --per-entity 5
+ctl seed-parsed-string-digits-catch 0 'string columns the model parses as numbers, given digits: 2 \(Freight\.Shipment\.Tonnage, Freight\.Shipment\.Weight\)' \
+    "INSERT INTO \"freight\\\$shipment\" \(\"id\", \"tonnage\", \"weight\", \"reference\"\) VALUES \('[0-9]+', '[0-9]+', '[0-9]+', 's31x[0-9]+'\);" \
+    "!'s31x[0-9]+', 's31x[0-9]+', 's31x" -- python3 $B/seed_pg.py --psql "$FPR" --dry-run --per-entity 5 --mpr $SR/App.mpr
+ctl seed-parsed-string-no-model-pass 0 '!string columns the model parses' "VALUES \('[0-9]+', 's31x8', 's31x8', 's31x8'\);" -- python3 $B/seed_pg.py --psql "$FPR" --dry-run --per-entity 5
 
 # --- seed: the publisher's demo data (data-snapshot.zip, HSQLDB) into Postgres (T5-10, T3-11) -------------------------------
 # fixtures/snapshot is FORMAT-DERIVED (HSQLDB 2.x script lines as the three worker loaders parse them), not a capture: no
@@ -2604,6 +2648,10 @@ ctl mxversion-window-clientcert-pass 0 '^OK 11\.12\.6' -- python3 $B/mxversion.p
 ctl mxversion-window-clientcert-pick-catch 0 '^11\.12\.6$' '!^11\.12\.5$' -- python3 $B/mxversion.py --pick 11.12 --available 11.12.4,11.12.5,11.12.6
 ctl mxversion-window-clientcert-10-catch 1 '^REFUSE 10\.24\.27: .*Fixed in 10\.24\.28' -- python3 $B/mxversion.py --check 10.24.27 --uses client-certificate
 ctl mxversion-window-clientcert-10-pass 0 '^OK 10\.24\.28' -- python3 $B/mxversion.py --check 10.24.28 --uses client-certificate
+# PW7 (support sweep #209, 10.24.20 notes): a 10.24.17 to 10.24.19 server breaks offline clients built below 10.24.17; warn, and a pick skips it
+ctl mxversion-window-offline-catch 0 '^WARN 10\.24\.18 \(applies if: offline-client\).*Fixed in 10\.24\.20' -- python3 $B/mxversion.py --check 10.24.18 --uses offline-client
+ctl mxversion-window-offline-pass 0 '^OK 10\.24\.20' -- python3 $B/mxversion.py --check 10.24.20 --uses offline-client
+ctl mxversion-window-offline-pick-catch 0 '^10\.24\.16$' '!^10\.24\.1[789]$' -- python3 $B/mxversion.py --pick 10.24 --available 10.24.16,10.24.17,10.24.18,10.24.19 --uses offline-client
 ctl mxversion-window-check-noarg-catch 2 'mxversion: --check needs a version' '!Traceback' -- python3 $B/mxversion.py --check
 ctl mxversion-window-check-noversion-catch 2 'no three-part x\.y\.z version' '!Traceback' -- python3 $B/mxversion.py --check abc
 ctl mxversion-window-pick-noavailable-catch 2 '--available' '!Traceback' -- python3 $B/mxversion.py --pick 10.24
@@ -5503,6 +5551,17 @@ ctl gen-journeys-menu-named-pass 0 "'item': 'Orders'" "!nth" -- python3 -c "$MJ"
 ctl gen-journeys-home-texts-placeholder-catch 0 '"Find a work order"' '!Type search text' '!"Home"' -- cat $G2/journeys/Inspector/login-Inspector.journey.json
 ctl gen-journeys-home-texts-title-widget-pass 0 '"Orders overview"' '!Type search text' -- cat $G2/journeys/Clerk/login-Clerk.journey.json
 ctl gen-journeys-home-texts-popup-title-pass 0 "^Shop.Popup_Title \['Confirm your account', 'Enter the code'\]$" "^Shop.Search_Home \['Find a work order'\]$" -- python3 -c "import sys; sys.path.insert(0,'$B'); import gen_journeys as G, mprmodel; m=mprmodel.Model.load('$M/guard2'); [print(q, G.home_texts(m, q)) for q in ('Shop.Popup_Title', 'Shop.Search_Home')]"
+# GH-253 (AGO1): 9 of 28 login journeys expected "Item" (a Studio Pro default caption) and page document names and FAILed on
+# the OLD app. defaulttexts.json: a menu-less home with both next to a real label; a menu role whose caption is also a page name;
+# a menu-less home whose Title and label equal page names with no underscore (still asserted); one whose texts all drop.
+model defaulttexts > /dev/null
+cp $FX/journeys/impact-defaulttexts.json $T/impact-defaulttexts.json
+GD=$T/gen-defaulttexts; (cd / && python3 $B/gen_journeys.py $T/impact-defaulttexts.json --out-dir $GD --roles-with-users Viewer,Clerk,Planner,Reporter > $T/gen-defaulttexts.out 2>&1)
+ctl gen-journeys-home-texts-default-caption-catch 0 "^\['Open work orders'\]$" -- python3 -c "import sys; sys.path.insert(0,'$B'); import gen_journeys as G, mprmodel; m=mprmodel.Model.load('$M/defaulttexts'); print(G.home_texts(m, 'Shop.Item_Overview', limit=5))"
+ctl gen-journeys-home-texts-docname-catch 0 '"Open work orders"' '!"Item_Overview"' '!"Item"' "_textPresent_omitted.*'Item': a Studio Pro default caption; 'Item_Overview': a page document name" -- cat $GD/journeys/Viewer/login-Viewer.journey.json
+ctl gen-journeys-menu-caption-docname-pass 0 '"textPresent": \[' '^ *"Orders"$' '!_textPresent_omitted' -- cat $GD/journeys/Clerk/login-Clerk.journey.json
+ctl gen-journeys-home-texts-plain-pagename-pass 0 '"Dashboard"' '"Settings"' '!_textPresent_omitted' -- cat $GD/journeys/Planner/login-Planner.journey.json
+ctl gen-journeys-home-texts-dropped-note-catch 0 "^note: login-Viewer: not asserted present: 'Item', 'Item_Overview' \(GH-253\)$" "^note: login-Reporter: not asserted present: 'Item', 'Report_View' \(GH-253\); textPresent is now empty" '!note: login-(Planner|Clerk): not asserted' -- cat $T/gen-defaulttexts.out
 # B4T2-4: a layout menu-bar sign-out that is no Forms$SignOutClientAction: a microflow/nanoflow that reaches a sign-out
 # (direct or two calls deep), or a sign-out caption; inferred, marked _sign_out_by; nothing found names every menu
 # looked at and why it failed (add-on menu document missing, items listed). guard5.json: one role per case.
@@ -9862,6 +9921,27 @@ fr6frozen() { local s=$FR6/pg; rm -rf $s; mkdir -p $s/upg_a_frozen
 ctl fr6-frozen-stamp-quote-in-run-path-catch 0 '^rc=0$' "^comment: upgrade-toolkit run /runs/it's\$" '!syntax error' -- bash -c "$(declare -f fr6frozen); FR6=$FR6; fr6frozen \"/runs/it's\""
 ctl fr6-frozen-stamp-plain-run-path-pass 0 '^rc=0$' '^comment: upgrade-toolkit run /runs/a$' -- bash -c "$(declare -f fr6frozen); FR6=$FR6; fr6frozen /runs/a"
 ctl fr6-baseline-wired-pass 0 '^[0-9]+:    if \[ -n "\$SEED_FROM" \]; then seed_copy "\$SEED_FROM" "\$X"; fi$' '!copy_db "\$SEED_FROM"' -- grep -n 'SEED_FROM" "\$X"' $B/cloud/upgrade-pipeline.sh
+# GH-250 (AGO1): about 20 copies in one run filled the Postgres container's VM disk. A copy a step has finished with is dropped
+# (drop_copy, logged in db-copies.txt); X, X_frozen and the snapshot copies X_base / X_after stay; UPG_KEEP_DB_COPIES=1 keeps all.
+# The real functions on the FR-6 fake docker (databases as folders).
+GH250=$T/gh250; mkdir -p $GH250
+{ grep -E '^(db_copies_log|drop_copy_if)\(\) ' $B/cloud/upgrade-pipeline.sh; awk '/^drop_copy\(\) \{/{p=1} p{print} p&&/^}/{exit}' $B/cloud/upgrade-pipeline.sh; } > $GH250/fns.sh
+gh250run() { # gh250run [ENV=...] -- DB...: a fresh fake server with upg_a, upg_a_frozen, upg_a_smoke_walk, upg_a_base, other_db, then drop_copy DB...
+  local s=$GH250/pg; rm -rf $s $GH250/work; mkdir -p $s/upg_a $s/upg_a_frozen $s/upg_a_smoke_walk $s/upg_a_base $s/other_db $GH250/work
+  ( export PATH=$FR6/bin:$PATH FAKE_PG=$s; PGC=mig-pg; DRY=0; X=upg_a; WORK=$GH250/work; STEP=basewalk; LOG=$GH250/work/step.log
+    x() { "$@"; }; . $GH250/fns.sh; ${GH250FN:-drop_copy} "$@"; echo "rc=$?"; echo "dbs: $(ls $s | tr '\n' ' ')"; sed 's/ 20[0-9T:-]*Z/ TIME/' $WORK/db-copies.txt ); }
+ctl gh250-drop-finished-copy-catch 0 '^rc=0$' '^dbs: other_db upg_a upg_a_base upg_a_frozen $' '^dropped upg_a_smoke_walk basewalk TIME$' -- bash -c "$(declare -f gh250run); FR6=$FR6 GH250=$GH250; gh250run upg_a_smoke_walk"
+ctl gh250-frozen-working-foreign-kept-pass 0 '^rc=0$' '^dbs: other_db upg_a upg_a_base upg_a_frozen upg_a_smoke_walk $' '^kept upg_a_frozen basewalk TIME never dropped' '^kept upg_a basewalk TIME never dropped' '^kept other_db basewalk TIME not a copy of upg_a$' '!^dropped' -- bash -c "$(declare -f gh250run); FR6=$FR6 GH250=$GH250; gh250run upg_a_frozen upg_a other_db"
+ctl gh250-keep-variable-keeps-copies-pass 0 '^rc=0$' '^dbs: other_db upg_a upg_a_base upg_a_frozen upg_a_smoke_walk $' '^kept upg_a_smoke_walk basewalk TIME UPG_KEEP_DB_COPIES=1$' '!^dropped' -- bash -c "$(declare -f gh250run); FR6=$FR6 GH250=$GH250; export UPG_KEEP_DB_COPIES=1; gh250run upg_a_smoke_walk"
+# review of #288: a FAIL keeps the walk / journeys copy (drop_copy_if RC DB), a pass drops it; X_base / X_after are refused by name
+ctl gh250-failed-step-keeps-copy-catch 0 '^rc=0$' '^dbs: other_db upg_a upg_a_base upg_a_frozen upg_a_smoke_walk $' '^kept upg_a_smoke_walk basewalk TIME step FAIL: kept to investigate; drop when done: docker exec mig-pg dropdb -U mendix upg_a_smoke_walk$' '!^dropped' -- bash -c "$(declare -f gh250run); FR6=$FR6 GH250=$GH250; export GH250FN=drop_copy_if; gh250run 1 upg_a_smoke_walk"
+ctl gh250-passed-step-drops-copy-pass 0 '^dbs: other_db upg_a upg_a_base upg_a_frozen $' '^dropped upg_a_smoke_walk basewalk TIME$' -- bash -c "$(declare -f gh250run); FR6=$FR6 GH250=$GH250; export GH250FN=drop_copy_if; gh250run 0 upg_a_smoke_walk"
+ctl gh250-snapshot-names-refused-pass 0 '^dbs: other_db upg_a upg_a_base upg_a_frozen upg_a_smoke_walk $' '^kept upg_a_base basewalk TIME never dropped \(snapshot copy' '!^dropped' -- bash -c "$(declare -f gh250run); FR6=$FR6 GH250=$GH250; gh250run upg_a_base"
+# wiring: the probe and quick start are dropped right after mark_used (2), both basewalk copies, afterwalk and both journeys copies only
+# when their step passed (5, drop_copy_if); heal
+# and apidirect go through heal_drop = drop_copy; the before (X_base) and after (X_after) snapshot copies are never dropped
+ctl gh250-pipeline-drops-finished-copies-catch 0 '^used-dropped 2$' '^used-dropped-if-pass 5$' '^heal_drop-is-drop_copy 1$' -- sh -c "grep -cE 'mark_used \"\\\$[a-z]+\" (probe|quickstart); drop_copy \"\\\$[a-z]+\"\$' $B/cloud/upgrade-pipeline.sh | sed 's/^/used-dropped /'; grep -cE 'mark_used \"\\\$db\" (walk|journeys); drop_copy_if \"\\\$rc\" \"\\\$db\"\$' $B/cloud/upgrade-pipeline.sh | sed 's/^/used-dropped-if-pass /'; grep -c '^heal_drop() { drop_copy \"\\\$@\"; }' $B/cloud/upgrade-pipeline.sh | sed 's/^/heal_drop-is-drop_copy /'"
+ctl gh250-snapshot-copies-never-dropped-pass 0 '^ok$' -- awk '/^step_baseline\(\)|^step_after\(\)/ {f=1} f && /^}/ {f=0} f && /drop_copy|heal_drop|dropdb/ && !/mark_used "\$probe" probe; drop_copy "\$probe"/ {bad=bad NR " "} END {print bad ? "bad " bad : "ok"}' $B/cloud/upgrade-pipeline.sh
 # FR-6, the port: the INFRA line names a toolkit container with the command to remove it (never run by the code); a foreign holder gets no command
 FR6P="import sys; sys.path.insert(0, '$B'); import runapp as r; print(r.port_busy_message(8080, sys.argv[1]))"
 ctl fr6-port-toolkit-container-names-command-catch 0 'port 8080 in use by mig-oldwalk' 'docker rm -f mig-oldwalk' -- python3 -c "$FR6P" mig-oldwalk

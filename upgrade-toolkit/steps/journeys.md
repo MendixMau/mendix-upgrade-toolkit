@@ -25,6 +25,8 @@ first and pass the ledger:
 `snapshot.py --ledger $W/db-ledger.txt --mark-used X_jold --use journeys`, then
 `smoke_users.py X_jold --ledger $W/db-ledger.txt --apply`. A `*_frozen` name is always refused; `--any-db` is not the
 way round the rule.
+The pipeline drops the `X_smoke_jbase`, `X_smoke_jold` and `X_smoke_jnew` copies after a passing run and keeps them
+after a failing one (GH-250, listed in `$W/db-copies.txt`; `UPG_KEEP_DB_COPIES=1` keeps them all).
 
 Start every app used for journeys with `UPG_SESSION_TIMEOUT=30000` (runapp.py sets SessionTimeout and
 ClusterManagerActionInterval): a trial runtime allows 6 sessions, guest sessions count, and a full cap shows up as
