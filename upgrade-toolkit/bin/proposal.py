@@ -551,7 +551,8 @@ class Facts:
                 opts = "check each read and change only the ones before a commit (S per read) | hand to a named person"
         elif mech:
             rec = (f"let the toolkit rewrite the mechanical calls and port the rest by hand: {len(mech)} of the {n} calls are 1:1 rewrites the "
-                   "toolkit makes as one commit, each other call has its replacement named")
+                   "toolkit makes as one commit, each other call has its replacement named; this item needs your explicit answer: "
+                   "signing the proposal alone does not approve the rewrite")
             opts = ("let the toolkit rewrite the mechanical calls and port the rest by hand (as listed) | update the module that holds the code "
                     "when a newer version exists | hand to a named person")
         else:

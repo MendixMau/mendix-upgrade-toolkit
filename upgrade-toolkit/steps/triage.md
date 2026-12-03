@@ -251,7 +251,8 @@ The brain's practice and pitfall notes are shown for you: every stop in `$W/NEED
    `python3 $B/javaapi.py app/ --json $W/java-api.json --md $W/java-api.md` next to it (table `playbooks/java-api.tsv`: file:line,
    removed API, replacement call, effort, release note row, mechanical or by hand). The proposal closes a row with no call site
    ("checked: not used in this app"), closes removed calls that sit only in modules the plan updates, and gives every other row
-   one recommendation with the fix per call site; the 1:1 rewrites are `steps/repair.md` row 40.
+   one recommendation with the fix per call site; the 1:1 rewrites are `steps/repair.md` row 40. The Java item's rewrite
+   recommendation needs the owner's explicit answer (owner decision): signing the proposal without answering it does not approve the rewrite.
    WorkflowCommons 3.x to 4.x: comment data and the history migration (PRR-4, Purchase Request). The step drops the association
    `WorkflowComment_WorkflowView` and ships ONE migration, `ASU_UserTaskView_Migrate` (UserTaskView in a final state to
    `System.WorkflowEndedUserTask`); nothing calls it, so an idcheck approval "the publisher's migration moves the data" is false

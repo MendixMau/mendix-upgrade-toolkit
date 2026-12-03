@@ -2467,6 +2467,8 @@ $pjl"
   # in interview mode a person's answer "let the toolkit rewrite ..." to the proposal's R18/R30 Java item in DECISIONS.md
   # (javaapi.py --approved: CONFIRMED/APPROVED/DECIDED, a named signer). A signed proposal alone, no Java item, any other answer or
   # a proposal signed before the item existed: the diff waits, and the note says what the owner must answer (PR #45 review).
+  # Owner decision: the Java rewrite always needs an explicit answer; the line the sign-off writes from the recommendation
+  # ("accepted with the sign-off of ...", proposal.py accept_answers) does not approve it.
   if [ "$(major "$TARGET")" -ge 11 ]; then
     rc=0; xo "$WORK/java-rewrite.diff" python3 "$B/javaapi.py" "$APP" --rewrite || rc=$?
     [ "$DRY" != 1 ] || rc=1
@@ -2489,7 +2491,7 @@ $pjl"
             else note "Java rewrite commit refused (storage format) and the rewritten Java files could NOT be restored: check git -C $APP status (${jfiles[*]})"; fi
           fi
         fi
-      elif [ "$DRY" = 1 ]; then say "  (the 1:1 Java rewrite waits for the answer \"let the toolkit rewrite the mechanical calls\" to the proposal's Java item; Interview mode unattended/auto writes it)"
+      elif [ "$DRY" = 1 ]; then say "  (the 1:1 Java rewrite waits for an explicit answer \"let the toolkit rewrite the mechanical calls\" to the proposal's Java item, signing alone does not approve it; Interview mode unattended/auto writes it)"
       else note "javaapi.py: mechanical Java API rewrites waiting, $jwhy (or UPG_JAVA_REWRITE=1); the diff is $WORK/java-rewrite.diff"; fi
     fi
   fi
