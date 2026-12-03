@@ -183,28 +183,25 @@ def _pick_text(x, lang):
 
 
 # GH-253 (AGO1): texts the model holds that need not be on screen as typed. A Studio Pro default caption ("Item", the
-# caption a new list or template item gets) says nothing about what the app shows, and a text equal to a page's
-# document name ("Item_Overview", "Home_Web") is a page Title or caption Studio Pro filled in from the name. 9 of 28
-# login journeys expected such texts and FAILed on the unchanged OLD app. Neither is asserted present; menu captions
-# and other explicit labels and titles still are.
+# caption a new list or template item gets) says nothing about what the app shows, and a text with an underscore that
+# is exactly a page's document name ("Item_Overview", "Home_Web") is a page Title or caption Studio Pro filled in from
+# the name. 9 of 28 login journeys expected such texts and FAILed on the unchanged OLD app. Neither is asserted present.
+# A text with no underscore that equals a page name ("Dashboard", "Settings") is a word a person may have typed and is
+# still asserted, as are menu captions and other explicit labels and titles.
 STUDIO_DEFAULT_TEXT = re.compile(r"^Item(\s*\d+)?$", re.I)
 
 
 def page_doc_names(model):
-    """Document names of every page in the model, unqualified and with underscores read as spaces, lower case."""
-    out = set()
-    for q, d in (getattr(model, "docs", None) or {}).items():
-        if getattr(d, "type", None) == "Forms$Page":
-            n = q.rsplit(".", 1)[-1].lower()
-            out |= {n, n.replace("_", " ")}
-    return out
+    """Unqualified document names of every page in the model that contain an underscore, lower case."""
+    return {q.rsplit(".", 1)[-1].lower() for q, d in (getattr(model, "docs", None) or {}).items()
+            if getattr(d, "type", None) == "Forms$Page" and "_" in q.rsplit(".", 1)[-1]}
 
 
 def not_expectable(t, doc_names):
     """Why text t is not asserted present (GH-253), else None."""
     if STUDIO_DEFAULT_TEXT.match(t.strip()):
         return "a Studio Pro default caption"
-    if t.strip().lower() in doc_names:
+    if "_" in t and t.strip().lower() in doc_names:
         return "a page document name"
     return None
 
@@ -349,6 +346,8 @@ def login_journey(role, f, reasons, model=None, old=None):
             if dropped:
                 j["_textPresent_omitted"] = ("; ".join(f"{t!r}: {w}" for t, w in dropped[:8]) +
                                              ": not asserted present, the model holds it but cannot prove it renders (GH-253)")
+                j["_note"] = (f"note: login-{role}: not asserted present: {', '.join(repr(t) for t, _ in dropped[:8])} (GH-253)"
+                              + ("" if txt else "; textPresent is now empty: only the ready selector and textAbsent check this home"))
             return j
     # Menu captions: shown vs hidden for this role. The runner matches substrings of body.innerText, so a
     # hidden caption is dropped when it is a substring of a shown caption or of any text the role's own home page
@@ -1519,6 +1518,8 @@ def main():
             print(f"note: login-{r}: landing guard {roles[r]['_landing_was']} {roles[r].get('_landing_why', 'is also a layout widget name')}; "
                   f"using {(roles[r]['landing'] or {}).get('widget', '.mx-page')}", file=sys.stderr)
         lj = login_journey(r, roles[r], login_reasons[:6], model, old)
+        if lj.get("_note"):
+            print(lj.pop("_note"), file=sys.stderr)
         emit(lj)
         emitted_login.add(r)
         roles[r]["_closes"] = list(lj.get("closes") or [])   # a microflow home it proves (T4-8)

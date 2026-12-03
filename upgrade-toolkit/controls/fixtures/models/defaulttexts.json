@@ -1,9 +1,10 @@
 {
  "version": "10.24.16.96987",
- "_why": "GH-253 (AGO1): a role home without a menu whose page holds a Studio Pro default caption (Item) and a page Title equal to its document name next to a real label; a second role whose menu caption equals a page document name (a menu caption is on screen and stays asserted)",
- "security": {"user_roles": {"Viewer": ["Shop.Viewer"], "Clerk": ["Shop.Clerk"]}},
+ "_why": "GH-253 (AGO1): a role home without a menu whose page holds a Studio Pro default caption (Item) and a page Title equal to its document name next to a real label; a second role whose menu caption equals a page document name (a menu caption is on screen and stays asserted); a menu-less home whose rendered Title and a label equal page names without an underscore (Dashboard, Settings: still asserted); a menu-less home whose only texts are dropped (textPresent empty, said in the note)",
+ "security": {"user_roles": {"Viewer": ["Shop.Viewer"], "Clerk": ["Shop.Clerk"], "Planner": ["Shop.Planner"], "Reporter": ["Shop.Reporter"]}},
  "navigation": {
-  "homes": [{"role": "*", "page": "Shop.Orders"}, {"role": "Viewer", "page": "Shop.Item_Overview"}, {"role": "Clerk", "page": "Shop.Orders"}],
+  "homes": [{"role": "*", "page": "Shop.Orders"}, {"role": "Viewer", "page": "Shop.Item_Overview"}, {"role": "Clerk", "page": "Shop.Orders"},
+            {"role": "Planner", "page": "Shop.Dashboard"}, {"role": "Reporter", "page": "Shop.Report_View"}],
   "menu": [{"caption": "Orders", "page": "Shop.Orders"}],
   "login_page": "Shop.Login"
  },
@@ -22,7 +23,13 @@
                {"type": "Label", "name": "label1", "text": "Item"},
                {"type": "Label", "name": "label2", "text": "Open work orders"}]},
     {"name": "Orders", "layout": "Shop.Layout_Menu", "allowed": ["Shop.Clerk"],
-     "named": [{"type": "Label", "name": "label3", "text": "Orders"}, ["DataGrid", "grid1"]]}
+     "named": [{"type": "Label", "name": "label3", "text": "Orders"}, ["DataGrid", "grid1"]]},
+    {"name": "Dashboard", "layout": "Shop.Layout_Plain", "allowed": ["Shop.Planner"], "title": "Dashboard",
+     "named": [["Title", "pageTitle1"], {"type": "Label", "name": "label4", "text": "Settings"}]},
+    {"name": "Settings", "layout": "Shop.Layout_Plain", "allowed": ["Shop.Planner"],
+     "named": [{"type": "Label", "name": "label5", "text": "Your preferences"}]},
+    {"name": "Report_View", "layout": "Shop.Layout_Plain", "allowed": ["Shop.Reporter"], "title": "Report_View",
+     "named": [["Title", "pageTitle1"], {"type": "Label", "name": "label6", "text": "Item"}]}
    ]
   }
  ]
