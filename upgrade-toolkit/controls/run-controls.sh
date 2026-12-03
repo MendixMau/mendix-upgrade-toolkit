@@ -9900,17 +9900,19 @@ EOF2
 chmod +x $FR6/bin/docker
 fr6run() { # fr6run STATE-SETUP-CMD: a fresh fake server with the seed database, the setup, then seed_copy as the pipeline calls it
   local s=$FR6/pg; rm -rf $s; mkdir -p $s/seed_src; eval "$1"
-  ( export PATH=$FR6/bin:$PATH FAKE_PG=$s; PGC=mig-pg; DRY=0; RUNP=${FR6RUNP:-/runs/a}; X=upg_a
+  # B (#278: copy_db calls $B/diskcheck.sh first) is passed by each control, never inherited from an earlier section's export;
+  # the two readings are fixed so the real disk check passes on its "room enough" path, not on "disk unknown"
+  ( export PATH=$FR6/bin:$PATH FAKE_PG=$s UPG_PG_FREE_MB=100000 UPG_PG_DB_MB=10; PGC=mig-pg; DRY=0; STEP=baseline; RUNP=${FR6RUNP:-/runs/a}; X=upg_a; : "${B:?fr6run needs B}"
     note() { echo "note: $*"; }; die4() { echo "upgrade-pipeline.sh: $*" >&2; exit 4; }; x() { "$@"; }; must() { "$@" || die4 "command failed: $*"; }
     . $FR6/fns.sh; seed_copy seed_src $X; rc=$?; echo "rc=$rc"; echo "dbs: $(ls $s | tr '\n' ' ')"; echo "comment: $(cat $s/$X/comment 2> /dev/null)" ); }
-ctl fr6-seed-copy-fresh-pass 0 '^rc=0$' '^dbs: seed_src upg_a $' '^comment: upgrade-toolkit run /runs/a$' '!dropping' -- bash -c "$(declare -f fr6run); FR6=$FR6; fr6run ':'"
-ctl fr6-seed-copy-own-leftover-dropped-catch 0 '^note: dropping upg_a: the seed copy of seed_src an earlier attempt of this run made' '^rc=0$' '^dbs: seed_src upg_a $' '^comment: upgrade-toolkit run /runs/a$' '!already exists' -- bash -c "$(declare -f fr6run); FR6=$FR6; fr6run 'mkdir \$s/upg_a; echo \"upgrade-toolkit run /runs/a\" > \$s/upg_a/comment'"
-ctl fr6-seed-copy-unstamped-refused-pass 4 'database upg_a already exists and this run did not stamp it' 'docker exec mig-pg dropdb -U mendix upg_a' '!^rc=' -- bash -c "$(declare -f fr6run); FR6=$FR6; fr6run 'mkdir \$s/upg_a; touch \$s/upg_a/keep-me'"
-ctl fr6-seed-copy-unstamped-kept-pass 0 '^keep-me$' -- bash -c "$(declare -f fr6run); FR6=$FR6; fr6run 'mkdir \$s/upg_a; touch \$s/upg_a/keep-me' > /dev/null 2>&1; ls $FR6/pg/upg_a"
-ctl fr6-seed-copy-other-run-refused-pass 4 'database upg_a already exists and this run did not stamp it' -- bash -c "$(declare -f fr6run); FR6=$FR6; fr6run 'mkdir \$s/upg_a; echo \"upgrade-toolkit run /runs/b\" > \$s/upg_a/comment'"
+ctl fr6-seed-copy-fresh-pass 0 '^rc=0$' '^dbs: seed_src upg_a $' '^comment: upgrade-toolkit run /runs/a$' '!dropping' -- bash -c "$(declare -f fr6run); B=$B FR6=$FR6; fr6run ':'"
+ctl fr6-seed-copy-own-leftover-dropped-catch 0 '^note: dropping upg_a: the seed copy of seed_src an earlier attempt of this run made' '^rc=0$' '^dbs: seed_src upg_a $' '^comment: upgrade-toolkit run /runs/a$' '!already exists' -- bash -c "$(declare -f fr6run); B=$B FR6=$FR6; fr6run 'mkdir \$s/upg_a; echo \"upgrade-toolkit run /runs/a\" > \$s/upg_a/comment'"
+ctl fr6-seed-copy-unstamped-refused-pass 4 'database upg_a already exists and this run did not stamp it' 'docker exec mig-pg dropdb -U mendix upg_a' '!^rc=' -- bash -c "$(declare -f fr6run); B=$B FR6=$FR6; fr6run 'mkdir \$s/upg_a; touch \$s/upg_a/keep-me'"
+ctl fr6-seed-copy-unstamped-kept-pass 0 '^keep-me$' -- bash -c "$(declare -f fr6run); B=$B FR6=$FR6; fr6run 'mkdir \$s/upg_a; touch \$s/upg_a/keep-me' > /dev/null 2>&1; ls $FR6/pg/upg_a"
+ctl fr6-seed-copy-other-run-refused-pass 4 'database upg_a already exists and this run did not stamp it' -- bash -c "$(declare -f fr6run); B=$B FR6=$FR6; fr6run 'mkdir \$s/upg_a; echo \"upgrade-toolkit run /runs/b\" > \$s/upg_a/comment'"
 # FR-6 review nit (#152): a quote in the run path must not break the stamp (the COMMENT string is SQL)
-ctl fr6-seed-copy-quote-in-run-path-stamped-catch 0 '^rc=0$' "^comment: upgrade-toolkit run /runs/it's\$" '!syntax error' -- bash -c "$(declare -f fr6run); FR6=$FR6; export FR6RUNP=\"/runs/it's\"; fr6run ':'"
-ctl fr6-seed-copy-quote-in-run-path-own-leftover-dropped-pass 0 '^note: dropping upg_a' '^rc=0$' "^comment: upgrade-toolkit run /runs/it's\$" -- bash -c "$(declare -f fr6run); FR6=$FR6; export FR6RUNP=\"/runs/it's\"; fr6run 'mkdir \$s/upg_a; echo \"upgrade-toolkit run \$FR6RUNP\" > \$s/upg_a/comment'"
+ctl fr6-seed-copy-quote-in-run-path-stamped-catch 0 '^rc=0$' "^comment: upgrade-toolkit run /runs/it's\$" '!syntax error' -- bash -c "$(declare -f fr6run); B=$B FR6=$FR6; export FR6RUNP=\"/runs/it's\"; fr6run ':'"
+ctl fr6-seed-copy-quote-in-run-path-own-leftover-dropped-pass 0 '^note: dropping upg_a' '^rc=0$' "^comment: upgrade-toolkit run /runs/it's\$" -- bash -c "$(declare -f fr6run); B=$B FR6=$FR6; export FR6RUNP=\"/runs/it's\"; fr6run 'mkdir \$s/upg_a; echo \"upgrade-toolkit run \$FR6RUNP\" > \$s/upg_a/comment'"
 # FR-6 review fix round (#155): frozen_stamp doubles a quote in the run path too, and the owner read still matches the undoubled string
 fr6frozen() { local s=$FR6/pg; rm -rf $s; mkdir -p $s/upg_a_frozen
   ( export PATH=$FR6/bin:$PATH FAKE_PG=$s; PGC=mig-pg; DRY=0; RUNP=$1; X_FROZEN=upg_a_frozen
