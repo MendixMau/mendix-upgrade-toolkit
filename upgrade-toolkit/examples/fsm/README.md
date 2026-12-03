@@ -1,7 +1,8 @@
 # Example: Field Service template, Mendix 9.24 to 11.12
 
 A full upgrade of a large public Marketplace template (Field Service, web plus a native phone app) with mxcli and the
-upgrade toolkit. Two version rungs plus a client-swap rung, every step's evidence kept.
+upgrade toolkit. Two version rungs plus a client-swap rung, every step's evidence kept. Run on a macOS Apple Silicon
+host with colima.
 
 ```
 9.24.2  ──rung 1──▶  10.24.28  ──rung 2──▶  11.12.7  ──rung 3──▶  11.12.7 (React client)
