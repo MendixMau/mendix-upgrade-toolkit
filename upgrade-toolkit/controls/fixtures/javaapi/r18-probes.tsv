@@ -1,0 +1,28 @@
+# r18-probes.tsv: one Java line per API replacements.tsv R18 flags, plus the rows java-api.tsv has beyond R18 and lines that are
+# neither. Read by controls/javaapi_r18_sync.py: every R18 Java alternative needs a probe here, and on each probe R18 and the
+# java-api.tsv R18 rows must agree. A new R18 term or java-api row without a probe fails the control. id<TAB>Java line
+retrieve	List<IMendixObject> l = Core.retrieveXPathQuery(ctx, "//MyOwn.Item");
+retrieve-aggregate	long n = Core.retrieveXPathQueryAggregate(ctx, "count(//MyOwn.Item)");
+rtver-import	import com.mendix.core.conf.RuntimeVersion;
+rtver-call	String v = RuntimeVersion.getInstance().toString();
+subclass	boolean b = Core.isSubClassOf("MyOwn.Super", "MyOwn.Sub");
+id-id	long id = obj.getId().getId();
+customjavaaction	import com.mendix.webui.CustomJavaAction;
+coreaction	import com.mendix.core.actionmanagement.CoreAction;
+entityid	String e = ident.getEntityId();
+metainfo	String name = action.getMetaInfo().getString("name");
+context-clone	IContext c = systemContext.clone();
+getcontext-clone	IContext c = getContext().clone();
+metaobject-id	Object m = Core.getMetaObject("MyOwn.Item").getId();
+change-async	Core.changeAsync(ctx, obj, members);
+commit-async	Core.commitAsync(ctx, objs);
+session-cookies	response.addSessionCookies(session);
+email	import com.mendix.modules.email.EmailModule;
+m2ee	import com.mendix.m2ee.log.ILogNode;
+metrics	Core.metrics().counters("jobs");
+execution-id	ctx.setExecutionId("nightly");
+this-context	IContext c = this.context();
+none-request	import com.mendix.m2ee.api.IMxRuntimeRequest;
+none-response	import com.mendix.m2ee.api.IMxRuntimeResponse;
+none-create	List<IMendixObject> l = Core.createXPathQuery("//MyOwn.Item").execute(ctx);
+none-getcontext	IContext c = getContext();

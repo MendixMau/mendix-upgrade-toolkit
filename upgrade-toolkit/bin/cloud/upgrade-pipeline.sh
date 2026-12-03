@@ -1679,7 +1679,7 @@ dojo_report() {
 # agent's triage item 10 ran replacement_check.py, so the unattended proposal said "not measured: replacements.md" and
 # the wizard steps never rendered (TypeError reading 'debug').
 replacement_report() {
-  [ "$DRY" != 1 ] || { say "+ replacement_check.py $APP --to ${TARGET2:-$TARGET} --out $WORK/replacements.md"; return 0; }
+  [ "$DRY" != 1 ] || { say "+ replacement_check.py $APP --to ${TARGET2:-$TARGET} --out $WORK/replacements.md"; say "+ javaapi.py $APP --json $WORK/java-api.json --md $WORK/java-api.md"; return 0; }
   [ -d "${APP:-/nonexistent}" ] || return 0
   local rc=0
   xo "$WORK/replacements.out" python3 "$B/replacement_check.py" "$APP" --to "${TARGET2:-$TARGET}" --out "$WORK/replacements.md" || rc=$?
@@ -1689,6 +1689,10 @@ replacement_report() {
     2) note "replacement_check.py exit 2: the app could not be read or an extra rule table failed ($(grep -cE '^HIT ' "$WORK/replacements.out" 2> /dev/null || true) HIT row(s) printed for ${TARGET2:-$TARGET}), see $WORK/replacements.out" ;;
     *) note "replacement_check.py exit $rc, see $WORK/replacements.out" ;;
   esac
+  # the Java rows (R18 removed API, R30 changedDate/changedBy) per call site: removed API -> replacement call, effort, release note
+  # row; the proposal closes a row with no call site ("checked: not used in this app") and names the fix on the others (cold run)
+  rc=0; xo "$WORK/java-api.out" python3 "$B/javaapi.py" "$APP" --json "$WORK/java-api.json" --md "$WORK/java-api.md" || rc=$?
+  [ "$rc" -le 1 ] || note "javaapi.py exit $rc: the Java rows have no per-call fix (see $WORK/java-api.out)"
 }
 
 # GM-12: the target packages of the planned updates are read for calls into modules the app does not have; proposal.py
@@ -2457,6 +2461,38 @@ $pjl"
     commit_app "repair: data grid 2 layout (old theme rule commented out)" repair repair-row-36 || note "grid layout commit refused and undone (storage format)"
     say "        repair: $(sed -n 's/^SAY //p' "$WORK/gridlayout.out")"
   elif [ "$rc" != 0 ]; then note "gridlayout exit $rc (see $WORK/gridlayout.out): not repaired"; fi
+  # removed Java API, 1:1 rewrites (javaapi.py, steps/repair.md row 40): on an 11 target, after the convert and the module updates.
+  # Always the dry-run diff first. Written and committed as one change of its own (the test build is a copy, the commit reverts)
+  # only on an ALLOW-list: Interview mode unattended/auto (the proposal lists it as "fixed by the toolkit"), UPG_JAVA_REWRITE=1, or
+  # in interview mode a person's answer "let the toolkit rewrite ..." to the proposal's R18/R30 Java item in DECISIONS.md
+  # (javaapi.py --approved: CONFIRMED/APPROVED/DECIDED, a named signer). A signed proposal alone, no Java item, any other answer or
+  # a proposal signed before the item existed: the diff waits, and the note says what the owner must answer (PR #45 review).
+  if [ "$(major "$TARGET")" -ge 11 ]; then
+    rc=0; xo "$WORK/java-rewrite.diff" python3 "$B/javaapi.py" "$APP" --rewrite || rc=$?
+    [ "$DRY" != 1 ] || rc=1
+    if [ "$rc" = 1 ]; then
+      jok=0; jwhy=$(python3 "$B/javaapi.py" --approved "$WORK/DECISIONS.md" 2> /dev/null) && jok=1
+      if [ "${UPG_JAVA_REWRITE:-0}" = 1 ] || interview_unattended || { [ "$DRY" != 1 ] && [ "$jok" = 1 ]; }; then
+        # its own commit, so one revert undoes it: never on top of other changes, untracked files included (commit_app adds everything)
+        if [ "$DRY" != 1 ] && [ -n "$(git_app status --porcelain 2> /dev/null)" ]; then
+          note "javaapi.py: Java API rewrites not applied: the app has other uncommitted or untracked files, so they could not be one commit of their own; see $WORK/java-rewrite.diff"
+        else
+          x python3 "$B/javaapi.py" "$APP" --rewrite --apply || true
+          if commit_app "repair: Java API rewrites (javaapi.py)" repair repair-row-40; then
+            [ "$DRY" = 1 ] || note "fixed by the toolkit: $(sed -n 's/^javaapi: \([0-9]*\) mechanical rewrites.*/\1/p' "$WORK/java-rewrite.diff") Java calls rewritten, one commit of its own (see $WORK/java-rewrite.diff)"
+          else
+            # refused (storage format): put exactly the rewritten files back, then say whether they are back
+            mapfile -t jfiles < <(sed -n 's#^+++ b/##p' "$WORK/java-rewrite.diff")
+            [ "${#jfiles[@]}" = 0 ] || git_app checkout -q -- "${jfiles[@]}" 2> /dev/null || true
+            if [ "${#jfiles[@]}" = 0 ] || git_app diff --quiet -- "${jfiles[@]}" 2> /dev/null; then
+              note "Java rewrite commit refused (storage format): the ${#jfiles[@]} rewritten Java files are restored, the calls stay for a person, see $WORK/java-rewrite.diff"
+            else note "Java rewrite commit refused (storage format) and the rewritten Java files could NOT be restored: check git -C $APP status (${jfiles[*]})"; fi
+          fi
+        fi
+      elif [ "$DRY" = 1 ]; then say "  (the 1:1 Java rewrite waits for the answer \"let the toolkit rewrite the mechanical calls\" to the proposal's Java item; Interview mode unattended/auto writes it)"
+      else note "javaapi.py: mechanical Java API rewrites waiting, $jwhy (or UPG_JAVA_REWRITE=1); the diff is $WORK/java-rewrite.diff"; fi
+    fi
+  fi
   # all fixed rows done: where do we stand
   [ "$DRY" = 1 ] || { mxcheck; n=$(open_errors "$CHECK_LOG"); }
   # bounded loop (fix, recheck, again while it makes progress): a fixed row can expose the code of another one (L42), so the rows
