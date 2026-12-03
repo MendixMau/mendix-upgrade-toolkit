@@ -9919,6 +9919,27 @@ fr6frozen() { local s=$FR6/pg; rm -rf $s; mkdir -p $s/upg_a_frozen
 ctl fr6-frozen-stamp-quote-in-run-path-catch 0 '^rc=0$' "^comment: upgrade-toolkit run /runs/it's\$" '!syntax error' -- bash -c "$(declare -f fr6frozen); FR6=$FR6; fr6frozen \"/runs/it's\""
 ctl fr6-frozen-stamp-plain-run-path-pass 0 '^rc=0$' '^comment: upgrade-toolkit run /runs/a$' -- bash -c "$(declare -f fr6frozen); FR6=$FR6; fr6frozen /runs/a"
 ctl fr6-baseline-wired-pass 0 '^[0-9]+:    if \[ -n "\$SEED_FROM" \]; then seed_copy "\$SEED_FROM" "\$X"; fi$' '!copy_db "\$SEED_FROM"' -- grep -n 'SEED_FROM" "\$X"' $B/cloud/upgrade-pipeline.sh
+# GH-250 (AGO1): about 20 copies in one run filled the Postgres container's VM disk. A copy a step has finished with is dropped
+# (drop_copy, logged in db-copies.txt); X, X_frozen and the snapshot copies X_base / X_after stay; UPG_KEEP_DB_COPIES=1 keeps all.
+# The real functions on the FR-6 fake docker (databases as folders).
+GH250=$T/gh250; mkdir -p $GH250
+{ grep -E '^(db_copies_log|drop_copy_if)\(\) ' $B/cloud/upgrade-pipeline.sh; awk '/^drop_copy\(\) \{/{p=1} p{print} p&&/^}/{exit}' $B/cloud/upgrade-pipeline.sh; } > $GH250/fns.sh
+gh250run() { # gh250run [ENV=...] -- DB...: a fresh fake server with upg_a, upg_a_frozen, upg_a_smoke_walk, upg_a_base, other_db, then drop_copy DB...
+  local s=$GH250/pg; rm -rf $s $GH250/work; mkdir -p $s/upg_a $s/upg_a_frozen $s/upg_a_smoke_walk $s/upg_a_base $s/other_db $GH250/work
+  ( export PATH=$FR6/bin:$PATH FAKE_PG=$s; PGC=mig-pg; DRY=0; X=upg_a; WORK=$GH250/work; STEP=basewalk; LOG=$GH250/work/step.log
+    x() { "$@"; }; . $GH250/fns.sh; ${GH250FN:-drop_copy} "$@"; echo "rc=$?"; echo "dbs: $(ls $s | tr '\n' ' ')"; sed 's/ 20[0-9T:-]*Z/ TIME/' $WORK/db-copies.txt ); }
+ctl gh250-drop-finished-copy-catch 0 '^rc=0$' '^dbs: other_db upg_a upg_a_base upg_a_frozen $' '^dropped upg_a_smoke_walk basewalk TIME$' -- bash -c "$(declare -f gh250run); FR6=$FR6 GH250=$GH250; gh250run upg_a_smoke_walk"
+ctl gh250-frozen-working-foreign-kept-pass 0 '^rc=0$' '^dbs: other_db upg_a upg_a_base upg_a_frozen upg_a_smoke_walk $' '^kept upg_a_frozen basewalk TIME never dropped' '^kept upg_a basewalk TIME never dropped' '^kept other_db basewalk TIME not a copy of upg_a$' '!^dropped' -- bash -c "$(declare -f gh250run); FR6=$FR6 GH250=$GH250; gh250run upg_a_frozen upg_a other_db"
+ctl gh250-keep-variable-keeps-copies-pass 0 '^rc=0$' '^dbs: other_db upg_a upg_a_base upg_a_frozen upg_a_smoke_walk $' '^kept upg_a_smoke_walk basewalk TIME UPG_KEEP_DB_COPIES=1$' '!^dropped' -- bash -c "$(declare -f gh250run); FR6=$FR6 GH250=$GH250; export UPG_KEEP_DB_COPIES=1; gh250run upg_a_smoke_walk"
+# review of #288: a FAIL keeps the walk / journeys copy (drop_copy_if RC DB), a pass drops it; X_base / X_after are refused by name
+ctl gh250-failed-step-keeps-copy-catch 0 '^rc=0$' '^dbs: other_db upg_a upg_a_base upg_a_frozen upg_a_smoke_walk $' '^kept upg_a_smoke_walk basewalk TIME step FAIL: kept to investigate; drop when done: docker exec mig-pg dropdb -U mendix upg_a_smoke_walk$' '!^dropped' -- bash -c "$(declare -f gh250run); FR6=$FR6 GH250=$GH250; export GH250FN=drop_copy_if; gh250run 1 upg_a_smoke_walk"
+ctl gh250-passed-step-drops-copy-pass 0 '^dbs: other_db upg_a upg_a_base upg_a_frozen $' '^dropped upg_a_smoke_walk basewalk TIME$' -- bash -c "$(declare -f gh250run); FR6=$FR6 GH250=$GH250; export GH250FN=drop_copy_if; gh250run 0 upg_a_smoke_walk"
+ctl gh250-snapshot-names-refused-pass 0 '^dbs: other_db upg_a upg_a_base upg_a_frozen upg_a_smoke_walk $' '^kept upg_a_base basewalk TIME never dropped \(snapshot copy' '!^dropped' -- bash -c "$(declare -f gh250run); FR6=$FR6 GH250=$GH250; gh250run upg_a_base"
+# wiring: the probe and quick start are dropped right after mark_used (2), both basewalk copies, afterwalk and both journeys copies only
+# when their step passed (5, drop_copy_if); heal
+# and apidirect go through heal_drop = drop_copy; the before (X_base) and after (X_after) snapshot copies are never dropped
+ctl gh250-pipeline-drops-finished-copies-catch 0 '^used-dropped 2$' '^used-dropped-if-pass 5$' '^heal_drop-is-drop_copy 1$' -- sh -c "grep -cE 'mark_used \"\\\$[a-z]+\" (probe|quickstart); drop_copy \"\\\$[a-z]+\"\$' $B/cloud/upgrade-pipeline.sh | sed 's/^/used-dropped /'; grep -cE 'mark_used \"\\\$db\" (walk|journeys); drop_copy_if \"\\\$rc\" \"\\\$db\"\$' $B/cloud/upgrade-pipeline.sh | sed 's/^/used-dropped-if-pass /'; grep -c '^heal_drop() { drop_copy \"\\\$@\"; }' $B/cloud/upgrade-pipeline.sh | sed 's/^/heal_drop-is-drop_copy /'"
+ctl gh250-snapshot-copies-never-dropped-pass 0 '^ok$' -- awk '/^step_baseline\(\)|^step_after\(\)/ {f=1} f && /^}/ {f=0} f && /drop_copy|heal_drop|dropdb/ && !/mark_used "\$probe" probe; drop_copy "\$probe"/ {bad=bad NR " "} END {print bad ? "bad " bad : "ok"}' $B/cloud/upgrade-pipeline.sh
 # FR-6, the port: the INFRA line names a toolkit container with the command to remove it (never run by the code); a foreign holder gets no command
 FR6P="import sys; sys.path.insert(0, '$B'); import runapp as r; print(r.port_busy_message(8080, sys.argv[1]))"
 ctl fr6-port-toolkit-container-names-command-catch 0 'port 8080 in use by mig-oldwalk' 'docker rm -f mig-oldwalk' -- python3 -c "$FR6P" mig-oldwalk
