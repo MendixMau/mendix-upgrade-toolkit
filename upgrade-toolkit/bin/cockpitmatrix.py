@@ -380,8 +380,12 @@ def derive(work, model):
             if kinds:
                 edited.append((m["name"], kinds))
         sec3 = [i for i in P["sec3"] if i.get("id") and i.get("kind") != "check"]   # a check that did not run has its own row
-        open_choices = [i for i in sec3 if not (any(l.get("item") == i["id"] for l in ledger)
-                                                or "CONFIRMED" in ((dm.get(i["id"]) or [""] * 6)[5:6] or [""])[0])]
+        # owner decision: a Java item the sign-off accepted at the rewrite recommendation still needs an explicit answer (cockpitpage
+        # shows it as an open card, not hidden, not decided), so it keeps the plan cell waiting
+        jopen = {i["id"] for i in model.get("items", []) if i.get("kind") == "plan-choice" and not i.get("hidden") and not i.get("decided")}
+        open_choices = [i for i in sec3 if i["id"] in jopen or not (any(l.get("item") == i["id"] for l in ledger)
+                                                                    or "CONFIRMED" in ((dm.get(i["id"]) or [""] * 6)[5:6] or [""])[0])]
+        nj = sum(1 for i in open_choices if i["id"] in jopen)
         t = (cell("wait", f"{len(edited)} modules with edits", [f"{n}: " + ", ".join(f"{k} {c}" for k, c in ks) + "." for n, ks in edited],
                   ["localedits.json"]) if edited else cell("ok", "No edits found", ["No module has edits that an update would undo."], ["localedits.json"]))
         if not P["present"]:
@@ -389,7 +393,7 @@ def derive(work, model):
         elif not sec3:
             p = cell("ok", "Nothing to decide", ["Every edit can be saved and put back by the update."])
         else:
-            p = cell("wait" if open_choices else "ok", f"{len(sec3)} choice" + ("" if len(sec3) == 1 else "s") + (f", {len(open_choices)} assumed" if open_choices else ""),
+            p = cell("wait" if open_choices else "ok", f"{len(sec3)} choice" + ("" if len(sec3) == 1 else "s") + (f", {len(open_choices) - nj} assumed" if len(open_choices) > nj else "") + (f", {nj} needs your answer" if nj else ""),
                      [f"{i['name']}: {cp.short(i['sub'].get('recommendation', ''), 110)}" for i in sec3], ["PROPOSAL.md section 3", "DECISIONS.md"])
         rep = commit_rows(lambda s: s.startswith("replay"))
         u = (cell("ok", f"{len(rep)} edit sets put back", [cp.short(s.partition(": ")[2], 110) for _, s in rep], [f"{h} {s}" for h, s in rep]) if rep

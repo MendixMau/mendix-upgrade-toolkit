@@ -236,7 +236,8 @@ JUNK_SIGNER = ("", "-", "agent", "toolkit")
 # the Java rewrite always needs an explicit answer, so signing the proposal without answering the Java item never approves it.
 SIGNOFF_REASON = "accepted with the sign-off of"
 EXPLICIT = ("answer it explicitly: decisions.py add --work <work> --item {pid} --choice rec --by <name> --source chat, then decisions.py "
-            "apply --work <work> (or a hand-written DECIDED line choosing \"let the toolkit rewrite the mechanical calls\")")
+            "apply --work <work> (or the item's card on the cockpit page, or a hand-written DECIDED line choosing \"let the toolkit rewrite the "
+            "mechanical calls\")")
 
 
 def rewrite_approved(path):

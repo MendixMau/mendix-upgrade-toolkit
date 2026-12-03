@@ -434,6 +434,14 @@ park_finish() { # end of the run: every parked item in one NEEDS-JUDGMENT.md, ex
 # nj_writes KEY|FILE|LINE ...: after nj_meta person, what answering KEY writes into the work folder (decisions.py apply does it, so
 # one answer on the page or in chat is all a person does; run DVS: choosing "update" left the plan line to be written by hand)
 nj_writes() { local w; for w in "$@"; do NJ_META="$NJ_META"$'\n'"writes: $w"; done; }
+# java_wait_nj TITLE: owner decision, the Java rewrite needs an explicit answer. When the build step's 1:1 Java rewrite waits because the
+# proposal was signed without answering the Java item (javaapi.py --approved: "needs an explicit answer", kept in JAVA_WAITS), every
+# stop of the build step after it names the item and the command first: a javac failure on the removed calls is that unanswered item
+java_wait_nj() {
+  [ -n "${JAVA_WAITS:-}" ] || return 0
+  nj_meta person; nj_add 10 "$1" "javaapi.py --approved: $JAVA_WAITS
+The 1:1 rewrites wait in $WORK/java-rewrite.diff; until they are applied the build fails on the removed Java API calls (steps/repair.md row 40). Answer the item, then rerun."
+}
 # widget_drop_stop: the "installed package lacks it" stop in reader words (bin/widgetfix.py names the module, the fixing version,
 # what users lose); returns 1 when widgetfix has nothing, and the caller keeps the generic wording
 widget_drop_stop() {
@@ -2469,6 +2477,7 @@ $pjl"
   # a proposal signed before the item existed: the diff waits, and the note says what the owner must answer (PR #45 review).
   # Owner decision: the Java rewrite always needs an explicit answer; the line the sign-off writes from the recommendation
   # ("accepted with the sign-off of ...", proposal.py accept_answers) does not approve it.
+  JAVA_WAITS=""
   if [ "$(major "$TARGET")" -ge 11 ]; then
     rc=0; xo "$WORK/java-rewrite.diff" python3 "$B/javaapi.py" "$APP" --rewrite || rc=$?
     [ "$DRY" != 1 ] || rc=1
@@ -2492,7 +2501,8 @@ $pjl"
           fi
         fi
       elif [ "$DRY" = 1 ]; then say "  (the 1:1 Java rewrite waits for an explicit answer \"let the toolkit rewrite the mechanical calls\" to the proposal's Java item, signing alone does not approve it; Interview mode unattended/auto writes it)"
-      else note "javaapi.py: mechanical Java API rewrites waiting, $jwhy (or UPG_JAVA_REWRITE=1); the diff is $WORK/java-rewrite.diff"; fi
+      else note "javaapi.py: mechanical Java API rewrites waiting, $jwhy (or UPG_JAVA_REWRITE=1); the diff is $WORK/java-rewrite.diff"
+        case "$jwhy" in *"needs an explicit answer"*) JAVA_WAITS=${jwhy#not approved: } ;; esac; fi
     fi
   fi
   # all fixed rows done: where do we stand
@@ -2511,6 +2521,7 @@ $pjl"
     done
   fi
   if [ "$DRY" != 1 ] && [ "$n" != 0 ]; then
+    java_wait_nj "The Java item needs your explicit answer: the Java API rewrite was not applied"
     nj_meta agent; nj_add 10 "mx check: $n errors after convert + updates + the fixed repair rows" "Summary file: $CHECK_LOG
 Codes: $(grep -oE '^\[error\] *\[C[EW][0-9]+\]' "$CHECK_LOG" | grep -oE 'C[EW][0-9]+' | sort | uniq -c | sort -rn | head -n 15 | tr '\n' ';')
 Work the list with steps/repair.md (rows 4, 7-10 and own-document fixes; one commit per fix; checkdiff.py after each)."
@@ -2540,6 +2551,7 @@ Work the list with steps/repair.md (rows 4, 7-10 and own-document fixes; one com
   change_ledger "$bf"   # LC-2 / backlog 163 (defined above step_build)
   if [ "$DRY" != 1 ] && { [ "$rc" != 0 ] || [ "$n" != 0 ] || [ ! -f "$(mda_new)" ]; }; then
     disk_cause "$WORK/build-$TARGET.log"
+    java_wait_nj "The Java item needs your explicit answer: javac fails on the removed Java API calls the rewrite would fix"
     nj_meta agent; nj_add 10 "mxbuild failed (exit $rc, $n ERROR at lines)" "Summary file: $WORK/build-$TARGET.log (a 30 s theme-compile timeout hides Sass errors: read $WORK/themecheck.out; javac errors: javafinal.py, kept-module API removals)"
     nj_meta info; nj_file 10 "First 20 error lines" "$WORK/build-$TARGET.log" 20 '^ERROR at|error:|ERROR'
     # issue 33: the image the build ran in (UPG_IMAGE10 left in env.sh once built 10.24 on JDK 11: "release version 21 not supported")
@@ -2562,6 +2574,7 @@ Work the list with steps/repair.md (rows 4, 7-10 and own-document fixes; one com
   mark_used "$q" quickstart; drop_copy "$q"
   infra_rc "$rc" quick
   if [ "$rc" != 0 ]; then
+    java_wait_nj "The Java item needs your explicit answer: the Java API rewrite was not applied"
     nj_meta agent; nj_add 10 "QUICK START FAIL" "The new app does not start. Fix before the gate (after-startup contract, constants, missing jars). Start log: $WORK/logs/runtime-new.log"
     nj_meta info; nj_file 10 "First 20 error lines" "$WORK/logs/runtime-new.log" 20 'ERROR|CRITICAL|Exception'
     nj_flush
