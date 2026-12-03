@@ -1,0 +1,29 @@
+{
+ "version": "10.24.16.96987",
+ "_why": "GH-253 (AGO1): a role home without a menu whose page holds a Studio Pro default caption (Item) and a page Title equal to its document name next to a real label; a second role whose menu caption equals a page document name (a menu caption is on screen and stays asserted)",
+ "security": {"user_roles": {"Viewer": ["Shop.Viewer"], "Clerk": ["Shop.Clerk"]}},
+ "navigation": {
+  "homes": [{"role": "*", "page": "Shop.Orders"}, {"role": "Viewer", "page": "Shop.Item_Overview"}, {"role": "Clerk", "page": "Shop.Orders"}],
+  "menu": [{"caption": "Orders", "page": "Shop.Orders"}],
+  "login_page": "Shop.Login"
+ },
+ "modules": [
+  {
+   "name": "Shop",
+   "layouts": [
+    {"name": "Layout_Menu", "named": [{"type": "NavigationTree", "name": "navigationTree1", "source": {"profile": "Responsive"}}]},
+    {"name": "Layout_Plain", "named": [{"type": "LayoutGrid", "name": "layoutGrid9"}]}
+   ],
+   "pages": [
+    {"name": "Login", "layout": "Shop.Layout_Plain",
+     "named": [["TextBox", "usernameInput"], ["TextBox", "passwordInput"], ["ActionButton", "loginButton"]]},
+    {"name": "Item_Overview", "layout": "Shop.Layout_Plain", "allowed": ["Shop.Viewer"], "title": "Item_Overview",
+     "named": [["Title", "pageTitle1"],
+               {"type": "Label", "name": "label1", "text": "Item"},
+               {"type": "Label", "name": "label2", "text": "Open work orders"}]},
+    {"name": "Orders", "layout": "Shop.Layout_Menu", "allowed": ["Shop.Clerk"],
+     "named": [{"type": "Label", "name": "label3", "text": "Orders"}, ["DataGrid", "grid1"]]}
+   ]
+  }
+ ]
+}

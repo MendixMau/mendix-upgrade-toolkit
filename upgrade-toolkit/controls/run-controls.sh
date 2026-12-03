@@ -5465,6 +5465,14 @@ ctl gen-journeys-menu-named-pass 0 "'item': 'Orders'" "!nth" -- python3 -c "$MJ"
 ctl gen-journeys-home-texts-placeholder-catch 0 '"Find a work order"' '!Type search text' '!"Home"' -- cat $G2/journeys/Inspector/login-Inspector.journey.json
 ctl gen-journeys-home-texts-title-widget-pass 0 '"Orders overview"' '!Type search text' -- cat $G2/journeys/Clerk/login-Clerk.journey.json
 ctl gen-journeys-home-texts-popup-title-pass 0 "^Shop.Popup_Title \['Confirm your account', 'Enter the code'\]$" "^Shop.Search_Home \['Find a work order'\]$" -- python3 -c "import sys; sys.path.insert(0,'$B'); import gen_journeys as G, mprmodel; m=mprmodel.Model.load('$M/guard2'); [print(q, G.home_texts(m, q)) for q in ('Shop.Popup_Title', 'Shop.Search_Home')]"
+# GH-253 (AGO1): 9 of 28 login journeys expected "Item" (a Studio Pro default caption) and page document names and FAILed on
+# the OLD app. defaulttexts.json: a menu-less home with both next to a real label; a menu role whose caption is also a page name.
+model defaulttexts > /dev/null
+cp $FX/journeys/impact-defaulttexts.json $T/impact-defaulttexts.json
+GD=$T/gen-defaulttexts; (cd / && python3 $B/gen_journeys.py $T/impact-defaulttexts.json --out-dir $GD --roles-with-users Viewer,Clerk > $T/gen-defaulttexts.out 2>&1)
+ctl gen-journeys-home-texts-default-caption-catch 0 "^\['Open work orders'\]$" -- python3 -c "import sys; sys.path.insert(0,'$B'); import gen_journeys as G, mprmodel; m=mprmodel.Model.load('$M/defaulttexts'); print(G.home_texts(m, 'Shop.Item_Overview', limit=5))"
+ctl gen-journeys-home-texts-docname-catch 0 '"Open work orders"' '!"Item_Overview"' '!"Item"' "_textPresent_omitted.*'Item': a Studio Pro default caption; 'Item_Overview': a page document name" -- cat $GD/journeys/Viewer/login-Viewer.journey.json
+ctl gen-journeys-menu-caption-docname-pass 0 '"textPresent": \[' '^ *"Orders"$' '!_textPresent_omitted' -- cat $GD/journeys/Clerk/login-Clerk.journey.json
 # B4T2-4: a layout menu-bar sign-out that is no Forms$SignOutClientAction: a microflow/nanoflow that reaches a sign-out
 # (direct or two calls deep), or a sign-out caption; inferred, marked _sign_out_by; nothing found names every menu
 # looked at and why it failed (add-on menu document missing, items listed). guard5.json: one role per case.
