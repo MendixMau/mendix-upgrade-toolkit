@@ -751,6 +751,16 @@ ctl triage-kept-java-removed-api-catch 0 '^NJ 13 Kept module calls Java API Mend
 ctl triage-kept-java-ported-pass 0 '^done$' '!^NJ' -- bash -c "set -Eeuo pipefail; . $KJ/stub.sh; WORK=$KJ/wp TARGET=11.12.7; kept_java_check; echo done"
 ctl triage-kept-java-rung10-pass 0 '^done$' '!^NJ' -- bash -c "set -Eeuo pipefail; . $KJ/stub.sh; WORK=$KJ/w TARGET=10.24.28; kept_java_check; echo done"
 ctl triage-kept-java-wired-pass 0 '^  kept_java_check$' -- sed -n '/^step_triage() {/,/^}/p' $B/cloud/upgrade-pipeline.sh
+# AGO1-JAVA11: ICoreAction.getMetaInfo() (removed in 11) in a module the plan keeps failed javac on 11.12.8 too; getActionName()
+# and getMetaInfoJsonString() (the replacements) stay quiet
+KJ2=$T/kj2; mkdir -p $KJ2/app/javasource/metamod $KJ2/app/javasource/metaok $KJ2/w
+echo 'class M { String f(ICoreAction<?> a) { return a.getMetaInfo().getString("name"); } }' > $KJ2/app/javasource/metamod/M.java
+echo 'class N { String f(ICoreAction<?> a) { return a.getActionName() + a.getMetaInfoJsonString(); } }' > $KJ2/app/javasource/metaok/N.java
+printf '# kept: MetaMod, MetaOk\n' > $KJ2/w/plan.txt
+{ sed -n '/^kept_java_check() {/,/^}/p' ${PIPE:-$B/cloud/upgrade-pipeline.sh}; echo 'nj_add() { echo "NJ $1 $2: $3"; }'; echo 'nj_meta() { :; }'; echo "DRY=0 APP=$KJ2/app"; } > $KJ2/stub.sh
+ctl triage-kept-java-getmetainfo-catch 0 '^NJ 13 Kept module calls Java API Mendix 11\.12\.8 removed' '^metamod: 1 file\(s\), e\.g\. javasource/metamod/M\.java $' '!^metaok' -- bash -c "set -Eeuo pipefail; . $KJ2/stub.sh; WORK=$KJ2/w TARGET=11.12.8; kept_java_check"
+rm -f $KJ2/app/javasource/metamod/M.java
+ctl triage-kept-java-getmetainfo-replaced-pass 0 '^done$' '!^NJ' -- bash -c "set -Eeuo pipefail; . $KJ2/stub.sh; WORK=$KJ2/w TARGET=11.12.8; kept_java_check; echo done"
 # under the pipeline's set -Eeuo pipefail the lookup must not end early: cold rfq rung 2 (convert the newest commit, the rung-1
 # history below it) died at this line, exit 4, when awk quit at the match and git log got SIGPIPE
 # (git log only gets SIGPIPE when the log outgrows the pipe buffer, and some awks read on to the end, so the log is a long
@@ -6041,7 +6051,7 @@ fi
 # jump does not reach, a version that is no version number (UNKNOWN), and an app that cannot be read. Every run must list
 # all 37 rows: a row is never dropped.
 RC="python3 $B/replacement_check.py"
-for v in replace-java-api11 replace-java-api11-ok replace-clean replace-sso replace-datagrid2 replace-java replace-metrics replace-metrics-new replace-js replace-chart replace-native replace-hashver replace-dojo replace-expr replace-strict replace-settings-924 replace-settings-set replace-react19 replace-react19-unused replace-react19-form replace-react19-noform replace-react19-form-bare dojo-react-form replace-react19-form-empty replace-react-bundled replace-react-fresh replace-mxlogger replace-mxlogger-quiet replace-mxlogger-global replace-mxlogger-global-quiet replace-java-id replace-java-id-ok replace-java-rtver replace-java-rtver-ok replace-java-m2ee replace-java-m2ee-ok replace-wc3 replace-wc3-absent replace-wc3-v2 replace-wc4; do model $v > /dev/null; done
+for v in replace-java-api11 replace-java-api11-ok replace-clean replace-sso replace-datagrid2 replace-java replace-metrics replace-metrics-new replace-js replace-chart replace-native replace-hashver replace-dojo replace-expr replace-strict replace-settings-924 replace-settings-set replace-react19 replace-react19-unused replace-react19-form replace-react19-noform replace-react19-form-bare dojo-react-form replace-react19-form-empty replace-react-bundled replace-react-fresh replace-mxlogger replace-mxlogger-quiet replace-mxlogger-global replace-mxlogger-global-quiet replace-java-id replace-java-id-ok replace-java-rtver replace-java-rtver-ok replace-java-m2ee replace-java-m2ee-ok replace-java-ago1 replace-java-ago1-ok replace-wc3 replace-wc3-absent replace-wc3-v2 replace-wc4; do model $v > /dev/null; done
 ctl replace-clean-pass 0 '37 rows: 0 HIT \(open\), 0 UNKNOWN \(open\)' '!^HIT' '^NOT APPLICABLE R8 ' '^clear +R3 ' -- $RC $M/replace-clean --to 10.24.16
 ctl replace-clean-11-pass 0 '37 rows: 0 HIT \(open\), 0 UNKNOWN \(open\)' '^clear +R9 .*' 'no widgets/ folder next to the \.mpr \(0 files\)' -- $RC $M/replace-clean --to 11.12.5
 ctl replace-module-catch 1 '^HIT +R3 +MendixSSO module' 'evidence: module MendixSSO 3\.2\.1 \(Marketplace\)' '37 rows: 1 HIT' -- $RC $M/replace-sso --to 10.24.16
@@ -6071,6 +6081,11 @@ ctl replace-java-entityid-ok-pass 0 '!^HIT +R18' '37 rows: 0 HIT' -- $RC $M/repl
 # regenerated), com.mendix.core.actionmanagement.CoreAction (Queue, kept) and IMendixIdentifier.getId() (o.getId().getId()). One file per hit.
 ctl gf47-java-removed-in-11-catch 1 '^HIT +R18 ' 'in javasource/myown/actions/Sess\.java \(1\)' 'javasource/queue/impl/Q\.java \(1\)' 'javasource/queue/impl/R\.java \(1\)' -- $RC $M/replace-java-api11 --to 11.12.5
 ctl gf47-java-removed-in-11-ok-pass 0 '!^HIT +R18' '37 rows: 0 HIT' -- $RC $M/replace-java-api11-ok --to 11.12.5
+# AGO1-JAVA11 (10.24.29 to 11.12.8): javac refused ICoreAction.getMetaInfo(), IContext.clone() and IMetaObject.getId() that R18 did not
+# list; Core.retrieveXPathQueryAggregate was already matched. The replacements that compiled there (getActionName(), createClone /
+# createSudoClone) and lookalikes (a meta object's getName(), a list's own clone(), getId().toLong()) stay quiet
+ctl replace-java-ago1-catch 1 '^HIT +R18 ' 'javasource/myown/actions/Meta\.java \(1\)' 'javasource/unittesting/TestManager\.java \(1\)' 'javasource/myown/actions/Kind\.java \(1\)' 'javasource/apdagent/Agg\.java \(1\)' -- $RC $M/replace-java-ago1 --to 11.12.5
+ctl replace-java-ago1-ok-pass 0 '!^HIT +R18' '37 rows: 0 HIT' -- $RC $M/replace-java-ago1-ok --to 11.12.5
 ctl replace-java-rtver-catch 1 '^HIT +R18 ' 'in javasource/deeplink/implementation/handler/SessionHandler\.java \(2\)' -- $RC $M/replace-java-rtver --to 11.12.5
 ctl replace-java-rtver-ok-pass 0 '!^HIT +R18' '37 rows: 0 HIT' -- $RC $M/replace-java-rtver-ok --to 11.12.5
 # GM-28: com.mendix.m2ee.api.IMxRuntimeRequest still exists in the 11 public API (8 false hits on a field app); IMxRuntimeResponse is exempt too
@@ -9924,6 +9939,12 @@ python3 $B/../controls/lib/mkmodel.py $FX/models/module-only.json $BT2/mod > /de
 ctl bt2-appshape-module-only-catch 1 '^appshape: MODULE-ONLY; modules: IncentroLayouts; navigation profiles: 1; home pages set: 0; theme: no design-properties' -- python3 $B/appshape.py $BT2/mod
 ctl bt2-appshape-app-pass 0 '^appshape: APP; .*home pages set: [1-9]' -- python3 $B/appshape.py $BT2/app/App.mpr
 ctl bt2-appshape-unreadable-pass 2 '^appshape: UNKNOWN' -- python3 $B/appshape.py $(model base)
+# FL1: a python without bson made mprmodel exit 1 at import, which appshape passed on as 1 = MODULE-ONLY (triage stop, wrong
+# question). Catch: a bson that fails to import; the verdict must be UNKNOWN (2, never a stop), never MODULE-ONLY.
+mkdir -p $T/nobson; echo 'raise ImportError("no bson (control)")' > $T/nobson/bson.py
+ctl fl1-appshape-nobson-catch 2 '^appshape: UNKNOWN \(mprmodel: needs' '!MODULE-ONLY' -- env PYTHONPATH=$T/nobson python3 $B/appshape.py $BT2/app/App.mpr
+# FL1: the pipeline puts UPG_PYTHON's folder first on PATH, so its bare python3 calls use the run's python
+ctl fl1-pipeline-upg-python-pass 0 -- grep -q 'PATH="$(dirname "$UPG_PYTHON"):$PATH"' $B/cloud/upgrade-pipeline.sh
 bt2() { local d=$1; shift; rm -rf $BT2/r-$d; mkdir -p $BT2/r-$d/work/state; cp -r $BT2/$d $BT2/r-$d/app; git init -q $BT2/r-$d/app; cp -r $BTR/tools $BT2/r-$d/tools
   env MXCLI= "$@" bash $B/cloud/upgrade-pipeline.sh --app-dir $BT2/r-$d/app --source 10.24.26.1 --target 11.15.0.1 --work $BT2/r-$d/work --only triage; local rc=$?
   [ ! -f $BT2/r-$d/work/NEEDS-JUDGMENT.md ] || cat $BT2/r-$d/work/NEEDS-JUDGMENT.md; return $rc; }
