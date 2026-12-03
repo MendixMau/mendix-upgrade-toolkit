@@ -33,6 +33,20 @@
 // FALSE MATCH: a class that matches but never goes away (a permanent "skeleton" theme class) would fail every page. When
 // the timeout ends on the lazy path with the DOM unchanged for stuckMs the reason says so and names SETTLE_LAZY_OFF=1,
 // which turns lazy detection off entirely (the pre-GM-33 behaviour).
+// TICKING (GH-254, AGO1): a page with a ticking widget mutated ~145 times a second; the DOM size check then found a
+// 750 ms "stable" window between ticks by chance, and the load times came out quantised noise (0.9 / 1.4 / 2.4 / 3.4 s).
+// settle() therefore counts DOM mutations (a MutationObserver that pageSettled installs once per document, cfg.mut).
+// When the size-stable window is found but the DOM mutated in EVERY poll interval of it, at SETTLE_MUT_RATE (default
+// 20) records/s or more, it is no stable window: settle keeps waiting up to SETTLE_MUT_WAIT_MS (default 3000) for a
+// truly quiet one; a quiet window found returns the plain { ok, ms } as before. None found: it returns
+// { ok: true, ms, unsettled: true, mutPerSec: N, reason: 'DOM mutates N/s, no stable window: ...' }. ok stays true (the
+// page is not loading, a menu click on it works); ms is then the fixed point the shot was taken at, NOT a load time. A
+// screenshot caller names that shot <name>-UNSETTLED.png and shotdiff reads the pair as "not comparable: DOM never
+// settled" (REVIEW, closable after a look), never PASS or a loading INVALID. The DOM-still-changing timeout result
+// (ok false) also carries mutPerSec when it was measured. A stable page's result is unchanged: no field is added.
+// LIMITS: a ticker slower than the 250 ms poll (a 1 s clock) leaves a quiet interval and is NOT flagged: its settle
+// time may still be quantised by the tick, and the ticking region still differs between shots. A page with no
+// MutationObserver (old browser, the node fakes) is never flagged. SETTLE_MUT_OFF=1 turns the check off entirely.
 // pageSettled() runs in the browser (page.evaluate) and in node with a fake document (controls/smokewalk_predicates.js).
 
 const BUSY = [
@@ -85,7 +99,20 @@ function pageSettled(cfg) {
       const roots = ph && ph.length ? [...ph] : (document.body ? [document.body] : []);
       text = roots.reduce((n, e) => n + String(e.innerText || '').replace(/\s+/g, '').length, 0);
     } catch (x) { text = 0; }
-    return { busy: busy.concat(lazy.map(n => 'lazy-placeholder:' + n)), size, topbar, text, lazy };
+    const out = { busy: busy.concat(lazy.map(n => 'lazy-placeholder:' + n)), size, topbar, text, lazy };
+    // GH-254: count DOM mutation records since the first call on this document (only when asked: cfg.mut)
+    if (c.mut) {
+      try {
+        if (!window.__upgSettleMut && typeof MutationObserver === 'function') {
+          const box = { n: 0 };
+          new MutationObserver(rs => { box.n += rs.length; })
+            .observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+          window.__upgSettleMut = box;
+        }
+        if (window.__upgSettleMut) out.mut = window.__upgSettleMut.n;
+      } catch (x) { /* no observer: never flagged */ }
+    }
+    return out;
   } catch (e) {
     return { busy: ['error: ' + String(e && e.message || e).slice(0, 80)], size: -1 };
   }
@@ -97,15 +124,40 @@ async function settle(page, opts = {}) {
   const stuckMs = opts.stuckMs ?? Number(process.env.SETTLE_STUCK_MS || 5000);
   const topbarMs = opts.topbarMs ?? Number(process.env.SETTLE_TOPBAR_MS || 3000);
   const lazyOff = opts.lazyOff ?? process.env.SETTLE_LAZY_OFF === '1';   // escape hatch for a permanent false match
+  const mutOff = opts.mutOff ?? process.env.SETTLE_MUT_OFF === '1';    // GH-254 escape hatch
+  const mutRate = opts.mutRate ?? Number(process.env.SETTLE_MUT_RATE || 20);
+  const mutWaitMs = opts.mutWaitMs ?? Number(process.env.SETTLE_MUT_WAIT_MS || 3000);
   const arg = { busy: BUSY, lazy: lazyOff ? [] : LAZY, top: TOPBAR_PX };
+  if (!mutOff) arg.mut = true;
   const poll = 250;
   const t0 = Date.now();
   let last = null, stableSince = 0, sizeSince = 0, lastBusy = [], topSince = 0;
+  // GH-254: [time, mutation count] per poll; ticking() = records/s when every interval of the last window mutated
+  let hist = [], tickSince = 0, tickRate = 0;
+  const K = Math.max(3, Math.ceil(stableMs / poll) + 1);
+  const ticking = () => {
+    const w = hist.slice(-K);
+    if (w.length < K) return null;
+    for (let i = 1; i < w.length; i++) if (w[i][1] <= w[i - 1][1]) return null;   // a quiet interval: not ticking
+    const dt = (w[w.length - 1][0] - w[0][0]) / 1000;
+    const rate = dt > 0 ? (w[w.length - 1][1] - w[0][1]) / dt : Infinity;
+    return rate >= mutRate ? Math.round(Math.min(rate, 1e9)) : null;
+  };
+  const unsettled = () => {
+    const ms = Date.now() - t0;
+    return { ok: true, ms, unsettled: true, mutPerSec: tickRate,
+             reason: `DOM mutates ${tickRate}/s, no stable window: screenshot taken at a fixed point (${ms}ms), ` +
+                     'not a load time; not comparable' };
+  };
   await page.waitForLoadState('networkidle', { timeout: Math.min(5000, timeout) }).catch(() => {});
   while (Date.now() - t0 < timeout) {
     const s = await page.evaluate(pageSettled, arg).catch(e => ({ busy: ['evaluate: ' + String(e.message).split('\n')[0]], size: -1 }));
     const top = s.topbar || [];
     lastBusy = s.busy.concat(top);
+    if (typeof s.mut === 'number') {
+      if (hist.length && s.mut < hist[hist.length - 1][1]) hist = [];   // a new document: count again
+      hist.push([Date.now(), s.mut]);
+    }
     if (s.size !== last || s.size < 0) sizeSince = Date.now();   // DOM size changed (or unreadable): not standing still
     // B4N1-14: only a thin top bar left, on a page with text, DOM still for topbarMs: the bar is not page loading
     if (!s.busy.length && top.length && s.size === last && s.size >= 0 && (s.text || 0) > 0) {
@@ -119,13 +171,22 @@ async function settle(page, opts = {}) {
     }
     if (!lastBusy.length && s.size === last) {
       if (!stableSince) stableSince = Date.now();
-      if (Date.now() - stableSince >= stableMs) return { ok: true, ms: Date.now() - t0 };
+      if (Date.now() - stableSince >= stableMs) {
+        const rate = mutOff ? null : ticking();
+        if (rate === null) return { ok: true, ms: Date.now() - t0 };
+        // GH-254: the size stood still but the DOM mutated all through the window: no stable window yet
+        tickRate = rate;
+        if (!tickSince) tickSince = Date.now();
+        if (Date.now() - tickSince >= mutWaitMs) return unsettled();
+      }
     } else {
       stableSince = 0;
+      tickSince = 0;
     }
     last = s.size;
     await page.waitForTimeout(poll);
   }
+  if (tickSince && stableSince) return unsettled();   // GH-254: timed out while waiting for a quiet window
   const ms = Date.now() - t0, still = Date.now() - sizeSince;
   const busy = [...new Set(lastBusy)].slice(0, 4).join(', ');
   const lazyLeft = lastBusy.filter(b => /^lazy-placeholder:/.test(b));
@@ -140,7 +201,12 @@ async function settle(page, opts = {}) {
   const real = lastBusy.length && !lastBusy.some(b => /^(error|evaluate):/.test(b));
   if (real && sizeSince && still >= stuckMs)
     return { ok: false, stuck: true, ms, reason: `stuck: ${busy} shown, DOM unchanged for ${still}ms` };
-  return { ok: false, ms, reason: lastBusy.length ? 'still loading: ' + busy : 'DOM still changing' };
+  const res = { ok: false, ms, reason: lastBusy.length ? 'still loading: ' + busy : 'DOM still changing' };
+  if (!lastBusy.length && hist.length >= 2) {   // GH-254: say how fast it changed (added field; reason unchanged)
+    const dt = (hist[hist.length - 1][0] - hist[0][0]) / 1000;
+    if (dt > 0) res.mutPerSec = Math.round((hist[hist.length - 1][1] - hist[0][1]) / dt);
+  }
+  return res;
 }
 
 module.exports = { BUSY, LAZY, TOPBAR_PX, pageSettled, settle };

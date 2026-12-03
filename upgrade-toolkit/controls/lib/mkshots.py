@@ -14,6 +14,8 @@ OUT/barboth-old, OUT/barboth-new: the same progress-bar look on both sides, imag
 OUT/barmoved-new: the bar on both sides, but the NEW page also has charts (pair changed)              -> INVALID
 OUT/stuck     dashboard saved as ...-STUCK.png (settle.js: indicator stayed, DOM still, T7-22)       -> INVALID, closable
 OUT/stuckeq-old/-new, stuckeq-newside-new, stuckeq-loading-new, stuckdiff-old/-new: one-sided STUCK (N1-8)
+OUT/unsettled dashboard (pixel-identical to old) saved as ...-UNSETTLED.png (settle.js: ticking DOM, GH-254) -> REVIEW
+OUT/unsettled-old, unsettled-loading-new: OLD named -UNSETTLED; NEW named -LOADING (LOADING still wins: INVALID)
 OUT/nrboth-old, OUT/nrboth-new: dashboard NOT-REACHED on both sides (T1-24, used to PASS)            -> INVALID BASELINE DEFECT
 OUT/runid-a, OUT/runid-b: the "empty" dashboard with a per-run id block at x 300-359, y 60-75 that differs
               between the two runs (B4T2-17); OUT/runid-moved: run b with the title changed too (outside the mask)
@@ -239,6 +241,12 @@ def main():
     # a -LOADING name on a pixel-identical pair must still be INVALID
     png(f"{out}/stuckeq-loading-new/{sd}/dashboard-Administrator-step1-LOADING.png", page())
     png(f"{out}/stuckeq-loading-new/{sd}/login-Administrator-step1.png", login)
+    # GH-254: a ticking page named -UNSETTLED; same pixels as old, still never a plain PASS
+    png(f"{out}/unsettled/{sd}/dashboard-Administrator-step1-UNSETTLED.png", page())
+    png(f"{out}/unsettled-old/{sd}/dashboard-Administrator-step1-UNSETTLED.png", page())
+    png(f"{out}/unsettled-loading-new/{sd}/dashboard-Administrator-step1-LOADING.png", page())
+    for v in ("unsettled", "unsettled-old", "unsettled-loading-new"):
+        png(f"{out}/{v}/{sd}/login-Administrator-step1.png", login)
     for v in ("nrboth-old", "nrboth-new"):
         png(f"{out}/{v}/{sd}/dashboard-Administrator-step1-NOT-REACHED.png", page(charts=False))
     # B4T2-17: a created row's id differs per run; everything else is the same REVIEW page
