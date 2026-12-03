@@ -1,0 +1,9 @@
+{"entities": [["q1", "Queue.QueueConfig", "queue$queueconfig", null],
+              ["s1", "Freight.Shipment", "freight$shipment", null]],
+ "identifiers": [["q1", 30, 101], ["s1", 31, 7]],
+ "attributes": [["q1", "ThreadPriority", "threadpriority", 3, 0], ["q1", "MaxThreads", "maxthreads", 3, 0],
+                ["q1", "QueueName", "queuename", 30, 200],
+                ["s1", "Tonnage", "tonnage", 30, 20], ["s1", "Weight", "weight", 30, 20], ["s1", "Reference", "reference", 30, 200]],
+ "columns": [["queue$queueconfig", "id"], ["queue$queueconfig", "threadpriority"], ["queue$queueconfig", "maxthreads"], ["queue$queueconfig", "queuename"],
+             ["freight$shipment", "id"], ["freight$shipment", "tonnage"], ["freight$shipment", "weight"], ["freight$shipment", "reference"]],
+ "associations": []}

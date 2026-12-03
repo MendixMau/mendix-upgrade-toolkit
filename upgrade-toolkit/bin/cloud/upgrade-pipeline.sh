@@ -176,6 +176,41 @@ fi
 
 mkdir -p "$WORK"; WORK=$(cd "$WORK" && pwd)
 mkdir -p "$WORK/state" "$WORK/logs"
+# GH-282: a relaunch from a fresh shell forgot how the run was started (a colima DOCKER_HOST, the python with bson,
+# UPG_INTERVIEW_MODE=auto): it died twice, then stopped for a sign-off. The first launch records exactly three keys, never a
+# secret, in $WORK/state/env (env_record, at the start of main). A later launch reuses DOCKER_HOST and UPG_PYTHON from it when
+# the shell sets none, one line each; a shell value wins, and a line names the difference. UPG_INTERVIEW_MODE is NEVER restored:
+# unattended stays the choice of the person launching (owner sign-offs depend on it), so a line says how to keep it.
+ENV_REC="$WORK/state/env"
+env_rec_get() { sed -n "s/^$1=//p" "$ENV_REC" 2> /dev/null | head -n 1; }
+if [ -s "$ENV_REC" ]; then
+  for _k in DOCKER_HOST UPG_PYTHON; do
+    _r=$(env_rec_get "$_k"); _s=${!_k:-}
+    [ -n "$_r" ] || continue
+    if [ -z "$_s" ]; then
+      if [ "$_k" = UPG_PYTHON ]; then
+        [ "$(command -v python3 || true)" != "$_r" ] || continue   # this shell's python3 is the run's already
+        [ -x "$_r" ] || { echo "upgrade-pipeline.sh: resume: UPG_PYTHON=$_r of the run's first launch ($ENV_REC) is gone, not reused"; continue; }
+      fi
+      export "$_k=$_r"; echo "upgrade-pipeline.sh: resume: $_k=$_r reused from the run's first launch ($ENV_REC); export $_k to use another"
+    elif [ "$_s" != "$_r" ]; then
+      echo "upgrade-pipeline.sh: resume: $_k differs from the run's first launch: this shell $_s, first launch $_r ($ENV_REC); this shell's wins"
+    fi
+  done
+  _r=$(env_rec_get UPG_INTERVIEW_MODE)
+  if [ -n "$_r" ] && [ -z "${UPG_INTERVIEW_MODE:-}" ] && ! grep -qiE '^Interview mode:[[:space:]]*(unattended|auto)' "$WORK/interview-mode.txt" 2> /dev/null; then
+    echo "upgrade-pipeline.sh: this run was started with UPG_INTERVIEW_MODE=$_r; this launch is attended (never restored: unattended is the launching person's choice): export UPG_INTERVIEW_MODE=$_r to continue unattended"
+  elif [ -n "$_r" ] && [ -n "${UPG_INTERVIEW_MODE:-}" ] && [ "$_r" != "$UPG_INTERVIEW_MODE" ]; then
+    echo "upgrade-pipeline.sh: resume: UPG_INTERVIEW_MODE differs from the run's first launch: this shell $UPG_INTERVIEW_MODE, first launch $_r; this shell's wins"
+  fi
+fi
+env_record() { # the first launch only (an existing record is never rewritten); a dry run records nothing
+  [ "$DRY" != 1 ] && [ ! -s "$ENV_REC" ] || return 0
+  { echo "# the settings this run was first launched with (GH-282); a relaunch reuses DOCKER_HOST and UPG_PYTHON, never the interview mode"
+    echo "DOCKER_HOST=${DOCKER_HOST:-}"
+    echo "UPG_PYTHON=${UPG_PYTHON:-$(command -v python3 || true)}"
+    echo "UPG_INTERVIEW_MODE=${UPG_INTERVIEW_MODE:-}"; } > "$ENV_REC" 2> /dev/null || true
+}
 # the route of this run, for the cockpit's version ladder (rung 2 keeps the one rung 1 wrote)
 [ "$(basename "$WORK")" = rung2 ] || [ "$DRY" = 1 ] ||
   printf '{"route": ["%s", "%s"%s]}\n' "$SOURCE" "$TARGET" "${TARGET2:+, \"$TARGET2\"}" > "$WORK/ladder.json"
@@ -1345,9 +1380,10 @@ kept_java_check() { # a plan that keeps a module whose Java calls Runtime API th
   # Cold rfq rung 2: a minimum-impact plan kept ExcelImporter, MxModelReflection and SAPODataConnector; the build after
   # convert and update stopped on 34 "cannot find symbol" (Core.retrieveXPathQuery, Core.isSubClassOf). replacements.md R18
   # had the hit, nothing tied it to the plan. MendixSSO's R18 hits (other patterns) built, so only these calls count.
+  # AGO1-JAVA11 (10.24.29 to 11.12.8): ICoreAction.getMetaInfo() (an own helper, two other modules) failed javac too, 7 calls.
   [ "$DRY" != 1 ] && [ -f "$WORK/plan.txt" ] && [ -d "${APP:-/nonexistent}/javasource" ] || return 0
   [ "$(echo "$TARGET" | cut -d. -f1)" -ge 11 ] 2> /dev/null || return 0
-  local re='Core\.(retrieveXPathQuery[A-Za-z]*|isSubClassOf) *\(|com\.mendix\.core\.conf\.RuntimeVersion' d m f skip hits=""
+  local re='Core\.(retrieveXPathQuery[A-Za-z]*|isSubClassOf) *\(|com\.mendix\.core\.conf\.RuntimeVersion|\.getMetaInfo *\( *\)' d m f skip hits=""
   skip=$(cat "$WORK/plan.txt" "$WORK/plan-pre.txt" 2> /dev/null | grep -vE '^[[:space:]]*(#|$)' | awk '{ print tolower($3) }' || true)
   skip+=$'\n'$(grep -vE '^[[:space:]]*(#|$)' "$WORK/java-port.txt" 2> /dev/null | awk '{ print tolower($1) }' || true)
   for d in "$APP"/javasource/*/; do
@@ -1357,7 +1393,7 @@ kept_java_check() { # a plan that keeps a module whose Java calls Runtime API th
     [ -z "$f" ] || hits+="$m: $(printf '%s\n' "$f" | wc -l | tr -d ' ') file(s), e.g. $(printf '%s\n' "$f" | head -2 | tr '\n' ' ')"$'\n'
   done
   [ -n "$hits" ] || return 0
-  nj_meta agent; nj_add 13 "Kept module calls Java API Mendix $TARGET removed (javac will fail at the build)" "Not on the plan, and their Java calls Core.retrieveXPathQuery*, Core.isSubClassOf or com.mendix.core.conf.RuntimeVersion (playbooks/10-to-11.md: update those modules, do not edit their code):
+  nj_meta agent; nj_add 13 "Kept module calls Java API Mendix $TARGET removed (javac will fail at the build)" "Not on the plan, and their Java calls Core.retrieveXPathQuery*, Core.isSubClassOf, com.mendix.core.conf.RuntimeVersion or ICoreAction.getMetaInfo() (playbooks/10-to-11.md: update those modules, do not edit their code):
 
 $hits
 Put each Marketplace module on $WORK/plan.txt (newest version for $TARGET); a module with no 11 release or an own module is ported as a repair (playbooks/10-to-11.md row 11): name it in $WORK/java-port.txt, one per line."
@@ -3211,6 +3247,7 @@ ladder_from_guard() {
 }
 
 main() {
+  env_record   # GH-282: before any refusal, so a relaunch knows how the run was started
   ladder_from_guard
   from_guard
   preflight

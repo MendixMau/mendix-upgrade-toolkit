@@ -37,6 +37,16 @@ Verdicts:
                                (an empty 10.6 Data grid 2, an error page, T7-22); it will not finish, retaking cannot help
               BASELINE DEFECT  the OLD step was NOT-REACHED (T1-24: NOT-REACHED on both sides used to PASS); fix the
                                plan, or accept it as a baseline defect (the report lists it apart)
+              ERROR SCREEN     (AGO1) the visible text beside the shot (NAME.txt) shows the Mendix error message ("An error
+                               occurred, please contact your system administrator", ERROR_TEXT) on BOTH sides: pixels and
+                               text matched and the pair PASSed although neither side shows the page. Accept it only as a
+                               baseline defect after a look. On the NEW side only it is INVALID and never accepted (the
+                               error is new). A pair without both .txt sidecars is judged on pixels only and this check
+                               cannot fire. Matched: a line that starts with "An error (has) occurred" (or "occured") and
+                               ends there or goes on after punctuation straight after it. Limits: "An error occurred while
+                               ..." (no punctuation straight after "occurred") is not caught; a Data grid 2 cell whose
+                               whole text is "An error occurred" counts as the dialog (a known false positive); the
+                               dialog's innerText layout is not yet proved against a captured real dialog.
 
 accept.txt, one line per accepted pair (T7-28: pair NAMES repeat on every rung, an accept for rung 1 silently accepted
 a different, broken rung-2 image):
@@ -104,6 +114,16 @@ GRID_W = 48            # cells across; rows follow the aspect ratio
 TOL_MEAN, TOL_SPREAD, FLAT = 14.0, 10.0, 4.0
 MOVED_ROWS = 1         # GF-54 r3: grid rows around the lost rows in which gained cells count toward a reflow (cells are ~10 px)
 MOVED_BAND = 0.15      # GF-54 r2: gained and lost shares within this fraction of the larger = a reflow (content moved, not gone); ASSUMED (field: 4 % apart = reflow, 29 % apart = real loss)
+# AGO1 (walk-and-journeys 5): the Mendix client's generic error text, in the visible text beside a shot. "occured" too: the
+# field report quoted the dialog with that spelling. The phrase must start a line of the text (the dialog body starts its own
+# line in innerText) and either end it or be followed straight away by punctuation, after which anything may follow on that
+# line ("..., please contact your system administrator. x", "... Details", "... Error code 500"). Not the dialog: a page that
+# only mentions "error" (an "Error log" menu), a grid row "ops<TAB>Failed<TAB>An error occurred while sending the message",
+# help text "if an error occurred during import, retry", and "An error occurred while ..." alone on a line (no punctuation
+# straight after "occurred": not caught, also when a real dialog says so). Known false positive: a Data grid 2 cell whose
+# whole text is "An error occurred". U+00A0 counts as a space. Not yet proved against a captured real dialog's innerText.
+_SP = "[ \\t\\r\\u00a0]"
+ERROR_TEXT = re.compile(rf"^{_SP}*an{_SP}+error{_SP}+(?:has{_SP}+)?occurr?ed(?:{_SP}*$|[,.;:!][^\n]*)", re.I | re.M)
 LOST_SEVERE = 0.05     # GF-54: lost share at which a REVIEW is ranked above a tone change (floor --lost 0.03; field case 0.17, one chart of three ~0.067; a guess)
 
 
@@ -277,6 +297,15 @@ def text_diff(old_png, new_png):
     a, b = cnt(po), cnt(pn)
     fmt = lambda c: [w + (f" x{n}" if n > 1 else "") for w, n in sorted(c.items())]
     return fmt(a - b), fmt(b - a)
+
+
+def error_text(png):
+    """The error message in the visible text beside a shot (NAME.txt), else None; None too when there is no sidecar."""
+    p = png[:-4] + ".txt"
+    if not os.path.isfile(p):
+        return None
+    m = ERROR_TEXT.search(open(p, encoding="utf-8", errors="replace").read())
+    return re.sub(r"\s+", " ", m.group(0)).strip()[:80] if m else None
 
 
 def scaled(om, osd, nm, nsd):
@@ -461,6 +490,17 @@ def run(ro, rn, threshold=0.06, lost=0.03, accept=()):
             judge("INVALID", "BASELINE DEFECT: OLD step NOT-REACHED" + (" and NEW too" if n[1] else ", NEW reached it")
                   + ": fix the plan, or accept it as a baseline defect after a look", True)
             continue
+        eo, en = error_text(o[0]), error_text(n[0])
+        if eo or en:   # AGO1: the same error on both sides matched on pixels and text and PASSed; it shows no page
+            if eo and en:
+                judge("INVALID", f'ERROR SCREEN: OLD and NEW both show "{en}": neither side shows the page; fix the '
+                                 "error, or accept it as a baseline defect after a look", True)
+            elif en:
+                judge("INVALID", f'ERROR SCREEN: NEW shows "{en}", OLD does not: the error is new', False)
+            else:
+                judge("INVALID", f'ERROR SCREEN: OLD shows "{eo}", NEW does not: the baseline shot shows no page to '
+                                 "compare with; fix the baseline, or accept it after a look", True)
+            continue
         if o[3] != n[3]:
             # N1-8: STUCK on one side only. settle.js reads the theme's thin top bar as an indicator, so the same page
             # can be named -STUCK on one side and settled on the other. Pixel-identical below the top BAND rows
@@ -622,9 +662,9 @@ def main():
         lines += ["unpinned accepts match every image of that name, on every rung: add the @sha256 the pair printed; a page "
                   "with per-run content (a created row's id) takes a masked pin: shotdiff.py --hash NEW.png --mask x,y,w,h "
                   "(B4T2-17)"]
-    if counts["REVIEW"] or any(r["verdict"] == "INVALID" and ("STUCK" in r["detail"] or "BASELINE DEFECT" in r["detail"])
+    if counts["REVIEW"] or any(r["verdict"] == "INVALID" and ("STUCK" in r["detail"] or "BASELINE DEFECT" in r["detail"] or "ERROR SCREEN: OLD" in r["detail"])
                                for r in res):
-        lines += ["", "REVIEW / STUCK / BASELINE DEFECT: open both images. Expected: add "
+        lines += ["", "REVIEW / STUCK / BASELINE DEFECT / ERROR SCREEN: open both images. Expected: add "
                       "'pattern @sha256:<new hash> # what you saw' to this rung's accept file (per-run content: "
                       "'pattern @mask:x,y,w,h @sha256:<masked hash>', see --hash). "
                       "Otherwise it is a regression (empty chart, missing rows, lost widget): repair it."]

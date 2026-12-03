@@ -49,6 +49,8 @@ GH = issues filed on GitHub by outside users (rows GH-<issue number>; the first 
 
 AGO1 = a field reporter's 9.24.35 to 10.24.29 to 11.12.8 run on a 74-module operations app (macOS Apple Silicon, toolkit 5ccb11c), findings sent as inbox notes of 26 Nov 2026; rows AGO1-<topic>.
 
+SUP = a sweep of Mendix Support tickets about app upgrades (2025-06 to 2026-11, 242 app-upgrade tickets, about 104 read for root cause and fix), contributed via #209 as an inbox file that was triaged, not merged; no toolkit run. Rows SUP-1 to SUP-9. Every playbook line from it is UNVERIFIED unless it names a public release note or docs page.
+
 Status words:
 - **fixed**: code changed, and a control in `controls/run-controls.sh` (`make test`) has a case it must catch and a
   case it must pass. Control names are the ones `make test` prints.
@@ -531,6 +533,7 @@ Add new items at the end with status open; the next triage round gives each one 
 | PV-3 | crosscalls listed association and entity references into a module but missed a Show page activity to a page the target version removed; it surfaced only as CE1613 at mx check after the update | fixed (checks against a cached package only) | bin/crosscalls.py lists pages, snippets and layouts first, and for a same-major plan version whose .mpk is in the cache (`--cache`) prints GONE and caps the module for each missing target; without the package the NOTE says the targets were not checked | crosscalls-page-gone-catch, crosscalls-page-present-pass, crosscalls-page-unchecked-pass, crosscalls-page-listed-first-catch |
 | PV-4 | release_impact marked a removed Core API row "not relevant (auto): java-symbol-absent" because the auto pass ran on the tree after the Java port; the kept modules did use the API | fixed | bin/release_impact.py reads javasource and userlib from the run-start commit (`--java-rev`, else the newest commit whose subject matches `^original:`); a symbol present there and gone now gives `handled (auto): java-symbol-ported` with the commit, one still present stays open | release-impact-java-ported-catch, release-impact-java-ported-check-pass, release-impact-java-unported-catch, release-impact-java-rev-explicit-catch |
 | PV-5 | the pre-convert scan has no entry for IMendixIdentifier.getEntityId() (removed in 11); it appeared only as a javac error | fixed (replacement row here; the shared scanner entry MX11-JAVA-IDENTIFIER-GET-ENTITY-ID is outside this repo and is handed over, as in NR2-4) | playbooks/replacements.tsv R18 detector also matches `Core.isSubClassOf` and `.getEntityId()` with replacement text | replace-java-entityid-catch, replace-java-entityid-ok-pass |
+| AGO1-JAVA11 | AGO1 (10.24.29 to 11.12.8): javac refused Java API removed in 11 that R18 did not list: `ICoreAction.getMetaInfo()` (7 calls: an own helper and two other modules), `IContext.clone()` (UnitTesting TestManager), `IMetaObject.getId()`; `Core.retrieveXPathQueryAggregate` and the 5-argument `Core.retrieveXPathQuery` (an APD agent module, fixed by its 3.77.92) were already matched by R18. The replacements that compiled and started there: `getActionName()`, `getClass().getSimpleName()`, `createSudoClone()` (the 11.0 notes name `createClone()`), `Core.createXPathQuery(..).executeAggregateLong(ctx)`, `createXPathQuery(..).setAmount/setOffset/addSort(..).execute(ctx)` | fixed | playbooks/replacements.tsv R18 detect (`.getMetaInfo()`, `clone()` on a receiver named `*Context` or on `getContext()`, `getMetaObject(..).getId()`) and its replacement text; bin/cloud/upgrade-pipeline.sh `kept_java_check` also stops on `.getMetaInfo()`; playbooks/10-to-11.md row 11 | replace-java-ago1-catch, replace-java-ago1-ok-pass, triage-kept-java-getmetainfo-catch, triage-kept-java-getmetainfo-replaced-pass |
 | PV-6 | smokewalk_gen writes microflow steps that the runner skips unless --microflows; in an app whose homes and menus are all microflows the walk proves nothing and baseline.md did not say so | fixed | bin/smokewalk_gen.py prints `WARN <role>` when the home is a microflow or over half the menu items are; steps/baseline.md item 6 names --microflows | smokewalk-gen-microflow-home-warn-catch |
 | PV-7 | the restart control (two starts of the same old app, then diff) was not in baseline.md item 4; an app that re-imports demo data at start showed 14 differing rows that the gate would have blamed on the upgrade | fixed | bin/diff.py `--emit-allow FILE` writes each FAIL or REVIEW row as a start-noise allow line; steps/baseline.md item 4 names the restart control | diff-emit-allow-catch, diff-emit-allow-lines-pass, diff-emit-allow-roundtrip-pass, diff-emit-allow-clean-pass |
 | PV-8 | gate screens and journeys rungs REVIEW on a gallery without sort order (cards swap places between starts on the old app too); a plain sha pin cannot accept it, a masked pin was needed | backlog #74 | shotdiff mask suggestion and READING-THE-VERDICT.md text on masked pins | n/a |
@@ -733,6 +736,19 @@ Add new items at the end with status open; the next triage round gives each one 
 | AGO1-WALK1 | AGO1 (9.24 to 10.24 to 11.12, field report `2026-11-27-ago1-walk-and-journeys.md` item 1): the smoke walk waited 20+ minutes on one role (an informational modal after login, node at 1 % CPU, no output) and the pipeline stood still. `page.evaluate` has no timeout of its own, so a page that never answers hangs the walk; every other wait in smokewalk.js was bounded | unproved (code and controls done; the field hang's exact call is not known and no real browser run against a hanging page was made) | bin/smokewalk.js: a time limit per role (`--role-timeout SECONDS`, `UPG_SMOKE_ROLE_TIMEOUT`, default 120 s + 60 s per step); on the limit the role is INVALID "role timed out ... during step X", the steps it finished keep their verdict, the step it was on and the unreached ones are INVALID (so a compare reads them as not judged, not as gone), `shots-<Role>/role-timeout.png` is saved (with `--shots`, else beside `--out`) and the next role is walked; logout and context close are bounded too. steps/baseline.md 6 | smokewalk-role-timeout-catch, smokewalk-role-timeout-shot-pass, smokewalk-role-timeout-no-hang-pass, smokewalk-role-timeout-limit-pass, smokewalk-role-timeout-bad-catch (fake Playwright in controls/fixtures/smoke/fake-playwright-hang) |
 | AGO1-SEED1 | AGO1 (9.24 to 10.24 to 11.12, field report `2026-11-27-ago1-seed-and-test-users.md` item 1): the pipeline's synthetic seed `seed_pg.py --per-entity 5` ran without `--mpr`, so 167 enum columns stayed NULL (T6R-13: the first value is set only with the model); it also put 1102 into a thread-priority attribute (the old app did not start after the seed) and `s<n>x<m>` strings into attributes the model parses as numbers | partly (enum part: code and controls; ranges, parsed strings, a skip list / `UPG_SEED_ARGS` and the `--seed-from` docs are issue #251) | bin/cloud/upgrade-pipeline.sh: new `seed_synthetic` passes `--mpr $WORK/original.mpr` (else the app's `$MPR`) to `seed_pg.py`, and notes when neither file exists | pipeline-seed-mpr-catch, pipeline-seed-no-model-noted-pass |
 | AGO1-SEED2 | AGO1 (9.24 to 10.24 to 11.12, field report `2026-11-27-ago1-seed-and-test-users.md` item 2): `step_basewalk` and `step_afterwalk` made the smoke users but never applied `test-setup.sql` / `test-setup-users.sql`; only the journeys, heal and API-direct runs did. The app needs each user linked to a station, else a blocking modal on every page, so the smoke walks judged the modal | unproved (code and controls done with stubs; no real walk with a test-setup file was run) | bin/cloud/upgrade-pipeline.sh: new `setup_sql_db` (only `test-setup.sql`; the test broker is not up in the walks, so no NATS seed), called after `copy_db` on the basewalk smoke-walk and always-on journeys copies and on the afterwalk copy, and `fixture_users_db` after each `smoke_users.py` there; `fixture_db` now calls `setup_sql_db` for its SQL part. afterwalk notes a test-setup file newer than `smoke-before.json` (rerun basewalk). steps/heal.md Test-setup rows | pipeline-basewalk-test-setup-sql-catch, pipeline-afterwalk-test-setup-sql-catch, pipeline-walk-no-test-setup-pass, pipeline-afterwalk-stale-baseline-note-pass |
+| AGO1-WALK5 | AGO1 (9.24 to 10.24 to 11.12, field report `2026-11-27-ago1-walk-and-journeys.md` item 5): an overview page showed the same "An error occured, please contact your system administrator" dialog on the old and the new app; text and pixels matched, so shotdiff called the pair equal and the load time it measured was the error path | unproved (code and controls done on synthetic shots; no real before/after pair with an error dialog was run through it) | bin/shotdiff.py: a shot whose text sidecar has a line that starts with the error dialog's message ("An error occurred", also spelled "occured", ending the line or followed straight away by punctuation, e.g. ", please contact your system administrator. Details"; U+00A0 counts as a space; not a label such as "Error log", nor a grid row or help sentence with other text before the phrase) is INVALID "ERROR SCREEN", never PASS. Limits: "An error occurred while ..." with no punctuation straight after "occurred" is not caught; a Data grid 2 cell whose whole text is exactly "An error occurred" counts as the dialog (a known false positive); the dialog's innerText layout is not yet proved against a captured real dialog. Both sides: closable as a baseline defect with an accept line and a reason, shown as PASS*. Only the new side: the error is new, never closable. Only the old side: closable. The hint names ERROR SCREEN with REVIEW / STUCK / BASELINE DEFECT | shotdiff-error-screen-both-catch, shotdiff-error-screen-new-catch, shotdiff-error-screen-both-accept-pass, shotdiff-error-screen-word-pass, shotdiff-error-screen-row-pass, shotdiff-error-screen-help-pass, shotdiff-error-screen-details-catch, shotdiff-error-screen-close-catch, shotdiff-error-screen-nbsp-catch |
+| AGO1-SEED3 | AGO1 (field report `2026-11-27-ago1-seed-and-test-users.md` item 1, issue #251): the synthetic seed put `1102` (1000+seq) into a queue configuration's thread priority, so after-startup threw `IllegalArgumentException: Thread priority (1102) must be <= 10` and the old app did not start; and `s<n>x<m>` strings into String attributes the model reads with `parseDecimal` / `parseInteger` (tonnage, weight, amount), so pages showed `Not parsable to Decimal` | unproved (synthetic fixtures, no field model or rerun; the issue asked for a real-model fixture). Open in #251: a seed skip list / `UPG_SEED_ARGS` from the pipeline (maintainer choice) and the `--seed-from` note in steps/baseline.md; one row for config singletons is BACKLOG 79 / MC-14 | bin/seed_pg.py: an Integer gets 1..100 (was 1000+seq); an Integer or Long whose name carries a hint gets that range (`*priority*` 1..10, `*percent*` 1..100, `*month*` 1..12, `*weekday*`/`*dayofweek*` 1..7, `*hour*` 1..23, `*minute*`/`*second*` 1..59); with `--mpr` a String attribute named in a `parseInteger/parseDecimal/parseLong/parseFloat($x/.../<Attr>)` expression anywhere in the model gets digits; both listed on stderr. Autonumber and plain Long keep their unique values | seed-int-priority-range-catch, seed-int-default-small-catch, seed-parsed-string-digits-catch, seed-parsed-string-no-model-pass |
+| SUP-1 | A target patch that breaks phones already in the field: a 10.24.17 to 10.24.19 server fails offline clients (PWA, native) built below 10.24.17 with HTTP 560 until they update (10.24.20 notes); the target picker did not know | fixed | playbooks/patch-windows.tsv PW7 (warn, tag `offline-client`), steps/triage.md item 2 (`--uses offline-client`) | mxversion-window-offline-catch, mxversion-window-offline-pass, mxversion-window-offline-pick-catch |
+| SUP-2 | 9 to 10 breaks the scanners do not name: strict `parseDateTime` (10.0 notes), no `WWW-Authenticate` on a 401 without basic auth (10.22.0 notes) so challenge-first API callers stop authenticating, cookies without secure behind a proxy that forwards `http` (10.24.7 notes), a stale `xalan` jar after a SAML20 update (`accessExternalDTD`) | doc | playbooks/9-to-10.md known breaking items | |
+| SUP-3 | Production cutover outages: a long schema update on a large database stopped by the startup limit or the disk, no way back by redeploying the old package (`pre-analysis migration version`), a half-applied update on retry, ORA-01408 on a System workflow index; the toolkit only lists "backup and way back" as an unchecked report item | backlog #169 | playbooks/9-to-10.md "Deploy environment and production cutover" (guidance), BACKLOG.md item 169 (triage step and gate items) | |
+| SUP-4 | Outside the model: S3 file storage after the AWS SDK v2 move (10.24.14, 11.6.0: region, chunked encoding, checksum settings), installed offline clients and the offline database migration on a store update | doc | playbooks/9-to-10.md "Deploy environment and production cutover", playbooks/10-to-11.md (pointer, native on 11.12), replacements.tsv R23 unchecked | |
+| SUP-5 | A stale `java-version` file and a committed `deployment/` folder broke cloud builds; replacement_check.py can only read the model, Java and packages | backlog #170 | playbooks/9-to-10.md (guidance), BACKLOG.md item 170 (`file:` and `git:` detect kinds) | |
+| SUP-6 | A failed start maps to no remedy card: remedy.py matches blocker lines only, never the runtime start log | backlog #171 | BACKLOG.md item 171 | |
+| SUP-7 | A model written by mxcli crashed Studio Pro 11.9 on save and MPK export (`ImageDataStorage` null, mendixlabs/mxcli#656); nothing checks that the target mx can still save the written model | backlog #172 | BACKLOG.md item 172 | |
+| SUP-8 | 11.0 removed `UserBlockedException` and `Configuration.RUNTIME_VERSION` (11.0 notes); R18 does not match them. The 6-argument `OQL.executeOQL` and `Export.buildExportFile` reports are not in the public notes and an argument count is no regex, so they stay out | backlog #173 | BACKLOG.md item 173 | |
+| SUP-9 | 10 to 11 leads: the Java Migration Tool's "0 files changed" is not proof, Advanced Audit Trail below 4.0.0 and with the React client, CE1707 in a protected add-on after a dependency update, SAML20 4.2.x (`AssertionId`, NameID), UserCommons 3.0.0 snippet error, OIDC behind a custom domain (`EnableMultiDomainSupport`, `AllowedHosts`), workflow instance volume on the first 11 start, Data grid 2 configuration attribute in Data Widgets 3.8.1 | doc | playbooks/10-to-11.md tooling and native bullets, steps/repair.md row 39, playbooks/widgets.md section 3 | |
+| GH-282 | Issue #282: an unattended `upgrade-pipeline.sh` run (UPG_INTERVIEW_MODE=auto, a colima DOCKER_HOST, a venv python with bson) relaunched from a fresh shell after an interruption forgot all three: "docker daemon not running" (default context), "mprmodel needs bson" (system python3), then a stop at propose asking for a sign-off; the work folder held no record of how the run was started | unproved (code and controls done; the controls launch the real pipeline on a stub run folder with a stand-in venv python, no field relaunch after an interruption was run) | bin/cloud/upgrade-pipeline.sh: the first launch writes `$WORK/state/env` (DOCKER_HOST, UPG_PYTHON or the python3 it resolved, UPG_INTERVIEW_MODE; only these keys, written once, never in a dry run); a relaunch reuses DOCKER_HOST and UPG_PYTHON when the shell sets none (one line each), a shell value wins with a line naming both; UPG_INTERVIEW_MODE is never restored, a line says the launch is attended and how to continue unattended. SETUP.md "After a container restart", steps/resume.md item 7, bin/cloud/resume.sh header | gh282-record-written-catch, gh282-resume-reuse-catch, gh282-resume-shell-wins-pass, gh282-resume-auto-not-restored-catch, gh282-resume-auto-in-shell-pass, gh282-dry-run-records-nothing-pass |
+| AGO1-WALK3 | AGO1 (9.24 to 10.24 to 11.12, field report `2026-11-27-ago1-walk-and-journeys.md` item 3, issue #253): 9 of 28 always-on login journeys FAILed on the OLD app, expecting texts that never render: `Item` (the Studio Pro default caption of a list / template item) and page document names. A journey that fails on the unchanged old app is a false stop | unproved (code and synthetic controls done; the field report does not name the 9 journeys' widgets and no rerun on that app was made, so other Studio Pro defaults per widget and version may remain) | bin/gen_journeys.py: `home_texts` (the texts a menu-less role home asserts) never picks a Studio Pro default caption (`Item`, `Item <n>`) or a text that contains `_` and is exactly a page document name (unqualified, any case); the login journey lists each dropped text in `_textPresent_omitted` and the run prints `note: login-<role>: not asserted present: ... (GH-253)`, with `textPresent is now empty` when nothing is left. A text with no underscore that equals a page name ("Dashboard"), menu captions and other explicit labels and titles are still asserted | gen-journeys-home-texts-default-caption-catch, gen-journeys-home-texts-docname-catch, gen-journeys-menu-caption-docname-pass, gen-journeys-home-texts-plain-pagename-pass, gen-journeys-home-texts-dropped-note-catch |
 
 ## Counts
 | TC-1 | Silent mock fallback: two of five Teamcenter demo apps show mock data when the external call fails, so a rendered connector page proves nothing | fixed (the gate side; marking steps in generated journeys is backlog #45) | bin/run_journeys.py `proof_problems` (a `connector` step needs a `proof` that its ui.textPresent asserts, else INVALID, exit 2), steps/journeys.md "Connector pages", steps/gate.md 11b | journeys-connector-noproof-catch, journeys-connector-proof-not-asserted-catch, journeys-connector-proof-pass |
@@ -754,6 +770,7 @@ Add new items at the end with status open; the next triage round gives each one 
 | APPE-1 | readiness.py predicted INVALID on both rungs and the gate gave INVALID: a match, but the real rung 2 outcome was FAIL (a page crashes on a widget); readiness has no widget-runtime input | backlog #101 | BACKLOG.md item 101 | |
 | APPE-2 | the widgets rung warning (23 of 29 unrendered) was proven real: List view controls 1.3.16 threw on the start page of 11.12.6 and smoke, journeys and screens all passed | backlog #107 | BACKLOG.md item 107 (steps/triage.md step 10 now names the risk on the plan side) | |
 | APPE-3 | replacement_check had no row for mx.logger in widget packages (LVC 1.3.16 calls it in 6 runtime files; 11.12 mxui.js no longer defines it) | fixed (the 10.x runtime log line DEPRECATED mx.logger is backlog #102) | playbooks/replacements.tsv R38 (`mpkjs:\bmx\.logger\b`, applies ->11.0, widgets a page uses; `--no-newer` makes it a BLOCKER), steps/triage.md step 10 | replace-mxlogger-catch, replace-mxlogger-blocker-catch, replace-mxlogger-unused-pass, replace-mxlogger-jump-na-pass |
+| AGO1-LOGGER | AGO1 (10.24.29 to 11.12.8): Dojo widgets threw `ReferenceError: logger is not defined` (the bare global, not only `mx.logger`) and pages hung on the progress indicator; a shim in the app's own `theme/web/index.html` (`window.logger` before mxui.js, `mx.logger = window.logger` after it) fixed it, the second app after APPE A37. The old app's runtime log already printed `Client: DEPRECATED: logger, use console.debug instead -- will be removed in version: 11.0` per page load | doc (the log-line finding stays backlog #102) | playbooks/rearchitecture.md RA-11 (names the bare logger, two-part shim, status proven), playbooks/remedies.tsv widget-mxlogger B3, playbooks/replacements.tsv R38 unchecked column, steps/triage.md step 10, BACKLOG.md item 102 | |
 | APPE-4 | remedy.py gave "no remedy row" for the widget blockers (LVC, mx.logger): same option set every time | fixed | playbooks/remedies.tsv card `widget-mxlogger` (B newer clean version checked with R38 first, B2 rebuild on Data Widgets, B3 local shim, C fork, D stay with the render-on-stay evidence); R35 and R36 blockers already use generic-react19-widget | remedy-mxlogger-card-catch |
 | APPE-5 | remedy.py wrote work/remediation.md, one file with REMEDIATION.md on a case-insensitive disk; `--gate <dir>` crashed with IsADirectoryError | fixed | bin/remedy.py: default output remedy-cards.md (json stays remediation.json, remedy_apply.sh reads it), `--gate` takes the folder and says so when it holds no gate-summary.md; steps/remedy.md, steps/gate.md | remedy-default-name-catch, remedy-default-name-pass, remedy-gate-folder-nosummary-catch |
 | APPE-6 | update-widgets on Slider 1.3.2 to 3.0.4 (Dojo to pluggable) kept only valueAttribute and every attribute then gave CE7006 | doc | steps/repair.md row 25 (a Dojo-to-pluggable jump is a swap: list the property set before and after; re-bind by BSON; wrap in a data view on the snippet parameter; empty ParameterMappings) | |
@@ -895,6 +912,7 @@ Add new items at the end with status open; the next triage round gives each one 
 | LC-5 | Sign-in was never tested: the OIDC module was held at its old version for data-bearing reasons (correct) and sign-in went to "yours to validate". The owner's review lists OIDC errors after the module update and "login may stay blocked" as their top risk. A held authentication module needs a login proof against a stand-in identity provider, not a hand-over line | backlog 165 | | |
 | LC-6 | The owner works in Studio Pro 11.12.2 and the pack targets 11.12.6; Studio Pro does not open a model saved by a newer patch. Nobody asked which Studio Pro the owner's team has installed before the target patch was picked | doc (playbooks/dojo-to-react.md "Hand-over": ask the owner's installed patch at triage and pick it, or say in the pack which Studio Pro to install) | playbooks/dojo-to-react.md | |
 | LC-7 | The owner opened the delivered LineApp MPK in Studio Pro 11.12.6 and got CE6093 "The theme could not be compiled: Expected whitespace" at `theme/web/styles/_scrollBar.scss:27`, `@media only screen and(min-width: 1295px)`: no space after `and`, a line from the owner's own 10.24 theme. The run never saw it. mx check compiles the theme with Dart Sass under a 30 s limit; in the emulated container the one check that reached the theme printed "Theme compilation took longer than the allowed time of 30000ms" (inside a repair guard's before/after diff, so a pre-existing error), the later checks printed no theme result, and the build stop text said a theme timeout "is not a model error". mxbuild compiled the same line without a word, so build, runtime and every journey passed. A timeout is an unproven theme, never a pass | fixed (`bin/themecheck.py`: the theme compiled with the Dart Sass Studio Pro bundles (Studio Pro app, the mxbuild toolset in the container, or UPG_SASS), no time limit, on the root Studio Pro writes or one built from the model's modules; the build step stops on FAIL and on "no Sass ran"; the timeout waiver in the build stop text is gone) | bin/themecheck.py, bin/cloud/upgrade-pipeline.sh (step_build) | themecheck-ok-pass, themecheck-and-paren-catch, themecheck-made-root-catch, themecheck-md-catch, themecheck-no-sass-error, themecheck-not-an-app-error, themecheck-sass-crash-not-a-fail, themecheck-override-skip-pass, themecheck-no-override-stops-catch, themecheck-failed-build-keeps-block-catch |
+| GH-281 | Issue #281: on a 9.24.2 to 11.12 upgrade (FSM), `bin/repair/orphan_javasource.py` reported `javasource/system/actions/VerifyPassword.java` as ORPHAN ("module system is not in the model") and put it in the proposed `git rm` line. System is the built-in module: never among the MPR's modules, yet its Java actions are real and Studio Pro / mxbuild regenerate them. The other 3 orphans of that run were real | fixed | bin/repair/orphan_javasource.py (`javasource/system/`, any case, is the built-in System module: present, never ORPHAN, no model read needed; header says so; no other built-in module folder found in the script or its fixtures), controls/fixtures/models/orphan-java-system.json | orphan-javasource-system-builtin-catch, orphan-javasource-system-only-pass |
 
 Recounted from the table on 14 Oct after the APPE and V3D rows (563 rows: the 542 of the night merge, which the earlier count had one closed row short, plus APPE-1 to APPE-10 and V3D-1 to V3D-10, plus HG-1 to HG-3 from the run history PR, 566 in all; counted by the first word of the status column).
 
@@ -1476,17 +1494,137 @@ AGO1-EMAIL added after that (doc: the Email Connector migration needs 9.24.43, a
 | new | 1 |
 | total | 828 |
 
-AGO1-PGDISK updated after that (partly to unproved: GH-250, the drop of finished database copies, is in with fake-docker controls; no field rerun). Counted from the table rows as above: 828 rows, 455 fixed, 101 doc, 14 closed, 7 won't fix, 28 unproved, 176 backlog, 41 open, 5 partly, 1 new. This block replaces the one above it as the count of record.
+AGO1-JAVA11 added after that (fixed: R18 and the kept-Java stop catch ICoreAction.getMetaInfo(), IContext.clone() and IMetaObject.getId()). Counted from the table rows as above: 829 rows, 456 fixed, 101 doc, 14 closed, 7 won't fix, 27 unproved, 176 backlog, 41 open, 6 partly, 1 new.
 
 | status | count |
 |---|---|
-| fixed | 455 |
+| fixed | 456 |
 | doc (closed by guidance) | 101 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 27 |
+| backlog | 176 |
+| open | 41 |
+| partly | 6 |
+| new | 1 |
+| total | 829 |
+
+AGO1-LOGGER added after that (doc: RA-11 covers the bare global logger; the log-line finding stays backlog #102). Counted from the table rows as above: 830 rows, 456 fixed, 102 doc, 14 closed, 7 won't fix, 27 unproved, 176 backlog, 41 open, 6 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 456 |
+| doc (closed by guidance) | 102 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 27 |
+| backlog | 176 |
+| open | 41 |
+| partly | 6 |
+| new | 1 |
+| total | 830 |
+
+AGO1-WALK5 added after that (unproved: synthetic shots; the real dialog's innerText layout is not captured yet). Counted from the table rows as above: 831 rows, 456 fixed, 102 doc, 14 closed, 7 won't fix, 28 unproved, 176 backlog, 41 open, 6 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 456 |
+| doc (closed by guidance) | 102 |
 | closed | 14 |
 | won't fix | 7 |
 | unproved | 28 |
 | backlog | 176 |
 | open | 41 |
+| partly | 6 |
+| new | 1 |
+| total | 831 |
+
+GH-281 added after that (fixed: the built-in System module's Java actions are never orphans). Counted from the table rows as above: 832 rows, 457 fixed, 102 doc, 14 closed, 7 won't fix, 28 unproved, 176 backlog, 41 open, 6 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 457 |
+| doc (closed by guidance) | 102 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 28 |
+| backlog | 176 |
+| open | 41 |
+| partly | 6 |
+| new | 1 |
+| total | 832 |
+
+AGO1-SEED3 added after that (unproved: sane seed integer ranges and number-shaped parsed strings, synthetic fixtures). Counted from the table rows as above: 833 rows, 457 fixed, 102 doc, 14 closed, 7 won't fix, 29 unproved, 176 backlog, 41 open, 6 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 457 |
+| doc (closed by guidance) | 102 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 29 |
+| backlog | 176 |
+| open | 41 |
+| partly | 6 |
+| new | 1 |
+| total | 833 |
+
+SUP-1 to SUP-9 added after that (support sweep leads from #209, unverified unless a public note is cited). Counted from the table rows as above: 842 rows, 458 fixed, 105 doc, 14 closed, 7 won't fix, 29 unproved, 181 backlog, 41 open, 6 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 458 |
+| doc (closed by guidance) | 105 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 29 |
+| backlog | 181 |
+| open | 41 |
+| partly | 6 |
+| new | 1 |
+| total | 842 |
+
+GH-282 added after that (unproved: a relaunch reuses the recorded DOCKER_HOST and UPG_PYTHON; interview mode is never restored). Counted from the table rows as above: 843 rows, 458 fixed, 105 doc, 14 closed, 7 won't fix, 30 unproved, 181 backlog, 41 open, 6 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 458 |
+| doc (closed by guidance) | 105 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 30 |
+| backlog | 181 |
+| open | 41 |
+| partly | 6 |
+| new | 1 |
+| total | 843 |
+
+AGO1-WALK3 added after that (unproved: login journeys skip Studio Pro default captions and underscore page document names, and say so). Counted from the table rows as above: 844 rows, 458 fixed, 105 doc, 14 closed, 7 won't fix, 31 unproved, 181 backlog, 41 open, 6 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 458 |
+| doc (closed by guidance) | 105 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 31 |
+| backlog | 181 |
+| open | 41 |
+| partly | 6 |
+| new | 1 |
+| total | 844 |
+
+AGO1-PGDISK changed after that (unproved: finished working copies are dropped after a passing step, kept after a FAIL). Counted from the table rows as above: 844 rows, 458 fixed, 105 doc, 14 closed, 7 won't fix, 32 unproved, 181 backlog, 41 open, 5 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 458 |
+| doc (closed by guidance) | 105 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 32 |
+| backlog | 181 |
+| open | 41 |
 | partly | 5 |
 | new | 1 |
-| total | 828 |
+| total | 844 |

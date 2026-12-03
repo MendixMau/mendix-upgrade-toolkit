@@ -181,6 +181,15 @@ A cloud container restart kills dockerd and the running pipeline. `bash upgrade-
 starts dockerd if needed, then relaunches `run-pipeline.sh` detached (appending to the run's log) for every run folder with no
 `work/state/gate.done` and no `exit N` last log line. Finished steps are skipped by their done markers; it never uses `--from`.
 
+A relaunch from a fresh shell (resume.sh, or the pipeline command typed again) remembers how the run was started (GH-282). The
+first launch writes `work/state/env` with exactly three keys, never a secret: `DOCKER_HOST`, `UPG_PYTHON` (else the `python3` it
+resolved) and `UPG_INTERVIEW_MODE`. A relaunch whose shell sets no `DOCKER_HOST` or `UPG_PYTHON` reuses the recorded one and says so
+in one line each; a shell that sets another value wins, and a line names both. `UPG_INTERVIEW_MODE` is never restored: unattended
+(auto) is the choice of the person launching, because the owner's sign-offs depend on it. A run first launched with `auto` and
+relaunched without it prints `this run was started with UPG_INTERVIEW_MODE=auto; this launch is attended ...` and goes on attended;
+`export UPG_INTERVIEW_MODE=auto` before the relaunch (or `Interview mode: auto` in `work/interview-mode.txt`) to continue unattended.
+The record is written once and never rewritten; delete it to record the next launch instead. A dry run writes none.
+
 Check the instruments first: `cd upgrade-toolkit/controls && make fast` (no Docker) or `make test`.
 
 ## Unattended runs (pipeline)
