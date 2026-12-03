@@ -4,6 +4,7 @@ One line per change, newest group first. Add your line in the same commit as the
 
 ## Unreleased
 
+- The pipeline drops each database copy a step has finished with (field report GH-250, AGO1: about 20 copies filled the Postgres container's VM disk): the probe, smoke-walk, journeys and quick-start copies go right after their step marks them used, as the heal, restart and apidirect copies already did; X, `X_frozen`, `X_base` and `X_after` stay. Every drop or keep is a line in `$W/db-copies.txt`; `UPG_KEEP_DB_COPIES=1` keeps all copies for debugging.
 - `playbooks/9-to-10.md` and replacement row R5: the Email Connector Migration Utility 3.0.0 needs Mendix 9.24.43 or newer, so a 9.24 source below it takes a patch rung (newest 9.24 patch) before the EmailTemplate data move and the convert; plan where the event handlers of an own entity that `EmailTemplate.Email` specializes go before the Email entity is removed. Docs only; field report AGO1-EMAIL.
 - `export-public.sh` no longer lists `bin/sync_gitlab.sh` in its drop list: that script and the old mirror it fed are gone; GitHub is the only home of the toolkit.
 - README.md and PUBLIC-README.md: a "Runs on" table (macOS Apple Silicon and Intel, Windows via WSL2 only, Linux) with the doctor checks and proof status per platform.
