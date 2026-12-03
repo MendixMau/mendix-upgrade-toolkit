@@ -2139,15 +2139,15 @@ ctl seed-sequence-next-catch 0 "!SET object_sequence = 5 WHERE id = 'e2'" -- pyt
 # GH-251 (AGO1): an Integer named *priority* got 1000+seq (1102 > 10 stopped the old app's after-startup); other Integers get
 # 1..100; with --mpr a String the model reads with parseDecimal/parseInteger($x/.../Attr) gets digits, not "s<n>x<m>".
 # Synthetic fixture: entity sequence 101 gives the field value 1102 on the old formula.
-FR="python3 $here/lib/fakepsql.py $FX/seed/ranges-parsed.json"; SR=$(model seed-parsed)
+FPR="python3 $here/lib/fakepsql.py $FX/seed/ranges-parsed.json"; SR=$(model seed-parsed)
 ctl seed-int-priority-range-catch 0 'integer columns in a range their name implies: 1 \(Queue\.QueueConfig\.ThreadPriority\)' \
     "INSERT INTO \"queue\\\$queueconfig\" \(\"id\", \"threadpriority\"[^)]*\) VALUES \('[0-9]+', '([1-9]|10)'," \
-    "!INSERT INTO \"queue\\\$queueconfig\" \(\"id\", \"threadpriority\"[^)]*\) VALUES \('[0-9]+', '(1[1-9]|[2-9][0-9]|[0-9]{3,})'," -- python3 $B/seed_pg.py --psql "$FR" --dry-run --per-entity 5
-ctl seed-int-default-small-catch 0 "!INSERT INTO \"queue\\\$queueconfig\" .* VALUES \('[0-9]+', '[0-9]+', '[0-9]{3,}'," -- python3 $B/seed_pg.py --psql "$FR" --dry-run --per-entity 5
+    "!INSERT INTO \"queue\\\$queueconfig\" \(\"id\", \"threadpriority\"[^)]*\) VALUES \('[0-9]+', '(1[1-9]|[2-9][0-9]|[0-9]{3,})'," -- python3 $B/seed_pg.py --psql "$FPR" --dry-run --per-entity 5
+ctl seed-int-default-small-catch 0 "!INSERT INTO \"queue\\\$queueconfig\" .* VALUES \('[0-9]+', '[0-9]+', '[0-9]{3,}'," -- python3 $B/seed_pg.py --psql "$FPR" --dry-run --per-entity 5
 ctl seed-parsed-string-digits-catch 0 'string columns the model parses as numbers, given digits: 2 \(Freight\.Shipment\.Tonnage, Freight\.Shipment\.Weight\)' \
     "INSERT INTO \"freight\\\$shipment\" \(\"id\", \"tonnage\", \"weight\", \"reference\"\) VALUES \('[0-9]+', '[0-9]+', '[0-9]+', 's31x[0-9]+'\);" \
-    "!'s31x[0-9]+', 's31x[0-9]+', 's31x" -- python3 $B/seed_pg.py --psql "$FR" --dry-run --per-entity 5 --mpr $SR/App.mpr
-ctl seed-parsed-string-no-model-pass 0 '!string columns the model parses' "VALUES \('[0-9]+', 's31x8', 's31x8', 's31x8'\);" -- python3 $B/seed_pg.py --psql "$FR" --dry-run --per-entity 5
+    "!'s31x[0-9]+', 's31x[0-9]+', 's31x" -- python3 $B/seed_pg.py --psql "$FPR" --dry-run --per-entity 5 --mpr $SR/App.mpr
+ctl seed-parsed-string-no-model-pass 0 '!string columns the model parses' "VALUES \('[0-9]+', 's31x8', 's31x8', 's31x8'\);" -- python3 $B/seed_pg.py --psql "$FPR" --dry-run --per-entity 5
 
 # --- seed: the publisher's demo data (data-snapshot.zip, HSQLDB) into Postgres (T5-10, T3-11) -------------------------------
 # fixtures/snapshot is FORMAT-DERIVED (HSQLDB 2.x script lines as the three worker loaders parse them), not a capture: no
