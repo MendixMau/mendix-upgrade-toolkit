@@ -5130,7 +5130,7 @@ ctl setup-gh247-other-dir-nextstep-catch 0 'NEXT-STEP: Chromium 1194 .* is in .*
 ctl setup-gh247-other-dir-no-npx-pass 1 -- test -e $SC/gh247-other/npx.log
 ctl setup-gh247-stall-bounded-catch 124 'did not finish in 2 s' 'export HTTPS_PROXY' '__dirlock is left by an interrupted install' 'export PW_EXECUTABLE=' -- macsetup gh247-stall PATH=$PWS:$MAC:$NM UPG_PW_INSTALL_TIMEOUT=2 UPG_SETUP_STEPS=playwright
 ctl setup-gh247-failed-download-exit-pass 7 'the Chromium download failed \(exit 7\)' 'HTTPS_PROXY' '!__dirlock' -- macsetup gh247-fail PATH=$T/pwfail:$MAC:$NM UPG_SETUP_STEPS=playwright
-ctl setup-gh247-plan-pinned-no-chromium-line-pass 0 '!Chromium.* in the Playwright browser cache' -- env HOME=$SC/gh247-mac PATH=$MAC:$NM UPG_PW_OPT=$SC/nopw PLAYWRIGHT_BROWSERS_PATH= UPG_SETUP_STEPS=playwright bash $B/setup-container.sh --plan $SC/run-gh247-p 11.6.3
+ctl setup-gh247-plan-pinned-no-chromium-line-pass 0 '!Chromium.* in the Playwright browser cache' -- env HOME=$SC/gh247-mac PATH=$MAC:$NM UPG_PW_OPT=$SC/nopw PLAYWRIGHT_BROWSERS_PATH= PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD= UPG_SETUP_STEPS=playwright bash $B/setup-container.sh --plan $SC/run-gh247-p 11.6.3
 ctl setup-gh247-plan-unpinned-chromium-line-pass 0 'Chromium 1194 in the Playwright browser cache \(.*/gh247-newer/Library/Caches/ms-playwright' -- env HOME=$SC/gh247-newer PATH=$MAC:$NM UPG_PW_OPT=$SC/nopw PLAYWRIGHT_BROWSERS_PATH= PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD= UPG_SETUP_STEPS=playwright bash $B/setup-container.sh --plan $SC/run-gh247-p 11.6.3
 # AGO1-SETUP-1 (field run AGO1, macOS bash 3.2): the bash >= 4.4 refusal came at step 11, after the images, the mxcli build and the
 # toolset downloads. Step 2 now refuses first (nothing after it runs: no docker call) and --plan lists it; 4.4 passes.
