@@ -62,32 +62,12 @@ def read_table(path):
     return rows
 
 
-def blank_comments(s):
-    """Comments as spaces (newlines kept): offsets and line numbers stay those of the original text."""
-    out, i, n = [], 0, len(s)
-    while i < n:
-        c = s[i]
-        if c == '"' or c == "'":
-            j = i + 1
-            while j < n and s[j] != c and s[j] != "\n":
-                j += 2 if s[j] == "\\" else 1
-            out.append(s[i:j + 1]); i = j + 1
-        elif s.startswith("//", i):
-            j = s.find("\n", i); j = n if j < 0 else j
-            out.append(" " * (j - i)); i = j
-        elif s.startswith("/*", i):
-            j = s.find("*/", i + 2); j = n if j < 0 else j + 2
-            out.append(re.sub(r"[^\n]", " ", s[i:j])); i = j
-        else:
-            out.append(c); i += 1
-    return "".join(out)
-
-
 def code_only(s):
     """Comments AND the contents of string literals, char literals and text blocks (\"\"\"...\"\"\") as spaces, delimiters and newlines
-    kept: offsets and line numbers stay those of the original text, and no find pattern matches inside a literal (a call written
-    in a string or a text block is text, never rewritten; PR #45 review)."""
-    s = blank_comments(s)
+    kept: offsets and line numbers stay those of the original text, and no find pattern matches inside a literal or a comment (a call
+    written in a string or a text block is text, never rewritten; PR #45 review). ONE left-to-right pass, so whichever opens first
+    wins: a /* or // inside a text block is text, a quote inside a comment is comment (a two-pass version read a /* in a text block as
+    an unclosed comment and blanked the rest of the file, hiding the real calls after it)."""
     out, i, n = [], 0, len(s)
     blank = lambda t: re.sub(r"[^\n]", " ", t)
     while i < n:
@@ -95,14 +75,22 @@ def code_only(s):
             j = i + 3
             while j < n and not s.startswith('"""', j):
                 j += 2 if s[j] == "\\" else 1
-            end = min(j, n)
-            out.append('"""' + blank(s[i + 3:end]) + ('"""' if j < n else "")); i = end + 3 if j < n else n
+            if j < n:
+                out.append('"""' + blank(s[i + 3:j]) + '"""'); i = j + 3
+            else:
+                out.append('"""' + blank(s[i + 3:])); i = n
         elif s[i] in "\"'":
             q, j = s[i], i + 1
             while j < n and s[j] != q and s[j] != "\n":
                 j += 2 if s[j] == "\\" else 1
             j = min(j, n)
             out.append(q + blank(s[i + 1:j]) + (s[j] if j < n else "")); i = j + 1
+        elif s.startswith("//", i):
+            j = s.find("\n", i); j = n if j < 0 else j
+            out.append(" " * (j - i)); i = j
+        elif s.startswith("/*", i):
+            j = s.find("*/", i + 2); j = n if j < 0 else j + 2
+            out.append(blank(s[i:j])); i = j
         else:
             out.append(s[i]); i += 1
     return "".join(out)
