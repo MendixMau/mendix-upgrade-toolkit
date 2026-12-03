@@ -1,0 +1,14 @@
+2026-11-27 09:14:03.512 ERROR - Connector: An error has occurred while handling the request. [User 'smoke_clerk' with session id '5f0c2d9e-1a2b-4c3d-8e9f-0a1b2c3d4e5f' and roles 'Clerk']
+com.mendix.core.CoreRuntimeException: com.mendix.systemwideinterfaces.MendixRuntimeException: java.lang.NumberFormatException: Not parsable to Decimal: '12,50'
+	at com.mendix.basis.actionmanagement.ActionManagerBase.executeSync(ActionManagerBase.java:105)
+	at com.mendix.webui.requesthandling.ClientRequestHandler.handleRequest(ClientRequestHandler.scala:41)
+Caused by: java.lang.NumberFormatException: Not parsable to Decimal: '12,50'
+	at com.mendix.core.objectmanagement.member.MendixDecimal.parseValue(MendixDecimal.java:88)
+	... 42 more
+2026-11-27 09:14:03.640 INFO - ConnectionBus_Retrieve: Retrieve Shop.Order took 31 ms
+2026-11-27 09:14:03.701 ERROR - Connector: An error has occurred while handling the request. [User 'smoke_clerk' with session id '5f0c2d9e-1a2b-4c3d-8e9f-0a1b2c3d4e5f' and roles 'Clerk']
+com.mendix.core.CoreRuntimeException: com.mendix.systemwideinterfaces.MendixRuntimeException: java.lang.NumberFormatException: Not parsable to Decimal: '3,75'
+	at com.mendix.basis.actionmanagement.ActionManagerBase.executeSync(ActionManagerBase.java:105)
+Caused by: java.lang.NumberFormatException: Not parsable to Decimal: '3,75'
+	at com.mendix.core.objectmanagement.member.MendixDecimal.parseValue(MendixDecimal.java:88)
+	... 42 more

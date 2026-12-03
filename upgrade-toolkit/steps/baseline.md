@@ -125,6 +125,10 @@ copy's converted model.
    out", its unreached steps are INVALID "not walked", a `shots-<Role>/role-timeout.png` is saved, and the walk goes
    on with the next role. Open that shot: a blocking modal at login usually means the smoke user lacks data the app
    needs (journeys.md test-setup SQL).
+   With a runtime log (`--runtime-log FILE`, or `UPG_RUNTIME_LOG_CMD`, which the pipeline sets), each step also keeps
+   the runtime-log ERROR lines written in its window (GH-252); the step's own verdict does not change, the gate's compare
+   judges them on both sides ([gate.md](gate.md) 7). Walk the baseline with the log, or the gate cannot tell a shared
+   server error from a new one.
 7. Journeys, always-on set: [journeys.md](journeys.md) "At baseline". Plan the whole old-app side here, not at the
    gate: run `gen_journeys.py --actions` and the old-app before-picked pass now, on their own database and stand-in
    (NR1-30: left to the gate this was an extra 68 minute old-app run). After the journeys run

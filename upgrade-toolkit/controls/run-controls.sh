@@ -2255,6 +2255,21 @@ sed 's/"Shop\.Orders_Overview"/"Shop_Ext.Orders_Overview"/' $SF/new-pass.json > 
 sed 's/"Shop\.Orders_Overview"/"Shop_Ext.Orders_List"/' $SF/new-pass.json > $T/smoke-other.json
 ctl smoke-judge-menu-copy-same-step-pass 0 '^  moved Clerk \| menu \| Orders \| Shop\.Orders_Overview -> Shop_Ext\.Orders_Overview: the same menu entry' 'coverage lost\): 0$' 'regressions: 0$' '!step gone' -- $SW --rejudge $T/smoke-moved.json --compare $SF/old-pass.json
 ctl smoke-judge-other-page-gone-catch 2 '^  step gone Clerk \| menu \| Orders \| Shop\.Orders_Overview \(was PASS\)' '!moved' -- $SW --rejudge $T/smoke-other.json --compare $SF/old-pass.json
+# GH-252 (AGO1 walk-and-journeys 2): the same runtime-log ERROR on both sides was a REGRESSION because the new app's client
+# error came inside the step's wait and the old one's after it. Each step keeps the runtime-log ERROR lines of its window
+# (cut by content, not clock) and the compare judges them on both sides: shared = BASELINE DEFECT (exit 0), only on new =
+# REGRESSION even when the page PASSed, a browser error the shared ERROR does not explain = REGRESSION as before, an old walk
+# without the log = not judged (as before). Fake Playwright fixtures/smoke/fake-playwright-rtlog, logs fixtures/smoke/rtlog/
+RTL="bash $here/smokewalk_rtlog_control.sh $B $SF"
+ctl smoke-rtlog-shared-baseline-pass 0 '^  BASELINE DEFECT \(runtime log on both sides\) Clerk \| menu \| Orders \| Shop\.Orders_Overview: new not PASS 1 of 1, only on errors the old app.s runtime log had at this step: ERROR Connector: .*Not parsable to Decimal' \
+  '^ +runtime-log: ERROR Connector: .*Caused by: java\.lang\.NumberFormatException: Not parsable to Decimal: .~. \(x2\)$' '^  runtime log per step: 1 step\(s\) with the same ERROR on both sides' '^  regressions: 0$' '^rc 0$' '!REGRESSION' '!SE_Nightly' -- $RTL $T/rtlog-shared shared
+ctl smoke-rtlog-log-cmd-pass 0 '^  BASELINE DEFECT \(runtime log on both sides\) Clerk \| menu \| Orders' '^  regressions: 0$' '^rc 0$' -- $RTL $T/rtlog-cmd logcmd
+ctl smoke-rtlog-new-only-catch 0 '^== Clerk: PASS$' '^  REGRESSION Clerk \| menu \| Orders \| Shop\.Orders_Overview: PASS -> runtime-log ERROR only on the new app: ERROR MicroflowEngine: .*Shop\.DS_Orders_Totals' '^  regressions: 1$' '^rc 1$' '!BASELINE DEFECT' -- $RTL $T/rtlog-newonly newonly
+ctl smoke-rtlog-unexplained-console-catch 0 '^  REGRESSION Clerk \| menu \| Orders \| Shop\.Orders_Overview: PASS -> FAIL$' '^  regressions: 1$' '^rc 1$' '!BASELINE DEFECT' -- $RTL $T/rtlog-unexpl unexplained
+ctl smoke-rtlog-old-without-log-catch 0 '^  runtime log not read on the old walk: Clerk \| menu \| Orders .* 1 runtime-log ERROR signature\(s\) on the new app, not judged' '^  REGRESSION Clerk \| menu \| Orders \| Shop\.Orders_Overview: PASS -> FAIL$' '^rc 1$' '!BASELINE DEFECT' -- $RTL $T/rtlog-oldnolog oldnolog
+ctl smoke-rtlog-no-log-as-before-pass 0 '^  REGRESSION Clerk \| menu \| Orders \| Shop\.Orders_Overview: PASS -> FAIL$' '^rc 1$' '!runtime.log' -- $RTL $T/rtlog-nolog nolog
+ctl smoke-rtlog-window-rules-catch 0 '^window reordered: true 1 2 ERROR Connector' '^window shrank: false$' '^window unreadable: false$' '^explained console: true$' '^explained not reached: false$' \
+  '^explained login form: false$' '^explained dialog: false$' '^explained no new log: false$' '^phrase generic: false$' '^phrase specific: true$' -- $RTL $T/rtlog-unit unit
 # AGO1 (walk-and-journeys 1): one role hung the walk 20+ minutes (page.evaluate has no timeout). Each role has a limit
 # (--role-timeout SECONDS, UPG_SMOKE_ROLE_TIMEOUT, default 120 + 60 per step): the role is INVALID "role timed out", its
 # unreached steps are listed INVALID, and the next role is walked. A fake Playwright (fixtures/smoke/fake-playwright-hang)
@@ -2292,7 +2307,7 @@ ctl smokewalk-api-only-pass 0 '^ok +apiOnlyHome login page home: got true' '^ok 
 ctl smokewalk-menu-fallback-opened-directly-pass 0 '^ok +openDirect page opens: got null' '^ok +openDirect microflow runs: got null' '^ok +directUrl page with a url' '^ok +directNote says the menu is not proven' '^ok +mergeWalks keeps "opened directly"' '!^FAIL' -- node $here/smokewalk_predicates.js
 ctl smokewalk-menu-lost-catch 0 '^ok +judge MENU-LOST counted' '^ok +judge MENU-LOST line' '^ok +judge clicked both: no MENU-LOST' '^ok +judge direct on both: no MENU-LOST' '!^FAIL' -- node $here/smokewalk_predicates.js
 ctl smokewalk-menu-fallback-both-fail-catch 0 '^ok +openDirect page fails with its reason' '^ok +openDirect microflow fails with its reason' '^ok +both failures named' '^ok +openDirect without client helpers' '!^FAIL' -- node $here/smokewalk_predicates.js
-else skip smokewalk-predicates "no node"; for n in single-regression-catch intermittent-catch flaky-both-pass flaky-new-error-catch flaky-baseline-pass partial-walk-pass menu-copy-same-step-pass other-page-gone-catch; do skip smoke-judge-$n "no node"; done; skip smoke-rejudge-needs-compare-catch "no node" ; skip smokewalk-api-only-pass "no node"; skip smokewalk-menu-lost-catch "no node"; for n in catch shot-pass no-hang-pass limit-pass bad-catch; do skip smokewalk-role-timeout-$n "no node"; done; fi
+else skip smokewalk-predicates "no node"; for n in single-regression-catch intermittent-catch flaky-both-pass flaky-new-error-catch flaky-baseline-pass partial-walk-pass menu-copy-same-step-pass other-page-gone-catch; do skip smoke-judge-$n "no node"; done; for n in shared-baseline-pass log-cmd-pass new-only-catch unexplained-console-catch old-without-log-catch no-log-as-before-pass window-rules-catch; do skip smoke-rtlog-$n "no node"; done; skip smoke-rejudge-needs-compare-catch "no node" ; skip smokewalk-api-only-pass "no node"; skip smokewalk-menu-lost-catch "no node"; for n in catch shot-pass no-hang-pass limit-pass bad-catch; do skip smokewalk-role-timeout-$n "no node"; done; fi
 
 # --- safety guards: frozen DB, DB prefix, heavy lock (E1 1, E1 3, E5 F10, E5 F11) ----------------------------------------
 ctl smoke-users-refuse-catch 2 'REFUSED' -- python3 $B/smoke_users.py appdb
