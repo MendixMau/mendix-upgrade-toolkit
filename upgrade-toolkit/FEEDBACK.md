@@ -49,6 +49,8 @@ GH = issues filed on GitHub by outside users (rows GH-<issue number>; the first 
 
 AGO1 = a field reporter's 9.24.35 to 10.24.29 to 11.12.8 run on a 74-module operations app (macOS Apple Silicon, toolkit 5ccb11c), findings sent as inbox notes of 26 Nov 2026; rows AGO1-<topic>.
 
+SUP = a sweep of Mendix Support tickets about app upgrades (2025-06 to 2026-11, 242 app-upgrade tickets, about 104 read for root cause and fix), contributed via #209 as an inbox file that was triaged, not merged; no toolkit run. Rows SUP-1 to SUP-9. Every playbook line from it is UNVERIFIED unless it names a public release note or docs page.
+
 Status words:
 - **fixed**: code changed, and a control in `controls/run-controls.sh` (`make test`) has a case it must catch and a
   case it must pass. Control names are the ones `make test` prints.
@@ -733,6 +735,15 @@ Add new items at the end with status open; the next triage round gives each one 
 | AGO1-WALK1 | AGO1 (9.24 to 10.24 to 11.12, field report `2026-11-27-ago1-walk-and-journeys.md` item 1): the smoke walk waited 20+ minutes on one role (an informational modal after login, node at 1 % CPU, no output) and the pipeline stood still. `page.evaluate` has no timeout of its own, so a page that never answers hangs the walk; every other wait in smokewalk.js was bounded | unproved (code and controls done; the field hang's exact call is not known and no real browser run against a hanging page was made) | bin/smokewalk.js: a time limit per role (`--role-timeout SECONDS`, `UPG_SMOKE_ROLE_TIMEOUT`, default 120 s + 60 s per step); on the limit the role is INVALID "role timed out ... during step X", the steps it finished keep their verdict, the step it was on and the unreached ones are INVALID (so a compare reads them as not judged, not as gone), `shots-<Role>/role-timeout.png` is saved (with `--shots`, else beside `--out`) and the next role is walked; logout and context close are bounded too. steps/baseline.md 6 | smokewalk-role-timeout-catch, smokewalk-role-timeout-shot-pass, smokewalk-role-timeout-no-hang-pass, smokewalk-role-timeout-limit-pass, smokewalk-role-timeout-bad-catch (fake Playwright in controls/fixtures/smoke/fake-playwright-hang) |
 | AGO1-SEED1 | AGO1 (9.24 to 10.24 to 11.12, field report `2026-11-27-ago1-seed-and-test-users.md` item 1): the pipeline's synthetic seed `seed_pg.py --per-entity 5` ran without `--mpr`, so 167 enum columns stayed NULL (T6R-13: the first value is set only with the model); it also put 1102 into a thread-priority attribute (the old app did not start after the seed) and `s<n>x<m>` strings into attributes the model parses as numbers | partly (enum part: code and controls; ranges, parsed strings, a skip list / `UPG_SEED_ARGS` and the `--seed-from` docs are issue #251) | bin/cloud/upgrade-pipeline.sh: new `seed_synthetic` passes `--mpr $WORK/original.mpr` (else the app's `$MPR`) to `seed_pg.py`, and notes when neither file exists | pipeline-seed-mpr-catch, pipeline-seed-no-model-noted-pass |
 | AGO1-SEED2 | AGO1 (9.24 to 10.24 to 11.12, field report `2026-11-27-ago1-seed-and-test-users.md` item 2): `step_basewalk` and `step_afterwalk` made the smoke users but never applied `test-setup.sql` / `test-setup-users.sql`; only the journeys, heal and API-direct runs did. The app needs each user linked to a station, else a blocking modal on every page, so the smoke walks judged the modal | unproved (code and controls done with stubs; no real walk with a test-setup file was run) | bin/cloud/upgrade-pipeline.sh: new `setup_sql_db` (only `test-setup.sql`; the test broker is not up in the walks, so no NATS seed), called after `copy_db` on the basewalk smoke-walk and always-on journeys copies and on the afterwalk copy, and `fixture_users_db` after each `smoke_users.py` there; `fixture_db` now calls `setup_sql_db` for its SQL part. afterwalk notes a test-setup file newer than `smoke-before.json` (rerun basewalk). steps/heal.md Test-setup rows | pipeline-basewalk-test-setup-sql-catch, pipeline-afterwalk-test-setup-sql-catch, pipeline-walk-no-test-setup-pass, pipeline-afterwalk-stale-baseline-note-pass |
+| SUP-1 | A target patch that breaks phones already in the field: a 10.24.17 to 10.24.19 server fails offline clients (PWA, native) built below 10.24.17 with HTTP 560 until they update (10.24.20 notes); the target picker did not know | fixed | playbooks/patch-windows.tsv PW7 (warn, tag `offline-client`), steps/triage.md item 2 (`--uses offline-client`) | mxversion-window-offline-catch, mxversion-window-offline-pass, mxversion-window-offline-pick-catch |
+| SUP-2 | 9 to 10 breaks the scanners do not name: strict `parseDateTime` (10.0 notes), no `WWW-Authenticate` on a 401 without basic auth (10.22.0 notes) so challenge-first API callers stop authenticating, cookies without secure behind a proxy that forwards `http` (10.24.7 notes), a stale `xalan` jar after a SAML20 update (`accessExternalDTD`) | doc | playbooks/9-to-10.md known breaking items | |
+| SUP-3 | Production cutover outages: a long schema update on a large database stopped by the startup limit or the disk, no way back by redeploying the old package (`pre-analysis migration version`), a half-applied update on retry, ORA-01408 on a System workflow index; the toolkit only lists "backup and way back" as an unchecked report item | backlog #169 | playbooks/9-to-10.md "Deploy environment and production cutover" (guidance), BACKLOG.md item 169 (triage step and gate items) | |
+| SUP-4 | Outside the model: S3 file storage after the AWS SDK v2 move (10.24.14, 11.6.0: region, chunked encoding, checksum settings), installed offline clients and the offline database migration on a store update | doc | playbooks/9-to-10.md "Deploy environment and production cutover", playbooks/10-to-11.md (pointer, native on 11.12), replacements.tsv R23 unchecked | |
+| SUP-5 | A stale `java-version` file and a committed `deployment/` folder broke cloud builds; replacement_check.py can only read the model, Java and packages | backlog #170 | playbooks/9-to-10.md (guidance), BACKLOG.md item 170 (`file:` and `git:` detect kinds) | |
+| SUP-6 | A failed start maps to no remedy card: remedy.py matches blocker lines only, never the runtime start log | backlog #171 | BACKLOG.md item 171 | |
+| SUP-7 | A model written by mxcli crashed Studio Pro 11.9 on save and MPK export (`ImageDataStorage` null, mendixlabs/mxcli#656); nothing checks that the target mx can still save the written model | backlog #172 | BACKLOG.md item 172 | |
+| SUP-8 | 11.0 removed `UserBlockedException` and `Configuration.RUNTIME_VERSION` (11.0 notes); R18 does not match them. The 6-argument `OQL.executeOQL` and `Export.buildExportFile` reports are not in the public notes and an argument count is no regex, so they stay out | backlog #173 | BACKLOG.md item 173 (after open PR #258, which rewrites the R18 line) | |
+| SUP-9 | 10 to 11 leads: the Java Migration Tool's "0 files changed" is not proof, Advanced Audit Trail below 4.0.0 and with the React client, CE1707 in a protected add-on after a dependency update, SAML20 4.2.x (`AssertionId`, NameID), UserCommons 3.0.0 snippet error, OIDC behind a custom domain (`EnableMultiDomainSupport`, `AllowedHosts`), workflow instance volume on the first 11 start, Data grid 2 configuration attribute in Data Widgets 3.8.1 | doc | playbooks/10-to-11.md tooling and native bullets, steps/repair.md row 39, playbooks/widgets.md section 3 | |
 
 ## Counts
 | TC-1 | Silent mock fallback: two of five Teamcenter demo apps show mock data when the external call fails, so a rendered connector page proves nothing | fixed (the gate side; marking steps in generated journeys is backlog #45) | bin/run_journeys.py `proof_problems` (a `connector` step needs a `proof` that its ui.textPresent asserts, else INVALID, exit 2), steps/journeys.md "Connector pages", steps/gate.md 11b | journeys-connector-noproof-catch, journeys-connector-proof-not-asserted-catch, journeys-connector-proof-pass |
@@ -1475,3 +1486,18 @@ AGO1-EMAIL added after that (doc: the Email Connector migration needs 9.24.43, a
 | partly | 6 |
 | new | 1 |
 | total | 828 |
+
+SUP-1 to SUP-9 added after that (the support-ticket sweep contributed via #209: 1 fixed, 3 doc, 5 backlog). Counted from the table rows as above: 837 rows, 456 fixed, 104 doc, 14 closed, 7 won't fix, 27 unproved, 181 backlog, 41 open, 6 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 456 |
+| doc (closed by guidance) | 104 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 27 |
+| backlog | 181 |
+| open | 41 |
+| partly | 6 |
+| new | 1 |
+| total | 837 |
