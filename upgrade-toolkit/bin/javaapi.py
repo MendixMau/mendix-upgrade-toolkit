@@ -13,7 +13,8 @@ release note row; a 1:1 rewrite is marked mechanical and can be applied by the t
   javaapi.py <app dir> --rewrite --apply [--commit]  write them; --commit makes them one commit of their own in the app repo
                                                      (Changed-By: toolkit, Upgrade-Change: repair java-api-rewrite)
   javaapi.py --approved <DECISIONS.md>               exit 0 when a person answered an R18/R30 Java item with the rewrite option
-                                                     (the build step's allow-list in interview mode), else 1 with what is missing
+                                                     (the build step's allow-list in interview mode), else 1 with what is missing;
+                                                     a line the sign-off wrote from the recommendation is no answer (owner decision)
 
 Read: javasource/**/*.java, proxies/ excluded, comments and the contents of string, char and text-block literals blanked (line
 numbers and offsets stay), so a call written inside a literal is never a hit and never rewritten. Every row of
@@ -231,12 +232,19 @@ def md(lines, hits, ids):
 
 REWRITE_OPTION = "let the toolkit rewrite"   # proposal.py javaapi_item: the option (and recommendation) that allows the rewrite
 JUNK_SIGNER = ("", "-", "agent", "toolkit")
+# proposal.py accept_answers: the reason field of a line the sign-off wrote from an unanswered item's recommendation. Owner decision:
+# the Java rewrite always needs an explicit answer, so signing the proposal without answering the Java item never approves it.
+SIGNOFF_REASON = "accepted with the sign-off of"
+EXPLICIT = ("answer it explicitly: decisions.py add --work <work> --item {pid} --choice rec --by <name> --source chat, then decisions.py "
+            "apply --work <work> (or the item's card on the cockpit page, or a hand-written DECIDED line choosing \"let the toolkit rewrite the "
+            "mechanical calls\")")
 
 
 def rewrite_approved(path):
     """(True, why) when DECISIONS.md holds a person's answer to an R18/R30 Java item whose chosen option is the rewrite option:
     a `P-n | R18 ... | Java | let the toolkit rewrite ... | ... | <signer> | CONFIRMED/APPROVED/DECIDED | ...` line, the LAST line of
-    that P-n. An allow-list: a signed proposal alone, no Java item, any other answer, an ASSUMED or agent line never approve."""
+    that P-n. An allow-list: a signed proposal alone (a line whose reason is "accepted with the sign-off of ...", written by
+    proposal.py accept_answers from the recommendation), no Java item, any other answer, an ASSUMED or agent line never approve."""
     try:
         lines = open(path, encoding="utf-8").read().splitlines()
     except OSError:
@@ -248,8 +256,12 @@ def rewrite_approved(path):
             last[c[0]] = c
     for pid, c in sorted(last.items()):
         if (c[3].lower().startswith(REWRITE_OPTION) and c[6].upper() in ("CONFIRMED", "APPROVED", "DECIDED")
-                and c[5].lower() not in JUNK_SIGNER):
+                and c[5].lower() not in JUNK_SIGNER and not c[4].lower().startswith(SIGNOFF_REASON)):
             return True, f"{pid} ({c[1]}): {c[3][:60]} ({c[5]}, {c[6]})"
+    signed = [p for p, c in sorted(last.items()) if c[3].lower().startswith(REWRITE_OPTION) and c[4].lower().startswith(SIGNOFF_REASON)]
+    if signed:
+        return False, (f"the Java item {', '.join(signed)} needs an explicit answer: the proposal was signed without answering it, and "
+                       "signing alone does not approve the Java rewrite; " + EXPLICIT.format(pid=signed[0]))
     if not last:
         return False, "DECISIONS.md has no answer to an R18/R30 Java item: answer it with \"let the toolkit rewrite the mechanical calls\""
     got = "; ".join(f"{p}: {c[3][:50]} ({c[6]})" for p, c in sorted(last.items()))

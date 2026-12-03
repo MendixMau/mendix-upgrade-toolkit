@@ -26,6 +26,7 @@ Exit: 0 written, 2 usage.
 import argparse, datetime, glob, html, json, os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import evidence  # noqa: E402  (what exactly sits behind a plan item)
+import javaapi  # noqa: E402  (owner decision: the Java rewrite needs an explicit answer)
 
 PHASES = [("find", "Find", ("fetch", "triage")), ("plan", "Plan", ("propose",)),
           ("upgrade", "Upgrade", ("baseline", "convert", "update", "build")),
@@ -729,6 +730,7 @@ def build_model(work):
                       "rec": "", "rec_text": "Review them one by one.", "options": [], "children": ckids, "decided": None, "open": nopen})
     # P-n choices: pending in chat; on the page they belong to the sign-off row
     assumed = []
+    java_open = set()   # owner decision: Java items the sign-off accepted at the rewrite recommendation, still an open card
     for it in P["sec3"]:
         pid = it.get("id")
         if not pid:
@@ -743,14 +745,25 @@ def build_model(work):
         for o in opts:
             o["writes"] = [{"decisions_md": {"id": pid, "name": it["name"], "kind": it["kind"], "option": o["label"]}}]
         is_assumed = bool(row and "ASSUMED" in (row[5] if len(row) > 5 else "")) or not row
+        # owner decision: the Java rewrite always needs an explicit answer. A Java item whose line the sign-off wrote from the rewrite
+        # recommendation (proposal.py accept_answers, javaapi.SIGNOFF_REASON) is not answered: it stays an open card, and the page's
+        # answer writes a DECIDED "by NAME via page" line (decisions.py apply) that javaapi.py --approved takes
+        jopen = (it["kind"].lower() == "java" and not last.get(pid) and bool(row) and len(row) > 3
+                 and row[2].lower().startswith(javaapi.REWRITE_OPTION) and row[3].lower().startswith(javaapi.SIGNOFF_REASON))
         # an item the sign-off accepted at its recommendation is answered (cold test WM1: seven module cards stayed in
         # Blocked on you while DECISIONS.md held them CONFIRMED with the sign-off)
-        if not last.get(pid) and signed and row and len(row) > 5 and row[5] in ("CONFIRMED", "DECIDED"):
+        if not jopen and not last.get(pid) and signed and row and len(row) > 5 and row[5] in ("CONFIRMED", "DECIDED"):
             last[pid] = {"item": pid, "choice": row[2], "by": row[4], "via": "sign-off"}
         if is_assumed and not last.get(pid):
             assumed.append(pid)
-        items.append({"id": pid, "kind": "plan-choice", "hidden": True, "dot": "warn", "title": f"{it['name']} ({it['kind']})", "step": "propose",
-                      "meta": "Plan choice", "problem": short(it["sub"].get("evidence", ""), 260), "rec": "rec", "rec_text": short(rec_txt, 320),
+        need = ""
+        if jopen:
+            java_open.add(pid)
+            need = ("Needs your explicit answer: the plan was signed without answering this item, and signing alone does not approve "
+                    "the Java rewrite. ")
+        items.append({"id": pid, "kind": "plan-choice", "hidden": not jopen, "dot": "warn", "title": f"{it['name']} ({it['kind']})", "step": "propose",
+                      "meta": "Plan choice" + (": needs your explicit answer" if jopen else ""), "problem": need + short(it["sub"].get("evidence", ""), 260),
+                      "rec": "rec", "rec_text": need + short(rec_txt, 320),
                       "options": opts, "decided": last.get(pid), "assumed": is_assumed,
                       "unattended": bool(row and len(row) > 5 and "ASSUMED (unattended)" in row[5]),   # nobody was asked: listed for review, no card (issue 11 item 4) "effort": effort_of(rec_txt),
                       "evidence": evidence.for_item(work, it["name"], it["kind"])})
@@ -794,7 +807,7 @@ def build_model(work):
         rows.append([f"{pl(len(names), 'Marketplace module')} to update", short(", ".join(names), 140) + ". The toolkit updates them and keeps our own edits.", "M", "ok"])
     for it in sec3:
         row = dm.get(it["id"])
-        st = "ok" if (last.get(it["id"]) or (row and "CONFIRMED" in (row[5] if len(row) > 5 else ""))) else "warn"
+        st = "ok" if it["id"] not in java_open and (last.get(it["id"]) or (row and "CONFIRMED" in (row[5] if len(row) > 5 else ""))) else "warn"
         rows.append([f"{it['name']}", short(it["sub"].get("evidence", it["text"]), 140), effort_of(it["sub"].get("recommendation", "")), st])
     sev = {}
     for f in finds:

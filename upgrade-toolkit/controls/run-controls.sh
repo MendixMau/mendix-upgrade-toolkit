@@ -3522,7 +3522,7 @@ ctl pipeline-dry-build-javaapi-auto-catch 0 'javaapi\.py .*/papp --rewrite > .*/
 JR=$T/jrew; mkdir -p $JR
 { for f in major say quoted x xo note die4 git_app storage_ok commit_app interview_unattended; do awk -v f="$f" 'index($0, f "() {") == 1 {p = 1; print; if (/}$/) exit; next} p {print} p && /^}$/ {exit}' ${PIPE:-$B/cloud/upgrade-pipeline.sh}; done
   awk '/# removed Java API, 1:1 rewrites/,/# all fixed rows done/' ${PIPE:-$B/cloud/upgrade-pipeline.sh}; } > $JR/fn.sh
-for m in auto interview envok dirty untracked signed nojava declined refused; do
+for m in auto interview envok dirty untracked signed signedonly signedstop declinedstop nojava declined refused; do
   mkdir -p $JR/$m/w/state; cp -R $FX/javaapi/catch $JR/$m/app
   git -C $JR/$m/app init -q && git -C $JR/$m/app add -A && git -C $JR/$m/app -c user.name=t -c user.email=t@x commit -qm base
 done
@@ -3531,7 +3531,33 @@ ctl pipeline-build-javaapi-auto-applies-catch 0 '^repair: Java API rewrites \(ja
 ctl pipeline-build-javaapi-interview-waits-pass 0 '^base$' 'rewrites waiting, not approved: no DECISIONS\.md: answer the Java item' '!fixed by the toolkit' '!createXPathQuery' -- bash -c "cd $JR/interview && B=$B APP=$JR/interview/app WORK=$JR/interview/w LOG=$JR/interview/w/log STEP=build DRY=0 TARGET=11.15.0.1 UPG_INTERVIEW_MODE= bash $JR/fn.sh; git -C app log -1 --format=%s; cat w/state/notes.txt; grep -h createXPathQuery app/javasource/myown/actions/Fetch.java; true"
 # interview mode applies only on an ALLOW-list: a person's answer "let the toolkit rewrite ..." to the R18/R30 Java item in DECISIONS.md
 # (PR #45 review). A signed proposal with no Java item, or with any other answer, keeps the diff waiting and says what to answer
-ctl pipeline-build-javaapi-signed-applies-pass 0 '^Upgrade-Change: repair repair-row-40$' 'fixed by the toolkit: 3 Java calls rewritten' -- bash -c "cd $JR/signed && printf '# Proposal\\n\\n## 6. Sign-off\\n\\nSigned-off: owner 2026-12-01\\n' > w/PROPOSAL.md && printf 'P-3 | R18 Runtime Java API removals | Java | let the toolkit rewrite the mechanical calls and port the rest by hand: 3 of the 5 calls | accepted with the sign-off of owner | owner | CONFIRMED | closes by: x\\n' > w/DECISIONS.md && B=$B APP=$JR/signed/app WORK=$JR/signed/w LOG=$JR/signed/w/log STEP=build DRY=0 TARGET=11.15.0.1 UPG_INTERVIEW_MODE= bash $JR/fn.sh; git -C app log -1 --format=%B; cat w/state/notes.txt"
+# owner decision: the Java rewrite always needs an explicit answer. The applies control is an explicit answer (the line decisions.py apply
+# writes); the line the sign-off writes from the recommendation (proposal.py accept_answers) keeps the diff waiting and says what to answer
+ctl pipeline-build-javaapi-signed-applies-pass 0 '^Upgrade-Change: repair repair-row-40$' 'fixed by the toolkit: 3 Java calls rewritten' -- bash -c "cd $JR/signed && printf '# Proposal\\n\\n## 6. Sign-off\\n\\nSigned-off: owner 2026-12-01\\n' > w/PROPOSAL.md && printf 'P-3 | R18 Runtime Java API removals | Java | let the toolkit rewrite the mechanical calls and port the rest by hand: 3 of the 5 calls | by owner via chat: let the toolkit rewrite the mechanical calls | owner | DECIDED | closes by: x\\n' > w/DECISIONS.md && B=$B APP=$JR/signed/app WORK=$JR/signed/w LOG=$JR/signed/w/log STEP=build DRY=0 TARGET=11.15.0.1 UPG_INTERVIEW_MODE= bash $JR/fn.sh; git -C app log -1 --format=%B; cat w/state/notes.txt"
+ctl pipeline-build-javaapi-signed-only-waits-catch 0 '^base$' 'rewrites waiting, not approved: the Java item P-3 needs an explicit answer: the proposal was signed without answering it' 'decisions\.py add --work <work> --item P-3 --choice rec' '!fixed by the toolkit' '!createXPathQuery' -- bash -c "cd $JR/signedonly && printf '# Proposal\\n\\n## 6. Sign-off\\n\\nSigned-off: owner 2026-12-01\\n' > w/PROPOSAL.md && printf 'P-3 | R18 Runtime Java API removals | Java | let the toolkit rewrite the mechanical calls and port the rest by hand: 3 of the 5 calls | accepted with the sign-off of owner (no separate answer) | owner | CONFIRMED | closes by: x\\n' > w/DECISIONS.md && B=$B APP=$JR/signedonly/app WORK=$JR/signedonly/w LOG=$JR/signedonly/w/log STEP=build DRY=0 TARGET=11.15.0.1 UPG_INTERVIEW_MODE= bash $JR/fn.sh; git -C app log -1 --format=%s; cat w/state/notes.txt; grep -h createXPathQuery app/javasource/myown/actions/Fetch.java; true"
+# ... and the stop the owner sees: a build that then fails (javac on the removed calls) names the unanswered Java item and the command
+# first, before the agent's "mxbuild failed" item (the real nj_meta/nj_add/java_wait_nj, the Java block and the build-stop block)
+{ for f in major say quoted x xo note die4 git_app storage_ok commit_app interview_unattended nj_meta nj_add java_wait_nj; do awk -v f="$f" 'index($0, f "() {") == 1 {p = 1; print; if (/}$/) exit; next} p {print} p && /^}$/ {exit}' ${PIPE:-$B/cloud/upgrade-pipeline.sh}; done
+  echo 'disk_cause() { :; }; nj_file() { nj_add "$1" "$2" "file: $3"; }; nj_flush() { :; }; mda_new() { echo "$WORK/none.mda"; }; NJ_CODE=0; NJ_TMP=$WORK/state/nj.tmp'
+  awk '/# removed Java API, 1:1 rewrites/,/# all fixed rows done/' ${PIPE:-$B/cloud/upgrade-pipeline.sh}
+  echo 'rc=2; n=1; printf "ERROR at x\nerror: cannot find symbol\n" > "$WORK/build-$TARGET.log"'
+  awk '/^  if \[ "\$DRY" != 1 \] && \{ \[ "\$rc" != 0 \] \|\| \[ "\$n" != 0 \]/{f=1} f{print} f&&/^  fi$/{exit}' ${PIPE:-$B/cloud/upgrade-pipeline.sh}; } > $JR/fn-stop.sh
+ctl pipeline-build-javaapi-signed-only-stop-names-item-catch 0 '^## The Java item needs your explicit answer: javac fails on the removed Java API calls the rewrite would fix \(exit 10\)$' '^owner: person$' \
+  '^javaapi\.py --approved: the Java item P-3 needs an explicit answer: the proposal was signed without answering it' 'decisions\.py add --work <work> --item P-3 --choice rec' '^first: The Java item needs your explicit answer' '^## mxbuild failed' \
+  '^question: Answer the Java item P-3 in its Plan choice card above \(or in chat\), then rerun$' '^option: rerun\|Rerun after answering the Java item above\|Without an answer the rewrite still waits' -- \
+  bash -c "cd $JR/signedstop && printf '# Proposal\\n\\n## 6. Sign-off\\n\\nSigned-off: owner 2026-12-01\\n' > w/PROPOSAL.md && printf 'P-3 | R18 Runtime Java API removals | Java | let the toolkit rewrite the mechanical calls and port the rest by hand: 3 of the 5 calls | accepted with the sign-off of owner (no separate answer) | owner | CONFIRMED | closes by: x\\n' > w/DECISIONS.md && B=$B APP=$JR/signedstop/app WORK=$JR/signedstop/w LOG=$JR/signedstop/w/log STEP=build DRY=0 TARGET=11.15.0.1 UPG_INTERVIEW_MODE= bash $JR/fn-stop.sh; cat w/state/nj.tmp; echo \"first: \$(sed -n 's/^## //p' w/state/nj.tmp | head -1)\""
+ctl pipeline-build-javaapi-declined-stop-no-item-pass 0 '^## mxbuild failed' '!explicit answer' '!^owner: person$' -- \
+  bash -c "cd $JR/declinedstop && printf '# Proposal\\n\\n## 6. Sign-off\\n\\nSigned-off: owner 2026-12-01\\n' > w/PROPOSAL.md && printf 'P-3 | R18 Runtime Java API removals | Java | port the calls by hand (as listed) | by owner via chat: port the calls by hand | owner | DECIDED | closes by: x\\n' > w/DECISIONS.md && B=$B APP=$JR/declinedstop/app WORK=$JR/declinedstop/w LOG=$JR/declinedstop/w/log STEP=build DRY=0 TARGET=11.15.0.1 UPG_INTERVIEW_MODE= bash $JR/fn-stop.sh; cat w/state/nj.tmp"
+# the cockpit draws that stop section as a question card pointing at the Plan choice card, never the generic "Decided, rerun" card
+# (its button writes nothing and reads as if the stop were the answer; PR #293 review)
+cat > $JR/stopcard.py <<'PY'
+import sys; sys.path.insert(0, sys.argv[1]); import cockpitpage as cp
+for i in cp.build_model(sys.argv[2])["items"]:
+    if i["id"].startswith("stop:"):
+        print(f"stop card: {i['title']} | " + " / ".join(o["label"] for o in i["options"]))
+PY
+ctl pipeline-build-javaapi-signed-only-stop-card-catch 0 '^stop card: Answer the Java item P-3 in its Plan choice card above \(or in chat\), then rerun \| Rerun after answering the Java item above$' '!Decided' -- \
+  bash -c "cd $JR/signedstop && { printf '# NEEDS JUDGMENT: step build, exit 10\n\nRule: x, then rerun:\n\n    upgrade-pipeline.sh --from build\n'; cat w/state/nj.tmp; } > w/NEEDS-JUDGMENT.md && python3 $JR/stopcard.py $B w"
 ctl pipeline-build-javaapi-signed-no-java-item-waits-catch 0 '^base$' 'rewrites waiting, not approved: DECISIONS\.md has no answer to an R18/R30 Java item' '!fixed by the toolkit' '!createXPathQuery' -- bash -c "cd $JR/nojava && printf '# Proposal\\n\\n## 6. Sign-off\\n\\nSigned-off: owner 2026-12-01\\n' > w/PROPOSAL.md && printf 'P-1 | Release notes | check | run the check first | x | owner | CONFIRMED | closes by: x\\n' > w/DECISIONS.md && B=$B APP=$JR/nojava/app WORK=$JR/nojava/w LOG=$JR/nojava/w/log STEP=build DRY=0 TARGET=11.15.0.1 UPG_INTERVIEW_MODE= bash $JR/fn.sh; git -C app log -1 --format=%s; cat w/state/notes.txt; grep -h createXPathQuery app/javasource/myown/actions/Fetch.java; true"
 ctl pipeline-build-javaapi-signed-other-wording-waits-catch 0 '^base$' 'rewrites waiting, not approved: the Java item was not answered with .let the toolkit rewrite' '!fixed by the toolkit' '!createXPathQuery' -- bash -c "cd $JR/declined && printf '# Proposal\\n\\n## 6. Sign-off\\n\\nSigned-off: owner 2026-12-01\\n' > w/PROPOSAL.md && printf 'P-3 | R18 Runtime Java API removals | Java | port the calls by hand (as listed) | accepted with the sign-off of owner | owner | DECIDED | closes by: x\\n' > w/DECISIONS.md && B=$B APP=$JR/declined/app WORK=$JR/declined/w LOG=$JR/declined/w/log STEP=build DRY=0 TARGET=11.15.0.1 UPG_INTERVIEW_MODE= bash $JR/fn.sh; git -C app log -1 --format=%s; cat w/state/notes.txt; grep -h createXPathQuery app/javasource/myown/actions/Fetch.java; true"
 # an ASSUMED line (an item that appeared after the sign-off) is not the owner's answer, even with the rewrite wording
@@ -9047,6 +9073,38 @@ ctl proposal-javaapi-unattended-fixed-catch 0 'R18 .*: fixed by the toolkit: 3 J
 ctl proposal-javaapi-unattended-rest-decision-catch 0 '^- \[P-[0-9]+\] .*R18' 'port the calls by hand: each of the 2 calls' '!Fetch\.java:24 Core\.retrieveXPathQuery\(context, xpath\)' -- sh -c "bash $PR/sec.sh $PR/ja-auto 3 | sed -n '/Java: R18/,/^- \\[P-2/p'"
 ctl proposal-javaapi-update-closes-catch 0 'R18 .*only in the Java of ShopKit \(updated to 2\.0\.0\): the module update replaces those 1 call sites' -- bash $PR/sec.sh $PR/ja-vendor 2
 ctl proposal-javaapi-update-no-step-pass 0 '!R18' -- bash $PR/sec.sh $PR/ja-vendor 3
+# owner decision: the Java rewrite always needs an explicit answer. Through the real path: the owner signs the proposal without
+# answering the Java item, the rerun's accept_answers writes every unanswered item's recommendation CONFIRMED in the signer's name as
+# before (the Java item's too), and javaapi.py --approved (the build step's allow-list) does not take the Java line: it waits and says
+# how to answer. An explicit answer (decisions.py add + apply, the chat path) approves it.
+cp -R $PR/ja-catch $PR/ja-signed; sedi 's/^Status: open$/Signed-off: Jan Jansen 2026-10-15/' $PR/ja-signed/PROPOSAL.md; bash $PR/prop.sh $PR/ja-signed > /dev/null
+ctl proposal-javaapi-signed-only-waits-catch 1 '^not approved: the Java item P-[0-9]+ needs an explicit answer: the proposal was signed without answering it, and signing alone does not approve the Java rewrite' \
+  'decisions\.py add --work <work> --item P-[0-9]+ --choice rec --by <name>' -- python3 $B/javaapi.py --approved $PR/ja-signed/DECISIONS.md
+ctl proposal-javaapi-signed-others-accepted-pass 0 '^P-[0-9]+ \| R18 .*\| Java \| let the toolkit rewrite .*\| accepted with the sign-off of Jan Jansen .*\| Jan Jansen \| CONFIRMED \|' \
+  '^P-[0-9]+ \| R30 .*\| accepted with the sign-off of Jan Jansen .*\| Jan Jansen \| CONFIRMED \|' '^P-[0-9]+ \| Administration \| module \| update to the latest version .*\| accepted with the sign-off of Jan Jansen .*\| Jan Jansen \| CONFIRMED \|' \
+  '!ASSUMED' -- cat $PR/ja-signed/DECISIONS.md
+ctl proposal-javaapi-recommendation-says-explicit-pass 0 'recommendation: let the toolkit rewrite .*this item needs your explicit answer: signing the proposal alone does not approve the rewrite' -- bash $PR/sec.sh $PR/ja-catch 3
+cp -R $PR/ja-signed $PR/ja-explicit
+ctl proposal-javaapi-explicit-answer-approves-pass 0 '^approved: P-[0-9]+ \(R18 .*\(Jan Jansen, DECIDED\)$' -- bash -c "p=\$(sed -n 's/^\(P-[0-9]*\) | R18 .*/\1/p' $PR/ja-explicit/DECISIONS.md); python3 $B/decisions.py add --work $PR/ja-explicit --item \$p --choice rec --by 'Jan Jansen' --source chat > /dev/null && python3 $B/decisions.py apply --work $PR/ja-explicit > /dev/null; python3 $B/javaapi.py --approved $PR/ja-explicit/DECISIONS.md"
+# the cockpit page: the Java item the sign-off accepted at the rewrite recommendation is an open question card (not decided via the
+# sign-off, not hidden, the plan cell waits) that says it needs an explicit answer; a page answer (decisions.py import of a page row,
+# then apply) decides it with a "by NAME via page" line that javaapi.py --approved takes. The R30 item keeps its accept-on-sign.
+cat > $PR/jcard.py <<'PY'
+import sys; sys.path.insert(0, sys.argv[1]); import cockpitpage as cp, cockpitmatrix as cm
+m = cp.build_model(sys.argv[2]); qs = {i["id"] for i in cm.open_questions(m)}
+for i in m["items"]:
+    if i["kind"] == "plan-choice" and i["title"][:3] in ("R18", "R30"):
+        print(f"{i['title'][:3]}: hidden={i.get('hidden')} decided={'yes' if i.get('decided') else 'no'} card={'yes' if i['id'] in qs else 'no'} | {i['problem'][:150]}")
+for r in cm.derive(sys.argv[2], m)[0]:
+    if r.get("name", "")[:3] in ("R18", "R30") and r.get("cells", {}).get("plan"):
+        print(f"{r['name'][:3]} plan cell: {r['cells']['plan']['s']}")
+    if r["id"] == "localedits":
+        print(f"plan summary cell: {r['cells']['plan']['s']} {r['cells']['plan']['l']}")
+PY
+ctl proposal-javaapi-cockpit-signed-only-open-card-catch 0 '^R18: hidden=False decided=no card=yes \| Needs your explicit answer: the plan was signed without answering this item, and signing alone does not approve the Java rewrite' \
+  '^R18 plan cell: you$' '^plan summary cell: wait [0-9]+ choices, 1 needs your answer$' '^R30: hidden=True decided=yes card=no' '!^R30 plan cell: you$' -- python3 $PR/jcard.py $B $PR/ja-signed
+cp -R $PR/ja-signed $PR/ja-page
+ctl proposal-javaapi-cockpit-page-answer-decides-pass 0 '^R18: hidden=True decided=yes card=no' '!^R18 plan cell: you$' '^plan summary cell: ok ' '^approved: P-[0-9]+ \(R18 .*\(Jan Jansen, DECIDED\)$' -- bash -c "p=\$(sed -n 's/^\(P-[0-9]*\) | R18 .*/\1/p' $PR/ja-page/DECISIONS.md); printf '{\"decisions\":[{\"item\":\"%s\",\"choice\":\"rec\",\"by\":\"u_1\",\"at\":\"2026-10-16T00:00:00Z\",\"source\":\"page\"}],\"signoffs\":[]}' \$p > $PR/ja-page/e.json; echo '{\"u_1\":\"Jan Jansen\"}' > $PR/ja-page/n.json; python3 $B/decisions.py import --work $PR/ja-page --json $PR/ja-page/e.json --names $PR/ja-page/n.json > /dev/null && python3 $B/decisions.py apply --work $PR/ja-page > /dev/null; python3 $PR/jcard.py $B $PR/ja-page; python3 $B/javaapi.py --approved $PR/ja-page/DECISIONS.md"
 mkw ra-none kept
 ctl proposal-ra-missing-file-pass 0 'widget: Stuck\.mpk' 'widget: com\.mendix\.widget\.custom\.mxtreetable|widget: Stuck' '!\[RA-' -- sh -c "bash $PR/prop.sh $PR/ra-none --ra-file /nonexistent > /dev/null; sed -n '/^## 3\\./,/^## 4\\./p' $PR/ra-none/PROPOSAL.md"
 # GM-20: items about one widget package merge into one item, the stronger finding first. The work folders under

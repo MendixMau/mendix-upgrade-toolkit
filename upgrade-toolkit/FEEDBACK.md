@@ -123,7 +123,7 @@ Add new items at the end with status open; the next triage round gives each one 
 | E2E-6 | the MFA journey PASSes vacuously when the MFA user has no user role (refused either way) | fixed | controls/journey-control.sh gives the MFA user a role; steps/journeys.md users rule | journey-mfa (mfa-pass and mfa-catch must both hold) |
 | E2E-7 | skipped roles and todo items vanished from the result (not walked read as passed) | fixed | bin/run_journeys.py adds them as INVALID; `--compare` tags REGRESSION / BASELINE DEFECT | field-e1-journeys-no-user-invalid, journey-mfa |
 | G-1 | the final E1 app has `SAML20.KeystorePassword` emptied and the E1 gate missed it | fixed (detection); the E1 app itself still needs the value back | bin/constcheck.py on the E1 MDAs | field-e1-mda-keystore-finding |
-| G-2 | replacement rows R18 (removed runtime Java API) and R30 (changedDate/changedBy read in Java) said HIT with a file count only: the proposal asked a person to OK them with no fix per call site, and a row whose only hit sat in Marketplace module Java the plan updates stayed open (a 9.24 to 10.24 to 11.12 run; PR #45) | unproved: synthetic controls, no field rerun | bin/javaapi.py over playbooks/java-api.tsv lists each call site with its replacement call, effort and release note; bin/proposal.py closes a row with no call site ("checked: not used in this app") or with call sites only in updated modules, and names the fix per call site on the rest; the build step on an 11 target makes the 1:1 rewrites as one commit of its own (auto/unattended, UPG_JAVA_REWRITE=1 or the owner's "let the toolkit rewrite" answer to the Java item; never over other uncommitted or untracked files; never inside a string literal), steps/repair.md row 40; controls/javaapi_r18_sync.py keeps java-api.tsv in step with R18 | javaapi-*, proposal-javaapi-*, pipeline-build-javaapi-*, pipeline-dry-build-javaapi-*, javaapi-r18-sync-* |
+| G-2 | replacement rows R18 (removed runtime Java API) and R30 (changedDate/changedBy read in Java) said HIT with a file count only: the proposal asked a person to OK them with no fix per call site, and a row whose only hit sat in Marketplace module Java the plan updates stayed open (a 9.24 to 10.24 to 11.12 run; PR #45) | unproved: synthetic controls, no field rerun | bin/javaapi.py over playbooks/java-api.tsv lists each call site with its replacement call, effort and release note; bin/proposal.py closes a row with no call site ("checked: not used in this app") or with call sites only in updated modules, and names the fix per call site on the rest; the build step on an 11 target makes the 1:1 rewrites as one commit of its own (auto/unattended, UPG_JAVA_REWRITE=1 or the owner's explicit "let the toolkit rewrite" answer to the Java item, owner decision: signing the proposal without answering the Java item does not approve it, the build waits, the note and any build-step stop name the item and how to answer, and the cockpit keeps it an open card; never over other uncommitted or untracked files; never inside a string literal), steps/repair.md row 40; controls/javaapi_r18_sync.py keeps java-api.tsv in step with R18 | javaapi-*, proposal-javaapi-* (proposal-javaapi-signed-only-waits-catch, proposal-javaapi-explicit-answer-approves-pass), proposal-javaapi-cockpit-*, pipeline-build-javaapi-* (pipeline-build-javaapi-signed-only-waits-catch, pipeline-build-javaapi-signed-only-stop-names-item-catch), pipeline-dry-build-javaapi-*, javaapi-r18-sync-* |
 | E4-1 | localedits proxy hint names the wrong cutoff, and does not say when the proxy is another major (also E5b-5: the oldest package mixes drift with edits) | fixed | bin/localedits.py proxy text and major warning, steps/triage.md | localedits-proxy-major-catch, localedits-proxy-minor-pass |
 | E4-2 | a symlinked tools/mxcli-linux breaks the container | fixed | bin/mxcli-container.sh resolves the link and mounts its target | mxcli-container-symlink-pass, mxcli-container-dangling-catch |
 | E4-3 | localedits UNKNOWN not counted in summary or exit code with --mxcli-diff | fixed | bin/localedits.py (UNKNOWN counted, never "UNKNOWN 0" with a non-empty list) | localedits-mxdiff-unknown-catch, localedits-mxdiff-pass, field-e4-localedits-unknown-catch |
@@ -1678,6 +1678,21 @@ AGO1-WALK4 added after that (unproved: settle reports a DOM that never settles i
 | total | 847 |
 
 AGO1-SETUP-3 changed after that (unproved: setup skips the Chromium download when the pinned build is cached, and bounds a stalled download). Counted from the table rows as above: 847 rows, 458 fixed, 105 doc, 14 closed, 7 won't fix, 35 unproved, 181 backlog, 41 open, 5 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 458 |
+| doc (closed by guidance) | 105 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 35 |
+| backlog | 181 |
+| open | 41 |
+| partly | 5 |
+| new | 1 |
+| total | 847 |
+
+G-2 changed after that (still unproved: the Java rewrite needs the owner's explicit answer, signing the proposal alone no longer approves it; synthetic controls). Counted from the table rows as above: 847 rows, 458 fixed, 105 doc, 14 closed, 7 won't fix, 35 unproved, 181 backlog, 41 open, 5 partly, 1 new.
 
 | status | count |
 |---|---|
