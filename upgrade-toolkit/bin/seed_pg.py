@@ -15,6 +15,14 @@ FileNotFoundInStorageException (T6R DepartmentManager home, fixed by hand with "
 System.FileDocument and every specialization (System.Image, ...) are therefore NOT seeded by default and are named in
 the summary; --with-filedocuments seeds them anyway (rows with hascontents=false), for a test that needs the rows.
 
+Integers and parsed strings (issue #251, AGO1): an Integer column gets a small value, 1..100 (it was 1000+seq: a queue
+config's thread priority got 1102 and after-startup threw "Thread priority (1102) must be <= 10", so the old app did not
+start); an Integer or Long attribute whose name carries a hint gets that hint's range (INT_HINTS: *priority* 1..10, *percent*
+1..100, *month* 1..12, *weekday*/*dayofweek* 1..7, *hour* 1..23, *minute*/*second* 1..59). With --mpr, a String attribute
+the model reads as a number (an expression parseInteger/parseDecimal/parseLong/parseFloat($x/.../<Attr>) anywhere in the
+model) gets digits instead of "s<short>x<seq>" (pages threw "Not parsable to Decimal"); matched by attribute name, listed
+on stderr. Autonumber and other Long columns keep their unique values. Singletons (one config row) are BACKLOG 79 / MC-14.
+
 Run it with the app STOPPED (the runtime caches id sequences), then start the app again.
 
   seed_pg.py --psql "docker exec -i mig-pg psql -U mendix -d mydb" [--mpr app/App.mpr] [--per-entity 3] [--skip-module M]
@@ -35,7 +43,7 @@ The mapping is read through pgmap.py (E2E-9: one reader for seeding and the jour
 comes from the mapping row, never from the column name alone: a row pgmap cannot place (table and column storage
 disagree) is skipped with a warning, not seeded on a guess.
 """
-import argparse, os, shlex, subprocess, sys, uuid
+import argparse, os, re, shlex, subprocess, sys, uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pgmap
@@ -66,6 +74,24 @@ def enum_firsts(mpr):
                 if isinstance(t, dict) and t.get("$Type", "").endswith("EnumerationAttributeType"):
                     out[(f"{d.module}.{e.get('Name')}", at.get("Name"))] = first.get(t.get("Enumeration"))
     return out
+
+
+# (name substring, low, high): first match wins, so the longer names come first (issue #251)
+INT_HINTS = [("priority", 1, 10), ("percent", 1, 100), ("weekday", 1, 7), ("dayofweek", 1, 7), ("month", 1, 12),
+             ("hour", 1, 23), ("minute", 1, 59), ("second", 1, 59)]
+PARSED = re.compile(r"parse(?:Integer|Decimal|Long|Float)\s*\(\s*\$[A-Za-z_]\w*(?:\s*/\s*[A-Za-z_][\w.]*)*\s*/\s*([A-Za-z_]\w*)\s*[,)]")
+
+
+def int_hint(name):
+    low = (name or "").lower()
+    return next(((lo, hi) for k, lo, hi in INT_HINTS if k in low), None)
+
+
+def parsed_attrs(mpr):
+    """Attribute names the model reads with parseInteger/parseDecimal/parseLong/parseFloat($x/.../<Attr>) (issue #251)."""
+    import mprmodel
+    m = mprmodel.Model.load(mpr)
+    return {mt.group(1) for d in m.all_docs for t in mprmodel.strings(d.data) if "parse" in t for mt in PARSED.finditer(t)}
 
 
 def main():
@@ -104,11 +130,12 @@ def main():
             out.append(eid); eid = ents[eid]["super"]
         return out
 
-    enums = {}
+    enums, parsed = {}, set()
     if a.mpr:
         if not os.path.isfile(a.mpr): sys.exit(f"seed_pg: --mpr {a.mpr}: no such file")
         enums = enum_firsts(a.mpr)
-    enum_null, enum_set = set(), set()
+        parsed = parsed_attrs(a.mpr)
+    enum_null, enum_set, hinted, numstr = set(), set(), set(), set()
     fd_root = next((k for k, e in ents.items() if e["name"] == "System.FileDocument"), None)
     fd_skipped = []
     unknown = sorted(set(override) - {e["name"] for e in ents.values()})
@@ -130,8 +157,11 @@ def main():
         for eid in sorted(single, key=lambda x: ents[x]["name"]):
             print(f"singleton: {ents[eid]['name']} holds 1 row: not seeded (--seed-singletons or --per-entity-override to seed it)", file=sys.stderr)
 
-    def val(typ, length, seq, col, short=0):
-        if typ == 0 or typ == 3: return 1000 + seq           # autonumber, integer
+    def val(typ, length, seq, col, short=0, name=None):
+        h = int_hint(name) if typ in (3, 4) else None
+        if h: return h[0] + seq % (h[1] - h[0] + 1)          # a range the name implies (issue #251: priority 1102 > 10)
+        if typ == 0: return 1000 + seq                       # autonumber
+        if typ == 3: return 1 + seq % 100                    # integer: small (distinct within a 100-object batch)
         if typ == 4: return 100000 + seq                     # long
         if typ == 5: return f"{seq}.25"                       # decimal
         if typ == 10:                                         # boolean; never make a synthetic user anonymous (runtimes clean those up at startup)
@@ -140,6 +170,7 @@ def main():
         if typ == 30:
             if "password" in col: return None                 # hashed strings: leave empty
             if col == "__uuid__": return str(uuid.uuid4())    # file UUIDs must be unique across ALL FileDocument specializations
+            if name in parsed: s = str(seq); return s[-length:] if length and len(s) > length else s   # parsed as a number (issue #251)
             s = f"s{short}x{seq}"                              # unique across entities (two User specializations both had "s2")
             return s[-length:] if length and len(s) > length else s
         return None                                           # 40 enum: set from --mpr in the row loop; 50 binary: NULL
@@ -163,7 +194,9 @@ def main():
                 if lv == levels[0] and "submetaobjectname" in cols.get(t, ()): row["submetaobjectname"] = e["name"]
                 for name, col, typ, length in attrs.get(lv, []):
                     if col in cols.get(t, ()) and col not in ("id", "submetaobjectname"):  # System.User/FileDocument expose submetaobjectname as an attribute; never overwrite it
-                        v = val(typ, length, seq, col, short)
+                        v = val(typ, length, seq, col, short, name)
+                        if typ in (3, 4) and int_hint(name): hinted.add(f'{ents[lv]["name"]}.{name}')
+                        if typ == 30 and name in parsed and v is not None: numstr.add(f'{ents[lv]["name"]}.{name}')
                         if typ == 40:
                             v = enums.get((ents[lv]["name"], name))
                             (enum_null if v is None else enum_set).add(f'{ents[lv]["name"]}.{name}')
@@ -201,6 +234,8 @@ def main():
     print(f"entities seeded: {len(created)}, objects: {sum(map(len, created.values()))}, association pairs: {npairs}, statements: {len(stmts)}", file=sys.stderr)
     print(f"enum columns with a value from the model: {len(enum_set)}" + (f"; LEFT NULL: {len(enum_null)} ({', '.join(sorted(enum_null))})"
           + ("" if a.mpr else ": pass --mpr <App.mpr>") if enum_null else ""), file=sys.stderr)
+    if hinted: print(f"integer columns in a range their name implies: {len(hinted)} ({', '.join(sorted(hinted))})", file=sys.stderr)
+    if numstr: print(f"string columns the model parses as numbers, given digits: {len(numstr)} ({', '.join(sorted(numstr))})", file=sys.stderr)
     if fd_skipped:
         print(f"FileDocument entities NOT seeded (no file in the file store; --with-filedocuments to seed rows anyway): "
               f"{len(fd_skipped)} ({', '.join(sorted(fd_skipped))}); file storage not exercised by this data", file=sys.stderr)
