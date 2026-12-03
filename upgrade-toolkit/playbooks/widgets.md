@@ -189,6 +189,9 @@ resets properties that do not exist in the new version. Seen:
   `filterable` and draws "The attribute is not filterable. Please choose a different attribute." in the header. The
   9.24 original shows no box, 10.24 and 11 do. Fix in the app: take the filter off that column (or filter on an
   attribute of the grid's own entity); it is a person's call, the filter never filtered. Smokewalk fails the page.
+- Data grid 2's configuration attribute (the personalisation JSON) was reported no longer filled on page load in Data
+  Widgets 3.8.1 (it was in 2.28.1; support sweep #209, UNVERIFIED, the widget's CHANGELOG does not say so). Logic that reads
+  that attribute right after the page opens gets an empty value: give it a journey that opens the page and reads it.
 
 ## 4. React-client readiness is not upgrade work, but list it
 

@@ -1,0 +1,7 @@
+{"version": "10.24.16.96987",
+ "modules": [{"name": "Freight",
+              "entities": [{"name": "Shipment", "attributes": [{"name": "Tonnage"}, {"name": "Weight"}, {"name": "Reference"}]}],
+              "docs": [{"type": "Microflows$Microflow", "name": "ACT_Shipment_Total",
+                        "data": {"ObjectCollection": {"Objects": [{"$Type": "Microflows$ActionActivity",
+                                 "Action": {"$Type": "Microflows$CreateVariableAction", "VariableName": "Total",
+                                            "InitialValue": "parseDecimal($Shipment/Tonnage) + parseDecimal( $Load/Freight.Load_Shipment/Freight.Shipment/Weight , 0)"}}]}}}]}]}

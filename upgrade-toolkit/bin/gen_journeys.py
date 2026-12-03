@@ -182,7 +182,31 @@ def _pick_text(x, lang):
     return pick["Text"].strip() if pick else ""
 
 
-def home_texts(model, qn, limit=2, lang="en_US"):
+# GH-253 (AGO1): texts the model holds that need not be on screen as typed. A Studio Pro default caption ("Item", the
+# caption a new list or template item gets) says nothing about what the app shows, and a text with an underscore that
+# is exactly a page's document name ("Item_Overview", "Home_Web") is a page Title or caption Studio Pro filled in from
+# the name. 9 of 28 login journeys expected such texts and FAILed on the unchanged OLD app. Neither is asserted present.
+# A text with no underscore that equals a page name ("Dashboard", "Settings") is a word a person may have typed and is
+# still asserted, as are menu captions and other explicit labels and titles.
+STUDIO_DEFAULT_TEXT = re.compile(r"^Item(\s*\d+)?$", re.I)
+
+
+def page_doc_names(model):
+    """Unqualified document names of every page in the model that contain an underscore, lower case."""
+    return {q.rsplit(".", 1)[-1].lower() for q, d in (getattr(model, "docs", None) or {}).items()
+            if getattr(d, "type", None) == "Forms$Page" and "_" in q.rsplit(".", 1)[-1]}
+
+
+def not_expectable(t, doc_names):
+    """Why text t is not asserted present (GH-253), else None."""
+    if STUDIO_DEFAULT_TEXT.match(t.strip()):
+        return "a Studio Pro default caption"
+    if "_" in t and t.strip().lower() in doc_names:
+        return "a page document name"
+    return None
+
+
+def home_texts(model, qn, limit=2, lang="en_US", dropped=None):
     """Distinctive texts on the home page itself (not its layout): what a role home with no menu shows (E4 12).
     One translation per text (lang, else the first), longest first: a sentence is a better guard than a button.
     Only texts that render when the page opens (impact_map.walk_rendered: nothing under a conditional, desktop-hidden,
@@ -190,14 +214,22 @@ def home_texts(model, qn, limit=2, lang="en_US"):
     (NOT_ON_SCREEN_KEY). The page Title counts only when a page title widget (on the page or its layout) or a popup
     layout's dialog header renders it.
     N1R2-3: "Type search text here..." (a text box placeholder) and "Home" (the page Title, no title widget on the
-    page) were asserted and both login journeys FAILed on the unchanged OLD App A app."""
+    page) were asserted and both login journeys FAILed on the unchanged OLD App A app.
+    GH-253: a Studio Pro default caption or a page document name is never picked (not_expectable); when `dropped` is a
+    list, each such text is appended to it with the reason."""
     if model is None or not qn or qn not in model.docs:
         return []
     import impact_map as I
     out = []
+    names = page_doc_names(model)
 
     def add(t):
         if 3 <= len(t) <= 120 and "{" not in t and "%" not in t and "\n" not in t and t not in out:
+            why = not_expectable(t, names)
+            if why:
+                if dropped is not None and (t, why) not in dropped:
+                    dropped.append((t, why))
+                return
             out.append(t)
 
     def visit(x, depth, blocked):
@@ -303,13 +335,19 @@ def login_journey(role, f, reasons, model=None, old=None):
             # the home layout renders no menu (popup or bare layout), or another menu than the role's navigation
             # profile (T6-14: a Phone/Tablet layout renders the Phone_Menu document): the profile captions cannot be
             # on screen, so assert the page's own texts instead (E4 12, E5b 10)
-            txt = home_texts(model, home)
+            dropped = []
+            txt = home_texts(model, home, dropped=dropped)
             why = "layout has no menu" if not src else "layout renders another menu than the " + str(profile) + " profile"
             step = {"name": f"{role} home after login ({why})", "actions": [],
                     "ui": dict(ui, **({"textPresent": txt} if txt else {}), textAbsent=ERROR_TEXT)}
             j = journey(f"login-{role}", f"Login as {role} lands on {home} ({why}: page texts asserted)",
                         role, reasons, [step], [f"role:{role}"])
             j["_home_without_menu"] = True
+            if dropped:
+                j["_textPresent_omitted"] = ("; ".join(f"{t!r}: {w}" for t, w in dropped[:8]) +
+                                             ": not asserted present, the model holds it but cannot prove it renders (GH-253)")
+                j["_note"] = (f"note: login-{role}: not asserted present: {', '.join(repr(t) for t, _ in dropped[:8])} (GH-253)"
+                              + ("" if txt else "; textPresent is now empty: only the ready selector and textAbsent check this home"))
             return j
     # Menu captions: shown vs hidden for this role. The runner matches substrings of body.innerText, so a
     # hidden caption is dropped when it is a substring of a shown caption or of any text the role's own home page
@@ -1480,6 +1518,8 @@ def main():
             print(f"note: login-{r}: landing guard {roles[r]['_landing_was']} {roles[r].get('_landing_why', 'is also a layout widget name')}; "
                   f"using {(roles[r]['landing'] or {}).get('widget', '.mx-page')}", file=sys.stderr)
         lj = login_journey(r, roles[r], login_reasons[:6], model, old)
+        if lj.get("_note"):
+            print(lj.pop("_note"), file=sys.stderr)
         emit(lj)
         emitted_login.add(r)
         roles[r]["_closes"] = list(lj.get("closes") or [])   # a microflow home it proves (T4-8)
