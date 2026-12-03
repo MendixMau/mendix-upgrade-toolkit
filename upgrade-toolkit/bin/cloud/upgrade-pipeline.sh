@@ -439,7 +439,12 @@ nj_writes() { local w; for w in "$@"; do NJ_META="$NJ_META"$'\n'"writes: $w"; do
 # stop of the build step after it names the item and the command first: a javac failure on the removed calls is that unanswered item
 java_wait_nj() {
   [ -n "${JAVA_WAITS:-}" ] || return 0
-  nj_meta person; nj_add 10 "$1" "javaapi.py --approved: $JAVA_WAITS
+  # a question and one option, so the cockpit draws it as a question card that points at the open Plan choice card (the generic
+  # stop card's only button, "Decided, rerun", writes nothing and reads as if the stop itself were the answer; PR #293 review)
+  local pid; pid=$(printf '%s' "$JAVA_WAITS" | grep -oE 'P-[0-9]+' | head -n 1); pid=${pid:-the Java item}
+  local opt="rerun|Rerun after answering the Java item above|Without an answer the rewrite still waits and this stop comes back"
+  nj_meta person "Answer the Java item $pid in its Plan choice card above (or in chat), then rerun" "" "$opt"
+  nj_add 10 "$1" "javaapi.py --approved: $JAVA_WAITS
 The 1:1 rewrites wait in $WORK/java-rewrite.diff; until they are applied the build fails on the removed Java API calls (steps/repair.md row 40). Answer the item, then rerun."
 }
 # widget_drop_stop: the "installed package lacks it" stop in reader words (bin/widgetfix.py names the module, the fixing version,
