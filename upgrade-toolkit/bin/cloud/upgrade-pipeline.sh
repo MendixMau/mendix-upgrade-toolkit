@@ -176,6 +176,41 @@ fi
 
 mkdir -p "$WORK"; WORK=$(cd "$WORK" && pwd)
 mkdir -p "$WORK/state" "$WORK/logs"
+# GH-282: a relaunch from a fresh shell forgot how the run was started (a colima DOCKER_HOST, the python with bson,
+# UPG_INTERVIEW_MODE=auto): it died twice, then stopped for a sign-off. The first launch records exactly three keys, never a
+# secret, in $WORK/state/env (env_record, at the start of main). A later launch reuses DOCKER_HOST and UPG_PYTHON from it when
+# the shell sets none, one line each; a shell value wins, and a line names the difference. UPG_INTERVIEW_MODE is NEVER restored:
+# unattended stays the choice of the person launching (owner sign-offs depend on it), so a line says how to keep it.
+ENV_REC="$WORK/state/env"
+env_rec_get() { sed -n "s/^$1=//p" "$ENV_REC" 2> /dev/null | head -n 1; }
+if [ -s "$ENV_REC" ]; then
+  for _k in DOCKER_HOST UPG_PYTHON; do
+    _r=$(env_rec_get "$_k"); _s=${!_k:-}
+    [ -n "$_r" ] || continue
+    if [ -z "$_s" ]; then
+      if [ "$_k" = UPG_PYTHON ]; then
+        [ "$(command -v python3 || true)" != "$_r" ] || continue   # this shell's python3 is the run's already
+        [ -x "$_r" ] || { echo "upgrade-pipeline.sh: resume: UPG_PYTHON=$_r of the run's first launch ($ENV_REC) is gone, not reused"; continue; }
+      fi
+      export "$_k=$_r"; echo "upgrade-pipeline.sh: resume: $_k=$_r reused from the run's first launch ($ENV_REC); export $_k to use another"
+    elif [ "$_s" != "$_r" ]; then
+      echo "upgrade-pipeline.sh: resume: $_k differs from the run's first launch: this shell $_s, first launch $_r ($ENV_REC); this shell's wins"
+    fi
+  done
+  _r=$(env_rec_get UPG_INTERVIEW_MODE)
+  if [ -n "$_r" ] && [ -z "${UPG_INTERVIEW_MODE:-}" ] && ! grep -qiE '^Interview mode:[[:space:]]*(unattended|auto)' "$WORK/interview-mode.txt" 2> /dev/null; then
+    echo "upgrade-pipeline.sh: this run was started with UPG_INTERVIEW_MODE=$_r; this launch is attended (never restored: unattended is the launching person's choice): export UPG_INTERVIEW_MODE=$_r to continue unattended"
+  elif [ -n "$_r" ] && [ -n "${UPG_INTERVIEW_MODE:-}" ] && [ "$_r" != "$UPG_INTERVIEW_MODE" ]; then
+    echo "upgrade-pipeline.sh: resume: UPG_INTERVIEW_MODE differs from the run's first launch: this shell $UPG_INTERVIEW_MODE, first launch $_r; this shell's wins"
+  fi
+fi
+env_record() { # the first launch only (an existing record is never rewritten); a dry run records nothing
+  [ "$DRY" != 1 ] && [ ! -s "$ENV_REC" ] || return 0
+  { echo "# the settings this run was first launched with (GH-282); a relaunch reuses DOCKER_HOST and UPG_PYTHON, never the interview mode"
+    echo "DOCKER_HOST=${DOCKER_HOST:-}"
+    echo "UPG_PYTHON=${UPG_PYTHON:-$(command -v python3 || true)}"
+    echo "UPG_INTERVIEW_MODE=${UPG_INTERVIEW_MODE:-}"; } > "$ENV_REC" 2> /dev/null || true
+}
 # the route of this run, for the cockpit's version ladder (rung 2 keeps the one rung 1 wrote)
 [ "$(basename "$WORK")" = rung2 ] || [ "$DRY" = 1 ] ||
   printf '{"route": ["%s", "%s"%s]}\n' "$SOURCE" "$TARGET" "${TARGET2:+, \"$TARGET2\"}" > "$WORK/ladder.json"
@@ -1482,7 +1517,7 @@ step_baseline() {
       cp "$WORK/endpoints.txt" "$WORK/endpoints.all.txt"; mv "$keep" "$WORK/endpoints.txt"; : > "$WORK/endpoints.probed"
     else say "+ curl each endpoint of $WORK/endpoints.txt on the old app, drop the 404s"; fi
     app_down oldprobe
-    mark_used "$probe" probe
+    mark_used "$probe" probe; drop_copy "$probe"
   fi
   base=$(fresh_name "${X}_base")
   copy_db "$X_FROZEN" "$base"
@@ -1542,7 +1577,7 @@ step_basewalk() {
   rc=0; x node "$B/smokewalk.js" --plan "$WORK/plan.json" --url "http://localhost:$APP_PORT" "${UARGS[@]}" $(smoke_mf) --login-path "$(login_path)" \
     --out "$WORK/smoke-before.json" --shots "$WORK/smoke-before-shots" || rc=$?
   app_down oldwalk
-  mark_used "$db" walk
+  mark_used "$db" walk; drop_copy_if "$rc" "$db"
   [ "$rc" -le 1 ] || { nj_meta agent; nj_file 11 "Smoke walk on the OLD app is INVALID (exit $rc)" "$LOG" 30 'INVALID|FAIL|credential'; }
   ! grep -q 'microflow (use --microflows)' "$LOG" 2> /dev/null ||
     note "the smoke walk SKIPPED microflow steps (UPG_SMOKE_MICROFLOWS=0): roles that reach pages only through them are judged on less; unset it to walk them on the walk's own DB copy"
@@ -1569,7 +1604,7 @@ step_basewalk() {
   rc=0; xo "$WORK/journeys-base.out" python3 "$B/run_journeys.py" "$WORK/journeys-base" --label before --port "$APP_PORT" --psql "$(psql_str "$db")" \
     --admin-port "$ADMIN_PORT" --admin-pass "$M2EE_PASS" --users "$WORK/users.json" --login-path "$(login_path)" --work "$WORK/e2e-base" --pause 50 ${ev[@]+"${ev[@]}"} || rc=$?
   app_down oldj
-  mark_used "$db" journeys
+  mark_used "$db" journeys; drop_copy_if "$rc" "$db"
   if [ "$rc" != 0 ]; then
     nj_meta agent; nj_file 11 "Always-on journeys are not all PASS on the OLD app (exit $rc): fix the journey, drop it, or write the todo" "$WORK/journeys-base.out" 40 'FAIL|INVALID|todo|skipped|INFO'
     nj_meta info; nj_add 11 "Plan items" "plan: $WORK/journeys-base/plan.json (skipped, todo, not_browser). An MFA journey needs a user with an MFA type (users.json \`_mfa\`); this script cannot create one."
@@ -1644,7 +1679,7 @@ dojo_report() {
 # agent's triage item 10 ran replacement_check.py, so the unattended proposal said "not measured: replacements.md" and
 # the wizard steps never rendered (TypeError reading 'debug').
 replacement_report() {
-  [ "$DRY" != 1 ] || { say "+ replacement_check.py $APP --to ${TARGET2:-$TARGET} --out $WORK/replacements.md"; return 0; }
+  [ "$DRY" != 1 ] || { say "+ replacement_check.py $APP --to ${TARGET2:-$TARGET} --out $WORK/replacements.md"; say "+ javaapi.py $APP --json $WORK/java-api.json --md $WORK/java-api.md"; return 0; }
   [ -d "${APP:-/nonexistent}" ] || return 0
   local rc=0
   xo "$WORK/replacements.out" python3 "$B/replacement_check.py" "$APP" --to "${TARGET2:-$TARGET}" --out "$WORK/replacements.md" || rc=$?
@@ -1654,6 +1689,10 @@ replacement_report() {
     2) note "replacement_check.py exit 2: the app could not be read or an extra rule table failed ($(grep -cE '^HIT ' "$WORK/replacements.out" 2> /dev/null || true) HIT row(s) printed for ${TARGET2:-$TARGET}), see $WORK/replacements.out" ;;
     *) note "replacement_check.py exit $rc, see $WORK/replacements.out" ;;
   esac
+  # the Java rows (R18 removed API, R30 changedDate/changedBy) per call site: removed API -> replacement call, effort, release note
+  # row; the proposal closes a row with no call site ("checked: not used in this app") and names the fix on the others (cold run)
+  rc=0; xo "$WORK/java-api.out" python3 "$B/javaapi.py" "$APP" --json "$WORK/java-api.json" --md "$WORK/java-api.md" || rc=$?
+  [ "$rc" -le 1 ] || note "javaapi.py exit $rc: the Java rows have no per-call fix (see $WORK/java-api.out)"
 }
 
 # GM-12: the target packages of the planned updates are read for calls into modules the app does not have; proposal.py
@@ -2422,6 +2461,38 @@ $pjl"
     commit_app "repair: data grid 2 layout (old theme rule commented out)" repair repair-row-36 || note "grid layout commit refused and undone (storage format)"
     say "        repair: $(sed -n 's/^SAY //p' "$WORK/gridlayout.out")"
   elif [ "$rc" != 0 ]; then note "gridlayout exit $rc (see $WORK/gridlayout.out): not repaired"; fi
+  # removed Java API, 1:1 rewrites (javaapi.py, steps/repair.md row 40): on an 11 target, after the convert and the module updates.
+  # Always the dry-run diff first. Written and committed as one change of its own (the test build is a copy, the commit reverts)
+  # only on an ALLOW-list: Interview mode unattended/auto (the proposal lists it as "fixed by the toolkit"), UPG_JAVA_REWRITE=1, or
+  # in interview mode a person's answer "let the toolkit rewrite ..." to the proposal's R18/R30 Java item in DECISIONS.md
+  # (javaapi.py --approved: CONFIRMED/APPROVED/DECIDED, a named signer). A signed proposal alone, no Java item, any other answer or
+  # a proposal signed before the item existed: the diff waits, and the note says what the owner must answer (PR #45 review).
+  if [ "$(major "$TARGET")" -ge 11 ]; then
+    rc=0; xo "$WORK/java-rewrite.diff" python3 "$B/javaapi.py" "$APP" --rewrite || rc=$?
+    [ "$DRY" != 1 ] || rc=1
+    if [ "$rc" = 1 ]; then
+      jok=0; jwhy=$(python3 "$B/javaapi.py" --approved "$WORK/DECISIONS.md" 2> /dev/null) && jok=1
+      if [ "${UPG_JAVA_REWRITE:-0}" = 1 ] || interview_unattended || { [ "$DRY" != 1 ] && [ "$jok" = 1 ]; }; then
+        # its own commit, so one revert undoes it: never on top of other changes, untracked files included (commit_app adds everything)
+        if [ "$DRY" != 1 ] && [ -n "$(git_app status --porcelain 2> /dev/null)" ]; then
+          note "javaapi.py: Java API rewrites not applied: the app has other uncommitted or untracked files, so they could not be one commit of their own; see $WORK/java-rewrite.diff"
+        else
+          x python3 "$B/javaapi.py" "$APP" --rewrite --apply || true
+          if commit_app "repair: Java API rewrites (javaapi.py)" repair repair-row-40; then
+            [ "$DRY" = 1 ] || note "fixed by the toolkit: $(sed -n 's/^javaapi: \([0-9]*\) mechanical rewrites.*/\1/p' "$WORK/java-rewrite.diff") Java calls rewritten, one commit of its own (see $WORK/java-rewrite.diff)"
+          else
+            # refused (storage format): put exactly the rewritten files back, then say whether they are back
+            mapfile -t jfiles < <(sed -n 's#^+++ b/##p' "$WORK/java-rewrite.diff")
+            [ "${#jfiles[@]}" = 0 ] || git_app checkout -q -- "${jfiles[@]}" 2> /dev/null || true
+            if [ "${#jfiles[@]}" = 0 ] || git_app diff --quiet -- "${jfiles[@]}" 2> /dev/null; then
+              note "Java rewrite commit refused (storage format): the ${#jfiles[@]} rewritten Java files are restored, the calls stay for a person, see $WORK/java-rewrite.diff"
+            else note "Java rewrite commit refused (storage format) and the rewritten Java files could NOT be restored: check git -C $APP status (${jfiles[*]})"; fi
+          fi
+        fi
+      elif [ "$DRY" = 1 ]; then say "  (the 1:1 Java rewrite waits for the answer \"let the toolkit rewrite the mechanical calls\" to the proposal's Java item; Interview mode unattended/auto writes it)"
+      else note "javaapi.py: mechanical Java API rewrites waiting, $jwhy (or UPG_JAVA_REWRITE=1); the diff is $WORK/java-rewrite.diff"; fi
+    fi
+  fi
   # all fixed rows done: where do we stand
   [ "$DRY" = 1 ] || { mxcheck; n=$(open_errors "$CHECK_LOG"); }
   # bounded loop (fix, recheck, again while it makes progress): a fixed row can expose the code of another one (L42), so the rows
@@ -2486,7 +2557,7 @@ Work the list with steps/repair.md (rows 4, 7-10 and own-document fixes; one com
   local q
   q=$(fresh_name "${X}_quick"); copy_db "$X_FROZEN" "$q"
   rc=0; runenv; x env "${RUNENV[@]}" python3 "$B/runapp.py" quick new "$(mda_new)" "$TARGET" "$q" || rc=$?
-  mark_used "$q" quickstart
+  mark_used "$q" quickstart; drop_copy "$q"
   infra_rc "$rc" quick
   if [ "$rc" != 0 ]; then
     nj_meta agent; nj_add 10 "QUICK START FAIL" "The new app does not start. Fix before the gate (after-startup contract, constants, missing jars). Start log: $WORK/logs/runtime-new.log"
@@ -2528,7 +2599,7 @@ step_afterwalk() {
   x node "$B/smokewalk.js" --plan "$WORK/plan-new.json" --url "http://localhost:$APP_PORT" "${UARGS[@]}" $(smoke_mf) --login-path "$(login_path)" \
     --compare "$WORK/smoke-before.json" --out "$WORK/smoke-after.json" --shots "$WORK/smoke-after-shots" || rc=$?
   app_down newwalk
-  mark_used "$db" walk
+  mark_used "$db" walk; drop_copy_if "$rc" "$db"
   if [ "$rc" != 0 ]; then
     nj_meta person "A step that passed on the old app fails or breaks on the new one. What should we do?" "fix" "fix|Fix the app, then rerun|The old app passes it, so the upgrade changed behaviour (steps/heal.md: heal the test, never the app)." "accept|Accept it as intended, in writing|A reason per line in the allow files (steps/gate.md)." "test|The test is wrong: fix the test|Only when the step fails the same way on the old app."; nj_file 12 "Smoke walk vs baseline (exit $rc: 1 = a PASS step regressed or broke, 2 = INVALID): a gate FAIL/INVALID, not a pass" "$LOG" 40 'REGRESS|FAIL|INVALID'
     nj_park
@@ -2609,7 +2680,7 @@ step_journeys() {
   rc=0; xo "$WORK/journeys-before-picked.out" "${jb[@]}" || rc=$?
   local r0=$rc; rc=0; journeys_resume oldjp "$old" "$SOURCE" "$db" "$WORK/journeys-before-picked.out" "$r0" -- "${jb[@]}" || rc=$?
   app_down oldjp
-  mark_used "$db" journeys
+  mark_used "$db" journeys; drop_copy_if "$rc" "$db"
   [ "$rc" = 0 ] || note "before-picked journeys on the old app exit $rc (baseline defects are listed apart): $WORK/journeys-before-picked.out"
   db=$(fresh_name "${X}_smoke_jnew"); copy_db "$X_FROZEN" "$db"; fixture_db "$db"
   app_up newjp "$(mda_new)" "$TARGET" "$db" || { nj_meta agent; nj_file 10 "New app did not start for the journeys" "$WORK/logs/runtime-newjp.log" 20 'ERROR|CRITICAL|Exception'; nj_flush; }
@@ -2627,7 +2698,7 @@ step_journeys() {
   rc=0; xo "$WORK/journeys-after.out" "${ja[@]}" || rc=$?
   local r0=$rc; rc=0; journeys_resume newjp "$(mda_new)" "$TARGET" "$db" "$WORK/journeys-after.out" "$r0" -- "${ja[@]}" || rc=$?
   app_down newjp
-  mark_used "$db" journeys
+  mark_used "$db" journeys; drop_copy_if "$rc" "$db"
   [ "${#si[@]}" = 0 ] || heal_standin_stop
   if [ "$rc" != 0 ] && heal_on; then
     # the heal step classifies every failing row next; the gate (diff step) still judges the journeys rung and stops on what is left
@@ -2667,7 +2738,26 @@ setup_sql_db() { # setup_sql_db DB: $WORK/test-setup.sql in a database copy (nev
   [ "$DRY" != 1 ] || return 0
   [ ! -f "$WORK/test-setup.sql" ] || must python3 "$B/setup_sql.py" --psql "$(psql_str "$1")" --file "$WORK/test-setup.sql"
 }
-heal_drop() { local d; for d in "$@"; do x docker exec "$PGC" dropdb -U mendix --if-exists "$d" || true; done; }   # the heal copies are ~20 MB each and never read again
+# GH-250 (AGO1): about 20 copies in one run filled the Postgres container's VM disk. A copy a step has finished with is dropped
+# right after it (walks, journeys, probe, quick start, restart control, heal, apidirect). Kept: X, X_frozen, and the snapshot
+# copies X_base (step diff reads it: platform_drops.py) and X_after (the other side of a data FAIL a person reads); they are
+# never passed here. Every drop or keep is a line in $WORK/db-copies.txt (action db step time [reason]); the ledger keeps the
+# name, so fresh_name never hands it out again. UPG_KEEP_DB_COPIES=1 keeps every copy (debugging), listed the same way.
+db_copies_log() { [ "$DRY" = 1 ] || printf '%s %s %s %s%s\n' "$1" "$2" "${STEP:-none}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${3:+ $3}" >> "$WORK/db-copies.txt"; }
+drop_copy() { # drop_copy DB...: only this run's ${X}_* copies; never X or a *_frozen database
+  local d
+  for d in "$@"; do
+    case "$d" in ""|"$X"|*_frozen) db_copies_log kept "${d:--}" "never dropped (working or frozen database)"; continue ;; esac
+    case "$d" in "${X}_base"*|"${X}_after"*) db_copies_log kept "$d" "never dropped (snapshot copy: step diff and a data FAIL read it)"; continue ;; esac
+    case "$d" in "${X}_"*) ;; *) db_copies_log kept "$d" "not a copy of $X"; continue ;; esac
+    if [ "${UPG_KEEP_DB_COPIES:-0}" = 1 ]; then db_copies_log kept "$d" "UPG_KEEP_DB_COPIES=1"; continue; fi
+    if x docker exec "$PGC" dropdb -U mendix --if-exists "$d"; then db_copies_log dropped "$d"
+    else db_copies_log kept "$d" "dropdb failed (step log $LOG): docker exec $PGC dropdb -U mendix $d"; fi
+  done
+}
+# a walk or journeys copy is dropped only after a passing step: a FAIL keeps its copy for the person to look at
+drop_copy_if() { if [ "$1" = 0 ]; then drop_copy "$2"; else db_copies_log kept "$2" "step FAIL: kept to investigate; drop when done: docker exec $PGC dropdb -U mendix $2"; fi; }
+heal_drop() { drop_copy "$@"; }   # the heal copies are ~20 MB each and never read again
 heal_twin() { # the restart control (steps/baseline.md item 4, PV-7): a second start of the OLD app on a fresh copy of the frozen DB
   if [ -f "$WORK/twin-old.md" ] && [ "$WORK/twin-old.md" -nt "$WORK/before.json" ]; then return 0; fi
   local db rc=0 ep_args=()
@@ -3193,6 +3283,7 @@ ladder_from_guard() {
 }
 
 main() {
+  env_record   # GH-282: before any refusal, so a relaunch knows how the run was started
   ladder_from_guard
   from_guard
   preflight

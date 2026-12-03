@@ -1497,6 +1497,33 @@ ctl pipeline-patch-window-override-note-catch 0 '^patch-window: target 10\.24\.7
 ctl pipeline-patch-window-override-note-source-catch 0 'BAD_PATCH_NOTE=.*UPG_ALLOW_BAD_PATCH=1' -- grep -n 'BAD_PATCH_NOTE=' ${PIPE:-$B/cloud/upgrade-pipeline.sh}
 ctl pipeline-patch-window-notsv-pass 0 'patch-window check not run for 10\.24\.7\.1 \(exit 2\)' -- env UPG_PATCH_WINDOWS=$FR/no-such.tsv bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir $FR/app --source 10.24.1.1 --target 10.24.7.1 --work $FR/w5 --dry-run
 ctl pipeline-from-skips-optional-undone-pass 0 '^from +--from diff skips heal \(not done, optional\)$' '!refused' '!^heal +running' '!^fetch +running' '!^journeys +running' '^diff +running' -- bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir $FR/app --source 10.24.26.1 --target 11.15.0.1 --work $FR/w2 --from diff --dry-run
+# GH-282: a relaunch from a fresh shell reuses the run's DOCKER_HOST and UPG_PYTHON from <work>/state/env (one line each), a
+# shell value wins with a line naming the difference, and UPG_INTERVIEW_MODE=auto is never restored (a line says how to keep it).
+# The launch is a quick real refusal (--from propose, basewalk not done: exit 2) after the record and the restore have run; the
+# stand-in venv python3 logs the DOCKER_HOST and interview mode it was called with, so the reuse is seen in a child, not only said.
+RE=$T/gh282; rm -rf $RE; mkdir -p $RE/venv/bin
+printf '#!/bin/sh\necho "venv python3 DOCKER_HOST=$DOCKER_HOST UPG_INTERVIEW_MODE=$UPG_INTERVIEW_MODE" >> %s/venv-used\nexec %s "$@"\n' "$RE" "$(command -v python3)" > $RE/venv/bin/python3; chmod +x $RE/venv/bin/python3
+g282() { # g282 NAME RECORD ENV-ARGS...: a run folder with RECORD (printf %b) as state/env, launched under env ENV-ARGS
+  local d=$RE/$1 rec=$2 rc=0; shift 2; rm -rf $d; mkdir -p $d/app $d/w/state; touch $d/app/App.mpr
+  for s in fetch triage baseline; do echo x > $d/w/state/$s.done; done
+  [ -z "$rec" ] || printf '%b\n' "$rec" > $d/w/state/env
+  rm -f $RE/venv-used; env "$@" bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir $d/app --source 10.24.26.1 --target 11.15.0.1 --work $d/w --from propose || rc=$?
+  echo "-- record"; cat $d/w/state/env 2> /dev/null; echo "-- children"; cat $RE/venv-used 2> /dev/null; return $rc; }
+G282R="DOCKER_HOST=unix:///gh282/colima/docker.sock\nUPG_PYTHON=$RE/venv/bin/python3"
+ctl gh282-record-written-catch 2 '^-- record$' '^DOCKER_HOST=unix:///gh282/colima/docker\.sock$' '^UPG_PYTHON=.*/gh282/venv/bin/python3$' '^UPG_INTERVIEW_MODE=auto$' '!GH282_TOKEN' '!s3cret' \
+  -- g282 rec "" DOCKER_HOST=unix:///gh282/colima/docker.sock UPG_PYTHON=$RE/venv/bin/python3 UPG_INTERVIEW_MODE=auto GH282_TOKEN=s3cret
+ctl gh282-resume-reuse-catch 2 "^upgrade-pipeline\.sh: resume: DOCKER_HOST=unix:///gh282/colima/docker\.sock reused from the run's first launch" \
+  "^upgrade-pipeline\.sh: resume: UPG_PYTHON=.*/gh282/venv/bin/python3 reused from the run's first launch" '^venv python3 DOCKER_HOST=unix:///gh282/colima/docker\.sock ' \
+  -- g282 reuse "$G282R\nUPG_INTERVIEW_MODE=" -u DOCKER_HOST -u UPG_PYTHON -u UPG_INTERVIEW_MODE
+ctl gh282-resume-shell-wins-pass 2 '^upgrade-pipeline\.sh: resume: DOCKER_HOST differs from the run.s first launch: this shell unix:///gh282/other\.sock, first launch unix:///gh282/colima/docker\.sock' \
+  '^upgrade-pipeline\.sh: resume: UPG_PYTHON differs from the run.s first launch: this shell ' '!reused from' '!^venv python3' '^DOCKER_HOST=unix:///gh282/colima/docker\.sock$' \
+  -- g282 wins "$G282R\nUPG_INTERVIEW_MODE=" -u UPG_INTERVIEW_MODE DOCKER_HOST=unix:///gh282/other.sock UPG_PYTHON=$(command -v python3)
+ctl gh282-resume-auto-not-restored-catch 2 '^upgrade-pipeline\.sh: this run was started with UPG_INTERVIEW_MODE=auto; this launch is attended .*: export UPG_INTERVIEW_MODE=auto to continue unattended$' \
+  '^venv python3 .* UPG_INTERVIEW_MODE=$' '!UPG_INTERVIEW_MODE=auto reused' '!^venv python3 .*UPG_INTERVIEW_MODE=auto' \
+  -- g282 auto "$G282R\nUPG_INTERVIEW_MODE=auto" -u DOCKER_HOST -u UPG_PYTHON -u UPG_INTERVIEW_MODE
+ctl gh282-resume-auto-in-shell-pass 2 '!this launch is attended' '!UPG_INTERVIEW_MODE differs' '^venv python3 .* UPG_INTERVIEW_MODE=auto$' \
+  -- g282 autoset "$G282R\nUPG_INTERVIEW_MODE=auto" -u DOCKER_HOST -u UPG_PYTHON UPG_INTERVIEW_MODE=auto
+ctl gh282-dry-run-records-nothing-pass 0 '^no record$' -- bash -c "rm -rf $RE/dry; mkdir -p $RE/dry/app $RE/dry/w; touch $RE/dry/app/App.mpr; bash \${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir $RE/dry/app --source 10.24.26.1 --target 11.15.0.1 --work $RE/dry/w --only fetch --dry-run > /dev/null 2>&1; [ -e $RE/dry/w/state/env ] && echo record || echo 'no record'"
 # the converted stop (nj_meta shape, no legacy parsing in cockpitpage.py): widgetroute.py's own --ok-report, put in a NEEDS-JUDGMENT.md the way
 # nj_sections does, renders as a question in reader words with the recommended option and the lines each answer writes; answering applies it
 cat > $WR/stop.sh <<SH
@@ -2100,6 +2127,45 @@ ctl javafinal-catch 1 'Create_201.*ContentType' 'Create_400.*StatusCode' -- pyth
 ctl javafinal-pass 0 -- python3 $B/javafinal.py $FX/java/pass
 ctl javafinal-input-catch 2 -- python3 $B/javafinal.py $FX/rest
 
+# --- removed / changed runtime Java API per call site (javaapi.py, playbooks/java-api.tsv; cold run R18/R30 had no fix) ---------
+# catch: file:line, removed API, replacement call, release note row; a 1:1 call is mechanical, a typed or longer form is by hand;
+# a commented-out call, an IMxRuntimeRequest import, a proxy and a helper's own context() are no hit
+ctl javaapi-catch 1 '^HIT R18 J1 javasource/myown/actions/Fetch\.java:24 \[myown\] Core\.retrieveXPathQuery\(context, xpath\) -> Core\.createXPathQuery\(xpath\)\.execute\(context\) \[effort S, mechanical' \
+  '^HIT R18 J4 .*Fetch\.java:27 .*mechanical' '^HIT R18 J4 .*Fetch\.java:28 .*by hand' '^HIT R18 J3 .*Fetch\.java:30 .*by hand' '^HIT R30 J20 .*Fetch\.java:31 .*docs\.mendix\.com/releasenotes/studio-pro/10\.20' \
+  '^HIT R18 J16 javasource/myown/actions/Fetch\.java:7 .*regenerated by the build' '7 call sites \(3 mechanical rewrites\)' '!Fetch\.java:25' '!m2ee' '!Helper\.java' '!proxies' -- python3 $B/javaapi.py $FX/javaapi/catch
+# a row with no call site closes itself: "checked: not used in this app"
+ctl javaapi-clean-pass 0 '^checked R18: not used in this app' '^checked R30: not used in this app' '!^HIT' -- python3 $B/javaapi.py $FX/javaapi/clean
+# the Mendix 10 Java action base class import (R18, GF-47) is listed, but as regenerated by the build, never as a fix by hand
+ctl javaapi-baseclass-regenerated-catch 1 '^HIT R18 J16 javasource/myown/actions/Fetch\.java:6 .*regenerated by the build' '1 call sites \(0 mechanical rewrites\)' '!\[effort S, by hand\]' -- python3 $B/javaapi.py $FX/javaapi/baseclass
+# a removed call written inside a string literal, an escaped string, next to a char literal '"' and in a text block is text: no hit and
+# never rewritten; the same call outside the literals is rewritten (PR #45 review). A /* and a // inside a text block are text too: the
+# real call after that block (line 23) is still a hit and rewritten (a two-pass scan read the /* as an unclosed comment and lost it)
+cp -R $FX/javaapi/strings $T/javaapi-strings
+ctl javaapi-string-literal-untouched-catch 0 '2 call sites \(2 mechanical rewrites\)' 'Lit\.java:16 ' 'Lit\.java:23 ' '!Lit\.java:(9|10|13|20|21) ' \
+  '^		return Core\.createXPathQuery\(xp\)\.execute\(ctx\);$' '^		return Core\.createXPathQuery\(block\)\.execute\(after\);$' '^			/\* in block$' '^	static final String HELP = "use Core\.retrieveXPathQuery\(ctx, xp\) on Mendix 10";$' \
+  '^	static final String QUOTED = "say \\"Core\.retrieveXPathQuery\(c, x\)\\" here";$' '^		Core\.retrieveXPathQuery\(context, "//MyOwn\.Item"\)$' -- \
+  bash -c "python3 $B/javaapi.py $T/javaapi-strings | grep -E '^javaapi:|^HIT'; python3 $B/javaapi.py $T/javaapi-strings --rewrite --apply > /dev/null; cat $T/javaapi-strings/javasource/myown/impl/Lit.java"
+ctl javaapi-input-catch 2 'no javasource folder' -- python3 $B/javaapi.py $FX/rest
+JA=$T/javaapi; rm -rf $JA; mkdir -p $JA; cp -R $FX/javaapi/catch $JA/dry; cp -R $FX/javaapi/catch $JA/app
+# dry run: the diff, nothing written; context() inside the rewritten call is rewritten too (a second pass)
+ctl javaapi-rewrite-dryrun-catch 1 "^\+.*Core\.createXPathQuery\(\"//MyOwn\.Item\[Name = 'a, b'\]\"\)\.execute\(getContext\(\)\);" '^\+.*= Core\.getMetaObject\(type\)\.isSubClassOf\(SUPER\);' \
+  '!^\+.*getMetaObject\(items' 'dry run, nothing written' '^same$' -- bash -c "python3 $B/javaapi.py $JA/dry --rewrite; rc=\$?; cmp -s $FX/javaapi/catch/javasource/myown/actions/Fetch.java $JA/dry/javasource/myown/actions/Fetch.java && echo same; exit \$rc"
+# --apply --commit: one commit of its own with the toolkit trailers; afterwards only the by-hand call sites remain
+git -C $JA/app init -q && git -C $JA/app add -A && git -C $JA/app -c user.name=t -c user.email=t@x commit -qm base
+ctl javaapi-rewrite-commit-catch 0 '^repair: Java API rewrites \(3 call sites, javaapi\.py\)$' '^Changed-By: toolkit$' '^Upgrade-Change: repair java-api-rewrite$' '4 call sites \(0 mechanical rewrites\)' '^ M|^\?\?' -- \
+  bash -c "cd $JA && GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@x GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@x python3 $B/javaapi.py app --rewrite --apply --commit > /dev/null; git -C app log -1 --format=%B; python3 $B/javaapi.py app | head -1; git -C app status --short; echo '?? end'"
+ctl javaapi-rewrite-noop-pass 0 '0 mechanical rewrites in 0 files' -- python3 $B/javaapi.py $FX/javaapi/clean --rewrite
+ctl javaapi-commit-needs-apply-catch 2 'needs --apply' -- python3 $B/javaapi.py $FX/javaapi/clean --rewrite --commit
+# R18 (replacement_check.py) and the R18 rows of java-api.tsv name the same APIs, so R18 never says HIT where javaapi.py says
+# "checked: not used in this app" (#189 and #258 added R18 terms java-api.tsv did not have). Compared on the probes in
+# controls/fixtures/javaapi/r18-probes.tsv; the catches: java-api.tsv without the rows for the #189/#258 terms, and an R18 term with no probe
+ctl javaapi-r18-sync-pass 0 'in step$' '!^R18-ONLY' '!^JAVAAPI-ONLY' -- python3 $here/javaapi_r18_sync.py
+JSY=$T/javaapi-sync; mkdir -p $JSY
+grep -vE '^J(15|16|17|18|19|24)	' $TK/playbooks/java-api.tsv > $JSY/java-api-old.tsv
+awk -F'\t' -v OFS='\t' '$1 == "R18" { sub(/ \|\| jar:/, "|\\bCore\\.removedLater\\b || jar:", $6) } 1' $TK/playbooks/replacements.tsv > $JSY/replacements-new-term.tsv
+ctl javaapi-r18-sync-missing-rows-catch 1 '^R18-ONLY id-id: ' '^R18-ONLY customjavaaction: ' '^R18-ONLY metainfo: ' '^R18-ONLY context-clone: ' '^R18-ONLY metaobject-id: ' -- python3 $here/javaapi_r18_sync.py --table $JSY/java-api-old.tsv
+ctl javaapi-r18-sync-new-term-catch 1 '^R18-NO-PROBE /\\bCore\\\.removedLater\\b/' -- python3 $here/javaapi_r18_sync.py --replacements $JSY/replacements-new-term.tsv
+
 # --- seed: unique System.User names across specializations (E5 F3) ----------------------------------------------------
 uniq_names() { "$@" | python3 $here/lib/uniqnames.py; }
 FP="python3 $here/lib/fakepsql.py $FX/seed/two-user-specializations.json"
@@ -2136,6 +2202,18 @@ ctl seed-override-unknown-catch 1 'no such persistent entity: Nope.X' -- python3
 ctl seed-sequence-next-pass 0 "SET object_sequence = 5 WHERE id = 'e2'" "SET object_sequence = 4 WHERE id = 'e6'" -- python3 $B/seed_pg.py --psql "$FS" --dry-run
 sed 's/{seq0 + cnt + 1} WHERE/{seq0 + cnt} WHERE/' $B/seed_pg.py > $T/seed_pg_bt5.py
 ctl seed-sequence-next-catch 0 "!SET object_sequence = 5 WHERE id = 'e2'" -- python3 $T/seed_pg_bt5.py --psql "$FS" --dry-run
+# GH-251 (AGO1): an Integer named *priority* got 1000+seq (1102 > 10 stopped the old app's after-startup); other Integers get
+# 1..100; with --mpr a String the model reads with parseDecimal/parseInteger($x/.../Attr) gets digits, not "s<n>x<m>".
+# Synthetic fixture: entity sequence 101 gives the field value 1102 on the old formula.
+FPR="python3 $here/lib/fakepsql.py $FX/seed/ranges-parsed.json"; SR=$(model seed-parsed)
+ctl seed-int-priority-range-catch 0 'integer columns in a range their name implies: 1 \(Queue\.QueueConfig\.ThreadPriority\)' \
+    "INSERT INTO \"queue\\\$queueconfig\" \(\"id\", \"threadpriority\"[^)]*\) VALUES \('[0-9]+', '([1-9]|10)'," \
+    "!INSERT INTO \"queue\\\$queueconfig\" \(\"id\", \"threadpriority\"[^)]*\) VALUES \('[0-9]+', '(1[1-9]|[2-9][0-9]|[0-9]{3,})'," -- python3 $B/seed_pg.py --psql "$FPR" --dry-run --per-entity 5
+ctl seed-int-default-small-catch 0 "!INSERT INTO \"queue\\\$queueconfig\" .* VALUES \('[0-9]+', '[0-9]+', '[0-9]{3,}'," -- python3 $B/seed_pg.py --psql "$FPR" --dry-run --per-entity 5
+ctl seed-parsed-string-digits-catch 0 'string columns the model parses as numbers, given digits: 2 \(Freight\.Shipment\.Tonnage, Freight\.Shipment\.Weight\)' \
+    "INSERT INTO \"freight\\\$shipment\" \(\"id\", \"tonnage\", \"weight\", \"reference\"\) VALUES \('[0-9]+', '[0-9]+', '[0-9]+', 's31x[0-9]+'\);" \
+    "!'s31x[0-9]+', 's31x[0-9]+', 's31x" -- python3 $B/seed_pg.py --psql "$FPR" --dry-run --per-entity 5 --mpr $SR/App.mpr
+ctl seed-parsed-string-no-model-pass 0 '!string columns the model parses' "VALUES \('[0-9]+', 's31x8', 's31x8', 's31x8'\);" -- python3 $B/seed_pg.py --psql "$FPR" --dry-run --per-entity 5
 
 # --- seed: the publisher's demo data (data-snapshot.zip, HSQLDB) into Postgres (T5-10, T3-11) -------------------------------
 # fixtures/snapshot is FORMAT-DERIVED (HSQLDB 2.x script lines as the three worker loaders parse them), not a capture: no
@@ -2631,6 +2709,10 @@ ctl mxversion-window-clientcert-pass 0 '^OK 11\.12\.6' -- python3 $B/mxversion.p
 ctl mxversion-window-clientcert-pick-catch 0 '^11\.12\.6$' '!^11\.12\.5$' -- python3 $B/mxversion.py --pick 11.12 --available 11.12.4,11.12.5,11.12.6
 ctl mxversion-window-clientcert-10-catch 1 '^REFUSE 10\.24\.27: .*Fixed in 10\.24\.28' -- python3 $B/mxversion.py --check 10.24.27 --uses client-certificate
 ctl mxversion-window-clientcert-10-pass 0 '^OK 10\.24\.28' -- python3 $B/mxversion.py --check 10.24.28 --uses client-certificate
+# PW7 (support sweep #209, 10.24.20 notes): a 10.24.17 to 10.24.19 server breaks offline clients built below 10.24.17; warn, and a pick skips it
+ctl mxversion-window-offline-catch 0 '^WARN 10\.24\.18 \(applies if: offline-client\).*Fixed in 10\.24\.20' -- python3 $B/mxversion.py --check 10.24.18 --uses offline-client
+ctl mxversion-window-offline-pass 0 '^OK 10\.24\.20' -- python3 $B/mxversion.py --check 10.24.20 --uses offline-client
+ctl mxversion-window-offline-pick-catch 0 '^10\.24\.16$' '!^10\.24\.1[789]$' -- python3 $B/mxversion.py --pick 10.24 --available 10.24.16,10.24.17,10.24.18,10.24.19 --uses offline-client
 ctl mxversion-window-check-noarg-catch 2 'mxversion: --check needs a version' '!Traceback' -- python3 $B/mxversion.py --check
 ctl mxversion-window-check-noversion-catch 2 'no three-part x\.y\.z version' '!Traceback' -- python3 $B/mxversion.py --check abc
 ctl mxversion-window-pick-noavailable-catch 2 '--available' '!Traceback' -- python3 $B/mxversion.py --pick 10.24
@@ -3432,6 +3514,37 @@ ctl pipeline-dry-journeys-psql-pass 0 'gen_journeys\.py .* --data-rung' 'run_jou
 ctl pipeline-dry-journeys-users-pass 0 'gen_journeys\.py .* --users .*/pw/users\.json --data-rung' -- bash $B/cloud/upgrade-pipeline.sh --app-dir $V/papp --source 10.24.26.1 --target 11.15.0.1 --work $V/pw --only journeys --dry-run
 ctl pipeline-dry-build-rows-pass 0 'mx sync-java-dependencies .* > .*/sync-java.log' 'missing_deps.py .* --target 11\.15\.0\.1' -- bash $B/cloud/upgrade-pipeline.sh --app-dir $V/papp --source 10.24.26.1 --target 11.15.0.1 --work $V/pw --only build --dry-run
 ctl pipeline-dry-build-gridlayout-catch 0 'repair/gridlayout\.py .*/papp --causes .*/pw/screen-causes\.txt > .*/pw/gridlayout\.out' -- bash $B/cloud/upgrade-pipeline.sh --app-dir $V/papp --source 10.24.26.1 --target 11.15.0.1 --work $V/pw --only build --dry-run
+# the 1:1 Java API rewrites: always the dry-run diff on an 11 target, written only on the owner's rewrite answer, auto/unattended or UPG_JAVA_REWRITE=1
+ctl pipeline-dry-build-javaapi-catch 0 'javaapi\.py .*/papp --rewrite > .*/pw/java-rewrite\.diff' '!javaapi\.py .*--apply' -- bash $B/cloud/upgrade-pipeline.sh --app-dir $V/papp --source 10.24.26.1 --target 11.15.0.1 --work $V/pw --only build --dry-run
+# Interview mode auto/unattended (the owner: the toolkit self-heals): the test build gets the 1:1 rewrite as a commit of its own,
+# reported "fixed by the toolkit: N Java calls rewritten"; interview mode (default) keeps the diff until the owner answers the Java item
+ctl pipeline-dry-build-javaapi-auto-catch 0 'javaapi\.py .*/papp --rewrite > .*/pw/java-rewrite\.diff' 'javaapi\.py .*/papp --rewrite --apply$' "commit -am 'repair: Java API rewrites \(javaapi\.py\)' \(Upgrade-Change: repair repair-row-40\)" -- env UPG_INTERVIEW_MODE=auto bash $B/cloud/upgrade-pipeline.sh --app-dir $V/papp --source 10.24.26.1 --target 11.15.0.1 --work $V/pw --only build --dry-run
+JR=$T/jrew; mkdir -p $JR
+{ for f in major say quoted x xo note die4 git_app storage_ok commit_app interview_unattended; do awk -v f="$f" 'index($0, f "() {") == 1 {p = 1; print; if (/}$/) exit; next} p {print} p && /^}$/ {exit}' ${PIPE:-$B/cloud/upgrade-pipeline.sh}; done
+  awk '/# removed Java API, 1:1 rewrites/,/# all fixed rows done/' ${PIPE:-$B/cloud/upgrade-pipeline.sh}; } > $JR/fn.sh
+for m in auto interview envok dirty untracked signed nojava declined refused; do
+  mkdir -p $JR/$m/w/state; cp -R $FX/javaapi/catch $JR/$m/app
+  git -C $JR/$m/app init -q && git -C $JR/$m/app add -A && git -C $JR/$m/app -c user.name=t -c user.email=t@x commit -qm base
+done
+ctl pipeline-build-javaapi-auto-applies-catch 0 '^repair: Java API rewrites \(javaapi\.py\)$' '^Changed-By: toolkit$' '^Upgrade-Change: repair repair-row-40$' 'fixed by the toolkit: 3 Java calls rewritten, one commit of its own' \
+  'Core\.createXPathQuery\("//MyOwn\.Item\[Name = .a, b.\]"\)\.execute\(getContext\(\)\)' -- bash -c "cd $JR/auto && B=$B APP=$JR/auto/app WORK=$JR/auto/w LOG=$JR/auto/w/log STEP=build DRY=0 TARGET=11.15.0.1 UPG_INTERVIEW_MODE=auto bash $JR/fn.sh; git -C app log -1 --format=%B; cat w/state/notes.txt; grep createXPathQuery app/javasource/myown/actions/Fetch.java"
+ctl pipeline-build-javaapi-interview-waits-pass 0 '^base$' 'rewrites waiting, not approved: no DECISIONS\.md: answer the Java item' '!fixed by the toolkit' '!createXPathQuery' -- bash -c "cd $JR/interview && B=$B APP=$JR/interview/app WORK=$JR/interview/w LOG=$JR/interview/w/log STEP=build DRY=0 TARGET=11.15.0.1 UPG_INTERVIEW_MODE= bash $JR/fn.sh; git -C app log -1 --format=%s; cat w/state/notes.txt; grep -h createXPathQuery app/javasource/myown/actions/Fetch.java; true"
+# interview mode applies only on an ALLOW-list: a person's answer "let the toolkit rewrite ..." to the R18/R30 Java item in DECISIONS.md
+# (PR #45 review). A signed proposal with no Java item, or with any other answer, keeps the diff waiting and says what to answer
+ctl pipeline-build-javaapi-signed-applies-pass 0 '^Upgrade-Change: repair repair-row-40$' 'fixed by the toolkit: 3 Java calls rewritten' -- bash -c "cd $JR/signed && printf '# Proposal\\n\\n## 6. Sign-off\\n\\nSigned-off: owner 2026-12-01\\n' > w/PROPOSAL.md && printf 'P-3 | R18 Runtime Java API removals | Java | let the toolkit rewrite the mechanical calls and port the rest by hand: 3 of the 5 calls | accepted with the sign-off of owner | owner | CONFIRMED | closes by: x\\n' > w/DECISIONS.md && B=$B APP=$JR/signed/app WORK=$JR/signed/w LOG=$JR/signed/w/log STEP=build DRY=0 TARGET=11.15.0.1 UPG_INTERVIEW_MODE= bash $JR/fn.sh; git -C app log -1 --format=%B; cat w/state/notes.txt"
+ctl pipeline-build-javaapi-signed-no-java-item-waits-catch 0 '^base$' 'rewrites waiting, not approved: DECISIONS\.md has no answer to an R18/R30 Java item' '!fixed by the toolkit' '!createXPathQuery' -- bash -c "cd $JR/nojava && printf '# Proposal\\n\\n## 6. Sign-off\\n\\nSigned-off: owner 2026-12-01\\n' > w/PROPOSAL.md && printf 'P-1 | Release notes | check | run the check first | x | owner | CONFIRMED | closes by: x\\n' > w/DECISIONS.md && B=$B APP=$JR/nojava/app WORK=$JR/nojava/w LOG=$JR/nojava/w/log STEP=build DRY=0 TARGET=11.15.0.1 UPG_INTERVIEW_MODE= bash $JR/fn.sh; git -C app log -1 --format=%s; cat w/state/notes.txt; grep -h createXPathQuery app/javasource/myown/actions/Fetch.java; true"
+ctl pipeline-build-javaapi-signed-other-wording-waits-catch 0 '^base$' 'rewrites waiting, not approved: the Java item was not answered with .let the toolkit rewrite' '!fixed by the toolkit' '!createXPathQuery' -- bash -c "cd $JR/declined && printf '# Proposal\\n\\n## 6. Sign-off\\n\\nSigned-off: owner 2026-12-01\\n' > w/PROPOSAL.md && printf 'P-3 | R18 Runtime Java API removals | Java | port the calls by hand (as listed) | accepted with the sign-off of owner | owner | DECIDED | closes by: x\\n' > w/DECISIONS.md && B=$B APP=$JR/declined/app WORK=$JR/declined/w LOG=$JR/declined/w/log STEP=build DRY=0 TARGET=11.15.0.1 UPG_INTERVIEW_MODE= bash $JR/fn.sh; git -C app log -1 --format=%s; cat w/state/notes.txt; grep -h createXPathQuery app/javasource/myown/actions/Fetch.java; true"
+# an ASSUMED line (an item that appeared after the sign-off) is not the owner's answer, even with the rewrite wording
+ctl pipeline-build-javaapi-assumed-waits-catch 1 '^not approved: .*\(ASSUMED\)' -- python3 $B/javaapi.py --approved $FX/javaapi/decisions-assumed.md
+# interview mode with UPG_JAVA_REWRITE=1 (the owner said yes outside the proposal): applied, its own commit
+ctl pipeline-build-javaapi-env-applies-pass 0 '^Upgrade-Change: repair repair-row-40$' 'fixed by the toolkit: 3 Java calls rewritten' -- bash -c "cd $JR/envok && B=$B APP=$JR/envok/app WORK=$JR/envok/w LOG=$JR/envok/w/log STEP=build DRY=0 TARGET=11.15.0.1 UPG_INTERVIEW_MODE= UPG_JAVA_REWRITE=1 bash $JR/fn.sh; git -C app log -1 --format=%B; cat w/state/notes.txt"
+# other uncommitted or untracked app files: the rewrite is not applied (commit_app adds everything, one revert would not undo it alone)
+ctl pipeline-build-javaapi-dirty-waits-catch 0 '^base$' 'rewrites not applied: the app has other uncommitted or untracked files' '!createXPathQuery' -- bash -c "cd $JR/dirty && echo '// pending' >> app/javasource/myown/impl/Helper.java && B=$B APP=$JR/dirty/app WORK=$JR/dirty/w LOG=$JR/dirty/w/log STEP=build DRY=0 TARGET=11.15.0.1 UPG_INTERVIEW_MODE=auto bash $JR/fn.sh; git -C app log -1 --format=%s; cat w/state/notes.txt; grep -h createXPathQuery app/javasource/myown/actions/Fetch.java; true"
+ctl pipeline-build-javaapi-untracked-waits-catch 0 '^base$' 'rewrites not applied: the app has other uncommitted or untracked files' '!createXPathQuery' -- bash -c "cd $JR/untracked && echo 'x' > app/stray.txt && B=$B APP=$JR/untracked/app WORK=$JR/untracked/w LOG=$JR/untracked/w/log STEP=build DRY=0 TARGET=11.15.0.1 UPG_INTERVIEW_MODE=auto bash $JR/fn.sh; git -C app log -1 --format=%s; cat w/state/notes.txt; grep -h createXPathQuery app/javasource/myown/actions/Fetch.java; true"
+# commit_app refused (storage format): exactly the rewritten Java files are put back and the note says so (storage_ok stubbed to refuse
+# without undoing anything itself, so the restore is the block's own)
+{ sed '/# removed Java API, 1:1 rewrites/,$d' $JR/fn.sh; echo 'storage_ok() { note "$1: refused (control)"; return 1; }'; awk '/# removed Java API, 1:1 rewrites/,/# all fixed rows done/' ${PIPE:-$B/cloud/upgrade-pipeline.sh}; } > $JR/fn-refuse.sh
+ctl pipeline-build-javaapi-refused-restores-catch 0 '^base$' 'commit refused \(storage format\): the 1 rewritten Java files are restored' '^clean$' '!createXPathQuery' -- bash -c "cd $JR/refused && B=$B APP=$JR/refused/app WORK=$JR/refused/w LOG=$JR/refused/w/log STEP=build DRY=0 TARGET=11.15.0.1 UPG_INTERVIEW_MODE=auto bash $JR/fn-refuse.sh; git -C app status --porcelain | grep -q . || echo clean; git -C app log -1 --format=%s; cat w/state/notes.txt; grep -h createXPathQuery app/javasource/myown/actions/Fetch.java; true"
 ctl pipeline-dry-diff-gate-pass 0 'gate\.sh .*--config .*gate\.conf --only build.?,idcheck.?,const.?,data.?,logdiff.?,screens(.?,release)?(.?,journeys)? --dry-run' 'OLD_MDA=.*/old-10\.24\.26\.1\.mda' -- bash $B/cloud/upgrade-pipeline.sh --app-dir $V/papp --source 10.24.26.1 --target 11.15.0.1 --work $V/pw --only diff --dry-run
 # the NEEDS-JUDGMENT rerun hint carries exactly one --from (the stopped step), not the run's own plus a second
 NJ=$V/njrun; mkdir -p $NJ/app $NJ/tools/mxbuild-10.24.26.1 $NJ/tools/mxbuild-11.15.0.1 $NJ/tools/runtime-10.24.26.1 $NJ/tools/runtime-11.15.0.1; touch $NJ/app/App.mpr; git init -q $NJ/app; printf '#!/bin/sh\nexit 0\n' > $NJ/tools/mxcli-linux; chmod +x $NJ/tools/mxcli-linux
@@ -5530,6 +5643,17 @@ ctl gen-journeys-menu-named-pass 0 "'item': 'Orders'" "!nth" -- python3 -c "$MJ"
 ctl gen-journeys-home-texts-placeholder-catch 0 '"Find a work order"' '!Type search text' '!"Home"' -- cat $G2/journeys/Inspector/login-Inspector.journey.json
 ctl gen-journeys-home-texts-title-widget-pass 0 '"Orders overview"' '!Type search text' -- cat $G2/journeys/Clerk/login-Clerk.journey.json
 ctl gen-journeys-home-texts-popup-title-pass 0 "^Shop.Popup_Title \['Confirm your account', 'Enter the code'\]$" "^Shop.Search_Home \['Find a work order'\]$" -- python3 -c "import sys; sys.path.insert(0,'$B'); import gen_journeys as G, mprmodel; m=mprmodel.Model.load('$M/guard2'); [print(q, G.home_texts(m, q)) for q in ('Shop.Popup_Title', 'Shop.Search_Home')]"
+# GH-253 (AGO1): 9 of 28 login journeys expected "Item" (a Studio Pro default caption) and page document names and FAILed on
+# the OLD app. defaulttexts.json: a menu-less home with both next to a real label; a menu role whose caption is also a page name;
+# a menu-less home whose Title and label equal page names with no underscore (still asserted); one whose texts all drop.
+model defaulttexts > /dev/null
+cp $FX/journeys/impact-defaulttexts.json $T/impact-defaulttexts.json
+GD=$T/gen-defaulttexts; (cd / && python3 $B/gen_journeys.py $T/impact-defaulttexts.json --out-dir $GD --roles-with-users Viewer,Clerk,Planner,Reporter > $T/gen-defaulttexts.out 2>&1)
+ctl gen-journeys-home-texts-default-caption-catch 0 "^\['Open work orders'\]$" -- python3 -c "import sys; sys.path.insert(0,'$B'); import gen_journeys as G, mprmodel; m=mprmodel.Model.load('$M/defaulttexts'); print(G.home_texts(m, 'Shop.Item_Overview', limit=5))"
+ctl gen-journeys-home-texts-docname-catch 0 '"Open work orders"' '!"Item_Overview"' '!"Item"' "_textPresent_omitted.*'Item': a Studio Pro default caption; 'Item_Overview': a page document name" -- cat $GD/journeys/Viewer/login-Viewer.journey.json
+ctl gen-journeys-menu-caption-docname-pass 0 '"textPresent": \[' '^ *"Orders"$' '!_textPresent_omitted' -- cat $GD/journeys/Clerk/login-Clerk.journey.json
+ctl gen-journeys-home-texts-plain-pagename-pass 0 '"Dashboard"' '"Settings"' '!_textPresent_omitted' -- cat $GD/journeys/Planner/login-Planner.journey.json
+ctl gen-journeys-home-texts-dropped-note-catch 0 "^note: login-Viewer: not asserted present: 'Item', 'Item_Overview' \(GH-253\)$" "^note: login-Reporter: not asserted present: 'Item', 'Report_View' \(GH-253\); textPresent is now empty" '!note: login-(Planner|Clerk): not asserted' -- cat $T/gen-defaulttexts.out
 # B4T2-4: a layout menu-bar sign-out that is no Forms$SignOutClientAction: a microflow/nanoflow that reaches a sign-out
 # (direct or two calls deep), or a sign-out caption; inferred, marked _sign_out_by; nothing found names every menu
 # looked at and why it failed (add-on menu document missing, items listed). guard5.json: one role per case.
@@ -6078,7 +6202,7 @@ fi
 # jump does not reach, a version that is no version number (UNKNOWN), and an app that cannot be read. Every run must list
 # all 37 rows: a row is never dropped.
 RC="python3 $B/replacement_check.py"
-for v in replace-java-api11 replace-java-api11-ok replace-clean replace-sso replace-datagrid2 replace-java replace-metrics replace-metrics-new replace-js replace-chart replace-native replace-hashver replace-dojo replace-expr replace-strict replace-settings-924 replace-settings-set replace-react19 replace-react19-unused replace-react19-form replace-react19-noform replace-react19-form-bare dojo-react-form replace-react19-form-empty replace-react-bundled replace-react-fresh replace-mxlogger replace-mxlogger-quiet replace-mxlogger-global replace-mxlogger-global-quiet replace-java-id replace-java-id-ok replace-java-rtver replace-java-rtver-ok replace-java-m2ee replace-java-m2ee-ok replace-java-ago1 replace-java-ago1-ok replace-wc3 replace-wc3-absent replace-wc3-v2 replace-wc4; do model $v > /dev/null; done
+for v in replace-java-api11 replace-java-api11-ok replace-clean replace-sso replace-datagrid2 replace-java replace-metrics replace-metrics-new replace-js replace-chart replace-native replace-hashver replace-dojo replace-expr replace-strict replace-settings-924 replace-settings-set replace-react19 replace-react19-unused replace-react19-form replace-react19-noform replace-react19-form-bare dojo-react-form replace-react19-form-empty replace-react-bundled replace-react-fresh replace-mxlogger replace-mxlogger-quiet replace-mxlogger-global replace-mxlogger-global-quiet replace-java-id replace-java-id-ok replace-java-rtver replace-java-rtver-ok replace-java-m2ee replace-java-m2ee-ok replace-java-m2ee-old replace-java-ago1 replace-java-ago1-ok replace-wc3 replace-wc3-absent replace-wc3-v2 replace-wc4; do model $v > /dev/null; done
 ctl replace-clean-pass 0 '37 rows: 0 HIT \(open\), 0 UNKNOWN \(open\)' '!^HIT' '^NOT APPLICABLE R8 ' '^clear +R3 ' -- $RC $M/replace-clean --to 10.24.16
 ctl replace-clean-11-pass 0 '37 rows: 0 HIT \(open\), 0 UNKNOWN \(open\)' '^clear +R9 .*' 'no widgets/ folder next to the \.mpr \(0 files\)' -- $RC $M/replace-clean --to 11.12.5
 ctl replace-module-catch 1 '^HIT +R3 +MendixSSO module' 'evidence: module MendixSSO 3\.2\.1 \(Marketplace\)' '37 rows: 1 HIT' -- $RC $M/replace-sso --to 10.24.16
@@ -6123,6 +6247,9 @@ ctl gm28-r18-other-m2ee-still-hits-catch 1 '^HIT +R18 ' 'in javasource/myown/act
 # NS-1: the Mx10 metrics API (Core.metrics().counters()/timers()/gauges()) is gone in 11; DatadogConnector before 076dca76
 ctl replace-metrics-catch 1 '^HIT +R18 ' 'in javasource/datadogconnector/connector/DatadogConnector\.java \(3\)' -- $RC $M/replace-metrics --to 11.12.5
 ctl replace-metrics-new-pass 0 '^clear +R18 ' '!^HIT' -- $RC $M/replace-metrics-new --to 11.12.5
+# cold run rung 2: another com.mendix.m2ee class next to the IMxRuntimeRequest import is still an R18 hit (the request import alone:
+# main's gm28-r18-m2ee-request-catch over replace-java-m2ee-ok)
+ctl replace-java-m2ee-other-catch 1 '^HIT +R18 ' 'in javasource/shopsso/implementation/Handler\.java \(1\)' -- $RC $M/replace-java-m2ee-old --to 11.12.5
 ctl replace-js-catch 1 '^HIT +R19 ' 'mx\\\.logger.* in javascriptsource/myown/actions/Log\.js \(1\)' 'dojo.* in javascriptsource/myown/actions/Dlg\.js \(1\)' '!node_modules' -- $RC $M/replace-js --to 11.12.5
 ctl replace-js-jump-na-pass 0 '^NOT APPLICABLE R19 ' 'applies_on_jump ->11: not reached' '!^HIT' -- $RC $M/replace-js --to 10.24.16
 ctl replace-widget-catch 1 '^HIT +R10 ' 'evidence: widget .* on MyOwn\.Home \(own\)' -- $RC $M/replace-chart --to 11.12.5
@@ -6196,6 +6323,9 @@ ctl pipeline-replacements-run-catch 0 '^rc=0$' '^r38-hit$' '[0-9]+ HIT row\(s\) 
 # an extra rule table that cannot be read makes replacement_check exit 2: the note says so and still gives the HIT count
 ctl pipeline-replacements-exit2-catch 0 '^rc=0$' 'exit 2: the app could not be read or an extra rule table failed \([0-9]+ HIT row\(s\) printed for 11\.12\.6\)' -- bash -c "B=$B APP=$M/replace-mxlogger WORK=$RR/w3 STEP=triage DRY=0 TARGET=10.24.16 TARGET2=11.12.6 UPG_RULES=/nonexistent/rules.tsv UPG_BRAIN=/nonexistent bash $RR/fn.sh; cat $RR/w3/state/notes.txt"
 ctl pipeline-replacements-unused-pass 0 '^rc=0$' '^written$' '!^r38-hit$' -- bash -c "B=$B APP=$M/replace-mxlogger-quiet WORK=$RR/w2 STEP=triage DRY=0 TARGET=11.12.6 TARGET2= bash $RR/fn.sh; test -s $RR/w2/replacements.md && echo written; grep -qE '^HIT +R38 ' $RR/w2/replacements.out && echo r38-hit; true"
+# the same report reads the Java call by call: java-api.json (javaapi.py) is what the proposal's Java items quote
+mkdir -p $RR/w4/state
+ctl pipeline-replacements-javaapi-catch 0 '^rc=0$' '"row": "R18"' '"file": "javasource/shopsso/implementation/Handler\.java"' -- bash -c "B=$B APP=$M/replace-java-m2ee-old WORK=$RR/w4 STEP=triage DRY=0 TARGET=11.12.6 TARGET2= bash $RR/fn.sh; cat $RR/w4/java-api.json"
 ctl pipeline-replacements-wired-catch 0 '^triage$' '^propose$' -- bash -c "awk '/^step_triage\\(\\) \\{/,/^}\$/' ${PIPE:-$B/cloud/upgrade-pipeline.sh} | grep -q '^  replacement_report\$' && echo triage; awk '/^step_propose\\(\\) \\{/,/^}\$/' ${PIPE:-$B/cloud/upgrade-pipeline.sh} | grep -q 'replacement_report\$' && echo propose"
 # cold WM1: editroute held both Atlas layouts (edit-routes.json held[]) inside a replay that ran fine; nothing stopped and
 # every page lost the app's shell. held_routes lists each held element in replay-held.txt, so the gate stops 13
@@ -8760,7 +8890,7 @@ ctl pipeline-commit-app-trailers-catch 0 '^convert 11\.12\.6$' '^Changed-By: too
 # are written by hand because a person or the triage skill writes them. Each must-catch has a must-pass next to it.
 if [ -z "$only" ] || printf '%s\n' proposal-x pipeline-propose-x gate-proposal-x gm12-proposal-x gm21-proposal-x mc11-proposal-x gf-proposal-x gf23-x gf24-x gf25-x gf27-x gf30-x gf32-x | grep -Eq "$only"; then
 PR=$T/proposal; rm -rf $PR; mkdir -p $PR
-for m in dojo-react replace-wc3 local-edit pkg-administration replace-snippet replace-oidc2; do model $m > /dev/null; done
+for m in dojo-react replace-wc3 local-edit pkg-administration replace-snippet replace-oidc2 replace-java-m2ee-old; do model $m > /dev/null; done
 # mkw NAME [kept]: work folder $PR/NAME with the triage outputs; with "kept" DataWidgets is on kept.txt
 mkw() {
   local w=$PR/$1; mkdir -p $w/state $PR/cache-$1
@@ -8855,6 +8985,29 @@ for l in open('$FX/proposal-ra16/items.tsv'):
     print(k, 'RA-16', 'yes' if rx.search(t) else 'no')
 "
 ctl proposal-ra19-ra20-nonmatch-untouched-pass 0 '^- \[P-[0-9]+\] widget: Stuck\.mpk' '!RA-19' '!RA-20' -- sh -c "sed -n '/widget: Stuck.mpk/,/answer:/p' $PR/ra/PROPOSAL.md"
+# a Java row (R18) decided per call site by javaapi.py: no call site closes it in section 2, a call site in the app's own Java is ONE
+# decision with the replacement per call and the toolkit's rewrite, a call site only in a module the plan updates is closed
+# (cold run: R18/R30 asked for an OK with no fix, and RA-16 put an SSO recommendation on them)
+for j in ja-clean:clean ja-catch:catch ja-vendor:vendor ja-base:baseclass; do
+  mkw ${j%%:*}; python3 $B/replacement_check.py $M/replace-java-m2ee-old --to 11.12.5 --out $PR/${j%%:*}/replacements.md > /dev/null
+  python3 $B/javaapi.py $FX/javaapi/${j#*:} --json $PR/${j%%:*}/java-api.json > /dev/null
+done
+printf '1 2.0.0 ShopKit\n' >> $PR/ja-vendor/plan.txt
+for j in ja-clean ja-catch ja-vendor ja-base; do bash $PR/prop.sh $PR/$j > /dev/null; done
+ctl proposal-javaapi-checked-closes-catch 0 'R18 .*: checked: not used in this app \([0-9]+ Java files' -- bash $PR/sec.sh $PR/ja-clean 2
+ctl proposal-javaapi-checked-no-step-catch 0 '!R18' -- bash $PR/sec.sh $PR/ja-clean 3
+# only the Mendix 10 Java action base class import: closed in section 2 (the build regenerates the actions), never a decision per action
+ctl proposal-javaapi-baseclass-closes-catch 0 'R18 .*: only the old Java action base class in 1 Java files: the build regenerates' -- bash $PR/sec.sh $PR/ja-base 2
+ctl proposal-javaapi-baseclass-no-step-pass 0 '!R18' -- bash $PR/sec.sh $PR/ja-base 3
+ctl proposal-javaapi-fix-catch 0 '^- \[P-[0-9]+\] .*R18' 'Fetch\.java:24 Core\.retrieveXPathQuery\(context, xpath\) -> Core\.createXPathQuery\(xpath\)\.execute\(context\) \(mechanical\)' \
+  'let the toolkit rewrite the mechanical calls and port the rest by hand: 3 of the 5 calls' '!\[RA-' -- sh -c "bash $PR/sec.sh $PR/ja-catch 3 | sed -n '/Java: R18/,/^- \\[P-2/p'"
+ctl proposal-javaapi-r30-own-code-catch 0 '^- \[P-[0-9]+\] .*R30' 'Fetch\.java:31 getChangedDate' 'recommendation: check each read and change only the ones before a commit: 1 in Java' '!\[RA-' -- sh -c "bash $PR/sec.sh $PR/ja-catch 3 | sed -n '/Java: R30/,/^- \\[P-3/p'"
+mkw ja-auto; python3 $B/replacement_check.py $M/replace-java-m2ee-old --to 11.12.5 --out $PR/ja-auto/replacements.md > /dev/null
+python3 $B/javaapi.py $FX/javaapi/catch --json $PR/ja-auto/java-api.json > /dev/null; bash $PR/prop.sh $PR/ja-auto --unattended > /dev/null
+ctl proposal-javaapi-unattended-fixed-catch 0 'R18 .*: fixed by the toolkit: 3 Java calls rewritten \(javaapi\.py --rewrite --apply' -- bash $PR/sec.sh $PR/ja-auto 2
+ctl proposal-javaapi-unattended-rest-decision-catch 0 '^- \[P-[0-9]+\] .*R18' 'port the calls by hand: each of the 2 calls' '!Fetch\.java:24 Core\.retrieveXPathQuery\(context, xpath\)' -- sh -c "bash $PR/sec.sh $PR/ja-auto 3 | sed -n '/Java: R18/,/^- \\[P-2/p'"
+ctl proposal-javaapi-update-closes-catch 0 'R18 .*only in the Java of ShopKit \(updated to 2\.0\.0\): the module update replaces those 1 call sites' -- bash $PR/sec.sh $PR/ja-vendor 2
+ctl proposal-javaapi-update-no-step-pass 0 '!R18' -- bash $PR/sec.sh $PR/ja-vendor 3
 mkw ra-none kept
 ctl proposal-ra-missing-file-pass 0 'widget: Stuck\.mpk' 'widget: com\.mendix\.widget\.custom\.mxtreetable|widget: Stuck' '!\[RA-' -- sh -c "bash $PR/prop.sh $PR/ra-none --ra-file /nonexistent > /dev/null; sed -n '/^## 3\\./,/^## 4\\./p' $PR/ra-none/PROPOSAL.md"
 # GM-20: items about one widget package merge into one item, the stronger finding first. The work folders under
@@ -9873,17 +10026,19 @@ EOF2
 chmod +x $FR6/bin/docker
 fr6run() { # fr6run STATE-SETUP-CMD: a fresh fake server with the seed database, the setup, then seed_copy as the pipeline calls it
   local s=$FR6/pg; rm -rf $s; mkdir -p $s/seed_src; eval "$1"
-  ( export PATH=$FR6/bin:$PATH FAKE_PG=$s; PGC=mig-pg; DRY=0; RUNP=${FR6RUNP:-/runs/a}; X=upg_a
+  # B (#278: copy_db calls $B/diskcheck.sh first) is passed by each control, never inherited from an earlier section's export;
+  # the two readings are fixed so the real disk check passes on its "room enough" path, not on "disk unknown"
+  ( export PATH=$FR6/bin:$PATH FAKE_PG=$s UPG_PG_FREE_MB=100000 UPG_PG_DB_MB=10; PGC=mig-pg; DRY=0; STEP=baseline; RUNP=${FR6RUNP:-/runs/a}; X=upg_a; : "${B:?fr6run needs B}"
     note() { echo "note: $*"; }; die4() { echo "upgrade-pipeline.sh: $*" >&2; exit 4; }; x() { "$@"; }; must() { "$@" || die4 "command failed: $*"; }
     . $FR6/fns.sh; seed_copy seed_src $X; rc=$?; echo "rc=$rc"; echo "dbs: $(ls $s | tr '\n' ' ')"; echo "comment: $(cat $s/$X/comment 2> /dev/null)" ); }
-ctl fr6-seed-copy-fresh-pass 0 '^rc=0$' '^dbs: seed_src upg_a $' '^comment: upgrade-toolkit run /runs/a$' '!dropping' -- bash -c "$(declare -f fr6run); FR6=$FR6; fr6run ':'"
-ctl fr6-seed-copy-own-leftover-dropped-catch 0 '^note: dropping upg_a: the seed copy of seed_src an earlier attempt of this run made' '^rc=0$' '^dbs: seed_src upg_a $' '^comment: upgrade-toolkit run /runs/a$' '!already exists' -- bash -c "$(declare -f fr6run); FR6=$FR6; fr6run 'mkdir \$s/upg_a; echo \"upgrade-toolkit run /runs/a\" > \$s/upg_a/comment'"
-ctl fr6-seed-copy-unstamped-refused-pass 4 'database upg_a already exists and this run did not stamp it' 'docker exec mig-pg dropdb -U mendix upg_a' '!^rc=' -- bash -c "$(declare -f fr6run); FR6=$FR6; fr6run 'mkdir \$s/upg_a; touch \$s/upg_a/keep-me'"
-ctl fr6-seed-copy-unstamped-kept-pass 0 '^keep-me$' -- bash -c "$(declare -f fr6run); FR6=$FR6; fr6run 'mkdir \$s/upg_a; touch \$s/upg_a/keep-me' > /dev/null 2>&1; ls $FR6/pg/upg_a"
-ctl fr6-seed-copy-other-run-refused-pass 4 'database upg_a already exists and this run did not stamp it' -- bash -c "$(declare -f fr6run); FR6=$FR6; fr6run 'mkdir \$s/upg_a; echo \"upgrade-toolkit run /runs/b\" > \$s/upg_a/comment'"
+ctl fr6-seed-copy-fresh-pass 0 '^rc=0$' '^dbs: seed_src upg_a $' '^comment: upgrade-toolkit run /runs/a$' '!dropping' -- bash -c "$(declare -f fr6run); B=$B FR6=$FR6; fr6run ':'"
+ctl fr6-seed-copy-own-leftover-dropped-catch 0 '^note: dropping upg_a: the seed copy of seed_src an earlier attempt of this run made' '^rc=0$' '^dbs: seed_src upg_a $' '^comment: upgrade-toolkit run /runs/a$' '!already exists' -- bash -c "$(declare -f fr6run); B=$B FR6=$FR6; fr6run 'mkdir \$s/upg_a; echo \"upgrade-toolkit run /runs/a\" > \$s/upg_a/comment'"
+ctl fr6-seed-copy-unstamped-refused-pass 4 'database upg_a already exists and this run did not stamp it' 'docker exec mig-pg dropdb -U mendix upg_a' '!^rc=' -- bash -c "$(declare -f fr6run); B=$B FR6=$FR6; fr6run 'mkdir \$s/upg_a; touch \$s/upg_a/keep-me'"
+ctl fr6-seed-copy-unstamped-kept-pass 0 '^keep-me$' -- bash -c "$(declare -f fr6run); B=$B FR6=$FR6; fr6run 'mkdir \$s/upg_a; touch \$s/upg_a/keep-me' > /dev/null 2>&1; ls $FR6/pg/upg_a"
+ctl fr6-seed-copy-other-run-refused-pass 4 'database upg_a already exists and this run did not stamp it' -- bash -c "$(declare -f fr6run); B=$B FR6=$FR6; fr6run 'mkdir \$s/upg_a; echo \"upgrade-toolkit run /runs/b\" > \$s/upg_a/comment'"
 # FR-6 review nit (#152): a quote in the run path must not break the stamp (the COMMENT string is SQL)
-ctl fr6-seed-copy-quote-in-run-path-stamped-catch 0 '^rc=0$' "^comment: upgrade-toolkit run /runs/it's\$" '!syntax error' -- bash -c "$(declare -f fr6run); FR6=$FR6; export FR6RUNP=\"/runs/it's\"; fr6run ':'"
-ctl fr6-seed-copy-quote-in-run-path-own-leftover-dropped-pass 0 '^note: dropping upg_a' '^rc=0$' "^comment: upgrade-toolkit run /runs/it's\$" -- bash -c "$(declare -f fr6run); FR6=$FR6; export FR6RUNP=\"/runs/it's\"; fr6run 'mkdir \$s/upg_a; echo \"upgrade-toolkit run \$FR6RUNP\" > \$s/upg_a/comment'"
+ctl fr6-seed-copy-quote-in-run-path-stamped-catch 0 '^rc=0$' "^comment: upgrade-toolkit run /runs/it's\$" '!syntax error' -- bash -c "$(declare -f fr6run); B=$B FR6=$FR6; export FR6RUNP=\"/runs/it's\"; fr6run ':'"
+ctl fr6-seed-copy-quote-in-run-path-own-leftover-dropped-pass 0 '^note: dropping upg_a' '^rc=0$' "^comment: upgrade-toolkit run /runs/it's\$" -- bash -c "$(declare -f fr6run); B=$B FR6=$FR6; export FR6RUNP=\"/runs/it's\"; fr6run 'mkdir \$s/upg_a; echo \"upgrade-toolkit run \$FR6RUNP\" > \$s/upg_a/comment'"
 # FR-6 review fix round (#155): frozen_stamp doubles a quote in the run path too, and the owner read still matches the undoubled string
 fr6frozen() { local s=$FR6/pg; rm -rf $s; mkdir -p $s/upg_a_frozen
   ( export PATH=$FR6/bin:$PATH FAKE_PG=$s; PGC=mig-pg; DRY=0; RUNP=$1; X_FROZEN=upg_a_frozen
@@ -9892,6 +10047,27 @@ fr6frozen() { local s=$FR6/pg; rm -rf $s; mkdir -p $s/upg_a_frozen
 ctl fr6-frozen-stamp-quote-in-run-path-catch 0 '^rc=0$' "^comment: upgrade-toolkit run /runs/it's\$" '!syntax error' -- bash -c "$(declare -f fr6frozen); FR6=$FR6; fr6frozen \"/runs/it's\""
 ctl fr6-frozen-stamp-plain-run-path-pass 0 '^rc=0$' '^comment: upgrade-toolkit run /runs/a$' -- bash -c "$(declare -f fr6frozen); FR6=$FR6; fr6frozen /runs/a"
 ctl fr6-baseline-wired-pass 0 '^[0-9]+:    if \[ -n "\$SEED_FROM" \]; then seed_copy "\$SEED_FROM" "\$X"; fi$' '!copy_db "\$SEED_FROM"' -- grep -n 'SEED_FROM" "\$X"' $B/cloud/upgrade-pipeline.sh
+# GH-250 (AGO1): about 20 copies in one run filled the Postgres container's VM disk. A copy a step has finished with is dropped
+# (drop_copy, logged in db-copies.txt); X, X_frozen and the snapshot copies X_base / X_after stay; UPG_KEEP_DB_COPIES=1 keeps all.
+# The real functions on the FR-6 fake docker (databases as folders).
+GH250=$T/gh250; mkdir -p $GH250
+{ grep -E '^(db_copies_log|drop_copy_if)\(\) ' $B/cloud/upgrade-pipeline.sh; awk '/^drop_copy\(\) \{/{p=1} p{print} p&&/^}/{exit}' $B/cloud/upgrade-pipeline.sh; } > $GH250/fns.sh
+gh250run() { # gh250run [ENV=...] -- DB...: a fresh fake server with upg_a, upg_a_frozen, upg_a_smoke_walk, upg_a_base, other_db, then drop_copy DB...
+  local s=$GH250/pg; rm -rf $s $GH250/work; mkdir -p $s/upg_a $s/upg_a_frozen $s/upg_a_smoke_walk $s/upg_a_base $s/other_db $GH250/work
+  ( export PATH=$FR6/bin:$PATH FAKE_PG=$s; PGC=mig-pg; DRY=0; X=upg_a; WORK=$GH250/work; STEP=basewalk; LOG=$GH250/work/step.log
+    x() { "$@"; }; . $GH250/fns.sh; ${GH250FN:-drop_copy} "$@"; echo "rc=$?"; echo "dbs: $(ls $s | tr '\n' ' ')"; sed 's/ 20[0-9T:-]*Z/ TIME/' $WORK/db-copies.txt ); }
+ctl gh250-drop-finished-copy-catch 0 '^rc=0$' '^dbs: other_db upg_a upg_a_base upg_a_frozen $' '^dropped upg_a_smoke_walk basewalk TIME$' -- bash -c "$(declare -f gh250run); FR6=$FR6 GH250=$GH250; gh250run upg_a_smoke_walk"
+ctl gh250-frozen-working-foreign-kept-pass 0 '^rc=0$' '^dbs: other_db upg_a upg_a_base upg_a_frozen upg_a_smoke_walk $' '^kept upg_a_frozen basewalk TIME never dropped' '^kept upg_a basewalk TIME never dropped' '^kept other_db basewalk TIME not a copy of upg_a$' '!^dropped' -- bash -c "$(declare -f gh250run); FR6=$FR6 GH250=$GH250; gh250run upg_a_frozen upg_a other_db"
+ctl gh250-keep-variable-keeps-copies-pass 0 '^rc=0$' '^dbs: other_db upg_a upg_a_base upg_a_frozen upg_a_smoke_walk $' '^kept upg_a_smoke_walk basewalk TIME UPG_KEEP_DB_COPIES=1$' '!^dropped' -- bash -c "$(declare -f gh250run); FR6=$FR6 GH250=$GH250; export UPG_KEEP_DB_COPIES=1; gh250run upg_a_smoke_walk"
+# review of #288: a FAIL keeps the walk / journeys copy (drop_copy_if RC DB), a pass drops it; X_base / X_after are refused by name
+ctl gh250-failed-step-keeps-copy-catch 0 '^rc=0$' '^dbs: other_db upg_a upg_a_base upg_a_frozen upg_a_smoke_walk $' '^kept upg_a_smoke_walk basewalk TIME step FAIL: kept to investigate; drop when done: docker exec mig-pg dropdb -U mendix upg_a_smoke_walk$' '!^dropped' -- bash -c "$(declare -f gh250run); FR6=$FR6 GH250=$GH250; export GH250FN=drop_copy_if; gh250run 1 upg_a_smoke_walk"
+ctl gh250-passed-step-drops-copy-pass 0 '^dbs: other_db upg_a upg_a_base upg_a_frozen $' '^dropped upg_a_smoke_walk basewalk TIME$' -- bash -c "$(declare -f gh250run); FR6=$FR6 GH250=$GH250; export GH250FN=drop_copy_if; gh250run 0 upg_a_smoke_walk"
+ctl gh250-snapshot-names-refused-pass 0 '^dbs: other_db upg_a upg_a_base upg_a_frozen upg_a_smoke_walk $' '^kept upg_a_base basewalk TIME never dropped \(snapshot copy' '!^dropped' -- bash -c "$(declare -f gh250run); FR6=$FR6 GH250=$GH250; gh250run upg_a_base"
+# wiring: the probe and quick start are dropped right after mark_used (2), both basewalk copies, afterwalk and both journeys copies only
+# when their step passed (5, drop_copy_if); heal
+# and apidirect go through heal_drop = drop_copy; the before (X_base) and after (X_after) snapshot copies are never dropped
+ctl gh250-pipeline-drops-finished-copies-catch 0 '^used-dropped 2$' '^used-dropped-if-pass 5$' '^heal_drop-is-drop_copy 1$' -- sh -c "grep -cE 'mark_used \"\\\$[a-z]+\" (probe|quickstart); drop_copy \"\\\$[a-z]+\"\$' $B/cloud/upgrade-pipeline.sh | sed 's/^/used-dropped /'; grep -cE 'mark_used \"\\\$db\" (walk|journeys); drop_copy_if \"\\\$rc\" \"\\\$db\"\$' $B/cloud/upgrade-pipeline.sh | sed 's/^/used-dropped-if-pass /'; grep -c '^heal_drop() { drop_copy \"\\\$@\"; }' $B/cloud/upgrade-pipeline.sh | sed 's/^/heal_drop-is-drop_copy /'"
+ctl gh250-snapshot-copies-never-dropped-pass 0 '^ok$' -- awk '/^step_baseline\(\)|^step_after\(\)/ {f=1} f && /^}/ {f=0} f && /drop_copy|heal_drop|dropdb/ && !/mark_used "\$probe" probe; drop_copy "\$probe"/ {bad=bad NR " "} END {print bad ? "bad " bad : "ok"}' $B/cloud/upgrade-pipeline.sh
 # FR-6, the port: the INFRA line names a toolkit container with the command to remove it (never run by the code); a foreign holder gets no command
 FR6P="import sys; sys.path.insert(0, '$B'); import runapp as r; print(r.port_busy_message(8080, sys.argv[1]))"
 ctl fr6-port-toolkit-container-names-command-catch 0 'port 8080 in use by mig-oldwalk' 'docker rm -f mig-oldwalk' -- python3 -c "$FR6P" mig-oldwalk
