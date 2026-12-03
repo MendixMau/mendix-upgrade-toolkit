@@ -15,7 +15,7 @@ The brain's practice and pitfall notes are shown for you: every stop in `$W/NEED
    Write them into `$W/versions.txt`. mxcli and the container wrappers refuse a near match.
    Then `python3 $B/appshape.py app/` (BT-2): exit 1 means a module-only template (no navigation home page, no theme): there is no
    old app to freeze, the pipeline stops here with exit 13 and "needs a host app" (`UPG_ALLOW_MODULE_ONLY=1` goes on anyway).
-2. Target = latest released LTS, newest patch (SKILL rule LTS-1; 11.12 as of 2026-11, read the LTS/MTS page to confirm). Grep the chosen patch's release notes for "do not upgrade to this version" and take the patch it names instead (NR2-1: the 11.12.5 notes named a later patch to take instead). Pick the target patch with `python3 $B/mxversion.py --pick <major.minor> --available <patches that have notes>`, then `--check` it (add `--uses client-certificate` when the app uses client certificates), and copy any WARN lines into `$W/versions.txt`. Then mark the run start so convertmade.sh does not take the 2014 Team Server root as the start (NR2-13): `git -C app commit --allow-empty -m "original: run start"` before any step.
+2. Target = latest released LTS, newest patch (SKILL rule LTS-1; 11.12 as of 2026-11, read the LTS/MTS page to confirm). Grep the chosen patch's release notes for "do not upgrade to this version" and take the patch it names instead (NR2-1: the 11.12.5 notes named a later patch to take instead). Pick the target patch with `python3 $B/mxversion.py --pick <major.minor> --available <patches that have notes>`, then `--check` it (add `--uses client-certificate` when the app uses client certificates, `--uses offline-client` when it has an offline PWA or native profile whose installed clients cannot all be rebuilt first; tags comma-separated), and copy any WARN lines into `$W/versions.txt`. Then mark the run start so convertmade.sh does not take the 2014 Team Server root as the start (NR2-13): `git -C app commit --allow-empty -m "original: run start"` before any step.
    A source already on a newer non-LTS 11.x is parked. Read that patch's breaking changes and known issues into `$W/versions.txt`. Version path (SKILL rules) and the playbook: 9.x to 10.x [9-to-10](../playbooks/9-to-10.md), 10.24 to 11
    [10-to-11](../playbooks/10-to-11.md), 11.x to a newer 11.y [11-to-11](../playbooks/11-to-11.md). Edited Marketplace modules: [edited-modules](../playbooks/edited-modules.md).
 3. Modules: `mxcli -p app.mpr -c "REFRESH CATALOG FULL"`, then the module list with content id and installed version
@@ -288,8 +288,9 @@ The brain's practice and pitfall notes are shown for you: every stop in `$W/NEED
    `--accept <file>` with a line `<sha256 of that .mpk> <reason>` stops the report for exactly that file.
    Widget calls mx.logger (APPE-3, row R38, target 11.0 or above): the same reading for `\bmx\.logger\b` in widgets/*.mpk that a page
    uses (App E: List view controls 1.3.16, the newest release, throws a TypeError on 11.12.6 and its page never renders,
-   while every gate rung passes). Own JavaScript is row R19. The remedy card is `widget-mxlogger`. A 10.x runtime log line
-   DEPRECATED mx.logger names the same use (BACKLOG #102). A hit on an unrendered page is a risk the gate does not see (BACKLOG #101).
+   while every gate rung passes). Own JavaScript is row R19. The remedy card is `widget-mxlogger`. The old app's runtime log line
+   `Client: DEPRECATED: logger, use console.debug instead -- will be removed in version: 11.0` names the same use, so R38
+   can be confirmed from the baseline log without a scan (AGO1-LOGGER; BACKLOG #102). A hit on an unrendered page is a risk the gate does not see (BACKLOG #101).
    Dojo to React client (B6-4): `python3 $B/dojo_report.py app/ --to <full ver> --out $W/dojo-react.md` lists every
    widget package as ready, delete (unused), can move (React path and source from `playbooks/dojo-successors.tsv`),
    can't move (no React path found) or not researched, plus legacy core widgets, Marketplace modules not React-ready and Dojo JavaScript. On an 11.x target

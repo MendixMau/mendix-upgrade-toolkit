@@ -751,6 +751,16 @@ ctl triage-kept-java-removed-api-catch 0 '^NJ 13 Kept module calls Java API Mend
 ctl triage-kept-java-ported-pass 0 '^done$' '!^NJ' -- bash -c "set -Eeuo pipefail; . $KJ/stub.sh; WORK=$KJ/wp TARGET=11.12.7; kept_java_check; echo done"
 ctl triage-kept-java-rung10-pass 0 '^done$' '!^NJ' -- bash -c "set -Eeuo pipefail; . $KJ/stub.sh; WORK=$KJ/w TARGET=10.24.28; kept_java_check; echo done"
 ctl triage-kept-java-wired-pass 0 '^  kept_java_check$' -- sed -n '/^step_triage() {/,/^}/p' $B/cloud/upgrade-pipeline.sh
+# AGO1-JAVA11: ICoreAction.getMetaInfo() (removed in 11) in a module the plan keeps failed javac on 11.12.8 too; getActionName()
+# and getMetaInfoJsonString() (the replacements) stay quiet
+KJ2=$T/kj2; mkdir -p $KJ2/app/javasource/metamod $KJ2/app/javasource/metaok $KJ2/w
+echo 'class M { String f(ICoreAction<?> a) { return a.getMetaInfo().getString("name"); } }' > $KJ2/app/javasource/metamod/M.java
+echo 'class N { String f(ICoreAction<?> a) { return a.getActionName() + a.getMetaInfoJsonString(); } }' > $KJ2/app/javasource/metaok/N.java
+printf '# kept: MetaMod, MetaOk\n' > $KJ2/w/plan.txt
+{ sed -n '/^kept_java_check() {/,/^}/p' ${PIPE:-$B/cloud/upgrade-pipeline.sh}; echo 'nj_add() { echo "NJ $1 $2: $3"; }'; echo 'nj_meta() { :; }'; echo "DRY=0 APP=$KJ2/app"; } > $KJ2/stub.sh
+ctl triage-kept-java-getmetainfo-catch 0 '^NJ 13 Kept module calls Java API Mendix 11\.12\.8 removed' '^metamod: 1 file\(s\), e\.g\. javasource/metamod/M\.java $' '!^metaok' -- bash -c "set -Eeuo pipefail; . $KJ2/stub.sh; WORK=$KJ2/w TARGET=11.12.8; kept_java_check"
+rm -f $KJ2/app/javasource/metamod/M.java
+ctl triage-kept-java-getmetainfo-replaced-pass 0 '^done$' '!^NJ' -- bash -c "set -Eeuo pipefail; . $KJ2/stub.sh; WORK=$KJ2/w TARGET=11.12.8; kept_java_check; echo done"
 # under the pipeline's set -Eeuo pipefail the lookup must not end early: cold rfq rung 2 (convert the newest commit, the rung-1
 # history below it) died at this line, exit 4, when awk quit at the match and git log got SIGPIPE
 # (git log only gets SIGPIPE when the log outgrows the pipe buffer, and some awks read on to the end, so the log is a long
@@ -1171,6 +1181,11 @@ ctl orphan-javasource-clean-pass 0 '1 action file\(s\) checked, 0 orphan' '!ORPH
 ctl orphan-javasource-unreadable-model-catch 2 'UNKNOWN +javasource/appmod/actions/Gone\.java' 'not judged' '!ORPHAN' '!Traceback' -- python3 $B/repair/orphan_javasource.py $OJ/unreadable
 ctl orphan-javasource-no-mpr-unknown-pass 2 'UNKNOWN +javasource/appmod/actions/Present\.java' '!ORPHAN' -- python3 $B/repair/orphan_javasource.py $OJ/nompr
 ctl orphan-javasource-deletes-nothing-pass 0 -- bash -c "python3 $B/repair/orphan_javasource.py $OJ/orphan > /dev/null; [ -f $OJ/orphan/javasource/appmod/actions/Gone.java ]"
+# GH-281: javasource/system/ is the built-in System module (never in the MPR's modules, its files regenerated): never orphan,
+# while a real orphan beside it is still listed; a System-only javasource needs no model read.
+python3 $here/lib/mkmodel.py $FX/models/orphan-java-system.json $OJ/system > /dev/null; mkdir -p $OJ/sysonly/javasource; cp -r $OJ/system/javasource/system $OJ/sysonly/javasource/
+ctl orphan-javasource-system-builtin-catch 1 'ORPHAN +javasource/appmod/actions/Gone\.java' '!ORPHAN.*VerifyPassword' '!git rm.*VerifyPassword' 'git rm -- javasource/appmod/actions/Gone\.java$' '3 action file\(s\) checked, 1 orphan, 1 with a model Java action, 1 in the built-in System module' -- python3 $B/repair/orphan_javasource.py $OJ/system
+ctl orphan-javasource-system-only-pass 0 '1 action file\(s\) checked, 0 orphan, 1 in the built-in System module' '!ORPHAN' '!UNKNOWN' -- python3 $B/repair/orphan_javasource.py $OJ/sysonly
 ctl missing-deps-catch 1 'UserCommons' 'PopupMenu' -- python3 $B/repair/missing_deps.py --catalog $FX/catalog/catalog.json $M/missing-deps
 # E4-27: content ids from mxcli's local catalog; a widget matches a Widget entry only, and no match is said, not guessed
 ctl missing-deps-catalog-catch 1 '^  Marketplace: content 223053 .UserCommons. latest 2\.4\.0' '^  Marketplace: content 115826 .Pop-up Menu. latest 4\.3\.1 \(min Mendix 9\.24\.0, Mendix\)$' -- python3 $B/repair/missing_deps.py --catalog $FX/catalog/catalog.json $M/missing-deps
@@ -2148,6 +2163,18 @@ ctl seed-override-unknown-catch 1 'no such persistent entity: Nope.X' -- python3
 ctl seed-sequence-next-pass 0 "SET object_sequence = 5 WHERE id = 'e2'" "SET object_sequence = 4 WHERE id = 'e6'" -- python3 $B/seed_pg.py --psql "$FS" --dry-run
 sed 's/{seq0 + cnt + 1} WHERE/{seq0 + cnt} WHERE/' $B/seed_pg.py > $T/seed_pg_bt5.py
 ctl seed-sequence-next-catch 0 "!SET object_sequence = 5 WHERE id = 'e2'" -- python3 $T/seed_pg_bt5.py --psql "$FS" --dry-run
+# GH-251 (AGO1): an Integer named *priority* got 1000+seq (1102 > 10 stopped the old app's after-startup); other Integers get
+# 1..100; with --mpr a String the model reads with parseDecimal/parseInteger($x/.../Attr) gets digits, not "s<n>x<m>".
+# Synthetic fixture: entity sequence 101 gives the field value 1102 on the old formula.
+FPR="python3 $here/lib/fakepsql.py $FX/seed/ranges-parsed.json"; SR=$(model seed-parsed)
+ctl seed-int-priority-range-catch 0 'integer columns in a range their name implies: 1 \(Queue\.QueueConfig\.ThreadPriority\)' \
+    "INSERT INTO \"queue\\\$queueconfig\" \(\"id\", \"threadpriority\"[^)]*\) VALUES \('[0-9]+', '([1-9]|10)'," \
+    "!INSERT INTO \"queue\\\$queueconfig\" \(\"id\", \"threadpriority\"[^)]*\) VALUES \('[0-9]+', '(1[1-9]|[2-9][0-9]|[0-9]{3,})'," -- python3 $B/seed_pg.py --psql "$FPR" --dry-run --per-entity 5
+ctl seed-int-default-small-catch 0 "!INSERT INTO \"queue\\\$queueconfig\" .* VALUES \('[0-9]+', '[0-9]+', '[0-9]{3,}'," -- python3 $B/seed_pg.py --psql "$FPR" --dry-run --per-entity 5
+ctl seed-parsed-string-digits-catch 0 'string columns the model parses as numbers, given digits: 2 \(Freight\.Shipment\.Tonnage, Freight\.Shipment\.Weight\)' \
+    "INSERT INTO \"freight\\\$shipment\" \(\"id\", \"tonnage\", \"weight\", \"reference\"\) VALUES \('[0-9]+', '[0-9]+', '[0-9]+', 's31x[0-9]+'\);" \
+    "!'s31x[0-9]+', 's31x[0-9]+', 's31x" -- python3 $B/seed_pg.py --psql "$FPR" --dry-run --per-entity 5 --mpr $SR/App.mpr
+ctl seed-parsed-string-no-model-pass 0 '!string columns the model parses' "VALUES \('[0-9]+', 's31x8', 's31x8', 's31x8'\);" -- python3 $B/seed_pg.py --psql "$FPR" --dry-run --per-entity 5
 
 # --- seed: the publisher's demo data (data-snapshot.zip, HSQLDB) into Postgres (T5-10, T3-11) -------------------------------
 # fixtures/snapshot is FORMAT-DERIVED (HSQLDB 2.x script lines as the three worker loaders parse them), not a capture: no
@@ -2621,6 +2648,10 @@ ctl mxversion-window-clientcert-pass 0 '^OK 11\.12\.6' -- python3 $B/mxversion.p
 ctl mxversion-window-clientcert-pick-catch 0 '^11\.12\.6$' '!^11\.12\.5$' -- python3 $B/mxversion.py --pick 11.12 --available 11.12.4,11.12.5,11.12.6
 ctl mxversion-window-clientcert-10-catch 1 '^REFUSE 10\.24\.27: .*Fixed in 10\.24\.28' -- python3 $B/mxversion.py --check 10.24.27 --uses client-certificate
 ctl mxversion-window-clientcert-10-pass 0 '^OK 10\.24\.28' -- python3 $B/mxversion.py --check 10.24.28 --uses client-certificate
+# PW7 (support sweep #209, 10.24.20 notes): a 10.24.17 to 10.24.19 server breaks offline clients built below 10.24.17; warn, and a pick skips it
+ctl mxversion-window-offline-catch 0 '^WARN 10\.24\.18 \(applies if: offline-client\).*Fixed in 10\.24\.20' -- python3 $B/mxversion.py --check 10.24.18 --uses offline-client
+ctl mxversion-window-offline-pass 0 '^OK 10\.24\.20' -- python3 $B/mxversion.py --check 10.24.20 --uses offline-client
+ctl mxversion-window-offline-pick-catch 0 '^10\.24\.16$' '!^10\.24\.1[789]$' -- python3 $B/mxversion.py --pick 10.24 --available 10.24.16,10.24.17,10.24.18,10.24.19 --uses offline-client
 ctl mxversion-window-check-noarg-catch 2 'mxversion: --check needs a version' '!Traceback' -- python3 $B/mxversion.py --check
 ctl mxversion-window-check-noversion-catch 2 'no three-part x\.y\.z version' '!Traceback' -- python3 $B/mxversion.py --check abc
 ctl mxversion-window-pick-noavailable-catch 2 '--available' '!Traceback' -- python3 $B/mxversion.py --pick 10.24
@@ -4176,6 +4207,34 @@ ctl shotdiff-text-lost-catch 1 '^REVIEW +shots-Administrator/overview.*visible t
 ctl shotdiff-text-doubled-catch 1 '^REVIEW +shots-Administrator/overview.*visible text changed: new currently, of, showing, to' -- python3 $B/shotdiff.py $SH/textold $SH/textdup
 ctl shotdiff-text-same-pass 0 '^PASS +shots-Administrator/overview.*text same' '!^REVIEW' -- python3 $B/shotdiff.py $SH/textold $SH/textsame
 ctl shotdiff-text-one-side-pass 0 '^PASS +shots-Administrator/overview' '!text same' -- python3 $B/shotdiff.py $SH/textold $SH/textnone
+echo 'shots-*/overview-* # control: both sides show the baseline error page' > $T/shot-accept-overview.txt
+# AGO1 (walk-and-journeys 5): an overview page showed the same "An error occured, please contact your system administrator"
+# on old and new; pixels and text matched and the pair PASSed. An error text beside the shot is INVALID ERROR SCREEN: on both
+# sides closable as a baseline defect after a look, on the NEW side only never. "Error log" in a menu is not an error screen
+ERRMSG='An error occured, please contact your system administrator.'
+for v in errboth-old errboth-new errnew-new errword-old errword-new; do rm -rf $SH/$v; cp -R $SH/textold $SH/$v; done
+for v in errboth-old errboth-new errnew-new; do printf '%s\n' "$ERRMSG" >> $SH/$v/shots-Administrator/overview-Administrator-step1.txt; done
+for v in errword-old errword-new; do printf 'Error log\n' >> $SH/$v/shots-Administrator/overview-Administrator-step1.txt; done
+ctl shotdiff-error-screen-both-catch 2 '^INVALID +shots-Administrator/overview.*ERROR SCREEN: OLD and NEW both show "An error occured, please contact your system administrator' '!^PASS +shots-Administrator/overview' -- python3 $B/shotdiff.py $SH/errboth-old $SH/errboth-new
+ctl shotdiff-error-screen-new-catch 2 '^INVALID +shots-Administrator/overview.*ERROR SCREEN: NEW shows "An error occured.*the error is new.*accept line refused' -- python3 $B/shotdiff.py $SH/textold $SH/errnew-new --accept $T/shot-accept-overview.txt
+ctl shotdiff-error-screen-both-accept-pass 0 '^PASS\* +shots-Administrator/overview.*ERROR SCREEN.*accepted: control: both sides show the baseline error' -- python3 $B/shotdiff.py $SH/errboth-old $SH/errboth-new --accept $T/shot-accept-overview.txt
+ctl shotdiff-error-screen-word-pass 0 '^PASS +shots-Administrator/overview.*text same' '!ERROR SCREEN' -- python3 $B/shotdiff.py $SH/errword-old $SH/errword-new
+# PR #273 review: page CONTENT that quotes the phrase is not the dialog. A NEW-only mail-queue grid row and a help sentence
+# are a text change (REVIEW), closable by an accept line (PASS*); before the whole-line match both were a never-closable ERROR SCREEN
+for v in errrow-new errhelp-new; do rm -rf $SH/$v; cp -R $SH/textold $SH/$v; done
+printf 'ops\tFailed\tAn error occurred while sending the message\n' >> $SH/errrow-new/shots-Administrator/overview-Administrator-step1.txt
+printf 'If an error occurred during import, retry the import.\n' >> $SH/errhelp-new/shots-Administrator/overview-Administrator-step1.txt
+echo 'shots-*/overview-* # control: the new text is page content, looked at' > $T/shot-accept-row.txt
+ctl shotdiff-error-screen-row-pass 0 '^PASS\* +shots-Administrator/overview.*accepted: control: the new text is page content' '!ERROR SCREEN' -- python3 $B/shotdiff.py $SH/textold $SH/errrow-new --accept $T/shot-accept-row.txt
+ctl shotdiff-error-screen-help-pass 0 '^PASS\* +shots-Administrator/overview.*accepted: control: the new text is page content' '!ERROR SCREEN' -- python3 $B/shotdiff.py $SH/textold $SH/errhelp-new --accept $T/shot-accept-row.txt
+# PR #273 re-review: the dialog line may go on after punctuation (a close "×", "Details", an error code) and may hold U+00A0
+for v in errdet-new errx-new errnbsp-new; do rm -rf $SH/$v; cp -R $SH/textold $SH/$v; done
+printf 'An error occurred, please contact your system administrator. Details\n' >> $SH/errdet-new/shots-Administrator/overview-Administrator-step1.txt
+printf 'An error occurred, please contact your system administrator. \303\227\n' >> $SH/errx-new/shots-Administrator/overview-Administrator-step1.txt
+printf '\302\240An\302\240error occurred,\302\240please contact your system administrator.\n' >> $SH/errnbsp-new/shots-Administrator/overview-Administrator-step1.txt
+ctl shotdiff-error-screen-details-catch 2 '^INVALID +shots-Administrator/overview.*ERROR SCREEN: NEW shows "An error occurred, please contact your system administrator. Details".*the error is new' -- python3 $B/shotdiff.py $SH/textold $SH/errdet-new
+ctl shotdiff-error-screen-close-catch 2 '^INVALID +shots-Administrator/overview.*ERROR SCREEN: NEW shows "An error occurred, please contact your system administrator. ×".*the error is new' -- python3 $B/shotdiff.py $SH/textold $SH/errx-new
+ctl shotdiff-error-screen-nbsp-catch 2 '^INVALID +shots-Administrator/overview.*ERROR SCREEN: NEW shows "An error occurred, please contact your system administrator\.".*the error is new' -- python3 $B/shotdiff.py $SH/textold $SH/errnbsp-new
 # GF-54: content that vanished outranks a colour/tone change. The tone page (aaa-) sorts first by name, so only the
 # ranking puts the vanished page (zzz-) on the first REVIEW line; a tone-only pair is still a plain REVIEW (same word, exit 1).
 ctl shotdiff-content-lost-ranks-first-catch 1 '^FIRST-REVIEW: REVIEW +shots-Administrator/zzz-vanish.*CONTENT LOST .*empty now' '^CONTENT LOST: 1 open pair\(s\).*zzz-vanish' -- bash -c "python3 $B/shotdiff.py $SH/rank-old $SH/rank-new > $T/rank.out; r=\$?; cat $T/rank.out; echo \"FIRST-REVIEW: \$(grep -m1 '^REVIEW' $T/rank.out)\"; exit \$r"
@@ -6040,7 +6099,7 @@ fi
 # jump does not reach, a version that is no version number (UNKNOWN), and an app that cannot be read. Every run must list
 # all 37 rows: a row is never dropped.
 RC="python3 $B/replacement_check.py"
-for v in replace-java-api11 replace-java-api11-ok replace-clean replace-sso replace-datagrid2 replace-java replace-metrics replace-metrics-new replace-js replace-chart replace-native replace-hashver replace-dojo replace-expr replace-strict replace-settings-924 replace-settings-set replace-react19 replace-react19-unused replace-react19-form replace-react19-noform replace-react19-form-bare dojo-react-form replace-react19-form-empty replace-react-bundled replace-react-fresh replace-mxlogger replace-mxlogger-quiet replace-mxlogger-global replace-mxlogger-global-quiet replace-java-id replace-java-id-ok replace-java-rtver replace-java-rtver-ok replace-java-m2ee replace-java-m2ee-ok replace-wc3 replace-wc3-absent replace-wc3-v2 replace-wc4; do model $v > /dev/null; done
+for v in replace-java-api11 replace-java-api11-ok replace-clean replace-sso replace-datagrid2 replace-java replace-metrics replace-metrics-new replace-js replace-chart replace-native replace-hashver replace-dojo replace-expr replace-strict replace-settings-924 replace-settings-set replace-react19 replace-react19-unused replace-react19-form replace-react19-noform replace-react19-form-bare dojo-react-form replace-react19-form-empty replace-react-bundled replace-react-fresh replace-mxlogger replace-mxlogger-quiet replace-mxlogger-global replace-mxlogger-global-quiet replace-java-id replace-java-id-ok replace-java-rtver replace-java-rtver-ok replace-java-m2ee replace-java-m2ee-ok replace-java-ago1 replace-java-ago1-ok replace-wc3 replace-wc3-absent replace-wc3-v2 replace-wc4; do model $v > /dev/null; done
 ctl replace-clean-pass 0 '37 rows: 0 HIT \(open\), 0 UNKNOWN \(open\)' '!^HIT' '^NOT APPLICABLE R8 ' '^clear +R3 ' -- $RC $M/replace-clean --to 10.24.16
 ctl replace-clean-11-pass 0 '37 rows: 0 HIT \(open\), 0 UNKNOWN \(open\)' '^clear +R9 .*' 'no widgets/ folder next to the \.mpr \(0 files\)' -- $RC $M/replace-clean --to 11.12.5
 ctl replace-module-catch 1 '^HIT +R3 +MendixSSO module' 'evidence: module MendixSSO 3\.2\.1 \(Marketplace\)' '37 rows: 1 HIT' -- $RC $M/replace-sso --to 10.24.16
@@ -6070,6 +6129,11 @@ ctl replace-java-entityid-ok-pass 0 '!^HIT +R18' '37 rows: 0 HIT' -- $RC $M/repl
 # regenerated), com.mendix.core.actionmanagement.CoreAction (Queue, kept) and IMendixIdentifier.getId() (o.getId().getId()). One file per hit.
 ctl gf47-java-removed-in-11-catch 1 '^HIT +R18 ' 'in javasource/myown/actions/Sess\.java \(1\)' 'javasource/queue/impl/Q\.java \(1\)' 'javasource/queue/impl/R\.java \(1\)' -- $RC $M/replace-java-api11 --to 11.12.5
 ctl gf47-java-removed-in-11-ok-pass 0 '!^HIT +R18' '37 rows: 0 HIT' -- $RC $M/replace-java-api11-ok --to 11.12.5
+# AGO1-JAVA11 (10.24.29 to 11.12.8): javac refused ICoreAction.getMetaInfo(), IContext.clone() and IMetaObject.getId() that R18 did not
+# list; Core.retrieveXPathQueryAggregate was already matched. The replacements that compiled there (getActionName(), createClone /
+# createSudoClone) and lookalikes (a meta object's getName(), a list's own clone(), getId().toLong()) stay quiet
+ctl replace-java-ago1-catch 1 '^HIT +R18 ' 'javasource/myown/actions/Meta\.java \(1\)' 'javasource/unittesting/TestManager\.java \(1\)' 'javasource/myown/actions/Kind\.java \(1\)' 'javasource/apdagent/Agg\.java \(1\)' -- $RC $M/replace-java-ago1 --to 11.12.5
+ctl replace-java-ago1-ok-pass 0 '!^HIT +R18' '37 rows: 0 HIT' -- $RC $M/replace-java-ago1-ok --to 11.12.5
 ctl replace-java-rtver-catch 1 '^HIT +R18 ' 'in javasource/deeplink/implementation/handler/SessionHandler\.java \(2\)' -- $RC $M/replace-java-rtver --to 11.12.5
 ctl replace-java-rtver-ok-pass 0 '!^HIT +R18' '37 rows: 0 HIT' -- $RC $M/replace-java-rtver-ok --to 11.12.5
 # GM-28: com.mendix.m2ee.api.IMxRuntimeRequest still exists in the 11 public API (8 false hits on a field app); IMxRuntimeResponse is exempt too
