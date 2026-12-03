@@ -288,8 +288,9 @@ The brain's practice and pitfall notes are shown for you: every stop in `$W/NEED
    `--accept <file>` with a line `<sha256 of that .mpk> <reason>` stops the report for exactly that file.
    Widget calls mx.logger (APPE-3, row R38, target 11.0 or above): the same reading for `\bmx\.logger\b` in widgets/*.mpk that a page
    uses (App E: List view controls 1.3.16, the newest release, throws a TypeError on 11.12.6 and its page never renders,
-   while every gate rung passes). Own JavaScript is row R19. The remedy card is `widget-mxlogger`. A 10.x runtime log line
-   DEPRECATED mx.logger names the same use (BACKLOG #102). A hit on an unrendered page is a risk the gate does not see (BACKLOG #101).
+   while every gate rung passes). Own JavaScript is row R19. The remedy card is `widget-mxlogger`. The old app's runtime log line
+   `Client: DEPRECATED: logger, use console.debug instead -- will be removed in version: 11.0` names the same use, so R38
+   can be confirmed from the baseline log without a scan (AGO1-LOGGER; BACKLOG #102). A hit on an unrendered page is a risk the gate does not see (BACKLOG #101).
    Dojo to React client (B6-4): `python3 $B/dojo_report.py app/ --to <full ver> --out $W/dojo-react.md` lists every
    widget package as ready, delete (unused), can move (React path and source from `playbooks/dojo-successors.tsv`),
    can't move (no React path found) or not researched, plus legacy core widgets, Marketplace modules not React-ready and Dojo JavaScript. On an 11.x target
