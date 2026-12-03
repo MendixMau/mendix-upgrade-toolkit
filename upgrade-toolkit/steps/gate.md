@@ -123,6 +123,13 @@ endpoints listed by name (E2E-15); both together: `PASS (on stand-in APIs: App A
    progress bar) blocks DONE and cannot be accepted: take the shot again. Two INVALIDs can be closed after a look:
    STUCK (the indicator never left a page that stood still: an empty 10.6 Data grid 2, an error page, T7-22) and
    BASELINE DEFECT (the OLD step was not reached; list it with the baseline defects, T1-24).
+   ERROR SCREEN (a line of the text starts with the error dialog's message, "An error occurred, please contact your
+   system administrator"; a grid row or sentence with other text before the phrase is page content): on both sides it is
+   a baseline defect and can be closed with a reason; only on the NEW side it is new and cannot (AGO1-WALK5: the same
+   error dialog on old and new matched pixel for pixel and passed as equal). Limits: "An error occurred while ..." with
+   no punctuation straight after "occurred" is not caught; a Data grid 2 cell whose whole text is exactly "An error
+   occurred" counts as the dialog (a known false positive); the dialog's innerText layout is not yet proved against a
+   captured real dialog.
    Accept lines: `pattern @sha256:<12 hex> # what you saw`, the hash being the NEW image's, printed on the pair's
    line. A pinned line closes only that image; without the hash it matches every image of that name and shotdiff
    prints "unpinned accept". Keep **one accept file per rung** (`$W/shot-accept-<rung>.txt`): the pair names are the
