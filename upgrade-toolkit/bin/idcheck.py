@@ -36,6 +36,9 @@ Findings:
   READDED_NEW_GUID  (step mode, --baseline) added by this step under a name the original had, with another GUID
                 (GM-24: a dropped-and-approved element re-created by a later step: the original data is orphaned)
   RENAMED       GUID kept, name changed                              -> safe, runtime renames (INFO)
+  PLAT          (tag) a data-bearing REMOVED in the System module (.mda / .mdp on both sides): the platform's model of the
+                target version, not an app change (AGO1-GN3: System.TokenInformation.ReadOnlyHashKey on 10.24 -> 11.12).
+                Listed, not open; GUID_CHANGED or PERSISTENCE_LOST in System stays RED
   warn MODULE_RECREATED  (MPR on both sides) a module with 3 or more units shares no unit id with its old self: it was
                 deleted and re-imported, not updated (NS-7: DataWidgets 2.27.6 in notification-service cc318c0b, every
                 unit new and 12 own pages rewritten, reverted the next day). A warning: the exit code does not change.
@@ -321,6 +324,19 @@ def apply_approvals(findings, approved, base):
     return findings
 
 
+def platform_removals(findings):
+    """AGO1-GN3: a REMOVED element of the System module is the platform's own model changing with the target Mendix version
+    (11.x dropped System.TokenInformation.ReadOnlyHashKey, the remember-me tokens); the app cannot edit System, so nobody can
+    act on it and the gate stayed FAIL until someone accepted it. Listed as PLATFORM, not open. Only REMOVED: a GUID_CHANGED,
+    READDED_NEW_GUID or PERSISTENCE_LOST in System is not expected from a version change and stays open. System is only on
+    both sides when both inputs are .mda / .mdp (an MPR has no System module)."""
+    for x in findings:
+        if x["data"] and "approved" not in x and x["finding"] == "REMOVED" and x.get("module") == "System":
+            x["approved"] = "platform: the System module of the target Mendix version changed, not the app (read its release notes)"
+            x["platform"] = True
+    return findings
+
+
 def xmod(model):
     """Cross-module associations: owner module differs from the module of an end entity. Grouped by that target."""
     by_target = {}
@@ -373,6 +389,7 @@ def main():
     if base is not None:
         f += readded(old, new, base)
     apply_approvals(f, read_approved(a.approved) if a.approved else [], base)
+    platform_removals(f)
     red = [x for x in f if x["data"]]
     open_red = [x for x in red if "approved" not in x]
     lines = [f"# idcheck {a.old} ({ofmt}) -> {a.new} ({nfmt})", "",
@@ -380,13 +397,14 @@ def main():
              f"elements new: {len(new['entity'])} entities, {len(new['attribute'])} attributes, {len(new['association'])} associations"]
     if note:
         lines.append(note)
-    lines += [f"findings: {len(f)} total, {len(red)} RED (data-bearing), {len(red) - len(open_red)} of them approved, "
-              f"{len(open_red)} open", ""]
+    nplat = sum(1 for x in red if x.get("platform"))
+    lines += [f"findings: {len(f)} total, {len(red)} RED (data-bearing), {len(red) - len(open_red)} of them approved"
+              + (f" ({nplat} PLATFORM: System module removals of the target version)" if nplat else "") + f", {len(open_red)} open", ""]
     order = {"GUID_CHANGED": 0, "READDED_NEW_GUID": 0, "PERSISTENCE_LOST": 1, "REMOVED": 2, "RENAMED": 3}
     for x in sorted(f, key=lambda x: ("approved" in x, not x["data"], order[x["finding"]], x["kind"], x["name"])):
         if not x["data"] and a.red_only:
             continue
-        tag = ("appr" if "approved" in x else "RED ") if x["data"] else "info"
+        tag = ("PLAT" if x.get("platform") else "appr" if "approved" in x else "RED ") if x["data"] else "info"
         extra = ""
         if x["finding"] == "GUID_CHANGED":
             extra = f"{x['old_guid']} -> {x['new_guid']}" + ("  (DROP + ADD: data lost)" if x["data"] else "  (no data)")
@@ -395,7 +413,8 @@ def main():
         elif x["finding"] == "RENAMED":
             extra = f"-> {x['new_name']}"
         elif x["finding"] == "REMOVED":
-            extra = "(column/table dropped; intended?)" if x["data"] else "(no data)"
+            extra = ("(the platform dropped it with the target version)" if x.get("platform") else
+                     "(column/table dropped; intended?)" if x["data"] else "(no data)")
         elif x["finding"] == "PERSISTENCE_LOST":
             extra = "(now non-persistent: table dropped; intended?)"
         if x.get("covered_by_entity"):

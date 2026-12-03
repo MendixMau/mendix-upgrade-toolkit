@@ -52,7 +52,9 @@ allow.txt ("log.start.CHANGED *MFA* # reason").
 REVIEW row of this diff with the SAME check and the SAME detail text is a candidate. A db.attr / db.assoc candidate is START-NOISE
 only when the after snapshot's md5 of that column (association) EQUALS the restart snapshot's md5: the detail holds counts alone,
 so the same count says nothing about which values changed. md5 missing on either side, or the md5s differ: the row stays FAIL,
-with "(also changes between two old starts; values differ from the control)". A db.entity candidate is START-NOISE only when no db.attr / db.assoc
+with "(also changes between two old starts; values differ from the control)". One exception (AGO1-GN1): the system changedDate
+column (an attribute named changedDate) with the same check and detail in the control is START-NOISE even when the md5s differ:
+an after-startup that commits rows writes the time of each start into it, so two starts never give the same values. A db.entity candidate is START-NOISE only when no db.attr / db.assoc
 row of that entity stayed FAIL / REVIEW (no per-row fingerprint exists to compare); other candidates (log, http) are START-NOISE on
 check + detail. START-NOISE is a non-blocking NOTE (exit code ignores it), never hidden. A row the control lacks stays FAIL.
 restart.json absent, or older than before.json (a control of an earlier baseline): one INFO line "start noise not measured" and
@@ -401,6 +403,14 @@ def main():
                     # snapshot's fingerprint of this column / association equals the restart's.
                     fa, fr = fingerprint(A, c, anon_both), fingerprint(R, c, anon_both)
                     if fa is None or fr is None or fa != fr:
+                        # AGO1-GN1: a module's after-startup commits the same rows at every start, so the system changedDate holds the
+                        # time of that start and its md5 can never match between two starts. The control shows the same column change
+                        # with the same counts; changedDate is a commit timestamp, not app data, so that is start noise. Every other
+                        # column keeps the md5 rule (the GF-51 false green: same counts, other values stays FAIL).
+                        if c.startswith("db.attr.") and c.rsplit(".", 1)[-1] == "changedDate" and d.startswith("values changed") \
+                                and fa not in (None, "gone") and fr not in (None, "gone"):
+                            rows[i] = ("START-NOISE", c, f"{d} (system changedDate: the restart control rewrites it too, with the same counts; "
+                                                         "a commit timestamp each start sets, not app data)"); hit += 1; continue
                         rows[i] = (v, c, f"{d} (also changes between two old starts; values differ from the control)"); continue
                 rows[i] = ("START-NOISE", c, f"{d} (also differs between two starts of the old app: restart control)"); hit += 1
             # a db.entity row (rows 10 -> 8) is noise only if no attribute or association of that entity stayed FAIL / REVIEW. The

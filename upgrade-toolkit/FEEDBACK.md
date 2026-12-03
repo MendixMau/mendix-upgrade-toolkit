@@ -47,7 +47,7 @@ FN = the finish pass on the notification-service runs (rows FN-1 to FN-48: the j
 
 GH = issues filed on GitHub by outside users (rows GH-<issue number>; the first batch is #212 to #222 of 27 Nov 2026, one reporter, a 10.24.24 to 11.12.8 upgrade of a large app on macOS with Docker Desktop, toolkit fd333c1). Duplicates of an older row name it in the item text.
 
-AGO1 = the 9.24.35 to 10.24.29 to 11.12.8 attended run on a 74-module operations app on a macOS arm64 host (the AGO1 field reporter's inbox-format notes of 26 and 27 Nov 2026); rows AGO1-<topic>.
+AGO1 = a field reporter's 9.24.35 to 10.24.29 to 11.12.8 run on a 74-module operations app (macOS Apple Silicon, toolkit 5ccb11c), findings sent as inbox notes of 26 Nov 2026; rows AGO1-<topic>.
 
 Status words:
 - **fixed**: code changed, and a control in `controls/run-controls.sh` (`make test`) has a case it must catch and a
@@ -712,6 +712,26 @@ Add new items at the end with status open; the next triage round gives each one 
 | GH-220 | Issue #220: journeys and smoke tests that do not log out use up the trial runtime's 6 sessions; later logins fail confusingly. Same as E5-F10 and E2E-3 (fixed: `UPG_SESSION_TIMEOUT`, smoke users clears sessions). Reporter's answer: the pipeline's env.sh sets 30000 and its journeys were fine; the failure was a direct `runapp.py start` outside the pipeline (variable unset, 10 minute default) plus a probe of their own that logged in per role without logging out; the login page did not render and nothing named the session limit | unproved (synthetic controls, no field run: the two controls read the changed source text; no live runtime was started) | bin/runapp.py: `UPG_SESSION_TIMEOUT` unset now means 30000 (the pipeline's value; `0` keeps the runtime default) and `start` prints the timeout in effect and the 6-session trial limit; vendor/e2e/helpers.js: a final 'login form did not render' and a faulted login both carry the 6-session / UPG_SESSION_TIMEOUT / log out hint; steps/journeys.md says it for people writing their own probes. Nothing relied on the 10 minute default (grep of bin/, controls/, steps/) | runapp-session-timeout-default-source-pass, login-form-hint-session-limit-pass |
 | GH-221 | Issue #221: `mx module-import` and `mx check` segfault (rc 139) now and then; a retry always works. Same family as AM-M1, NR2-15, FM-2, APPE-9; host was Apple Silicon running the amd64 tools under emulation. `mx check` via mxrun.sh crashed rc 139 on all tries on several runs and passed a rerun a minute later | partly (rc 139 half fixed, synthetic controls, no field run; the first-call loader exception on `mx check` without an earlier crash is still open, backlog 106) | bin/stepupdate.sh runupd: one retry on rc 139 or a loader NullReferenceException, tree reverted first (module-import, PR #234); bin/mxrun.sh: the crash retries back off (`UPG_RETRY_CRASH_SLEEP` base, default 30 s, then 60 s: three tries in about 90 s instead of the 3 s that never outlasted the emulation flake), each says `tool crash (rc N), retry k of N, waiting S s`, and when the last try crashed too the message says the tool itself crashed and, on an arm64 host, that amd64 emulation is a known cause; a real check failure (rc 1, no crash text) is never retried | stepupdate-crash-139-retry-pass, stepupdate-crash-139-retry-reverted-pass, stepupdate-crash-139-twice-catch, stepupdate-crash-139-twice-one-retry-pass, stepupdate-loader-nre-retry-pass, mx10-crash-twice-then-pass-retried-pass, mx10-crash-all-tries-arm64-catch, mx10-crash-all-tries-amd64-says-no-emulation-catch, mx10-real-failure-not-retried-no-crash-note-catch |
 | GH-222 | Issue #222: three small findings: refs under `refs/remotes/<name>` for a remote that does not exist crash Studio Pro's LibGit2; a pre-5.12 `System.FileDocument` row without contents that Mendix 11 accepted; encryption keys after a database restore look like an upgrade bug | doc (PR #228, docs in playbooks/10-to-11.md) | playbooks/10-to-11.md tooling list | none (docs) |
+| AGO1-SUBMIT | AGO1 field reporter (9.24.35 to 10.24.29 to 11.12.8, macOS Apple Silicon; inbox draft 2026-11-26-ago1-submit-credential-check-off-on-macos): `submit-learnings.sh toolkit --dry-run` printed `grep: empty (sub)expression` once per draft and then `checks clean`. The credential pattern ended in an empty alternative (`BEGIN (RSA\|OPENSSH\|EC \|DSA \|)PRIVATE KEY`), BSD grep (macOS `/usr/bin/grep`) refuses the whole pattern with exit 2, and the script read exit 2 as no hit, so no token or key was checked on macOS. Same exit-2-as-clean hole: an inbox reached through a symlinked path (macOS /tmp, /var) made every check grep a file that is not there | fixed | bin/submit-learnings.sh: one `scan` helper for every check, grep exit 2 is a refusal line (`... check could not run: grep exit 2, so not clean`, exit 1); key pattern `BEGIN ([A-Z]+ )?PRIVATE KEY` (any PEM private key, no empty alternative); the inbox path is resolved physically like the repo root | submit-credential-token-catch, submit-credential-openssh-key-catch, submit-credential-symlinked-inbox-catch, submit-grep-refused-catch, submit-credential-prose-pass, submit-no-empty-alternative-pass |
+| AGO1-LEAKSWEEP | Sweep of the other leak checks after the AGO1 submit finding (inbox draft 2026-11-26-ago1-submit-credential-check-off-on-macos asked for it): no other empty alternative, but (1) `export-public.sh`, the CI secret scan and the CONTRIBUTING command used `BEGIN (RSA\|OPENSSH\|PRIVATE) KEY`, which matches only the PKCS#8 header (the one with no key-type word), so an RSA, OpenSSH, EC, DSA or encrypted private key passed; (2) a names-list line grep cannot read made `customer_names_check.sh` say clean and `export-public.sh` export (grep exit 2, no output, read as no hit); the CI scan read exit 2 as clean too | fixed | one key pattern `BEGIN ([A-Z]+ )?PRIVATE KEY` in bin/export-public.sh, .github/workflows/controls.yml and CONTRIBUTING.md; bin/export-public.sh refuses before exporting when grep cannot read one of its patterns; bin/customer_names_check.sh reports grep exit 2 on a file as a hit; the CI secret scan fails on grep exit 2 | export-public-private-key-catch, export-public-bad-pattern-catch, customer-names-bad-pattern-catch, leak-key-pattern-agree-pass |
+| AGO1-SETUP-1 | Field run AGO1 (macOS, bash 3.2), finding `2026-11-26-ago1-bash-check-too-late`: `setup-container.sh` ran the images, the mxcli build and three toolset downloads before step 11 (`toolcheck.sh --host`) said `REFUSED, bash 3.2 is too old`, exit 1. After `brew install bash coreutils gnu-sed` a rerun of `auth,env,check` passed. Same check as GF-8, asked for earlier | unproved (code and controls; not rerun on a bash 3.2 Mac through a whole setup) | bin/setup-container.sh: step 2 (with zsh) refuses a bash older than 4.4 on PATH, exit 1, before anything long; GNU timeout and GNU sed missing are WARNING lines there; `--plan` lists the old bash and the two warnings under "Host tools to fix before setup"; step 11 keeps its toolcheck. SETUP.md "What you need" names bash 4.4 | setup-ago1-bash32-step2-refused-catch, setup-ago1-bash32-no-docker-after-pass, setup-ago1-bash43-step2-refused-catch, setup-ago1-bash44-goes-on-pass, setup-ago1-bash44-images-ran-pass, setup-ago1-plan-lists-old-bash-catch, setup-ago1-plan-bash52-no-host-line-pass |
+| AGO1-SETUP-2 | Field run AGO1 (macOS arm64, Docker Desktop 29.9 with UseVirtualizationFrameworkRosetta on), finding `2026-11-26-ago1-doctor-rosetta-false-warn`: `doctor.sh` said `WARN rosetta cannot tell whether amd64 runs through Rosetta` for every docker that is not a colima socket, while `docker run --platform linux/amd64 alpine:3 grep -m1 vendor_id /proc/cpuinfo` printed `VirtualApple`; `/proc/sys/fs/binfmt_misc/rosetta` was not visible. First field sight of the GF-6 probe signature on a Mac | unproved (code and controls with a stub docker; the probe signature seen once on that Mac, the doctor itself not rerun there) | bin/doctor.sh: for a non-colima docker on Apple Silicon it runs the probe of bin/dockerhost.sh (binfmt rosetta or VirtualApple) in an amd64 image already present (eclipse-temurin 21/11, postgres:16, alpine:3): pass = ok, fail = FAIL (dockerhost.sh would stop the pipeline), no amd64 image = the WARN; it pulls nothing, and a failed probe container is removed. SETUP.md Apple Silicon: the probe is now seen on one Mac | doctor-ago1-rosetta-virtualapple-ok-catch, doctor-ago1-rosetta-probe-same-as-dockerhost-pass, doctor-ago1-rosetta-qemu-fail-catch, doctor-ago1-rosetta-qemu-probe-removed-pass, doctor-ago1-rosetta-arm64-image-not-a-probe-catch, doctor-ago1-rosetta-no-image-no-run-no-pull-pass |
+| AGO1-SETUP-3 | Field run AGO1 (macOS arm64, behind a company proxy), finding `2026-11-26-ago1-playwright-pin-mac-chromium`: setup step 8 `npx playwright@1.56.1 install chromium` stalled at 100% for 10+ minutes while newer builds (chromium-1228 to 1254) sat in the Playwright cache. `PW_EXECUTABLE` reached only the journeys (vendor/e2e/helpers.js); smokewalk, layoutwalk, widgetrender, filecheck and the doctor probe launched the pinned build. Playwright 1.56.1 with `executablePath` on build 1254 launched there (once) | unproved (the launcher half: code and controls with a stand-in playwright, no real walk on a non-pinned build); open: setup step 8 reusing a cached revision, issue #247 | bin/pwlaunch.js `pwLaunchOpts()` (mock keychain, UPG_BROWSER_SPKI, PW_EXECUTABLE) used by bin/smokewalk.js, bin/layoutwalk.js, bin/widgetrender.js, bin/filecheck.js and the doctor.sh Chromium probe (its fix line names PW_EXECUTABLE); issue #247 for step 8 | pwlaunch-ago1-{layoutwalk,filecheck,widgetrender,smokewalk}-pw-executable-catch, pwlaunch-ago1-{...}-pinned-by-default-pass, pwlaunch-ago1-doctor-pw-executable-catch, pwlaunch-ago1-doctor-no-pw-executable-fails-pass, browser-launch-pwlaunch-keeps-mock-keychain-pass, browser-launch-mock-keychain-pass |
+| AGO1-JDK | AGO1 field run (2026-11-27, 9.24.35 to 10.24.29 to 11.12.8, Apple Silicon), finding file `2026-11-27-ago1-run-apple-silicon.md` item 1: a 9.24 project set to Java 21 failed the old-app build with `error: release version 21 not supported`; mx9.sh built every Mendix 9 app in e5-mx9 (JDK 11) and runapp.py started every 9.x runtime on temurin 11, both picked by the Mendix version, not by the project. The reporter worked around it with an `e5-mx9-j21` image through `UPG_IMAGE9` / `RT_IMAGE` | unproved (synthetic fixtures only; no rerun on a real 9.24 Java 21 app, the `.mda` key is the Mendix Cloud buildpack's, not seen in a real package here) | bin/javaversion.py (new: Settings$ModelSettings `JavaVersion` from MPR v1 / v2 bytes, `JavaVersion` from an .mda's model/metadata.json); bin/mx9.sh: mxbuild of a project set to Java 17 or 21 runs in `e5-mx9-j<N>`, a missing image stops with exit 3 and the build line; bin/docker/Dockerfile.mx9 takes `--build-arg JDK=<N>`; bin/runapp.py `image_for(rtv, java)`: the package's JavaVersion raises the JDK, never lowers it; `UPG_IMAGE9` / `RT_IMAGE` still win | ago1-javaversion-* (6), ago1-mx9-* (5), ago1-runapp-* (6) |
+| AGO1-NET | AGO1 field run (2026-11-27, Apple Silicon, Docker Desktop with Rosetta), finding file `2026-11-27-ago1-run-apple-silicon.md` item 2: mxbuild 11.12.8 on an unchanged model failed 3 times in 'Reading project file' with a different .NET exception each time (EntryPointNotFoundException, NullReferenceException, ArgumentException), all in `BsonUnitBuilder` inside `Parallel.ForEach`, with one success in between; with `DOTNET_PROCESSOR_COUNT=2` and `DOTNET_TieredPGO=0` (through `UPG_ENV_FILE`) the next three builds passed first time. HYPOTHESIS (the reporter's): a thread race in .NET under amd64 emulation, not proven beyond these 7 builds. Same family as GH-221, NR2-15, FM-2 | unproved (hypothesis; synthetic controls, no field rerun with the defaults on) | bin/mxrun.sh: on an arm64 host (or `UPG_DOTNET_TAME=1`) the container gets `-e DOTNET_PROCESSOR_COUNT=2 -e DOTNET_TieredPGO=0` next to W^X, `UPG_DOTNET_TAME=0` leaves them out, a value in `UPG_EXTRA` or `UPG_ENV_FILE` wins; with `UPG_RETRY_CRASH` a non-zero rc whose output names `BsonUnitBuilder` is retried as a crash ("suspected .NET thread race under emulation") | ago1-mxrun-dotnet-* (6), ago1-reader-race-* (2), ago1-model-error-not-a-race-pass |
+| AGO1-PGDISK | AGO1 field run (2026-11-27, Apple Silicon, Docker Desktop), finding file `2026-11-27-ago1-run-apple-silicon.md` item 3: the shared Postgres container went into a restart loop ("could not write lock file postmaster.pid: No space left on device") after about 20 database copies (walks, journeys, baselines, restart control; 0.2 to 1.8 GB each). The copies fill the container VM's disk, which the host `df` of BT-10 does not see. Proposal: a disk check before each createdb with a clear stop, and drop the walk / journey / baseline copies a step marked used | partly (the check: unproved, synthetic controls, no field rerun; dropping the used copies: open, issue #250) | bin/diskcheck.sh `--pg CONTAINER --copy-of DB [--need-mb N]`: free MB in the container's data folder against the template size plus 1024 MB; PG DISK FULL lists the 10 largest databases and the fix (drop finished and used copies, never a *_frozen one; a larger VM disk); a reading that fails passes. bin/cloud/upgrade-pipeline.sh `copy_db` runs it before every `createdb -T` and stops with exit 3 (environment) | ago1-pg-diskcheck-* (5), ago1-pipeline-copy-db-checks-pg-disk-catch |
+| AGO1-K1 | Field run AGO1 (9.24.35 to 10.24.29 to 11.12.8, macOS arm64; inbox `2026-11-26-ago1-keep-decision-not-applied`, `2026-11-27-ago1-ladder-module-plan` point 1): the owner answered keep on the "modules cannot be picked" stop (SW-25); decisions.json marked it consumed, but nothing wrote plan.txt, the rerun stopped again as `stop:triage:1.2`, the agent ran modplan `--allow-unresolved` by hand, and rung 2 asked the same 6 modules again (exit 13 in interview mode auto) | unproved (synthetic controls, no field rerun) | bin/cloud/upgrade-pipeline.sh: the keep answer writes `keep <Module> ...` into `modplan-keep.txt` through `nj_writes`; the next triage runs modplan `--allow-unresolved` itself (`modplan_keep_apply`, before the release impact reads the jumps, plus `--pre-target` on a 10 to 11 rung), only when every module it leaves NOT PICKED is named by a keep line; rung 2 also reads rung 1's file; steps/triage.md item 3 | modplan-keep-answer-writes-keep-file-catch, modplan-keep-applied-writes-plan-catch, modplan-keep-rung2-reads-rung1-answer-catch, modplan-keep-module-not-named-still-stops-catch, modplan-keep-no-answer-writes-nothing-pass, modplan-keep-wired-before-release-impact-pass |
+| AGO1-K2 | Field run AGO1 (9.24.35 to 10.24.29, triage; inbox `2026-11-26-ago1-keep-decision-not-applied`): three delisted modules were NOT PICKED with "mxcli listed no versions" on the fetching modplan run, but the owner question ("modules cannot be picked", read with `--no-fetch`) listed only the 6 modules without a content id, so the owner never saw them: an empty listing was not kept, and the question leaves "versions not cached" out as the agent's to fetch | unproved (synthetic controls, fake mxcli on the field's real answer `No versions.`, no field rerun) | bin/modplan.py: an empty listing is kept as `modvers/versions-<cid>.txt` with a first line `# mxcli listed no versions: delete this file to fetch again`; a `--no-fetch` read of it says NOT PICKED "mxcli listed no versions (delisted or not public); kept in ..., delete it to fetch again", which the owner question counts and shows | modplan-delisted-fetch-says-listed-none-pass, modplan-delisted-kept-for-no-fetch-catch, modplan-delisted-in-owner-question-catch |
+| AGO1-JAR | Field run AGO1 (10.24.29 to 11.12.8, rung 2 pre-convert pass; inbox `2026-11-27-ago1-ladder-module-plan` point 4): stepupdate printed "jar cleanup REFUSED, vendorlib is stale: run mx sync-java-dependencies (repair row 2), then repair/jardedupe.py --apply (repair row 3)"; the agent read it as work left undone, but the pipeline's build step runs both before the first build (commit "repair: sync java dependencies, jardedupe", seen in rung 1): only the message was stale | unproved (synthetic controls, no field rerun) | bin/stepupdate.sh: with `UPG_JARS_BY_REPAIR=1` the refusal says the run's build step does the sync and jardedupe --apply and that nothing is to be done by hand; bin/cloud/upgrade-pipeline.sh sets it for every stepupdate call; outside the pipeline the old instruction stays | jarclean-stepupdate-stale-under-pipeline-says-repair-catch, jarclean-stepupdate-stale-under-pipeline-keeps-jar-pass, jarclean-pipeline-sets-jars-by-repair-pass |
+| AGO1-UT10 | Field run AGO1 (10.24.29 to 11.12.8, rung 2 pre-convert pass; inbox `2026-11-27-ago1-ladder-module-plan` point 3): UnitTesting 9.4.1 to 10.0.8 added 85 model errors (CE0462 Accordion widget missing, 23 CE0463, 57 CE6083, 2 CE6085); stepcheck reverted the step cleanly. The AGO1 field reporter proposes a module-caps row; module-caps.tsv holds version caps while another module is installed, not a widget a module needs, so it does not fit there | backlog (BACKLOG 168; the fix is not proven) | playbooks/10-to-11.md blockers row 13 | none (docs) |
+| AGO1-VH | Field run AGO1 (9.24.35, triage; inbox `2026-11-26-ago1-version-hints-without-content-id`): 6 modules with content id 0 were NOT PICKED with only the `--cid` hint; folder names (`_Version 1.0.0`), Documentation pages and README snippets inside the modules named a version or publisher and settled 1 of the 6 | backlog (issue #256, next to BACKLOG 75) | bin/modplan.py, bin/localedits.py | none |
+| AGO1-DOJO | Triage ran `dojo_report.py` on `$WORK/original.mpr`, a bare .mpr copy with no `widgets/` beside it, and wrote a clean "0 packages, 0 ready, ... 0 unreadable" for an app with 42 widget packages (16 Dojo: MicroflowTimer, HTMLSnippet, FormatString, ClipboardTextCopy, three own widgets); the same script on the app folder gave 42 packages, 26 ready, 4 can move, 2 delete, 1 can't move, 9 not researched. Same family as NMR-3 (widgetcover) | unproved (fixed in code and synthetic controls; the pipeline has not been rerun on AGO1, though the reporter's own run of the script on the app folder gave the right count) | bin/cloud/upgrade-pipeline.sh `dojo_report` reads `$APP` (the app folder, like `replacement_report`), and an exit 2 note quotes the INVALID line; bin/dojo_report.py: pages that use custom widgets while no `widgets/*.mpk` sits next to the .mpr print `dojo-react <app>: INVALID: no widgets/ folder ... never read this as 0 packages`, exit 2, and write no `--out`/`--json` (an older one is removed, so the proposal says "not measured: dojo-react.md"); an app whose pages use no custom widget still reports 0 packages. Fixture `dojo-clean` (replace-clean plus its Markdown.mpk) replaces replace-clean in the dojo pass controls | dojo-react-bare-mpr-invalid-catch, dojo-react-no-widgets-folder-invalid-catch, dojo-react-empty-widgets-folder-invalid-catch, dojo-react-overview-invalid-named-catch, pipeline-dojo-report-app-folder-catch, pipeline-dojo-report-invalid-note-pass, dojo-react-no-custom-widgets-no-folder-pass, dojo-react-clean-12-pass |
+| AGO1-GN1 | Field run AGO1, gate rung 1 (9.24 to 10.24): the data rung FAILed on `<Module>.AutoFixAction.changedDate` (17 rows) while the restart control ran ("control has 1 differing row(s)"). The module commits those rows in its after-startup on every start, so changedDate holds the time of each start and its md5 never matches between two starts; the GF-51 md5 rule kept the row FAIL. With build, idcheck and logdiff PASS, this row and AGO1-GN2 made the overall verdict FAIL | unproved (synthetic snapshots; the AGO1 diff.md was not available, so the md5-mismatch cause is inferred from the code and the finding, not read from the field file) | bin/diff.py: a db.attr row of a column named `changedDate` whose check and detail the restart control shows too is START-NOISE even when the after and restart md5s differ (a commit timestamp, not app data); lost values, a changedDate the control does not change, and every other column keep the md5 rule; steps/baseline.md item 4 | ago1-gn1-changeddate-start-noise-catch, ago1-gn1-changeddate-not-in-control-pass, ago1-gn1-changeddate-lost-values-pass, ago1-gn1-other-column-keeps-md5-rule-pass |
+| AGO1-GN2 | Field run AGO1, gate rung 1 (9.24 to 10.24): the const rung FAILed on a module constant whose new package default is `''` where the old one was `' '` (a single space). Whitespace only, yet it was one of the two noise FAILs (with AGO1-GN1) that made the overall verdict FAIL | unproved (synthetic .mda pairs; the AGO1 const.out was not available) | bin/constcheck.py: a CHANGED constant whose old and new values are equal once leading and trailing whitespace is trimmed is PASS*, listed with "whitespace only" and a note to check uses as a separator or padding; a secret-looking name, a boolean, or a value missing on one side stays FAIL | ago1-gn2-whitespace-only-listed-catch, ago1-gn2-real-change-stays-fail-pass, ago1-gn2-secret-emptied-stays-fail-pass |
+| AGO1-GN3 | Field run AGO1, idcheck on rung 10.24 to 11.12: one open RED, `System.TokenInformation.ReadOnlyHashKey` REMOVED. That is the platform's own System module changing with the target version (remember-me tokens), not an app change; the gate stayed FAIL until someone accepted it | unproved (synthetic .mdp pairs; not rerun on the AGO1 .mda files; the release-note row the reporter asked for next to it is not done: no brain lookup) | bin/idcheck.py: a data-bearing REMOVED in the System module (both inputs .mda / .mdp; an MPR has no System) is tagged PLAT and counted as approved ("platform: the System module of the target Mendix version changed"), not open; GUID_CHANGED, READDED_NEW_GUID and PERSISTENCE_LOST in System stay RED; diff.py derives no data allow rows from it (only "approved:" lines do) | ago1-gn3-system-removal-platform-catch, ago1-gn3-app-removal-stays-red-pass, ago1-gn3-system-guid-change-stays-red-pass |
+| AGO1-WALK1 | AGO1 (9.24 to 10.24 to 11.12, field report `2026-11-27-ago1-walk-and-journeys.md` item 1): the smoke walk waited 20+ minutes on one role (an informational modal after login, node at 1 % CPU, no output) and the pipeline stood still. `page.evaluate` has no timeout of its own, so a page that never answers hangs the walk; every other wait in smokewalk.js was bounded | unproved (code and controls done; the field hang's exact call is not known and no real browser run against a hanging page was made) | bin/smokewalk.js: a time limit per role (`--role-timeout SECONDS`, `UPG_SMOKE_ROLE_TIMEOUT`, default 120 s + 60 s per step); on the limit the role is INVALID "role timed out ... during step X", the steps it finished keep their verdict, the step it was on and the unreached ones are INVALID (so a compare reads them as not judged, not as gone), `shots-<Role>/role-timeout.png` is saved (with `--shots`, else beside `--out`) and the next role is walked; logout and context close are bounded too. steps/baseline.md 6 | smokewalk-role-timeout-catch, smokewalk-role-timeout-shot-pass, smokewalk-role-timeout-no-hang-pass, smokewalk-role-timeout-limit-pass, smokewalk-role-timeout-bad-catch (fake Playwright in controls/fixtures/smoke/fake-playwright-hang) |
+| AGO1-SEED1 | AGO1 (9.24 to 10.24 to 11.12, field report `2026-11-27-ago1-seed-and-test-users.md` item 1): the pipeline's synthetic seed `seed_pg.py --per-entity 5` ran without `--mpr`, so 167 enum columns stayed NULL (T6R-13: the first value is set only with the model); it also put 1102 into a thread-priority attribute (the old app did not start after the seed) and `s<n>x<m>` strings into attributes the model parses as numbers | partly (enum part: code and controls; ranges, parsed strings, a skip list / `UPG_SEED_ARGS` and the `--seed-from` docs are issue #251) | bin/cloud/upgrade-pipeline.sh: new `seed_synthetic` passes `--mpr $WORK/original.mpr` (else the app's `$MPR`) to `seed_pg.py`, and notes when neither file exists | pipeline-seed-mpr-catch, pipeline-seed-no-model-noted-pass |
+| AGO1-SEED2 | AGO1 (9.24 to 10.24 to 11.12, field report `2026-11-27-ago1-seed-and-test-users.md` item 2): `step_basewalk` and `step_afterwalk` made the smoke users but never applied `test-setup.sql` / `test-setup-users.sql`; only the journeys, heal and API-direct runs did. The app needs each user linked to a station, else a blocking modal on every page, so the smoke walks judged the modal | unproved (code and controls done with stubs; no real walk with a test-setup file was run) | bin/cloud/upgrade-pipeline.sh: new `setup_sql_db` (only `test-setup.sql`; the test broker is not up in the walks, so no NATS seed), called after `copy_db` on the basewalk smoke-walk and always-on journeys copies and on the afterwalk copy, and `fixture_users_db` after each `smoke_users.py` there; `fixture_db` now calls `setup_sql_db` for its SQL part. afterwalk notes a test-setup file newer than `smoke-before.json` (rerun basewalk). steps/heal.md Test-setup rows | pipeline-basewalk-test-setup-sql-catch, pipeline-afterwalk-test-setup-sql-catch, pipeline-walk-no-test-setup-pass, pipeline-afterwalk-stale-baseline-note-pass |
 
 ## Counts
 | TC-1 | Silent mock fallback: two of five Teamcenter demo apps show mock data when the external call fails, so a rendered connector page proves nothing | fixed (the gate side; marking steps in generated journeys is backlog #45) | bin/run_journeys.py `proof_problems` (a `connector` step needs a `proof` that its ui.textPresent asserts, else INVALID, exit 2), steps/journeys.md "Connector pages", steps/gate.md 11b | journeys-connector-noproof-catch, journeys-connector-proof-not-asserted-catch, journeys-connector-proof-pass |
@@ -1155,12 +1175,13 @@ GH-215 updated after that (backlog to unproved: synthetic fixtures, one control 
 | new | 1 |
 | total | 807 |
 
-AGO1-LOGGER added after that. Counted from the table rows as above: 808 rows, 453 fixed, 101 doc, 14 closed, 7 won't fix, 13 unproved, 174 backlog, 41 open, 4 partly, 1 new (other AGO1 PRs open at the same time: recount on rebase).
+
+AGO1-SUBMIT added after that (fixed). Counted from the table rows as above: 808 rows, 454 fixed, 100 doc, 14 closed, 7 won't fix, 13 unproved, 174 backlog, 41 open, 4 partly, 1 new.
 
 | status | count |
 |---|---|
-| fixed | 453 |
-| doc (closed by guidance) | 101 |
+| fixed | 454 |
+| doc (closed by guidance) | 100 |
 | closed | 14 |
 | won't fix | 7 |
 | unproved | 13 |
@@ -1169,3 +1190,288 @@ AGO1-LOGGER added after that. Counted from the table rows as above: 808 rows, 45
 | partly | 4 |
 | new | 1 |
 | total | 808 |
+
+AGO1-LEAKSWEEP added after that (fixed). Counted from the table rows as above: 809 rows, 455 fixed, 100 doc, 14 closed, 7 won't fix, 13 unproved, 174 backlog, 41 open, 4 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 455 |
+| doc (closed by guidance) | 100 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 13 |
+| backlog | 174 |
+| open | 41 |
+| partly | 4 |
+| new | 1 |
+| total | 809 |
+
+AGO1-SETUP-1 added after that (new row, unproved: code and controls, field evidence from AGO1 only). Counted from the table rows as above: 810 rows, 455 fixed, 100 doc, 14 closed, 7 won't fix, 14 unproved, 174 backlog, 41 open, 4 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 455 |
+| doc (closed by guidance) | 100 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 14 |
+| backlog | 174 |
+| open | 41 |
+| partly | 4 |
+| new | 1 |
+| total | 810 |
+
+AGO1-SETUP-2 added after that (new row, unproved: code and controls, field evidence from AGO1 only). Counted from the table rows as above: 811 rows, 455 fixed, 100 doc, 14 closed, 7 won't fix, 15 unproved, 174 backlog, 41 open, 4 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 455 |
+| doc (closed by guidance) | 100 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 15 |
+| backlog | 174 |
+| open | 41 |
+| partly | 4 |
+| new | 1 |
+| total | 811 |
+
+AGO1-SETUP-3 added after that (new row, unproved: code and controls, field evidence from AGO1 only). Counted from the table rows as above: 812 rows, 455 fixed, 100 doc, 14 closed, 7 won't fix, 16 unproved, 174 backlog, 41 open, 4 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 455 |
+| doc (closed by guidance) | 100 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 16 |
+| backlog | 174 |
+| open | 41 |
+| partly | 4 |
+| new | 1 |
+| total | 812 |
+
+AGO1-JDK added after that (new row, unproved: synthetic fixtures, no real rerun). Counted from the table rows as above: 813 rows, 455 fixed, 100 doc, 14 closed, 7 won't fix, 17 unproved, 174 backlog, 41 open, 4 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 455 |
+| doc (closed by guidance) | 100 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 17 |
+| backlog | 174 |
+| open | 41 |
+| partly | 4 |
+| new | 1 |
+| total | 813 |
+
+AGO1-NET added after that (new row, unproved: a hypothesis with synthetic controls). Counted from the table rows as above: 814 rows, 455 fixed, 100 doc, 14 closed, 7 won't fix, 18 unproved, 174 backlog, 41 open, 4 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 455 |
+| doc (closed by guidance) | 100 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 18 |
+| backlog | 174 |
+| open | 41 |
+| partly | 4 |
+| new | 1 |
+| total | 814 |
+
+AGO1-PGDISK added after that (new row, partly: the check is in, dropping used copies is not). Counted from the table rows as above: 815 rows, 455 fixed, 100 doc, 14 closed, 7 won't fix, 18 unproved, 174 backlog, 41 open, 5 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 455 |
+| doc (closed by guidance) | 100 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 18 |
+| backlog | 174 |
+| open | 41 |
+| partly | 5 |
+| new | 1 |
+| total | 815 |
+
+AGO1-K1 added after that (new row, unproved). Counted from the table rows as above: 816 rows, 455 fixed, 100 doc, 14 closed, 7 won't fix, 19 unproved, 174 backlog, 41 open, 5 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 455 |
+| doc (closed by guidance) | 100 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 19 |
+| backlog | 174 |
+| open | 41 |
+| partly | 5 |
+| new | 1 |
+| total | 816 |
+
+AGO1-K2 added after that (new row, unproved). Counted from the table rows as above: 817 rows, 455 fixed, 100 doc, 14 closed, 7 won't fix, 20 unproved, 174 backlog, 41 open, 5 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 455 |
+| doc (closed by guidance) | 100 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 20 |
+| backlog | 174 |
+| open | 41 |
+| partly | 5 |
+| new | 1 |
+| total | 817 |
+
+AGO1-JAR added after that (new row, unproved). Counted from the table rows as above: 818 rows, 455 fixed, 100 doc, 14 closed, 7 won't fix, 21 unproved, 174 backlog, 41 open, 5 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 455 |
+| doc (closed by guidance) | 100 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 21 |
+| backlog | 174 |
+| open | 41 |
+| partly | 5 |
+| new | 1 |
+| total | 818 |
+
+AGO1-UT10 and AGO1-VH added after that (new rows, backlog). Counted from the table rows as above: 820 rows, 455 fixed, 100 doc, 14 closed, 7 won't fix, 21 unproved, 176 backlog, 41 open, 5 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 455 |
+| doc (closed by guidance) | 100 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 21 |
+| backlog | 176 |
+| open | 41 |
+| partly | 5 |
+| new | 1 |
+| total | 820 |
+
+AGO1-DOJO added after that (new row, unproved: synthetic controls, no pipeline rerun on AGO1). Counted from the table rows as above: 821 rows, 455 fixed, 100 doc, 14 closed, 7 won't fix, 22 unproved, 176 backlog, 41 open, 5 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 455 |
+| doc (closed by guidance) | 100 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 22 |
+| backlog | 176 |
+| open | 41 |
+| partly | 5 |
+| new | 1 |
+| total | 821 |
+
+AGO1-GN1 added after that (unproved: synthetic snapshots, no field rerun). Counted from the table rows as above: 822 rows, 455 fixed, 100 doc, 14 closed, 7 won't fix, 23 unproved, 176 backlog, 41 open, 5 partly, 1 new. This block replaces the one above it as the count of record.
+
+| status | count |
+|---|---|
+| fixed | 455 |
+| doc (closed by guidance) | 100 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 23 |
+| backlog | 176 |
+| open | 41 |
+| partly | 5 |
+| new | 1 |
+| total | 822 |
+
+AGO1-GN2 added after that (unproved: synthetic .mda pairs, no field rerun). Counted from the table rows as above: 823 rows, 455 fixed, 100 doc, 14 closed, 7 won't fix, 24 unproved, 176 backlog, 41 open, 5 partly, 1 new. This block replaces the one above it as the count of record.
+
+| status | count |
+|---|---|
+| fixed | 455 |
+| doc (closed by guidance) | 100 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 24 |
+| backlog | 176 |
+| open | 41 |
+| partly | 5 |
+| new | 1 |
+| total | 823 |
+
+AGO1-GN3 added after that (unproved: synthetic .mdp pairs, no field rerun). Counted from the table rows as above: 824 rows, 455 fixed, 100 doc, 14 closed, 7 won't fix, 25 unproved, 176 backlog, 41 open, 5 partly, 1 new. This block replaces the one above it as the count of record.
+
+| status | count |
+|---|---|
+| fixed | 455 |
+| doc (closed by guidance) | 100 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 25 |
+| backlog | 176 |
+| open | 41 |
+| partly | 5 |
+| new | 1 |
+| total | 824 |
+
+AGO1-WALK1 added after that (unproved: a fake Playwright, no real browser against a hanging page). Counted as the previous block plus this row: 825 rows, 455 fixed, 100 doc, 14 closed, 7 won't fix, 26 unproved, 176 backlog, 41 open, 5 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 455 |
+| doc (closed by guidance) | 100 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 26 |
+| backlog | 176 |
+| open | 41 |
+| partly | 5 |
+| new | 1 |
+| total | 825 |
+
+AGO1-SEED1 added after that (partly: the enum part is in, the rest is issue #251). Counted as the previous block plus this row: 826 rows, 455 fixed, 100 doc, 14 closed, 7 won't fix, 26 unproved, 176 backlog, 41 open, 6 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 455 |
+| doc (closed by guidance) | 100 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 26 |
+| backlog | 176 |
+| open | 41 |
+| partly | 6 |
+| new | 1 |
+| total | 826 |
+
+AGO1-SEED2 added after that (unproved: stubbed step functions, no real walk with a test-setup file). Counted as the previous block plus this row: 827 rows, 455 fixed, 100 doc, 14 closed, 7 won't fix, 27 unproved, 176 backlog, 41 open, 6 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 455 |
+| doc (closed by guidance) | 100 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 27 |
+| backlog | 176 |
+| open | 41 |
+| partly | 6 |
+| new | 1 |
+| total | 827 |
+
+AGO1-LOGGER added after that (doc: RA-11 covers the bare global logger; the log-line finding stays backlog #102). Counted from the table rows as above: 828 rows, 455 fixed, 101 doc, 14 closed, 7 won't fix, 27 unproved, 176 backlog, 41 open, 6 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 455 |
+| doc (closed by guidance) | 101 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 27 |
+| backlog | 176 |
+| open | 41 |
+| partly | 6 |
+| new | 1 |
+| total | 828 |

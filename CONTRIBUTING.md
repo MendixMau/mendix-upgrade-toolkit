@@ -80,7 +80,7 @@ anything but public, and `brain --public` takes only files marked `confidentiali
    ```bash
    bash upgrade-toolkit/bin/customer_names_check.sh upgrade-toolkit
    source upgrade-toolkit/bin/private_hosts.sh   # sets HOSTS_DENY/HOSTS_ALLOW for your own grep
-   grep -rnE 'ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{10,}|AKIA[0-9A-Z]{16}|BEGIN (RSA|OPENSSH|PRIVATE) KEY' upgrade-toolkit
+   grep -rnE 'ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{10,}|AKIA[0-9A-Z]{16}|BEGIN ([A-Z]+ )?PRIVATE KEY' upgrade-toolkit
    ```
    `customer_names_check.sh` reads its denylist from `$UPG_PRIVATE_NAMES`
    (`~/.config/upgrade-toolkit/private-names.txt` by default), which lives outside the repo on

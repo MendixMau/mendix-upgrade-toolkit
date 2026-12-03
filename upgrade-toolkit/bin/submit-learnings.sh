@@ -14,7 +14,8 @@
 # count; README.md and TEMPLATE.md never do.
 # Checks, any hit refuses and nothing is pushed:
 #   - a name from the private denylist (bin/private_names.sh)
-#   - a credential or a private key
+#   - a credential or a private key (any PEM 'BEGIN ... PRIVATE KEY')
+#   - a check that could not run (grep exit 2: a pattern this grep cannot read, an unreadable file)
 #   - a home folder path (/Users/<name>, /home/<name>)
 #   - public route (toolkit, or brain --public): a file marked 'confidentiality:' anything but public (internal brain text
 #     never goes to the toolkit); brain --public additionally refuses a file with no 'confidentiality: public' marker
@@ -77,7 +78,7 @@ if [ -z "$INBOX" ]; then
   else INBOX=$BRAIN/inbox; fi
 fi
 [ -d "$INBOX" ] || { echo "submit-learnings: no inbox at $INBOX" >&2; exit 2; }
-INBOX=$(cd "$INBOX" && pwd)
+INBOX=$(cd "$INBOX" && pwd -P)   # physical, like git rev-parse: a symlinked path (macOS /tmp, /var) made every check grep a file that is not there
 REPO=$(git -C "$INBOX" rev-parse --show-toplevel 2>/dev/null || true)
 LOOSE=0
 if [ -z "$REPO" ]; then   # a plain folder (a run's learnings/): copy its drafts into the target repo
@@ -105,14 +106,26 @@ files=$(echo "$names" | sed "s|^|$REL/|")
 SRC() { echo "$INBOX/${1#"$REL"/}"; }   # the file in the inbox for a path under $REL
 
 source "$B/private_names.sh"
+# Every check is one grep -E. Exit 2 (a pattern this grep cannot read, as BSD grep on macOS does with an empty
+# alternative, or a file it cannot read) is a refusal too: a check that could not run is not clean.
+# scan LABEL PATTERN FILE [DROP]: the file's matching lines (less those matching DROP), tagged with the label.
+scan() {
+  local out rc
+  out=$(grep -nIHE -e "$2" -- "$3"); rc=$?
+  if [ $rc -gt 1 ]; then echo "$REL/$(basename "$3"):0:  ($1 check could not run: grep exit $rc, so not clean)"; return; fi
+  [ -n "${4:-}" ] && out=$(printf '%s\n' "$out" | grep -vE -e "$4")
+  [ -n "$out" ] && printf '%s\n' "$out" | sed "s|^$INBOX/|$REL/|" | sed "s/\$/  ($1)/"
+  return 0
+}
+CRED='ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{10,}|AKIA[0-9A-Z]{16}|BEGIN ([A-Z]+ )?PRIVATE KEY'
 hits=""
 for f in $files; do
   p=$(SRC "$f")
-  [ -n "$DENY" ] && h=$(grep -nIHE "$DENY" -- "$p" | sed "s|^$INBOX/|$REL/|" | sed 's/$/  (denylisted name)/') && hits="$hits$h"$'\n'
-  h=$(grep -nIHE 'ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{10,}|AKIA[0-9A-Z]{16}|BEGIN (RSA|OPENSSH|EC |DSA |)PRIVATE KEY' -- "$p" | sed "s|^$INBOX/|$REL/|" | sed 's/$/  (credential)/') && hits="$hits$h"$'\n'
-  h=$(grep -nIHE '/(Users|home)/[A-Za-z0-9._-]+' -- "$p" | grep -vE '/(Users|home)/<user>' | sed "s|^$INBOX/|$REL/|" | sed 's/$/  (home folder path)/') && hits="$hits$h"$'\n'
+  [ -n "$DENY" ] && hits="$hits$(scan 'denylisted name' "$DENY" "$p")"$'\n'
+  hits="$hits$(scan credential "$CRED" "$p")"$'\n'
+  hits="$hits$(scan 'home folder path' '/(Users|home)/[A-Za-z0-9._-]+' "$p" '/(Users|home)/<user>')"$'\n'
   if [ $PUBLIC = 1 ]; then
-    h=$(grep -nIHE '^confidentiality: *[^ p]|^confidentiality: *p[^u]|^confidentiality: *$' -- "$p" | sed "s|^$INBOX/|$REL/|" | sed 's/$/  (internal text, belongs in the brain: not marked public)/') && hits="$hits$h"$'\n'
+    hits="$hits$(scan 'internal text, belongs in the brain: not marked public' '^confidentiality: *[^ p]|^confidentiality: *p[^u]|^confidentiality: *$' "$p")"$'\n'
     if [ "$MODE" = brain ] && ! grep -qE '^confidentiality: *public *$' -- "$p"; then hits="$hits$REL/$(basename "$p"):1:  (public route takes only files marked 'confidentiality: public')"$'\n'; fi
   fi
 done
