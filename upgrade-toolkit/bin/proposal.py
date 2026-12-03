@@ -486,6 +486,15 @@ class Facts:
         other = re.sub(r"/[^/]*/ in javasource/[^;]*", "", ev or "")
         other = other if re.search(r"\w", re.sub(r"\bjavasource\b", "", other)) else ""
         title = f"{rid} {short(pat)}"
+        # the old Java action base class import (com.mendix.webui.CustomJavaAction) in every Mendix 10 Java action: the build
+        # regenerates the actions the model defines (10-to-11.md: 194 of 195), so it is no decision; an orphan action file is triage 9a
+        regen = [h for h in hits if h.get("kind") == "regenerated"]
+        hits = [h for h in hits if h.get("kind") != "regenerated"]
+        if regen and not hits and not other:
+            self.items2.append({"key": f"checked:{rid}", "text": f"{title}: only the old Java action base class in {len({h['file'] for h in regen})} "
+                                "Java files: the build regenerates the Java actions the model defines; an action file with no Java action in "
+                                "the model is triage item 9a (orphan_javasource.py) (java-api.md)"})
+            return True
         if not hits and not other:
             self.items2.append({"key": f"checked:{rid}", "text": f"{title}: checked: not used in this app ({ja.get('files', '?')} Java files "
                                 "read call by call, no removed or changed API of this row; java-api.md)"})

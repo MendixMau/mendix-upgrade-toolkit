@@ -3,10 +3,10 @@ package myown.actions;
 import com.mendix.core.Core;
 import com.mendix.m2ee.api.IMxRuntimeResponse;
 import com.mendix.systemwideinterfaces.core.IMendixObject;
-import com.mendix.webui.CustomJavaAction;
+import com.mendix.systemwideinterfaces.core.UserAction;
 import java.util.List;
 
-public class Fetch extends CustomJavaAction<java.lang.Boolean>
+public class Fetch extends UserAction<java.lang.Boolean>
 {
 	public Fetch(com.mendix.systemwideinterfaces.core.IContext context) { super(context); }
 
