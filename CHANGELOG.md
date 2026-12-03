@@ -4,6 +4,7 @@ One line per change, newest group first. Add your line in the same commit as the
 
 ## Unreleased
 
+- `seed_pg.py` fills Integer and parsed String attributes with values the app accepts (field report GH-251, AGO1, unproved: synthetic fixtures): an Integer gets 1..100 instead of 1000+seq, a name hint sets the range (`*priority*` 1..10, so a thread priority no longer gets 1102 and stops the old app's after-startup; also percent, month, weekday, hour, minute, second), and with `--mpr` a String attribute the model reads with `parseInteger`/`parseDecimal`/`parseLong`/`parseFloat($x/.../<Attr>)` gets digits instead of `s<n>x<m>`; both are listed on stderr. A seed skip list from the pipeline and config singletons (BACKLOG 79) remain. Controls `seed-int-*`, `seed-parsed-string-*`.
 - `playbooks/9-to-10.md` and replacement row R5: the Email Connector Migration Utility 3.0.0 needs Mendix 9.24.43 or newer, so a 9.24 source below it takes a patch rung (newest 9.24 patch) before the EmailTemplate data move and the convert; plan where the event handlers of an own entity that `EmailTemplate.Email` specializes go before the Email entity is removed. Docs only; field report AGO1-EMAIL.
 - `export-public.sh` no longer lists `bin/sync_gitlab.sh` in its drop list: that script and the old mirror it fed are gone; GitHub is the only home of the toolkit.
 - README.md and PUBLIC-README.md: a "Runs on" table (macOS Apple Silicon and Intel, Windows via WSL2 only, Linux) with the doctor checks and proof status per platform.
