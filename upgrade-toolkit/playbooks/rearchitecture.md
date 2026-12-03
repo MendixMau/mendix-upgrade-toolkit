@@ -175,17 +175,17 @@ ready / delete / can move / can't move / not researched. Clear what blocks on 11
 - status: idea
 - cards: generic-dojo
 
-### RA-11 Widget package that calls the removed client logger (mx.logger)
+### RA-11 Widget package that calls the removed client logger (mx.logger or the bare global logger)
 - topic: dojo
-- match: mx\.logger|logger shim|widget-mxlogger|replacement: R38
-- trigger: replacement_check R38 (`mpkjs:` mx.logger or the bare global `logger.<level>(` call, widgets a page uses); remedies key `widget-mxlogger`; the scanner misses this.context() calls inside .mpk packages (AM-M4, backlog #25).
-- why: the 11.12 client no longer defines mx.logger; a widget that calls it throws, so the page never renders.
-- options: newer widget version without mx.logger, checked with R38 first (S) | local shim defining mx.logger (no-op debug/info, console warn/error) in the theme or index.html (S, proven in a browser only) | rebuild the part on platform widgets (M) | fork the widget (M) | stay on 10.24 (S)
+- match: mx\.logger|logger shim|logger is not defined|widget-mxlogger|replacement: R38
+- trigger: replacement_check R38 (`mpkjs:` mx.logger or the bare global `logger.<level>(` call, widgets a page uses); remedies key `widget-mxlogger`; the scanner misses this.context() calls inside .mpk packages (AM-M4, backlog #25). On the OLD app the runtime log already shows `Client: DEPRECATED: logger, use console.debug instead -- will be removed in version: 11.0` once per page load that calls it (AGO1-LOGGER, the old app of that run): a log line, no static scan needed (BACKLOG #102).
+- why: the 11.12 client no longer defines mx.logger nor the bare global `logger`; a widget that calls either throws (TypeError on `mx.logger.debug`, `ReferenceError: logger is not defined` on the bare one), so the page never renders or hangs on the progress indicator.
+- options: newer widget version without mx.logger, checked with R38 first (S) | local shim in the app's own `theme/web/index.html` (S): before mxui.js `window.logger = {debug, info, log, trace: no-op; warn, error, exception: console}`, after it `mx.logger = window.logger`; define both, the bare global is called too | rebuild the part on platform widgets (M) | fork the widget (M) | stay on 10.24 (S)
 - recommendation: newer version if R38 clears it; else the shim, with a recorded owner and a removal date.
 - effort: S
 - recipe: 1) R38 on the candidate mpk. 2) If none: put the shim in the app's own theme `index.html` hook before the widget loads; keep it out of vendor files. 3) Smoke the page that holds the widget; walk one journey through it. 4) List the shim in the report as a debt item.
-- evidence: APPE (App E): APPE-3, APPE-4 (LVC 1.3.16 calls it in 6 files); shim proven in a browser only (APPE A37); AM-M4 and AC-9 for the scanner gap.
-- status: tried once
+- evidence: APPE (App E): APPE-3, APPE-4 (LVC 1.3.16 calls it in 6 files); shim proven in a browser only (APPE A37); AGO1-LOGGER (second app, 11.12.8: Dojo widgets threw on the bare `logger`, the two-part shim above fixed the pages); AM-M4 and AC-9 for the scanner gap.
+- status: proven
 - cards: widget-mxlogger
 
 ### RA-12 Dojo JavaScript in own actions (dojo, dijit, mx.modulePath, mx.ui.openForm)
