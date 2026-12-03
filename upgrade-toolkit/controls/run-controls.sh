@@ -2621,6 +2621,10 @@ ctl mxversion-window-clientcert-pass 0 '^OK 11\.12\.6' -- python3 $B/mxversion.p
 ctl mxversion-window-clientcert-pick-catch 0 '^11\.12\.6$' '!^11\.12\.5$' -- python3 $B/mxversion.py --pick 11.12 --available 11.12.4,11.12.5,11.12.6
 ctl mxversion-window-clientcert-10-catch 1 '^REFUSE 10\.24\.27: .*Fixed in 10\.24\.28' -- python3 $B/mxversion.py --check 10.24.27 --uses client-certificate
 ctl mxversion-window-clientcert-10-pass 0 '^OK 10\.24\.28' -- python3 $B/mxversion.py --check 10.24.28 --uses client-certificate
+# PW7 (support sweep #209, 10.24.20 notes): a 10.24.17 to 10.24.19 server breaks offline clients built below 10.24.17; warn, and a pick skips it
+ctl mxversion-window-offline-catch 0 '^WARN 10\.24\.18 \(applies if: offline-client\).*Fixed in 10\.24\.20' -- python3 $B/mxversion.py --check 10.24.18 --uses offline-client
+ctl mxversion-window-offline-pass 0 '^OK 10\.24\.20' -- python3 $B/mxversion.py --check 10.24.20 --uses offline-client
+ctl mxversion-window-offline-pick-catch 0 '^10\.24\.16$' '!^10\.24\.1[789]$' -- python3 $B/mxversion.py --pick 10.24 --available 10.24.16,10.24.17,10.24.18,10.24.19 --uses offline-client
 ctl mxversion-window-check-noarg-catch 2 'mxversion: --check needs a version' '!Traceback' -- python3 $B/mxversion.py --check
 ctl mxversion-window-check-noversion-catch 2 'no three-part x\.y\.z version' '!Traceback' -- python3 $B/mxversion.py --check abc
 ctl mxversion-window-pick-noavailable-catch 2 '--available' '!Traceback' -- python3 $B/mxversion.py --pick 10.24
