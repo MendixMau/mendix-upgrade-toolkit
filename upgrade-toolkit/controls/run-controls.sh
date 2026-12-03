@@ -5106,6 +5106,32 @@ ctl setup-playwright-skip-nextstep-catch 0 'NEXT-STEP: Chromium not installed .*
 ctl setup-playwright-skip-no-npx-pass 1 -- test -e $SC/mac-pws/npx.log
 ctl setup-playwright-cloud-pass 0 '!installing Chromium' '!NEXT-STEP' -- macsetup mac-pwc UPG_PW_OPT=$SC/haspw UPG_SETUP_STEPS=playwright
 ctl setup-playwright-cloud-no-npx-pass 1 -- test -e $SC/mac-pwc/npx.log
+# GH-247 (field run AGO1, macOS behind a proxy): step 8 downloaded chromium-1194 again while the Playwright cache held builds, and a
+# stalled download hung setup. Now: pinned 1194 (chromium + headless shell, INSTALLATION_COMPLETE) in Playwright's own cache folder
+# (per platform; the macOS path only on Darwin) = no download; pinned only in another standard folder = NEXT-STEP export
+# PLAYWRIGHT_BROWSERS_PATH; a newer build is named and never used; the download is bounded and names the proxy variables.
+pwfake() { local r; for r in "${@:2}"; do mkdir -p "$1/chromium-$r" "$1/chromium_headless_shell-$r"; : > "$1/chromium-$r/INSTALLATION_COMPLETE"; : > "$1/chromium_headless_shell-$r/INSTALLATION_COMPLETE"; done; }
+pwfake $SC/gh247-mac/Library/Caches/ms-playwright 1194 1254
+pwfake $SC/gh247-newer/Library/Caches/ms-playwright 1228 1254
+pwfake $SC/gh247-half/Library/Caches/ms-playwright 1194; rm $SC/gh247-half/Library/Caches/ms-playwright/chromium-1194/INSTALLATION_COMPLETE
+pwfake $SC/gh247-lin/.cache/ms-playwright 1194
+pwfake $SC/gh247-linmac/Library/Caches/ms-playwright 1194
+pwfake $SC/gh247-other/Library/Caches/ms-playwright 1194; mkdir -p $SC/gh247-other/pwp
+PWS=$T/pwslow; mkdir -p $PWS $T/pwfail; printf '#!/bin/sh\necho "$*" >> "$HOME/npx.log"\nexec sleep 30\n' > $PWS/npx; printf '#!/bin/sh\necho "$*" >> "$HOME/npx.log"\nexit 7\n' > $T/pwfail/npx; chmod +x $PWS/npx $T/pwfail/npx
+pwfake $SC/gh247-stall/Library/Caches/ms-playwright 1254; : > $SC/gh247-stall/Library/Caches/ms-playwright/__dirlock
+ctl setup-gh247-pinned-cached-no-download-catch 0 'Chromium 1194 \(pinned by playwright@1\.56\.1\) already in .*/gh247-mac/Library/Caches/ms-playwright: no download' '!installing Chromium' -- macsetup gh247-mac UPG_SETUP_STEPS=playwright
+ctl setup-gh247-pinned-cached-no-npx-pass 1 -- test -e $SC/gh247-mac/npx.log
+ctl setup-gh247-newer-only-named-not-used-pass 0 'note: cached Chromium builds other than 1194: .*chromium-1228 .*chromium-1254; not used' 'installing Chromium 1194 into .*/gh247-newer/Library/Caches/ms-playwright' -- macsetup gh247-newer UPG_SETUP_STEPS=playwright
+ctl setup-gh247-newer-only-pinned-download-pass 0 '^--yes playwright@1\.56\.1 install chromium$' -- cat $SC/gh247-newer/npx.log
+ctl setup-gh247-half-installed-downloads-pass 0 'installing Chromium 1194' '!no download' -- macsetup gh247-half UPG_SETUP_STEPS=playwright
+ctl setup-gh247-linux-cache-catch 0 'already in .*/gh247-lin/\.cache/ms-playwright: no download' '!installing Chromium' -- macsetup gh247-lin XDG_CACHE_HOME= FAKE_UNAME=Linux UPG_SETUP_STEPS=playwright
+ctl setup-gh247-mac-path-not-on-linux-pass 0 'installing Chromium 1194 into .*/gh247-linmac/\.cache/ms-playwright' '!Library' -- macsetup gh247-linmac XDG_CACHE_HOME= FAKE_UNAME=Linux UPG_SETUP_STEPS=playwright
+ctl setup-gh247-other-dir-nextstep-catch 0 'NEXT-STEP: Chromium 1194 .* is in .*/gh247-other/Library/Caches/ms-playwright, not where Playwright looks \(.*/gh247-other/pwp\): export PLAYWRIGHT_BROWSERS_PATH=' '!installing Chromium' -- macsetup gh247-other PLAYWRIGHT_BROWSERS_PATH=$SC/gh247-other/pwp UPG_SETUP_STEPS=playwright
+ctl setup-gh247-other-dir-no-npx-pass 1 -- test -e $SC/gh247-other/npx.log
+ctl setup-gh247-stall-bounded-catch 124 'did not finish in 2 s' 'export HTTPS_PROXY' '__dirlock is left by an interrupted install' 'export PW_EXECUTABLE=' -- macsetup gh247-stall PATH=$PWS:$MAC:$NM UPG_PW_INSTALL_TIMEOUT=2 UPG_SETUP_STEPS=playwright
+ctl setup-gh247-failed-download-exit-pass 7 'the Chromium download failed \(exit 7\)' 'HTTPS_PROXY' '!__dirlock' -- macsetup gh247-fail PATH=$T/pwfail:$MAC:$NM UPG_SETUP_STEPS=playwright
+ctl setup-gh247-plan-pinned-no-chromium-line-pass 0 '!Chromium.* in the Playwright browser cache' -- env HOME=$SC/gh247-mac PATH=$MAC:$NM UPG_PW_OPT=$SC/nopw PLAYWRIGHT_BROWSERS_PATH= UPG_SETUP_STEPS=playwright bash $B/setup-container.sh --plan $SC/run-gh247-p 11.6.3
+ctl setup-gh247-plan-unpinned-chromium-line-pass 0 'Chromium 1194 in the Playwright browser cache \(.*/gh247-newer/Library/Caches/ms-playwright' -- env HOME=$SC/gh247-newer PATH=$MAC:$NM UPG_PW_OPT=$SC/nopw PLAYWRIGHT_BROWSERS_PATH= PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD= UPG_SETUP_STEPS=playwright bash $B/setup-container.sh --plan $SC/run-gh247-p 11.6.3
 # AGO1-SETUP-1 (field run AGO1, macOS bash 3.2): the bash >= 4.4 refusal came at step 11, after the images, the mxcli build and the
 # toolset downloads. Step 2 now refuses first (nothing after it runs: no docker call) and --plan lists it; 4.4 passes.
 ctl setup-ago1-bash32-step2-refused-catch 1 'REFUSED, bash 3\.2 on PATH is too old' 'Nothing long has run yet' 'brew install bash' -- macsetup ago1-b32 UPG_ASSUME_BASH=3.2 UPG_SETUP_STEPS=zsh,images

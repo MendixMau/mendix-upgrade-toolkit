@@ -74,6 +74,25 @@ MXCLI_SRC=${MXCLI_SRC:-$HOME/mendixlabs/mxcli}                   # step 5: the m
 MXCLI_REF=${MXCLI_REF:-78bdfa51a2e0a84b971093ebd7b6b82e7596c950}
 MXCLI_HOSTBIN=$HOME/.local/bin/mxcli                             # step 5: only a Linux host with no mxcli gets this link
 PW_DIR=$HOME/mendix-playwright                                   # step 8
+# GH-247: playwright@1.56.1 drives exactly chromium and chromium-headless-shell revision 1194 (its playwright-core browsers.json);
+#   a newer cached build is not guaranteed to speak its CDP, so it is never picked by default (PW_EXECUTABLE is the opt-in)
+PW_VER=1.56.1; PW_REV=1194
+# pw_cache_dir: the one folder Playwright itself looks in (its registry: PLAYWRIGHT_BROWSERS_PATH, else per platform)
+pw_cache_dir() {
+  case ${PLAYWRIGHT_BROWSERS_PATH:-} in
+    0) echo "$PW_DIR/node_modules/playwright-core/.local-browsers";;
+    ?*) echo "$PLAYWRIGHT_BROWSERS_PATH";;
+    *) case $(uname -s) in Darwin) echo "$HOME/Library/Caches/ms-playwright";; *) echo "${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright";; esac;;
+  esac
+}
+# pw_pinned_in DIR: both pinned builds there and completely installed (Playwright writes INSTALLATION_COMPLETE last)
+pw_pinned_in() { [ -f "$1/chromium-$PW_REV/INSTALLATION_COMPLETE" ] && [ -f "$1/chromium_headless_shell-$PW_REV/INSTALLATION_COMPLETE" ]; }
+# pw_std_dirs: the standard cache folders on this platform (macOS path only on Darwin), Playwright's own first
+pw_std_dirs() {
+  pw_cache_dir
+  [ -z "${PLAYWRIGHT_BROWSERS_PATH:-}" ] || [ "$PLAYWRIGHT_BROWSERS_PATH" = 0 ] || echo "$PLAYWRIGHT_BROWSERS_PATH"
+  case $(uname -s) in Darwin) echo "$HOME/Library/Caches/ms-playwright";; *) echo "${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright"; echo "$HOME/.cache/ms-playwright";; esac
+}
 MXCLI_AUTH=$HOME/.mxcli/auth.json                                # step 9
 ANTLR_VER=4.13.2
 ANTLR_JAR=$HOME/.m2/repository/org/antlr/antlr4/$ANTLR_VER/antlr4-$ANTLR_VER-complete.jar   # where antlr4-tools 0.2.2 looks first (the Maven cache)
@@ -100,7 +119,7 @@ outside_plan() {
   want mxcli && [ "$(uname -s)" = Linux ] && ! command -v mxcli >/dev/null && { [ ! -e "$MXCLI_HOSTBIN" ] || [ -L "$MXCLI_HOSTBIN" ]; } && echo "  - $MXCLI_HOSTBIN (link to the run folder's mxcli, a Linux host with no mxcli)"
   want host && echo "  - python packages for $PY (pip): pymongo, bcrypt, pillow when missing; rsync (apt-get) when missing"
   want playwright && [ ! -d "$PW_DIR/node_modules/playwright" ] && echo "  - $PW_DIR (npm install playwright; npm cache ${npm_config_cache:-$HOME/.npm})"
-  want playwright && [ ! -d "${UPG_PW_OPT:-/opt/pw-browsers}" ] && [ -z "${PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD:-}" ] && echo "  - Chromium in the Playwright browser cache (${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}; npx playwright install chromium)"
+  want playwright && [ ! -d "${UPG_PW_OPT:-/opt/pw-browsers}" ] && [ -z "${PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD:-}" ] && ! pw_pinned_in "$(pw_cache_dir)" && echo "  - Chromium $PW_REV in the Playwright browser cache ($(pw_cache_dir); npx playwright@$PW_VER install chromium)"
   want auth && [ -n "${MENDIX_PAT:-}" ] && [ ! -f "$MXCLI_AUTH" ] && command -v mxcli >/dev/null && echo "  - $MXCLI_AUTH (mxcli auth login)"
   return 0
 }
@@ -319,12 +338,36 @@ if want playwright && [ ! -d "$PW_DIR"/node_modules/playwright ]; then
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=${PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD:-1} npm install -q playwright@1.56.1 >/dev/null 2>&1)
 fi
 # S3: no /opt/pw-browsers (not the cloud image) = no Chromium: fetch it, unless the caller set PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD
+# GH-247: no download when the pinned revision is already in Playwright's own cache folder; pinned only in another standard folder
+#   = no download and a NEXT-STEP to point PLAYWRIGHT_BROWSERS_PATH at it. Other (newer) revisions are named, never used. The
+#   download is bounded (UPG_PW_INSTALL_TIMEOUT, 900 s): a stall behind a proxy stops with the proxy variables and the manual route.
 if want playwright && [ ! -d "${UPG_PW_OPT:-/opt/pw-browsers}" ]; then
-  if [ -n "${PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD:-}" ]; then
-    log "NEXT-STEP: Chromium not installed (PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD is set): cd $PW_DIR && npx --yes playwright@1.56.1 install chromium"
+  pwc=$(pw_cache_dir); pwo=""
+  if ! pw_pinned_in "$pwc"; then
+    while IFS= read -r d; do [ "$d" != "$pwc" ] && pw_pinned_in "$d" && { pwo=$d; break; }; done < <(pw_std_dirs) || true
+  fi
+  pwn=$(pw_std_dirs | sort -u | while IFS= read -r d; do for b in "$d"/chromium-[0-9]*; do
+    [ -f "$b/INSTALLATION_COMPLETE" ] && [ "$b" != "$d/chromium-$PW_REV" ] && echo "$b"; done; done | sort -u | tr '\n' ' '; true)
+  if pw_pinned_in "$pwc"; then
+    log "Chromium $PW_REV (pinned by playwright@$PW_VER) already in $pwc: no download"
+  elif [ -n "$pwo" ]; then
+    log "NEXT-STEP: Chromium $PW_REV (pinned by playwright@$PW_VER) is in $pwo, not where Playwright looks ($pwc): export PLAYWRIGHT_BROWSERS_PATH=$pwo (nothing downloaded)"
   else
-    log "no /opt/pw-browsers: installing Chromium"
-    (cd "$PW_DIR" && npx --yes playwright@1.56.1 install chromium)
+    [ -z "$pwn" ] || log "note: cached Chromium builds other than $PW_REV: ${pwn% }; not used: playwright@$PW_VER is tested only with $PW_REV. Opt-in, at your risk (CDP drift): export PW_EXECUTABLE=<the chrome binary inside one of them>"
+    if [ -n "${PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD:-}" ]; then
+      log "NEXT-STEP: Chromium not installed (PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD is set): cd $PW_DIR && npx --yes playwright@$PW_VER install chromium"
+    else
+      pwt=${UPG_PW_INSTALL_TIMEOUT:-900}
+      log "no /opt/pw-browsers: installing Chromium $PW_REV into $pwc (stops after $pwt s, UPG_PW_INSTALL_TIMEOUT)"
+      pwrc=0; (cd "$PW_DIR" && upg_timeout "$pwt" npx --yes playwright@$PW_VER install chromium) || pwrc=$?
+      if [ $pwrc != 0 ]; then
+        if [ $pwrc = 124 ]; then echo "setup: the Chromium download did not finish in $pwt s (stalled?)" >&2; else echo "setup: the Chromium download failed (exit $pwrc)" >&2; fi
+        echo "setup: behind a proxy, export HTTPS_PROXY (and HTTP_PROXY, NO_PROXY; NODE_EXTRA_CA_CERTS for its CA) and rerun with UPG_SETUP_STEPS=playwright" >&2
+        [ ! -e "$pwc/__dirlock" ] || echo "setup: $pwc/__dirlock is left by an interrupted install and makes the next one hang at 100%: delete it only when pgrep -fl playwright shows nothing" >&2
+        echo "setup: manual route: cd $PW_DIR && npx --yes playwright@$PW_VER install chromium; or, opt-in, export PW_EXECUTABLE=<an installed Chromium or Chrome> (not the pinned $PW_REV: it may not work with playwright@$PW_VER)" >&2
+        exit $pwrc
+      fi
+    fi
   fi
 fi
 

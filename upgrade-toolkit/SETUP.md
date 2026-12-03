@@ -35,10 +35,13 @@ cloud container (it also links toolsets under `~/.mxcli`). Both write the one fi
 each keeps the other's lines when it rewrites it; `upg-env.sh` is only a line that sources `env.sh`. A laptop uses `setup-container.sh`
 and `source <run>/env.sh`.
 
-**Chromium.** Setup step 8 installs the Chromium build Playwright 1.56.1 pins. When that download hangs (a proxy) and another Chromium is
+**Chromium.** Setup step 8 installs the Chromium build Playwright 1.56.1 pins (revision 1194), and downloads nothing when that build is
+already complete in the folder Playwright looks in (`PLAYWRIGHT_BROWSERS_PATH`, else `~/Library/Caches/ms-playwright` on macOS,
+`~/.cache/ms-playwright` on Linux; found only in another of those, it says which folder to export). The download stops after
+`UPG_PW_INSTALL_TIMEOUT` seconds (900) and names the proxy variables (`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`). When that download hangs (a proxy) and another Chromium is
 installed (a newer `chromium-<rev>` in the Playwright cache), `export PW_EXECUTABLE=<its executable>` in `<run>/env.sh`, outside the setup
 block: the walks, the journeys and the doctor's probe then launch that one. Playwright only guarantees its pinned build (one field run, AGO1,
-launched 1.56.1 on a newer build); setup reusing a cached build itself is issue #247.
+launched 1.56.1 on a newer build); setup never picks a newer cached build by itself (issue #247).
 
 <a id="apple-silicon"></a>
 **Apple Silicon.** The Linux mxcli and mxbuild are amd64. Under qemu the Go mxcli crashes at random (all 10 module updates exit 2 in the
