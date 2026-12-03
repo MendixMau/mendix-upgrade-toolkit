@@ -130,6 +130,10 @@ endpoints listed by name (E2E-15); both together: `PASS (on stand-in APIs: App A
    no punctuation straight after "occurred" is not caught; a Data grid 2 cell whose whole text is exactly "An error
    occurred" counts as the dialog (a known false positive); the dialog's innerText layout is not yet proved against a
    captured real dialog.
+   "not comparable: DOM never settled" is a REVIEW too (AGO1-WALK4, GH-254): a shot named -UNSETTLED, where settle.js
+   saw the DOM mutate in every poll (a ticking widget, "DOM mutates N/s, no stable window"), so the shot is a chance
+   moment and its time is no load time. Look at both images and accept with what you saw. Limit: a ticker slower than
+   settle's 250 ms poll (a 1 s clock) is not detected and its pair is compared as before.
    Accept lines: `pattern @sha256:<12 hex> # what you saw`, the hash being the NEW image's, printed on the pair's
    line. A pinned line closes only that image; without the hash it matches every image of that name and shotdiff
    prints "unpinned accept". Keep **one accept file per rung** (`$W/shot-accept-<rung>.txt`): the pair names are the

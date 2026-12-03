@@ -178,7 +178,8 @@ PATCHES = [
     ("shoot: wait for the page to settle, mark -LOADING or -STUCK (E6-17, T7-22)",
      "    const file = path.join(cfg.artifactsDir, `${name}.png`);\n    await page.screenshot({ path: file });",
      "    const st = /-(NOT-REACHED|ACTION-FAILED)$/.test(name) ? { ok: true } : await SETTLE.settle(page);\n"
-     "    const file = path.join(cfg.artifactsDir, `${name}${st.ok ? '' : st.stuck ? '-STUCK' : '-LOADING'}.png`);\n"
+     "    const file = path.join(cfg.artifactsDir, `${name}${st.ok ? (st.unsettled ? '-UNSETTLED' : '') : st.stuck ? '-STUCK' : '-LOADING'}.png`);\n"
+     "    if (st.unsettled) console.log(`  shot ${name}: ${st.reason}`);   // GH-254: a ticking DOM, -UNSETTLED\n"
      "    await page.screenshot({ path: file });\n"
      "    // NR1-25: the visible text beside the shot, so shotdiff sees a lost caption the pixels hide\n"
      "    try { require('fs').writeFileSync(file.replace(/\\.png$/, '.txt'), await page.evaluate(() => document.body.innerText)); } catch (e) { /* pixels only */ }"),
@@ -441,7 +442,7 @@ def resolve_compare(p):
     return q, q.parent
 
 
-SHOT = __import__("re").compile(r"^shots-[^/]+/(.+?)-step\d+(?:-CTL.*)?(?:-LOADING|-STUCK)?\.png$")
+SHOT = __import__("re").compile(r"^shots-[^/]+/(.+?)-step\d+(?:-CTL.*)?(?:-LOADING|-STUCK|-UNSETTLED)?\.png$")
 
 
 def screen_compare(before_dir, out_dir, journeys, accept_file=None):

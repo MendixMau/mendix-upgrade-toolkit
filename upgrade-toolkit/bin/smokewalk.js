@@ -47,11 +47,11 @@
 const fs = require('fs');
 // BEGIN clearStaleShots
 // a shots folder kept from an earlier walk may hold this step under another suffix (reached, -NOT-REACHED, -STUCK,
-// -LOADING): remove those so the rung compares this walk's shot only (run2: a stale reached shot made the pair INVALID)
+// -LOADING, -UNSETTLED): remove those so the rung compares this walk's shot only (run2: a stale reached shot made the pair INVALID)
 function clearStaleShots(d, f) {
   try {
-    const base = f.replace(/(-STUCK|-LOADING|-NOT-REACHED)?\.png$/, '');
-    for (const suf of ['', '-STUCK', '-LOADING', '-NOT-REACHED']) {
+    const base = f.replace(/(-STUCK|-LOADING|-UNSETTLED|-NOT-REACHED)?\.png$/, '');
+    for (const suf of ['', '-STUCK', '-LOADING', '-UNSETTLED', '-NOT-REACHED']) {
       if (base + suf + '.png' !== f) for (const ext of ['.png', '.txt']) fs.rmSync(path.join(d, base + suf + ext), { force: true });
     }
   } catch (e) { /* a leftover only costs a stale pair */ }
@@ -521,7 +521,8 @@ async function walkRole(page, r, o, plan, shots, cred, work) {
         const st = l.ok ? await settle(page) : { ok: true };
         if (!st.ok) res.screen = (st.stuck ? 'STUCK (' : 'LOADING (') + st.reason + ', ' + st.ms + 'ms)';
         else if (st.topbar) res.screen = 'settled, ' + st.reason;   // B4N1-14: said, so a reader can check the shot
-        const f = 'smoke-' + (s.caption + '-' + (s.page || s.microflow || '')).replace(/[^A-Za-z0-9_.]+/g, '_').slice(0, 90) + (l.ok ? (st.ok ? '' : st.stuck ? '-STUCK' : '-LOADING') : '-NOT-REACHED') + '.png';
+        else if (st.unsettled) res.screen = 'UNSETTLED (' + st.reason + ')';   // GH-254: a ticking DOM, no load time
+        const f = 'smoke-' + (s.caption + '-' + (s.page || s.microflow || '')).replace(/[^A-Za-z0-9_.]+/g, '_').slice(0, 90) + (l.ok ? (st.ok ? (st.unsettled ? '-UNSETTLED' : '') : st.stuck ? '-STUCK' : '-LOADING') : '-NOT-REACHED') + '.png';
         clearStaleShots(d, f);
         await page.screenshot({ path: path.join(d, f), fullPage: true }).catch(() => {});
         // NR1-25: the visible text beside the shot, so shotdiff sees a lost caption the pixels hide
