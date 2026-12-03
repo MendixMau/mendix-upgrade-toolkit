@@ -747,6 +747,7 @@ Add new items at the end with status open; the next triage round gives each one 
 | SUP-7 | A model written by mxcli crashed Studio Pro 11.9 on save and MPK export (`ImageDataStorage` null, mendixlabs/mxcli#656); nothing checks that the target mx can still save the written model | backlog #172 | BACKLOG.md item 172 | |
 | SUP-8 | 11.0 removed `UserBlockedException` and `Configuration.RUNTIME_VERSION` (11.0 notes); R18 does not match them. The 6-argument `OQL.executeOQL` and `Export.buildExportFile` reports are not in the public notes and an argument count is no regex, so they stay out | backlog #173 | BACKLOG.md item 173 | |
 | SUP-9 | 10 to 11 leads: the Java Migration Tool's "0 files changed" is not proof, Advanced Audit Trail below 4.0.0 and with the React client, CE1707 in a protected add-on after a dependency update, SAML20 4.2.x (`AssertionId`, NameID), UserCommons 3.0.0 snippet error, OIDC behind a custom domain (`EnableMultiDomainSupport`, `AllowedHosts`), workflow instance volume on the first 11 start, Data grid 2 configuration attribute in Data Widgets 3.8.1 | doc | playbooks/10-to-11.md tooling and native bullets, steps/repair.md row 39, playbooks/widgets.md section 3 | |
+| GH-282 | Issue #282: an unattended `upgrade-pipeline.sh` run (UPG_INTERVIEW_MODE=auto, a colima DOCKER_HOST, a venv python with bson) relaunched from a fresh shell after an interruption forgot all three: "docker daemon not running" (default context), "mprmodel needs bson" (system python3), then a stop at propose asking for a sign-off; the work folder held no record of how the run was started | unproved (code and controls done; the controls launch the real pipeline on a stub run folder with a stand-in venv python, no field relaunch after an interruption was run) | bin/cloud/upgrade-pipeline.sh: the first launch writes `$WORK/state/env` (DOCKER_HOST, UPG_PYTHON or the python3 it resolved, UPG_INTERVIEW_MODE; only these keys, written once, never in a dry run); a relaunch reuses DOCKER_HOST and UPG_PYTHON when the shell sets none (one line each), a shell value wins with a line naming both; UPG_INTERVIEW_MODE is never restored, a line says the launch is attended and how to continue unattended. SETUP.md "After a container restart", steps/resume.md item 7, bin/cloud/resume.sh header | gh282-record-written-catch, gh282-resume-reuse-catch, gh282-resume-shell-wins-pass, gh282-resume-auto-not-restored-catch, gh282-resume-auto-in-shell-pass, gh282-dry-run-records-nothing-pass |
 
 ## Counts
 | TC-1 | Silent mock fallback: two of five Teamcenter demo apps show mock data when the external call fails, so a rendered connector page proves nothing | fixed (the gate side; marking steps in generated journeys is backlog #45) | bin/run_journeys.py `proof_problems` (a `connector` step needs a `proof` that its ui.textPresent asserts, else INVALID, exit 2), steps/journeys.md "Connector pages", steps/gate.md 11b | journeys-connector-noproof-catch, journeys-connector-proof-not-asserted-catch, journeys-connector-proof-pass |
@@ -1581,3 +1582,18 @@ SUP-1 to SUP-9 added after that (support sweep leads from #209, unverified unles
 | partly | 6 |
 | new | 1 |
 | total | 842 |
+
+GH-282 added after that (unproved: a relaunch reuses the recorded DOCKER_HOST and UPG_PYTHON; interview mode is never restored). Counted from the table rows as above: 843 rows, 458 fixed, 105 doc, 14 closed, 7 won't fix, 30 unproved, 181 backlog, 41 open, 6 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 458 |
+| doc (closed by guidance) | 105 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 30 |
+| backlog | 181 |
+| open | 41 |
+| partly | 6 |
+| new | 1 |
+| total | 843 |

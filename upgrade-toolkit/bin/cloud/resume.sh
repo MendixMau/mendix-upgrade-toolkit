@@ -10,6 +10,8 @@
 #    Not finished: run-pipeline.sh is started detached (nohup, own session) and appends to the log.
 #    The same command resumes: finished steps are skipped by their done markers. Never --from: that clears markers
 #    and would redo (and archive) finished journeys.
+#    The pipeline reuses the run's DOCKER_HOST and UPG_PYTHON from work/state/env when this shell sets none (GH-282, SETUP.md
+#    "After a container restart"); it never restores UPG_INTERVIEW_MODE: export it here to continue unattended.
 # 3. cockpit: per run folder with a work/ folder, the live cockpit server is started when it is not running (bin/cloud/cockpit-up.sh, the
 #    same start as the pipeline's cockpit_live; never a second server for the same folder), also for a finished run, so its
 #    page can be read again. UPG_COCKPIT_OPEN=0 skips it. A line says "cockpit: server up at URL" or why it is not.

@@ -33,6 +33,9 @@ update, a build), not after: `<time> START <step>: <command>, expected result`. 
 6. An `mx` call that dies with rc 139 and then a loader exception ("Object reference not set", "Collection was of a
    fixed size") is the emulation flake of amd64 mxbuild, not corruption: `mxrun.sh` retries it, a hand-run is repeated
    once (FM-2). Corruption is the same message on a second and third clean repeat.
+7. Relaunching the pipeline: it reuses the run's `DOCKER_HOST` and `UPG_PYTHON` from `$W/state/env` and says so; it never
+   restores `UPG_INTERVIEW_MODE`. A run first launched unattended continues attended unless you export it again (SETUP.md
+   "After a container restart", GH-282).
 
 ## Done when
 
