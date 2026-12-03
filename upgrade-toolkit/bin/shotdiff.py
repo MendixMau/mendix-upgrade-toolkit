@@ -111,8 +111,11 @@ TOL_MEAN, TOL_SPREAD, FLAT = 14.0, 10.0, 4.0
 MOVED_ROWS = 1         # GF-54 r3: grid rows around the lost rows in which gained cells count toward a reflow (cells are ~10 px)
 MOVED_BAND = 0.15      # GF-54 r2: gained and lost shares within this fraction of the larger = a reflow (content moved, not gone); ASSUMED (field: 4 % apart = reflow, 29 % apart = real loss)
 # AGO1 (walk-and-journeys 5): the Mendix client's generic error text, in the visible text beside a shot. "occured" too: the
-# field report quoted the dialog with that spelling. A page that only mentions "error" (an "Error log" menu) does not match.
-ERROR_TEXT = re.compile(r"an error (?:has )?occurr?ed\b[^\n]{0,60}", re.I)
+# field report quoted the dialog with that spelling. The message must be a whole line of the text (the dialog body is its
+# own line in innerText): a page that only mentions "error" (an "Error log" menu), a grid row "ops<TAB>Failed<TAB>An error
+# occurred while sending the message" or help text "if an error occurred during import, retry" is page content, not the dialog.
+ERROR_TEXT = re.compile(r"^[ \t]*an error (?:has )?occurr?ed(?:[ \t]*[,.;]?[ \t]*(?:please[ \t]+)?contact your (?:system )?"
+                        r"administrator)?[ \t]*[.!]?[ \t]*$", re.I | re.M)
 LOST_SEVERE = 0.05     # GF-54: lost share at which a REVIEW is ranked above a tone change (floor --lost 0.03; field case 0.17, one chart of three ~0.067; a guess)
 
 
@@ -294,7 +297,7 @@ def error_text(png):
     if not os.path.isfile(p):
         return None
     m = ERROR_TEXT.search(open(p, encoding="utf-8", errors="replace").read())
-    return re.sub(r"\s+", " ", m.group(0))[:80] if m else None
+    return re.sub(r"\s+", " ", m.group(0)).strip()[:80] if m else None
 
 
 def scaled(om, osd, nm, nsd):

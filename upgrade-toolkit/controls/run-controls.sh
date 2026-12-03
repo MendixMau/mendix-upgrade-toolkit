@@ -4161,6 +4161,14 @@ ctl shotdiff-error-screen-both-catch 2 '^INVALID +shots-Administrator/overview.*
 ctl shotdiff-error-screen-new-catch 2 '^INVALID +shots-Administrator/overview.*ERROR SCREEN: NEW shows "An error occured.*the error is new.*accept line refused' -- python3 $B/shotdiff.py $SH/textold $SH/errnew-new --accept $T/shot-accept-overview.txt
 ctl shotdiff-error-screen-both-accept-pass 0 '^PASS\* +shots-Administrator/overview.*ERROR SCREEN.*accepted: control: both sides show the baseline error' -- python3 $B/shotdiff.py $SH/errboth-old $SH/errboth-new --accept $T/shot-accept-overview.txt
 ctl shotdiff-error-screen-word-pass 0 '^PASS +shots-Administrator/overview.*text same' '!ERROR SCREEN' -- python3 $B/shotdiff.py $SH/errword-old $SH/errword-new
+# PR #273 review: page CONTENT that quotes the phrase is not the dialog. A NEW-only mail-queue grid row and a help sentence
+# are a text change (REVIEW), closable by an accept line (PASS*); before the whole-line match both were a never-closable ERROR SCREEN
+for v in errrow-new errhelp-new; do rm -rf $SH/$v; cp -R $SH/textold $SH/$v; done
+printf 'ops\tFailed\tAn error occurred while sending the message\n' >> $SH/errrow-new/shots-Administrator/overview-Administrator-step1.txt
+printf 'If an error occurred during import, retry the import.\n' >> $SH/errhelp-new/shots-Administrator/overview-Administrator-step1.txt
+echo 'shots-*/overview-* # control: the new text is page content, looked at' > $T/shot-accept-row.txt
+ctl shotdiff-error-screen-row-pass 0 '^PASS\* +shots-Administrator/overview.*accepted: control: the new text is page content' '!ERROR SCREEN' -- python3 $B/shotdiff.py $SH/textold $SH/errrow-new --accept $T/shot-accept-row.txt
+ctl shotdiff-error-screen-help-pass 0 '^PASS\* +shots-Administrator/overview.*accepted: control: the new text is page content' '!ERROR SCREEN' -- python3 $B/shotdiff.py $SH/textold $SH/errhelp-new --accept $T/shot-accept-row.txt
 # GF-54: content that vanished outranks a colour/tone change. The tone page (aaa-) sorts first by name, so only the
 # ranking puts the vanished page (zzz-) on the first REVIEW line; a tone-only pair is still a plain REVIEW (same word, exit 1).
 ctl shotdiff-content-lost-ranks-first-catch 1 '^FIRST-REVIEW: REVIEW +shots-Administrator/zzz-vanish.*CONTENT LOST .*empty now' '^CONTENT LOST: 1 open pair\(s\).*zzz-vanish' -- bash -c "python3 $B/shotdiff.py $SH/rank-old $SH/rank-new > $T/rank.out; r=\$?; cat $T/rank.out; echo \"FIRST-REVIEW: \$(grep -m1 '^REVIEW' $T/rank.out)\"; exit \$r"

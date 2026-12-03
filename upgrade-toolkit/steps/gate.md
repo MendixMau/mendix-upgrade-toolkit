@@ -123,7 +123,8 @@ endpoints listed by name (E2E-15); both together: `PASS (on stand-in APIs: App A
    progress bar) blocks DONE and cannot be accepted: take the shot again. Two INVALIDs can be closed after a look:
    STUCK (the indicator never left a page that stood still: an empty 10.6 Data grid 2, an error page, T7-22) and
    BASELINE DEFECT (the OLD step was not reached; list it with the baseline defects, T1-24).
-   ERROR SCREEN (the text holds an error message such as "An error occurred"): on both sides it is a baseline defect
+   ERROR SCREEN (a line of the text is the error dialog's message, "An error occurred, please contact your system
+   administrator"; a grid row or sentence that quotes the phrase is page content): on both sides it is a baseline defect
    and can be closed with a reason; only on the NEW side it is new and cannot (AGO1-WALK5: the same error dialog on old
    and new matched pixel for pixel and passed as equal).
    Accept lines: `pattern @sha256:<12 hex> # what you saw`, the hash being the NEW image's, printed on the pair's
