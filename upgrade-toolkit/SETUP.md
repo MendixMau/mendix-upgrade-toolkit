@@ -40,6 +40,7 @@ installed (a newer `chromium-<rev>` in the Playwright cache), `export PW_EXECUTA
 block: the walks, the journeys and the doctor's probe then launch that one. Playwright only guarantees its pinned build (one field run, AGO1,
 launched 1.56.1 on a newer build); setup reusing a cached build itself is issue #247.
 
+<a id="apple-silicon"></a>
 **Apple Silicon.** The Linux mxcli and mxbuild are amd64. Under qemu the Go mxcli crashes at random (all 10 module updates exit 2 in the
 cold test that found it), so `bin/dockerhost.sh` refuses any Docker whose amd64 containers do not run through Rosetta, and setup runs it in
 step 3 and stops there, before it pulls the build images (on a fresh Mac it pulls one small amd64 probe image, `alpine:3`, for the Rosetta test; every docker call of the probe is time-bounded). Two Dockers pass: Docker Desktop with "Use Rosetta for x86_64/amd64 emulation on Apple

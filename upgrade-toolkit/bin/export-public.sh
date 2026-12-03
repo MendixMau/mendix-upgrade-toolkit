@@ -11,7 +11,7 @@ ALLOW=(upgrade-toolkit/bin upgrade-toolkit/steps upgrade-toolkit/playbooks upgra
        upgrade-toolkit/controls upgrade-toolkit/vendor upgrade-toolkit/examples upgrade-toolkit/runs/HISTORY.md
        upgrade-toolkit/SKILL.md upgrade-toolkit/SETUP.md upgrade-toolkit/SETUP-PROMPT.md upgrade-toolkit/PLAN.md
        upgrade-toolkit/READING-THE-VERDICT.md brain/baseline/versions)
-DROP=(upgrade-toolkit/bin/sync_gitlab.sh upgrade-toolkit/bin/export-public.sh upgrade-toolkit/bin/private_names.sh)
+DROP=(upgrade-toolkit/bin/export-public.sh upgrade-toolkit/bin/private_names.sh)
 source "$TK/bin/private_names.sh"
 [ -n "$DENY" ] || { echo "REFUSED: no private names list (UPG_PRIVATE_NAMES); the export cannot be checked" >&2; exit 1; }
 TOKENS='ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{10,}|xox[bp]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|BEGIN ([A-Z]+ )?PRIVATE KEY|sk-[A-Za-z0-9]{20,}'
