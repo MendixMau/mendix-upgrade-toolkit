@@ -4,6 +4,7 @@ One line per change, newest group first. Add your line in the same commit as the
 
 ## Unreleased
 
+- A relaunch of `upgrade-pipeline.sh` from a fresh shell remembers how the run was started (field report GH-282): the first launch writes `work/state/env` with only `DOCKER_HOST`, `UPG_PYTHON` (else the `python3` it resolved) and `UPG_INTERVIEW_MODE`; a relaunch reuses `DOCKER_HOST` and `UPG_PYTHON` when the shell sets none, one line each, and a shell value wins with a line naming both. `UPG_INTERVIEW_MODE` is never restored: a run first launched with `auto` and relaunched without it says "this launch is attended" and how to continue unattended, and goes on attended (owner sign-offs depend on that choice). SETUP.md "After a container restart", steps/resume.md. Unproved: controls `gh282-*` on stub run folders.
 - `playbooks/9-to-10.md` and replacement row R5: the Email Connector Migration Utility 3.0.0 needs Mendix 9.24.43 or newer, so a 9.24 source below it takes a patch rung (newest 9.24 patch) before the EmailTemplate data move and the convert; plan where the event handlers of an own entity that `EmailTemplate.Email` specializes go before the Email entity is removed. Docs only; field report AGO1-EMAIL.
 - `export-public.sh` no longer lists `bin/sync_gitlab.sh` in its drop list: that script and the old mirror it fed are gone; GitHub is the only home of the toolkit.
 - README.md and PUBLIC-README.md: a "Runs on" table (macOS Apple Silicon and Intel, Windows via WSL2 only, Linux) with the doctor checks and proof status per platform.

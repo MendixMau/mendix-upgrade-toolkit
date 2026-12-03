@@ -1482,6 +1482,33 @@ ctl pipeline-patch-window-override-note-catch 0 '^patch-window: target 10\.24\.7
 ctl pipeline-patch-window-override-note-source-catch 0 'BAD_PATCH_NOTE=.*UPG_ALLOW_BAD_PATCH=1' -- grep -n 'BAD_PATCH_NOTE=' ${PIPE:-$B/cloud/upgrade-pipeline.sh}
 ctl pipeline-patch-window-notsv-pass 0 'patch-window check not run for 10\.24\.7\.1 \(exit 2\)' -- env UPG_PATCH_WINDOWS=$FR/no-such.tsv bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir $FR/app --source 10.24.1.1 --target 10.24.7.1 --work $FR/w5 --dry-run
 ctl pipeline-from-skips-optional-undone-pass 0 '^from +--from diff skips heal \(not done, optional\)$' '!refused' '!^heal +running' '!^fetch +running' '!^journeys +running' '^diff +running' -- bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir $FR/app --source 10.24.26.1 --target 11.15.0.1 --work $FR/w2 --from diff --dry-run
+# GH-282: a relaunch from a fresh shell reuses the run's DOCKER_HOST and UPG_PYTHON from <work>/state/env (one line each), a
+# shell value wins with a line naming the difference, and UPG_INTERVIEW_MODE=auto is never restored (a line says how to keep it).
+# The launch is a quick real refusal (--from propose, basewalk not done: exit 2) after the record and the restore have run; the
+# stand-in venv python3 logs the DOCKER_HOST and interview mode it was called with, so the reuse is seen in a child, not only said.
+RE=$T/gh282; rm -rf $RE; mkdir -p $RE/venv/bin
+printf '#!/bin/sh\necho "venv python3 DOCKER_HOST=$DOCKER_HOST UPG_INTERVIEW_MODE=$UPG_INTERVIEW_MODE" >> %s/venv-used\nexec %s "$@"\n' "$RE" "$(command -v python3)" > $RE/venv/bin/python3; chmod +x $RE/venv/bin/python3
+g282() { # g282 NAME RECORD ENV-ARGS...: a run folder with RECORD (printf %b) as state/env, launched under env ENV-ARGS
+  local d=$RE/$1 rec=$2 rc=0; shift 2; rm -rf $d; mkdir -p $d/app $d/w/state; touch $d/app/App.mpr
+  for s in fetch triage baseline; do echo x > $d/w/state/$s.done; done
+  [ -z "$rec" ] || printf '%b\n' "$rec" > $d/w/state/env
+  rm -f $RE/venv-used; env "$@" bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir $d/app --source 10.24.26.1 --target 11.15.0.1 --work $d/w --from propose || rc=$?
+  echo "-- record"; cat $d/w/state/env 2> /dev/null; echo "-- children"; cat $RE/venv-used 2> /dev/null; return $rc; }
+G282R="DOCKER_HOST=unix:///gh282/colima/docker.sock\nUPG_PYTHON=$RE/venv/bin/python3"
+ctl gh282-record-written-catch 2 '^-- record$' '^DOCKER_HOST=unix:///gh282/colima/docker\.sock$' '^UPG_PYTHON=.*/gh282/venv/bin/python3$' '^UPG_INTERVIEW_MODE=auto$' '!GH282_TOKEN' '!s3cret' \
+  -- g282 rec "" DOCKER_HOST=unix:///gh282/colima/docker.sock UPG_PYTHON=$RE/venv/bin/python3 UPG_INTERVIEW_MODE=auto GH282_TOKEN=s3cret
+ctl gh282-resume-reuse-catch 2 "^upgrade-pipeline\.sh: resume: DOCKER_HOST=unix:///gh282/colima/docker\.sock reused from the run's first launch" \
+  "^upgrade-pipeline\.sh: resume: UPG_PYTHON=.*/gh282/venv/bin/python3 reused from the run's first launch" '^venv python3 DOCKER_HOST=unix:///gh282/colima/docker\.sock ' \
+  -- g282 reuse "$G282R\nUPG_INTERVIEW_MODE=" -u DOCKER_HOST -u UPG_PYTHON -u UPG_INTERVIEW_MODE
+ctl gh282-resume-shell-wins-pass 2 '^upgrade-pipeline\.sh: resume: DOCKER_HOST differs from the run.s first launch: this shell unix:///gh282/other\.sock, first launch unix:///gh282/colima/docker\.sock' \
+  '^upgrade-pipeline\.sh: resume: UPG_PYTHON differs from the run.s first launch: this shell ' '!reused from' '!^venv python3' '^DOCKER_HOST=unix:///gh282/colima/docker\.sock$' \
+  -- g282 wins "$G282R\nUPG_INTERVIEW_MODE=" -u UPG_INTERVIEW_MODE DOCKER_HOST=unix:///gh282/other.sock UPG_PYTHON=$(command -v python3)
+ctl gh282-resume-auto-not-restored-catch 2 '^upgrade-pipeline\.sh: this run was started with UPG_INTERVIEW_MODE=auto; this launch is attended .*: export UPG_INTERVIEW_MODE=auto to continue unattended$' \
+  '^venv python3 .* UPG_INTERVIEW_MODE=$' '!UPG_INTERVIEW_MODE=auto reused' '!^venv python3 .*UPG_INTERVIEW_MODE=auto' \
+  -- g282 auto "$G282R\nUPG_INTERVIEW_MODE=auto" -u DOCKER_HOST -u UPG_PYTHON -u UPG_INTERVIEW_MODE
+ctl gh282-resume-auto-in-shell-pass 2 '!this launch is attended' '!UPG_INTERVIEW_MODE differs' '^venv python3 .* UPG_INTERVIEW_MODE=auto$' \
+  -- g282 autoset "$G282R\nUPG_INTERVIEW_MODE=auto" -u DOCKER_HOST -u UPG_PYTHON UPG_INTERVIEW_MODE=auto
+ctl gh282-dry-run-records-nothing-pass 0 '^no record$' -- bash -c "rm -rf $RE/dry; mkdir -p $RE/dry/app $RE/dry/w; touch $RE/dry/app/App.mpr; bash \${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir $RE/dry/app --source 10.24.26.1 --target 11.15.0.1 --work $RE/dry/w --only fetch --dry-run > /dev/null 2>&1; [ -e $RE/dry/w/state/env ] && echo record || echo 'no record'"
 # the converted stop (nj_meta shape, no legacy parsing in cockpitpage.py): widgetroute.py's own --ok-report, put in a NEEDS-JUDGMENT.md the way
 # nj_sections does, renders as a question in reader words with the recommended option and the lines each answer writes; answering applies it
 cat > $WR/stop.sh <<SH
