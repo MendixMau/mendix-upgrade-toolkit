@@ -29,16 +29,17 @@ is INVALID with the instrument's advice, never FAIL (N1R2-8, N1R2-9, T2R3-10, T2
 `APIMOCK=<state>` and `EXCLUDE_SYSTEMS=Teamcenter` (item 12) the driver can end in `PASS (except Teamcenter: N items)`,
 exit 4, with every NOT CHECKED item listed by name in `gate-summary.md`; it never prints plain PASS then. With
 `APIMOCK` set and any endpoint on the stand-in it ends in `PASS (on stand-in APIs: <systems>)`, exit 4, the stand-in
-endpoints listed by name (E2E-15); both together: `PASS (on stand-in APIs: Opcenter; except Teamcenter: 3 items)`. Run
+endpoints listed by name (E2E-15); both together: `PASS (on stand-in APIs: App A; except Teamcenter: 3 items)`. Run
 `gate.sh --help` for the keys.
 
 1. Build: mx check 0 errors and BUILD SUCCEEDED (step 4).
 2. Identity: `python3 $B/idcheck.py old.mda new.mda --md $W/idcheck.md`. Exit 0, or every REVIEW line (removed, made
    non-persistent) accepted in writing. GUID_CHANGED on a data-bearing element is FAIL. MPR vs MDA: System is excluded
-   on the MPR side, so counts differ; the verdict does not.
+   on the MPR side, so counts differ; the verdict does not. With MDA on both sides, a data-bearing REMOVED in System is
+   tagged PLAT (the target version's platform model, not the app; AGO1-GN3) and is not open; read it against the release notes.
 3. Constants: `python3 $B/constcheck.py old.mda new.mda --overrides <env values.json> --allow $W/const-allow.txt --md $W/constants.md`.
    CHANGED is FAIL unless allow-listed with a reason (a module update resets constants to package defaults; E1 lost
-   MFA this way). An ADDED behaviour switch (Boolean, or a name like Show*, Enable*, Disable*) is REVIEW: its
+   MFA this way). A change in leading or trailing whitespace only is PASS*, listed (AGO1-GN2). An ADDED behaviour switch (Boolean, or a name like Show*, Enable*, Disable*) is REVIEW: its
    default decides what the app does (E4, E5b: TaskQueueHelpers 3.1.0 ShowSystemQueuesInCharts=False emptied the
    dashboard charts while this line said INFO). Accept it in const-allow.txt with a reason, or set it in
    --overrides; the row then shows the effective value. Secret-looking values are never printed. To put a reset
@@ -50,7 +51,11 @@ endpoints listed by name (E2E-15); both together: `PASS (on stand-in APIs: Opcen
    `python3 $B/diff.py $W/before.json $W/after.json --allow $W/allow.txt --log-allow $W/log-allow.txt --md $W/diff.md`:
    0 FAIL, 0 INVALID, 0 open REVIEW, 0 NEW_ENDPOINT open. allow.txt: `<check pattern> [detail pattern] # reason`; it
    accepts FAIL, INVALID, REVIEW and NEW_ENDPOINT lines (for example `http./rest-doc/*/openapi.json` on 9 to 10). An
-   accepted line prints as PASS*, with its reason, and the report lists it (E4-23). `--log-allow` applies the logdiff
+   accepted line prints as PASS*, with its reason, and the report lists it (E4-23).
+   The line is split on the FIRST space: `<check pattern>` up to it, the rest (up to `#`) is the detail pattern, so wrap a
+   detail in wildcards: `log.new_error *MigrateOldFiles* # known queued-task error` (a bare `ClusterManagement-MigrateOldFiles`
+   after the space does not match a detail that starts with other text). The diff step rebuilds `allow-effective.txt`
+   from `allow.txt` plus `heal-allow.txt` itself, so `--from diff` picks up a line you just wrote. `--log-allow` applies the logdiff
    allow file to the `log.start` rows.
 5. REST contract: part of diff.py (lost operation, response code or parameter, or a new required parameter is FAIL).
    For saved documents: `python3 $B/restcontract.py before/ after/`.
@@ -77,9 +82,9 @@ endpoints listed by name (E2E-15); both together: `PASS (on stand-in APIs: Opcen
    RUN; it is never a PASS. Order matters: journeys change data (pager counts, edited or deleted rows), so walk the layout on both apps
    first. A layout compare run after the journeys fails against a baseline walked on fresh data. In the gate the rung sits before `journeys`. Accept lines: `pair pattern # what you saw`, the reason is required.
 
-8. Journeys: [journeys.md](journeys.md) "At the gate". `GATE_TIMEOUT` (seconds per instrument, default 900) is too
+8. Journeys: [journeys.md](journeys.md) "At the gate". `GATE_TIMEOUT` (seconds per instrument, default 900; smoke 600) is too
    short for a big set: 247 journeys at `--pause 50` take about 65 minutes per side. Set it to journeys times pause
-   times 1.3 plus the app start, e.g. `GATE_TIMEOUT=6000`, in gate.conf next to the journeys rung (NR1-29). A REGRESSION is FAIL; INVALID (no test user, todo) blocks DONE.
+   times 1.3 plus the app start, e.g. `GATE_TIMEOUT=6000`, in gate.conf next to the journeys rung (NR1-29). `GATE_TIMEOUT` is a gate.conf key and a `KEY=VALUE` argument (a positive whole number of seconds, else the gate refuses to start); the order is gate.conf < environment variable of the same name < the `KEY=VALUE` argument (later wins); leading zeros are stripped (`007` is 7), zero and unit suffixes (`30s`) are refused. The smoke limit does not scale with roles x repeat (6 roles x 3 repeats took about 20 minutes, over the 600 s default): set it from roles x repeat x about 70 s plus the app start (GM-32). A rung that hits it names the elapsed time and both ways to raise it. A REGRESSION is FAIL; INVALID (no test user, todo) blocks DONE.
    Cite the coverage line (`actions A found · G generated ... · coverage B/A`, journeys.md "Coverage and honesty").
    gate.sh keys: `ACTIONS` (the OLD model's actions.json, run_journeys `--actions`), else `ACTIONS_WAIVE=<reason>`
    (at best PASS*: no denominator); without either the rung is INVALID. `JOURNEY_EVIDENCE` (`--baseline-evidence`)
@@ -106,7 +111,13 @@ endpoints listed by name (E2E-15); both together: `PASS (on stand-in APIs: Opcen
    cite its `screens: N PASS, N PASS*, N REVIEW, N INVALID` line, printed on every compare (T1-26).
    PASS, or PASS* with a reason per accepted pair; REVIEW means open both images and decide: an expected change
    (new styling, a moved widget) goes into shot-accept.txt with the reason, anything else (an empty chart, missing
-   rows, a lost widget) is a regression to repair. "indicator on both sides, images equal" is a REVIEW too: the
+   rows, a lost widget) is a regression to repair; a REVIEW that starts "CONTENT LOST" (5% or more of the page
+   had content where the new screen is empty and no matching amount appeared on the same rows, GF-54; a field-calibrated guess,
+   not a proof; a block that moved down to other rows reads CONTENT LOST too, a known false alarm: open both images) is listed first and is the one to open first, and the screens line ends "(N content lost)", which the gate
+   row and the cockpit repeat; "CONTENT MOVED?" means about as much content appeared on the same rows as vanished (it may be a reflow, or a widget swapped
+   for another of the same size: it proves neither, and it can hide a real loss of that kind): still look, but it is
+   not ranked first, and content added on other rows (a banner, a button) does not make a loss read MOVED?; a darkening or colour change that only scales the grey levels gets neither word.
+   "indicator on both sides, images equal" is a REVIEW too: the
    progress-bar detector hit page content (a file-upload field, a card line) at the same place on two equal images
    (T5-18, T6-15). INVALID (a screenshot on one side only, a NEW step not reached, a -LOADING shot, a one-sided
    progress bar) blocks DONE and cannot be accepted: take the shot again. Two INVALIDs can be closed after a look:
@@ -165,8 +176,8 @@ endpoints listed by name (E2E-15); both together: `PASS (on stand-in APIs: Opcen
    location from data, a hard-coded URL, a URL constant no modelled call reads), or a request the stand-in could not
    match, is INVALID until it is classified (`--classify` lines with a reason) or its data points at the stand-in.
    Add-on modules (`modules/*.mxmodule`, B4T2-6 / B4N1-9) are packed and protected: their calls cannot be read, and a
-   location their microflows build at runtime from entity data (Opcenter `EXFN_ServiceLayer`: ServiceUrl from
-   `ClientConfiguration.OpcenterEXFNUrl`) is invisible. Each add-on is one UNKNOWN endpoint `addon:<Module>` naming its
+   location their microflows build at runtime from entity data (App A `MFN_ServiceLayer`: ServiceUrl from
+   `ClientConfiguration.ModuleAUrl`) is invisible. Each add-on is one UNKNOWN endpoint `addon:<Module>` naming its
    URL constants and URL attributes, so "unknown 0" is never shown beside an add-on. Point such a location at the
    stand-in with a LOCATION line, then classify it: `<pattern> LOCATION const:<Module.Constant> # reason` (serve
    overrides that constant, it is in `overrides.json`) or `<pattern> LOCATION data:<Module.Entity.Attribute> # reason`
@@ -202,7 +213,7 @@ endpoints listed by name (E2E-15); both together: `PASS (on stand-in APIs: Opcen
    --smoke $G/smoke-after.json --journeys $W/e2e-gen` lists every widgets/*.mpk that a page uses and that no smoke step and
    no journey renders (a snippet or layout of a rendered page renders with it). Exit 0 = every used package is rendered or
    waived (`--waive FILE`, "package or widget id # reason"), exit 3 = at least one UNRENDERED: the driver reports INVALID, never
-   PASS. Why: Asset Console's 3D viewer widget (2024 build, its own React 18) crashed on the 11.12.6 client with React
+   PASS. Why: App H's 3D viewer widget (2024 build, its own React 18) crashed on the 11.12.6 client with React
    error #525 and "Could not render widget"; the gate exited 0 because the frozen data had no configuration for the panel,
    so no walked page held the widget. Close it by a journey or hand-written walk that opens one page with the widget
    (`--rendered FILE` names the pages a hand-written walk covers) or by a waiver with the reason. Gate key: `WIDGETS_APP=app/`.

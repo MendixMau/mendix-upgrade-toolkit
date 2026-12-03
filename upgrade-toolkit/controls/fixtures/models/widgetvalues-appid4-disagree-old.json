@@ -1,0 +1,10 @@
+{
+ "from": "widgetvalues-appid4-old.json",
+ "ops": [
+  [
+   "set",
+   "modules/1/docs/1/widgets/0/props/sprintrapp",
+   "app-own-2"
+  ]
+ ]
+}

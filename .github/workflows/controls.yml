@@ -12,18 +12,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Set up Python 3.10 (the oldest supported; the pycompat-* controls parse every .py with it)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
       - name: Python packages the controls use
-        # controls/lib/mkmodel.py writes fixture models as BSON (the bson module ships with pymongo)
-        run: pip install pymongo
+        # controls/lib/mkmodel.py writes fixture models as BSON (the bson module ships with pymongo); smoke_users.py hashes with bcrypt
+        run: pip install pymongo bcrypt
 
       - name: Shell the toolkit scripts use
         # bin/*.sh wrappers exec zsh (macOS default); the Ubuntu runner has none
         run: sudo apt-get install -y zsh
+
+      - name: Sass the theme controls use
+        # themecheck-* compile fixture themes; without a `sass` on PATH those four controls SKIP (LC-7)
+        run: npm install -g sass@1.79.4
 
       - name: Toolkit controls (fast)
         run: bash upgrade-toolkit/controls/run-controls.sh --fast
@@ -36,9 +45,9 @@ jobs:
 
       - name: Secret pattern scan
         run: |
-          set -e
-          if grep -rnE 'ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{10,}|xox[bp]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|BEGIN (RSA|OPENSSH|PRIVATE) KEY|sk-[A-Za-z0-9]{20,}' upgrade-toolkit; then
-            echo "secret-shaped string found in upgrade-toolkit/" >&2
-            exit 1
-          fi
+          # grep exit 2 (a pattern it cannot read, an unreadable file) is a failure, not a clean scan
+          rc=0
+          grep -rnE 'ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{10,}|xox[bp]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|BEGIN ([A-Z]+ )?PRIVATE KEY|sk-[A-Za-z0-9]{20,}' upgrade-toolkit || rc=$?
+          if [ "$rc" = 0 ]; then echo "secret-shaped string found in upgrade-toolkit/" >&2; exit 1; fi
+          if [ "$rc" != 1 ]; then echo "secret scan could not run (grep exit $rc)" >&2; exit 1; fi
           echo "secret scan: clean"

@@ -18,6 +18,23 @@ everyone: every change is backed by a field run or a control, not a guess.
    doesn't touch, say so in the PR and the maintainer checks it against `main`. Once review is done and the controls
    pass, the maintainer merges it.
 
+## One intake for everyone
+
+Every user's learnings come back to this repo, whatever their setup. A run ends with a line such as
+`2 learnings drafted: send them back: bin/submit-learnings.sh toolkit --inbox <run>/learnings --dry-run`. The flow:
+
+1. Read the drafts (`<run>/learnings/`) for customer, app, person and host names.
+2. `upgrade-toolkit/bin/submit-learnings.sh toolkit --inbox <run>/learnings --dry-run`, then again without `--dry-run`.
+   It leak-checks, cuts a `learnings/` branch and opens one PR into `contrib/inbox/`. No write access? It forks the repo
+   with `gh repo fork` (adding the `fork` remote itself) and opens the PR from your fork; without `gh` it prints the manual steps and keeps the branch.
+3. Notes in the company-brain format: `submit-learnings.sh brain`. They go to your private brain repo (`UPG_BRAIN`, else the one
+   `bin/brainpath.py` finds). With none, the command stops (exit 2): nothing goes public by default. Sharing a note
+   publicly is opt-in: review it, mark it `confidentiality: public`, and pass `--public`; any other file is refused.
+4. A maintainer triages the inbox (`.github/workflows/triage.yml` sets `contrib-inbox` on a PR that touches it, and
+   `bug`, `learning` or `feature` from a title prefix; the issue forms carry their own label and are not relabelled):
+   promote what holds into `FEEDBACK.md`, `playbooks/` or `steps/` with a control, delete the draft in the same PR.
+   When a promotion PR closes an issue, write `Fixes #N` so `thank-reporters.yml` thanks the reporter.
+
 ## Four ways in
 
 1. **An issue** for a bug you can't fix yourself. Every run ends with `FEEDBACK-REPORT.md` in its work folder: where it
@@ -31,6 +48,14 @@ everyone: every change is backed by a field run or a control, not a guess.
    `upgrade-toolkit/bin/submit-learnings.sh toolkit` runs the leak checks and opens one PR from a `learnings/` branch.
 4. **A direct PR** for a finished change, following the steps above.
 
+## Maintainer promise
+
+Every issue and every PR gets a thank-you reply within one working day that shows it was understood (we say back what
+you found). When its fix lands, you get a second reply that links the change and credits you. The changelog credits
+outside reporters by handle.
+The landed-fix thank-you is posted automatically by `.github/workflows/thank-reporters.yml`, so always write
+`Fixes #N` in the PR body.
+
 ## What a good contribution looks like
 
 - **Small and on one topic.** One fix or one lesson per PR; a refactor goes in its own PR.
@@ -41,8 +66,8 @@ everyone: every change is backed by a field run or a control, not a guess.
 - **Generic.** Written so it helps the next app, not only yours.
 
 Toolkit or brain: the toolkit takes generic lessons under code names. Anything internal (customer context, notes from
-the company brain, `confidentiality: internal`) goes to the brain with `submit-learnings.sh brain`, never here;
-`submit-learnings.sh toolkit` refuses a file marked internal.
+the company brain, `confidentiality: internal`) stays in the brain, never here; `submit-learnings.sh toolkit` refuses a file marked
+anything but public, and `brain --public` takes only files marked `confidentiality: public`.
 
 ## Before you open a PR
 
@@ -55,7 +80,7 @@ the company brain, `confidentiality: internal`) goes to the brain with `submit-l
    ```bash
    bash upgrade-toolkit/bin/customer_names_check.sh upgrade-toolkit
    source upgrade-toolkit/bin/private_hosts.sh   # sets HOSTS_DENY/HOSTS_ALLOW for your own grep
-   grep -rnE 'ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{10,}|AKIA[0-9A-Z]{16}|BEGIN (RSA|OPENSSH|PRIVATE) KEY' upgrade-toolkit
+   grep -rnE 'ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{10,}|AKIA[0-9A-Z]{16}|BEGIN ([A-Z]+ )?PRIVATE KEY' upgrade-toolkit
    ```
    `customer_names_check.sh` reads its denylist from `$UPG_PRIVATE_NAMES`
    (`~/.config/upgrade-toolkit/private-names.txt` by default), which lives outside the repo on

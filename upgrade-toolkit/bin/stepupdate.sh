@@ -6,8 +6,8 @@
 # read scripts lazily), and an idcheck against the original went blind after the first accepted finding.
 #
 #   stepupdate.sh <app dir> <plan.txt> [--approved approved.txt] [--baseline original.mpr] [--dry-run]
-#                 [--force-ui Mod,Mod] [--saved-edits DIR] [--from N|Module] [--skip Mod,Mod] [--unattended] [--no-fallback]
-#                 [--accept-unsaved Mod,Mod] [--no-convert-made] [--localedits work/localedits.json]
+#                 [--force-ui Mod,Mod] [--port-java Mod,Mod] [--saved-edits DIR] [--from N|Module] [--skip Mod,Mod] [--skip-reason Mod=why] [--unattended] [--no-fallback]
+#                 [--accept-unsaved Mod,Mod] [--accept-drop Mod,Mod] [--no-convert-made] [--localedits work/localedits.json]
 #
 # plan.txt: one update per line, "<content id> <version> <ModuleName>", # comments allowed. Order matters: put the
 # TARGET modules of cross-module associations last (idcheck.py <app> --xmod lists them); but a target goes BEFORE the
@@ -106,16 +106,27 @@
 # Kept-module dependencies (T6R-7): when kept.txt is not empty at the end of a pass, bin/keptdeps.py checks every module
 #   with a "step:" commit against every kept module, both ways (the updated one needs a name the kept one lacks; the kept
 #   one calls a name the update removed): FAIL / REVIEW lines with the pair, in .stepupdate/keptdeps.txt; exit 1.
+# Model check per step (GM-23, A-1): when UPG_STEPCHECK_CMD is set (the pipeline sets it to bin/stepcheck-run.sh), `mx check` runs on
+#   the app before the first step and after every step, BEFORE the commit; bin/stepcheck.py compares the two. An error the step
+#   added (a line the check before did not have) undoes the step, writes .stepupdate/stepcheck-stop.txt (the question, the options
+#   and what each writes, in the shape bin/widgetfix.py prints) and exits 4: nothing is committed. --unattended does not keep the
+#   module for this; a person answers (keep the module, or accept the errors for it: --check-accepted FILE, lines `<Module> <CODE,..>`).
+#   A check that cannot finish (mx died, no toolset) is NOT RUN, never "0 errors": said in the output and in the summary, exit 1.
+# Batch end (GM-24): with --baseline, idcheck ORIGINAL -> NOW runs when the batch ends, over --approved-total FILE (default
+#   --approved; the pipeline passes approved.txt without the step-only acceptances). A finding is printed as BATCH-IDCHECK and exits 1.
 # Exit: 0 = every line done, 1 = stopped on a finding (or, with --unattended, at least one module kept or NETWORK,
-#       or a kept-module dependency FAIL / REVIEW / INVALID),
-#       2 = input error or a failed update, 3 = TOOL ERROR (fix the toolchain and rerun with --from <Module>).
+#       or a kept-module dependency FAIL / REVIEW / INVALID, or a BATCH-IDCHECK finding, or a model check that did not run),
+#       2 = input error or a failed update, 3 = TOOL ERROR (fix the toolchain and rerun with --from <Module>),
+#       4 = a step added model errors (stepcheck-stop.txt; the step is undone, a person decides).
 set -u
 if [ "${STEPUPDATE_SNAPSHOT:-}" = "" ]; then
-  [ $# -ge 2 ] || { sed -n '2,76p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+  [ $# -ge 2 ] || { sed -n '2,120p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
   app=$(cd "$1" 2>/dev/null && pwd) || { echo "stepupdate: no app dir $1" >&2; exit 2; }
   src=$(cd "$(dirname "$0")" && pwd)
   mkdir -p "$app/.stepupdate"
   rm -rf "$app/.stepupdate/bin"; cp -R "$src" "$app/.stepupdate/bin"
+  # the copied scripts find playbooks/ beside their bin/ (missing_deps.py, which widgetdrop.py and widgetvalues.py import, dies without it)
+  [ ! -d "$src/../playbooks" ] || { rm -rf "$app/.stepupdate/playbooks"; mkdir -p "$app/.stepupdate/playbooks"; cp -R "$src/../playbooks/." "$app/.stepupdate/playbooks/"; }
   STEPUPDATE_SNAPSHOT=1 STEPUPDATE_SRC="$src" exec bash "$app/.stepupdate/bin/stepupdate.sh" "$@"
 fi
 bin=$(cd "$(dirname "$0")" && pwd)
@@ -123,21 +134,26 @@ bin=$(cd "$(dirname "$0")" && pwd)
 # kind of commit, else nothing (STEP-RECORDS-PLAN.md slice 5; bin/changelog.py reads it)
 steptrailer() { local t; t=$(python3 "$bin/steps.py" trailer --kind "$1" 2> /dev/null); [ -z "$t" ] || printf '\n%s' "$t"; }
 app=$(cd "$1" && pwd); plan=$2; shift 2
-approved=""; baseline=""; dry=0; forceui=","; saved=""; from=""; skipm=","; unattended=0; fallback=1; acceptun=","; convmade=1; ledits=""
+approved=""; baseline=""; dry=0; portjava=","; forceui=","; saved=""; from=""; skipm=","; skipr=""; unattended=0; fallback=1; acceptun=","; acceptdrop=","; convmade=1; ledits=""; chkacc=""; apptotal=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --approved) approved=$2; shift 2;;
     --baseline) baseline=$2; shift 2;;
     --dry-run) dry=1; shift;;
     --force-ui) forceui=",$2,"; shift 2;;
+    --port-java) portjava=",$2,"; shift 2;;
     --saved-edits) saved=$2; shift 2;;
     --from) from=$2; shift 2;;
     --skip) skipm=",$2,"; shift 2;;
+    --skip-reason) case "$2" in ?*=?*) skipr="$skipr$2"$'\n';; *) echo "stepupdate: --skip-reason wants 'Module=reason', got: $2" >&2; exit 2;; esac; shift 2;;
     --unattended) unattended=1; shift;;
     --no-fallback) fallback=0; shift;;
     --accept-unsaved) acceptun=",$2,"; shift 2;;
+    --accept-drop) acceptdrop=",$2,"; shift 2;;
     --no-convert-made) convmade=0; shift;;
     --localedits) ledits=$2; shift 2;;
+    --check-accepted) chkacc=$2; shift 2;;
+    --approved-total) apptotal=$2; shift 2;;
     *) echo "stepupdate: unknown option $1" >&2; exit 2;;
   esac
 done
@@ -153,7 +169,7 @@ if [ -n "${UPG_MXCLI_STATE:-}" ] && [ -s "$UPG_MXCLI_STATE" ] && [ $dry = 0 ]; t
 fi
 mpr=$(cd "$app" && ls *.mpr 2>/dev/null)
 [ "$(echo "$mpr" | grep -c .)" = 1 ] || { echo "stepupdate: $app: expected one .mpr" >&2; exit 2; }
-git -C "$app" rev-parse --git-dir >/dev/null 2>&1 || { echo "stepupdate: $app is not a git work tree" >&2; exit 2; }
+bash "$bin/apptree.sh" "$app" || { echo "stepupdate: STOP, nothing changed (GM-10)" >&2; exit 2; }
 # run by hand (repair row 32) under a HOME with no git identity, every commit failed ("Author identity unknown", cold CMM
 # DataWidgets step): the same fallback identity as upgrade-pipeline.sh git_identity
 if [ -z "$(git -C "$app" config user.email 2> /dev/null || true)" ]; then
@@ -166,7 +182,9 @@ fi
 grep -qx '.stepupdate/' "$app/.gitignore" 2>/dev/null || echo '.stepupdate/' >> "$app/.gitignore"
 grep -qx '.claude/' "$app/.gitignore" 2>/dev/null || echo '.claude/' >> "$app/.gitignore"   # mxcli writes .claude/ into the app (E5b 17)
 grep -qx '.mxcli/' "$app/.gitignore" 2>/dev/null || echo '.mxcli/' >> "$app/.gitignore"     # and its catalog into .mxcli/ (E6-4, E7-21)
+h0=$(git -C "$app" rev-parse HEAD 2>/dev/null || true)
 git -C "$app" add .gitignore >/dev/null 2>&1; git -C "$app" diff --cached --quiet || git -C "$app" commit -qm "stepupdate: ignore .stepupdate/" -m "$(printf 'Changed-By: toolkit\nUpgrade-Change: config stepupdate-gitignore')"
+[ "$(git -C "$app" rev-parse HEAD 2>/dev/null || true)" = "$h0" ] || bash "$bin/mxnote.sh" write --app "$app" >&2 || true   # #212
 idargs=()
 [ -n "$approved" ] && idargs+=(--approved "$(cd "$(dirname "$approved")" && pwd)/$(basename "$approved")")
 [ -n "$baseline" ] && idargs+=(--baseline "$(cd "$(dirname "$baseline")" && pwd)/$(basename "$baseline")")
@@ -174,7 +192,10 @@ tmpl=${UPG_UPDATE_CMD:-"$(printf %q "$bin/mxcli-container.sh") marketplace updat
 saved=${saved:-$app/.stepupdate/saved-edits}
 mkdir -p "$saved"; saved=$(cd "$saved" && pwd)
 st="$app/.stepupdate"
-jcids=(); nkept=0; nnet=0; nrun=0; ncommit=0; files_run=""; lastnet=""; lastnetn=0; lastnetmod=""; nobase_run=""; widg_run=""; roles_run=""; assoc_run=""
+# GF-31: .stepupdate/ran.txt names the modules THIS invocation really ran an update for; editroute.py plan holds a module as
+# "kept again for the same reason" only when it ran (a module the pass never reached keeps its stale kept.txt line)
+[ "$dry" = 0 ] && { mkdir -p "$st"; : > "$st/ran.txt"; : > "$st/widgetvalues.last"; }
+jcids=(); nkept=0; nnet=0; nrun=0; ncommit=0; files_run=""; lastnet=""; lastnetn=0; lastnetmod=""; nobase_run=""; widg_run=""; wval_run=""; wmkt_run=""; wvexit=""; keptexit=""; wvnotrun=""; wvsnap=""; roles_run=""; assoc_run=""
 # PV-2: a target of a cross-module association updated AFTER the module that owns it loses the association (the owner's
 # import would have restored it); planorder.py says so before anything runs. A warning, not a stop: the cheap fix after
 # the fact is to reimport the owner (steps/upgrade.md item 1).
@@ -193,7 +214,7 @@ TOOL_ERR='accepts [0-9]+ arg\(s\), received [0-9]+|x509: |certificate signed by 
 TRANSIENT='TLS handshake timeout|i/o timeout|connection reset|HTTP 5[0-9][0-9]|HTTP 429|Too Many Requests'
 netfail=""
 runupd() {  # runupd LABEL CMD: the update under the heavy lock, retried on a NETWORK error, STOP on a TOOL ERROR
-  local i=0 one="$st/attempt.out" why
+  local i=0 one="$st/attempt.out" why crashtry=0
   netfail=""
   while :; do
     (cd "$app" && UPG_NAME="${UPG_NAME:-stepupdate}" "$bin/heavy-lock.sh" "stepupdate $mod" bash -c "$2") > "$one" 2>&1
@@ -210,6 +231,12 @@ runupd() {  # runupd LABEL CMD: the update under the heavy lock, retried on a NE
       exit 3
     fi
     grep -Eq "$BASELINE_GONE" "$one" && return $rc     # a recognised refusal, not a network error
+    # #221 / backlog 106: mx module-import segfaults (rc 139) or dies in the model loader now and then; one retry on a clean tree
+    if [ $crashtry = 0 ] && { [ $rc = 139 ] || grep -Eq 'Object reference not set|Collection was of a fixed size|Segmentation fault' "$one"; }; then
+      crashtry=1
+      echo "   tool crash on $mod (rc $rc, possible emulation flake): tree reverted, retry once ($1)"
+      revert; continue
+    fi
     why=$(grep -Eo "$TRANSIENT" "$one" | head -1)
     [ -z "$why" ] && return $rc
     if [ $i -ge ${#backoff[@]} ]; then netfail=$why; return $rc; fi
@@ -247,6 +274,23 @@ hasfiles() {  # hasfiles MODULE: does the app carry themesource/javascriptsource
 assoc_other() {  # assoc_other LOG MODULE: ASSOCIATION rows of the refusal that another module OWNS (mxcli v0.28.0, #1502)
   sed -n '/refusing to update/,/Save them first/p' "$1" | awk -v m="$2" '$1 == "ASSOCIATION" { split($2, a, "."); if (a[1] != m) print $2 }'
 }
+# GM-23: the model check around each step. stepcheck_run LOG runs UPG_STEPCHECK_CMD ({mpr} and {log} filled in, quoted).
+stepchk=${UPG_STEPCHECK_CMD:-}; nchknot=0; chknotrun=""
+stepcheck_run() {
+  local c; c=$(subst "$stepchk" mpr "$app/$mpr"); c=$(subst "$c" log "$1")
+  rm -f "$1"; (cd "$app" && bash -c "$c") > "$st/stepcheck-run.out" 2>&1 || true
+  [ -s "$1" ] || printf '[error] [MXCHECK] the check command wrote no log: %s\n' "$(head -1 "$st/stepcheck-run.out" | cut -c1-200)" > "$1"
+}
+stepcheck_before() {  # the log of the app as it stands now (HEAD, nothing of this step yet); reused when the last step's check was of this HEAD
+  [ -n "$stepchk" ] || return 0
+  local head; head=$(git -C "$app" rev-parse HEAD 2> /dev/null)
+  if [ "$(cat "$st/check-head" 2> /dev/null)" != "$head" ] || [ ! -s "$st/check-prev.log" ]; then
+    stepcheck_run "$st/check-prev.log"
+    # a crashed check says nothing about this HEAD: do not remember it, so the next step checks again
+    if grep -q '\[MXCHECK\]' "$st/check-prev.log" || ! grep -q 'The app contains:' "$st/check-prev.log"; then rm -f "$st/check-head"
+    else echo "$head" > "$st/check-head"; fi
+  fi
+}
 BASELINE_GONE='range from 9.18.0 to 9.24.99|range from 10.21.0 to 10.24.99|expected redirect|re-run with --no-baseline|HTTP 500'
 n=0; started=0
 [ -z "$from" ] && started=1
@@ -257,19 +301,25 @@ while read -r cid ver mod rest; do
   if [ $started = 0 ]; then
     if [ "$from" = "$n" ] || [ "$from" = "$mod" ]; then started=1; else echo "== step $n: $mod $ver skipped (before --from $from)"; continue; fi
   fi
-  case "$skipm" in *",$mod,"*) echo "== step $n: $mod $ver skipped (--skip)"; rec kept.txt "$mod" "$mod skipped by --skip"; continue;; esac
+  case "$skipm" in *",$mod,"*)
+    # why the owner keeps it (--skip-reason Mod=why): carried on the kept line; none given = the line as before
+    skipwhy=$(printf '%s' "$skipr" | awk -v m="$mod" 'index($0, m "=") == 1 { r = substr($0, length(m) + 2) } END { print r }')
+    echo "== step $n: $mod $ver skipped (--skip)"; rec kept.txt "$mod" "$mod skipped by --skip${skipwhy:+: $skipwhy}"; continue;; esac
   cmd=$(subst "$tmpl" cid "$cid"); cmd=$(subst "$cmd" version "$ver"); cmd=$(subst "$cmd" module "$mod"); cmd=$(subst "$cmd" mpr "$app/$mpr")
   case "$forceui" in *",$mod,"*) cmd="$cmd --save-edits $(printf %q "$saved/$mod") --force";; esac
   echo "== step $n: $mod $ver (content $cid)"
   case "$cid" in *[!0-9]*|0) ;; *) jcids+=(--cid "$mod=$cid");; esac   # B4N1-7: jardedupe reads the installed package by it
   if [ $dry = 1 ]; then echo "   would run: $cmd"; continue; fi
+  # GM-10: the app's git tree is checked at the start of EVERY step, not only once at the run start (a worktree whose main clone was deleted mid-run)
+  bash "$bin/apptree.sh" "$app" || { echo "stepupdate: STOP at step $n ($mod): the app's git tree is gone; $((n - 1)) step(s) were done, nothing recorded for this one. Fix it and rerun with --from $mod." >&2; exit 2; }
   # NR2-7: an MPR v2 project keeps its units in mprcontents/ beside the .mpr: snapshot both, or idcheck reads no units
   rm -rf "$st/prevtree"; mkdir -p "$st/prevtree"
   mcdir=$(dirname "$mpr")/mprcontents; mcdir=${mcdir#./}
   prevp=("$mpr"); [ -n "$(git -C "$app" ls-tree HEAD -- "$mcdir" 2> /dev/null)" ] && prevp+=("$mcdir")
   git -C "$app" archive HEAD -- "${prevp[@]}" | tar -x -C "$st/prevtree" || exit 2
   prevmpr="$st/prevtree/$mpr"
-  fstate=none
+  fstate=none; authored=0; arc=9
+  stepcheck_before
   if hasfiles "$mod"; then
     # T5-17: files outside the model, compared with the installed package BEFORE the update, and kept as a snapshot
     # B4N1-4: the plan's content id goes along (an 11.x MPR records none: every module with files was FILES-UNKNOWN)
@@ -288,16 +338,49 @@ while read -r cid ver mod rest; do
         0) fstate=clean-history; echo "   FILES: the package could not be compared; git proves it instead:"; sed 's/^/   /' "$st/step$n-$mod.history";;
         1) fstate=edited; cp "$st/step$n-$mod.history.json" "$st/step$n-$mod.files.json"
            { echo "(by git history, the package could not be compared)"; cat "$st/step$n-$mod.history"; } > "$st/step$n-$mod.files";;
-        *) { echo; cat "$st/step$n-$mod.history"; } >> "$st/step$n-$mod.files";;
+        *) { echo; cat "$st/step$n-$mod.history"; } >> "$st/step$n-$mod.files"
+           # GF-55: neither package nor history could prove the files; git still shows WHO changed them last. A file whose
+           # newest commit is the app's own (not a "step:" commit, not the first commit) is an edit, not "unknown"
+           python3 "$bin/themefiles.py" authored "$app" "$mod" > "$st/step$n-$mod.authored" 2>&1; arc=$?
+           [ $arc = 3 ] && sed 's/^/   /' "$st/step$n-$mod.authored"
+           if [ $arc = 1 ]; then
+             fstate=edited; authored=1; echo "[]" > "$st/step$n-$mod.files.json"
+             { echo "(by git authorship, the package could not be compared)"; cat "$st/step$n-$mod.authored"; } > "$st/step$n-$mod.files"
+           fi;;
       esac
     fi
     python3 "$bin/themefiles.py" snapshot "$app" "$mod" "$st/saved/$mod" > /dev/null
     if [ $fstate = edited ]; then
       grep '^FILES-EDITED ' "$st/step$n-$mod.files" | sed 's/^/   /'
+      jlogic=1; jgone=0
       if grep -q '^FILES-EDITED javasource/' "$st/step$n-$mod.files"; then
-        echo "   $mod has local Java USER CODE edits (logic): keep the module at the installed version, or port the edits by hand"
-        keep "$mod" "local Java user code edits (FILES-EDITED javasource)" && continue
-        echo "STOP: update of $mod refused for local file edits ($st/step$n-$mod.files); nothing changed"; exit 2
+        read -r jlogic jgone <<< "$(python3 "$bin/themefiles.py" javalogic "$st/step$n-$mod.files.json" 2> /dev/null || echo "1 0")"
+      fi
+      if grep -q '^FILES-EDITED javasource/' "$st/step$n-$mod.files" && [ "${jlogic:-1}" = 0 ]; then
+        # GF-37: the only Java "edit" is a package file that is gone. A deleted file holds no user code: the update may restore it
+        echo "   $mod: $jgone package Java file(s) are deleted in the app; they hold no user code, so this is a FILES edit the update may restore (not Java logic)"
+      elif grep -q '^FILES-EDITED javasource/' "$st/step$n-$mod.files"; then
+        if [ -n "$(echo "$portjava" | grep ",$mod,")" ]; then
+          # cold rfq: a kept module's Java no longer compiled on 11 and its newer version had to come in; its one Java edit
+          # (a forced Accept header) is ported by hand onto the new code. The snapshot holds no javasource: copy the edited files.
+          for jf in $(grep '^FILES-EDITED javasource/' "$st/step$n-$mod.files" | awk '{ print $2 }'); do
+            mkdir -p "$(dirname "$st/saved/$mod/$jf")"; cp "$app/$jf" "$st/saved/$mod/$jf"
+          done
+          grep '^FILES-EDITED javasource/' "$st/step$n-$mod.files" | awk -v m="$mod" -v d="$st/saved/$mod" '{ print "   PORT-JAVA " m " " $2 " (old file under " d "): the update replaces it, port the edit by hand before the build" }'
+        else
+          echo "   $mod has local Java USER CODE edits (logic): keep the module at the installed version, or port the edits by hand (--port-java $mod)"
+          keep "$mod" "local Java user code edits (FILES-EDITED javasource)" && continue
+          echo "STOP: update of $mod refused for local file edits ($st/step$n-$mod.files); nothing changed"; exit 2
+        fi
+      fi
+      if ! grep '^FILES-EDITED ' "$st/step$n-$mod.files" | grep -qv '^FILES-EDITED javasource/'; then
+        :
+      elif [ -z "$(echo "$forceui" | grep ",$mod,")" ] && [ $authored = 1 ]; then
+        # GF-55: git says the team changed these files, but nothing says WHICH lines: forcing would replace them with the package's
+        echo "   $mod has theme/JavaScript files the app's own commits changed (the package could not be compared, so which lines is unknown)."
+        echo "   The update would replace them: keep $mod at the installed version, or take the update by hand from a copy ($st/saved/$mod)."
+        keep "$mod" "own theme/javascript files (git authorship); the update would replace them and the package cannot show what changed" && continue
+        echo "STOP: update of $mod refused: its files are the app's own and cannot be compared ($st/step$n-$mod.files); nothing changed"; exit 2
       elif [ -z "$(echo "$forceui" | grep ",$mod,")" ]; then
         echo "   $mod has local theme/JavaScript file edits (UI edits the update replaces silently): rerun with --force-ui $mod; the files"
         echo "   are saved under $st/saved/$mod, the changed SCSS variables go to theme/web/custom-variables.scss (if it exists)."
@@ -312,6 +395,7 @@ while read -r cid ver mod rest; do
     fi
   fi
   log="$st/step$n-$mod.log"; : > "$log"; nrun=$((nrun + 1))
+  [ "$dry" = 0 ] && echo "$mod" >> "$st/ran.txt"
   runupd update "$cmd"
   nobase=0; conv=0
   if [ $rc != 0 ] && [ $fallback = 1 ] && grep -Eq "$BASELINE_GONE" "$log"; then
@@ -321,16 +405,24 @@ while read -r cid ver mod rest; do
     rec no-baseline.txt "$mod" "$mod $ver $(grep -Eo "$BASELINE_GONE" "$log" | head -1)"
     nobase_run="$nobase_run $mod "   # N1-5: the closing summary lists only the modules of THIS invocation
     revert
+    refused1=$(grep -Eo 'range from (9\.18\.0 to 9\.24\.99|10\.21\.0 to 10\.24\.99)' "$log" | head -1)   # GF-29: what the FIRST attempt (the installed package) was refused for
     runupd --no-baseline "$cmd --no-baseline"
     nobase=1
-    if [ $rc != 0 ] && tail -20 "$log" | grep -q 'range from 9.18.0 to 9.24.99'; then
+    # GF-29: judge the RETRY's own output ($st/attempt.out). $log holds both attempts, so the first attempt's refusal of the
+    # installed package was read as the target's and kept.txt said "3.0.0 target package made before 10.21" when it was not
+    retry=$(tail -20 "$st/attempt.out" 2> /dev/null)
+    if [ $rc != 0 ] && [ -n "$refused1" ] && ! printf '%s\n' "$retry" | grep -q 'range from '; then
+      echo "   NOTE: the INSTALLED $mod package was refused as the local-edit baseline ($refused1); the $ver package was not refused:"
+      echo "   the --no-baseline retry failed for another reason (last lines below), not because of the target's age"
+    fi
+    if [ $rc != 0 ] && printf '%s\n' "$retry" | grep -q 'range from 9.18.0 to 9.24.99'; then
       echo "   SKIP: the $mod $ver package itself was made before Studio Pro 9.18 and cannot be imported here (take a later version)"
       revert; rec kept.txt "$mod" "$mod $ver target package made before 9.18"; nkept=$((nkept + 1)); continue
     fi
     # F13 (Purchase Request 10.24, real run): on 11, mx imports no package made before Studio Pro 10.21. The first
     # refusal is the INSTALLED package (the local-edit baseline: Atlas_Core 4.5.0 needs 11, yet "made with 10.5.0");
     # only a refusal on the --no-baseline retry is the target itself, whose update then belongs before the convert
-    if [ $rc != 0 ] && tail -20 "$log" | grep -q 'range from 10.21.0 to 10.24.99'; then
+    if [ $rc != 0 ] && printf '%s\n' "$retry" | grep -q 'range from 10.21.0 to 10.24.99'; then
       echo "   SKIP: the $mod $ver package itself was made before Studio Pro 10.21 and Mendix 11 cannot import it: on a 10.x"
       echo "   source this update belongs in the pre-convert plan (plan-pre.txt, steps/triage.md), before the convert"
       revert; rec kept.txt "$mod" "$mod $ver target package made before 10.21 (pre-convert plan)"; nkept=$((nkept + 1)); continue
@@ -478,6 +570,32 @@ PY
     elif [ $conv = 0 ]; then
       echo "   saved edits for replay: $saved/$mod ($nsaved files); replay them before the gate"
     fi
+    # GF-48: --force replaces every locally changed element the log lists, saved or not. When the log names elements the
+    # save step could not keep (constants), they are gone: STOP before the commit, whatever else was saved. JAR_DEPENDENCY rows
+    # never count: the log itself says they are "not evidence of an edit" (ASSUMED: only the other element kinds are lost work)
+    nlost=$(python3 - "$log" <<'PY'
+import re, sys
+t = open(sys.argv[1], errors="replace").read()
+m = re.search(r"Proceeding under --force; (\d+) locally changed element\(s\) will be replaced:\n((?:[ \t]+\S.*\n?)*)", t)
+s = re.search(r"Saved (\d+) locally changed element", t)
+if not m:
+    print(0); sys.exit()
+rows = [r.split() for r in m.group(2).splitlines() if r.strip()]
+jar = sum(1 for r in rows if r and r[0] == "JAR_DEPENDENCY")
+print(max(0, int(m.group(1)) - jar - (int(s.group(1)) if s else 0)))
+PY
+)
+    if [ "${nlost:-0}" -gt 0 ] && [ $nobase = 0 ]; then
+      echo "   UNSAVED-FORCED: the forced update of $mod replaced $nlost locally changed element(s) that were saved nowhere (constants), whatever else it saved."
+      echo "   Their values were reset by the update."
+      case "$acceptun" in
+        *",$mod,"*) rec unsaved.txt "$mod" "$mod $ver --force replaced $nlost element(s) it did not save (--accept-unsaved): set them again by hand"
+                    echo "   accepted (--accept-unsaved $mod): committing; listed in .stepupdate/unsaved.txt";;
+        *) keep "$mod" "FORCED-UNSAVED: --force replaced $nlost element(s) and did not save them" && continue
+           echo "STOP: $mod would lose $nlost element(s) unsaved ($log). Keep the module (git checkout -- . && git clean -fd), or note the values"
+           echo "      from the log, rerun with --accept-unsaved $mod and set them again by hand. Nothing committed."; exit 2;;
+      esac
+    fi
     # mxcli v0.28.0 (#1502): associations of other modules are saved beside the entity files, one per association
     nas=$(find "$saved/$mod" -maxdepth 1 -type f -name 'association-*.mdl' 2>/dev/null | wc -l | tr -d ' ')
     if [ "${nas:-0}" -gt 0 ]; then
@@ -508,6 +626,21 @@ PY
         if [ $orc = 1 ]; then
           echo "$ov" | sed 's/^/   /'
           echo "   FILES-UNKNOWN: the update replaced $nov file(s) of $mod and the installed package could not prove they were unedited"
+          # GF-55: a big drop in the file count (35 -> 4) is a lost folder, not a package refresh: it is an edit, and
+          # --accept-unsaved does not cover it (a field run accepted it and got a 4-file skeleton for 35 own SCSS files)
+          nbefore=$(find "$st/saved/$mod" -type f 2>/dev/null | wc -l | tr -d ' ')
+          nafter=$(python3 "$bin/themefiles.py" count "$app" "$mod" 2> /dev/null || echo "$nbefore")
+          # git proved every file was last installed by a step: commit (authored arc 0): a real package restructure, not a dead end.
+          # The backstop applies whenever git could not prove that (arc 2 unknown, arc 3 no own commit but only the first/replay
+          # commit behind the files) and --accept-drop <Module> has not been given (ASSUMED: half and 8 files)
+          if [ "$nbefore" -ge 8 ] && [ $((nafter * 2)) -le "$nbefore" ] && [ "$arc" != 0 ] && [ -z "$(echo "$acceptdrop" | grep ",$mod,")" ]; then
+            echo "   FILES-DROP: $mod had $nbefore theme/JavaScript file(s) before the update and has $nafter after it: that is own work lost, not a package refresh"
+            keep "$mod" "FILES-DROP: the update cut $mod's files from $nbefore to $nafter (unproven, treated as edited)" && continue
+            echo "STOP: $mod went from $nbefore to $nafter files ($log); --accept-unsaved does not cover this. Keep the module at the installed version"
+            echo "      (git checkout -- . && git clean -fd) or merge the saved copies in $st/saved/$mod by hand."
+            echo "      (git could not show whether these files are the app's own, so the backstop applies.) If the drop is a real package"
+            echo "      restructure, rerun with --accept-drop $mod. Nothing committed."; exit 2
+          fi
           case "$acceptun" in
             *",$mod,"*) rec overwritten.txt "$mod" "$mod $ver $nov file(s) replaced, UNPROVEN (--accept-unsaved), saved under $st/saved/$mod"; files_run="$files_run $mod "
                         echo "   accepted (--accept-unsaved $mod): committing; the saved copies are in $st/saved/$mod";;
@@ -538,13 +671,53 @@ PY
   grep -E '^(warn|info MODULE_RECREATED) ' "$app/.stepupdate/step$n-$mod.idcheck" | sed 's/^/   /'
   # NS-6: a module import also replaces shared widgets/*.mpk (notification-service cdd62cc5: the Email Connector import
   # swapped Datagrid 2.28.3 -> 2.30.6 and 8 more; reverted on day 111). Name every widget the step changed.
+  # GF-41: a step to a LOWER module version keeps the newer widgets/*.mpk; the package's own widgets go back first, so the
+  # WIDGETS lines below show the net change and update-widgets never binds the widget to the newer version's properties
+  mpkc="${UPG_CACHE:-$HOME/.cache/upgrade-toolkit/mpk}/$cid-$ver.mpk"; case "$cid" in *[!0-9]*|0|'') mpkc="";; esac
+  oldv=$(git -C "$app" log --format=%s 2> /dev/null | sed -n "s/^step: $mod \([^ ]*\) .*/\1/p" | head -1)
+  wrest=$(python3 "$bin/widgetpkgfix.py" restore "$app" --module "$mod" --new-version "$ver" --package "$mpkc" ${oldv:+--old-version "$oldv"} --prev "$prevmpr" 2>&1)
   wout=$(python3 "$bin/widgetdiff.py" "$app" 2>/dev/null)
+  [ -z "$wrest" ] || { echo "$wrest" | sed 's/^/   WIDGETS: /'; }
+  # GF-43: the widget definitions mxcli cached for a package this step changed are stale (12's def judged 10.0.0's properties)
+  wdefs=$(python3 "$bin/widgetpkgfix.py" defs "$app" 2>&1); [ -z "$wdefs" ] || echo "$wdefs" | sed 's/^/   WIDGETS: /'
   if [ -n "$wout" ]; then
     echo "   WIDGETS: the $mod update changed $(echo "$wout" | wc -l | tr -d ' ') widget package(s) in widgets/ (check each one is meant; widgets.md section 3):"
     echo "$wout" | sed 's/^/      /'
     rec widgets.txt "$mod" "$mod $ver: $(echo "$wout" | sed 's/^widgets\///' | paste -sd ';' - | sed 's/;/; /g')"; widg_run="$widg_run $mod "
   fi
-  # PLM-26: a module role the update added and no user role holds. mx check is clean and the build is green; the smoke rung
+  # GF-44: a step (its update-widgets passes) can put a widget's configured settings back to the package defaults; mx check
+  # names only the properties that became required. The comparison is against the RUN's first model, never the step's own start:
+  # a value that went 12 -> 10 in one step and back in the next must not read as no change. The old side is --baseline (the
+  # run's original.mpr) or, with none, a snapshot of the first step's start taken once; it is parsed once (--cache). Every step
+  # is compared, not only those that changed a widget package (stepupdate never runs update-widgets on its own: a step's own
+  # update does). A reset is a finding (exit 1 at the end); a property the new package dropped and a widget gone are named;
+  # a comparison that could not run (exit 2) is said, never read as "nothing reset". Findings already said by an earlier step
+  # of this invocation are not said again.
+  unrec widgetvalues.txt "$mod"; unrec widgetmkt.txt "$mod"
+  if [ -n "$baseline" ] && [ -f "$baseline" ]; then wvold="$baseline"
+  else
+    if [ -z "$wvsnap" ]; then rm -rf "$st/wvbase"; mkdir -p "$st/wvbase"; cp -R "$st/prevtree/." "$st/wvbase/" 2> /dev/null; wvsnap="$st/wvbase/$mpr"; rm -f "$st/widgetvalues-base.json"; fi
+    wvold="$wvsnap"
+  fi
+  python3 "$bin/widgetvalues.py" "$wvold" "$app/$mpr" --cache "$st/widgetvalues-base.json" > "$st/step$n-$mod.widgetvalues" 2>&1; wvrc=$?
+  if [ $wvrc -le 1 ]; then
+    grep -E '^(MARKETPLACE-)?WIDGET-(RESET|PROP-GONE|MISSING)' "$st/step$n-$mod.widgetvalues" > "$st/widgetvalues.now" 2> /dev/null
+    [ -f "$st/widgetvalues.last" ] || : > "$st/widgetvalues.last"
+    grep -vxFf "$st/widgetvalues.last" "$st/widgetvalues.now" | sed 's/^/   /'
+    nwv=$(grep -vxFf "$st/widgetvalues.last" "$st/widgetvalues.now" | grep -c '^WIDGET-RESET')
+    nmk=$(grep -vxFf "$st/widgetvalues.last" "$st/widgetvalues.now" | grep -c '^MARKETPLACE-WIDGET-RESET')
+    cat "$st/widgetvalues.now" >> "$st/widgetvalues.last"
+    if [ "${nmk:-0}" -gt 0 ]; then   # a Marketplace module's own document: reported apart, never an exit code
+      rec widgetmkt.txt "$mod" "$mod $ver: $nmk default(s) in Marketplace module documents changed by the module's new version, see .stepupdate/step$n-$mod.widgetvalues"; wmkt_run="$wmkt_run $mod "
+    fi
+    if [ "${nwv:-0}" -gt 0 ]; then
+      rec widgetvalues.txt "$mod" "$mod $ver: $nwv widget setting(s) reset to the package default or changed (compared with the run's first model), see .stepupdate/step$n-$mod.widgetvalues"; wval_run="$wval_run $mod "
+    fi
+  else
+    echo "   WIDGET-VALUES: widgetvalues.py could not judge $mod ($(head -1 "$st/step$n-$mod.widgetvalues")); widget settings NOT compared"
+    wvnotrun="$wvnotrun $mod"
+  fi
+  # APPD-26: a module role the update added and no user role holds. mx check is clean and the build is green; the smoke rung
   # then fails with "Executing action failed for security reasons" (Atlas_Core 3.21 User/Administrator, 13 of 15 pages).
   # Listed now, repeated in the summary (exit 1) until each role is mapped or waived in .stepupdate/roles-waived.txt.
   python3 "$bin/rolecheck.py" "$prevmpr" "$app/$mpr" ${waived_roles[@]+"${waived_roles[@]}"} > "$st/step$n-$mod.roles" 2>&1; rcr=$?
@@ -570,12 +743,37 @@ PY
       echo "STOP: $mod wrote $bsl file(s) with a backslash in the name and the move was refused (see .stepupdate/step$n-$mod.backslash). Nothing committed."; exit 2
     fi
   fi
+  # GM-23 / A-1: read the model check before the commit, never after it (a chained "update && git commit" committed 31 CE1613)
+  if [ -n "$stepchk" ]; then
+    stepcheck_run "$st/step$n-$mod.check"
+    python3 "$bin/stepcheck.py" "$st/check-prev.log" "$st/step$n-$mod.check" --module "$mod" --version "$ver" ${chkacc:+--accepted "$chkacc"} ${forceui:+--force-ui "$forceui"} --fields > "$st/step$n-$mod.stepcheck" 2>&1; crc=$?
+    grep -E '^(NEW|stepcheck:)' "$st/step$n-$mod.stepcheck" | sed 's/^/   /'
+    case $crc in
+      0) cp "$st/step$n-$mod.check" "$st/check-prev.log.next";;
+      1) grep -E '^[QROWB]	' "$st/step$n-$mod.stepcheck" > "$st/stepcheck-stop.txt"
+         revert; rm -f "$st/check-prev.log.next"
+         echo "STOP: $mod $ver adds model errors (see .stepupdate/step$n-$mod.stepcheck). Step undone, nothing committed; a person decides (.stepupdate/stepcheck-stop.txt)."; exit 4;;
+      *) echo "   STEPCHECK NOT RUN: the model check after $mod did not finish ($(head -1 "$st/step$n-$mod.stepcheck" | cut -c1-160)); the step is committed on the data check alone"
+         nchknot=$((nchknot + 1)); chknotrun="${chknotrun:+$chknotrun,}$mod"; rm -f "$st/check-prev.log.next";;
+    esac
+  fi
+  # GF-42: a step never changes the storage format (MPR v2 -> v1 is what a rewriting tool does); refused and undone, not committed
+  # exit 1 = collapsed; exit 2 = could not tell (no .mpr): not a collapse, nothing is undone for it
+  smsg=$(bash "$bin/mprstorage.sh" guard "$app" 2> /dev/null); grc=$?
+  if [ $grc = 1 ]; then
+    revert; rm -f "$st/check-prev.log.next"
+    # an old stepcheck-stop.txt (an earlier model-check stop) would be shown as THIS stop's question: cleared, the STOP line below is the reason
+    rm -f "$st/stepcheck-stop.txt"
+    echo "STOP: $mod $ver: $smsg Step undone, nothing committed."; exit 4
+  fi
   git -C "$app" add -A . || { echo "STOP: git add failed"; exit 2; }
   if git -C "$app" diff --cached --quiet; then
     echo "   no change to commit"
   else
     git -C "$app" commit -qm "step: $mod $ver (stepupdate, idcheck PASS$([ $conv = 1 ] && echo ", $forced"))" -m "$(printf 'Changed-By: toolkit\nUpgrade-Change: module-update stepupdate'; steptrailer module-update)" || { echo "STOP: git commit failed"; exit 2; }
+    bash "$bin/mxnote.sh" write --app "$app" >&2 || true   # #212: Studio Pro version note on the commit
     echo "   committed $(git -C "$app" rev-parse --short HEAD)"; ncommit=$((ncommit + 1))
+    if [ -f "$st/check-prev.log.next" ]; then mv "$st/check-prev.log.next" "$st/check-prev.log"; git -C "$app" rev-parse HEAD > "$st/check-head"; fi
     updated="${updated:+$updated,}$mod"
   fi
   unrec kept.txt "$mod"   # E6-12: a module a later pass commits is not kept any more
@@ -586,6 +784,8 @@ done < "$plan"
 # (neutral for convertmade). UPG_NO_JARCLEAN=1 skips it. jardedupe refuses removals that rest on vendorlib while no vendorlib
 # SBOM is newer than the module update (T5-16): then the sync (repair row 2) comes first.
 # UPG_VENDORLIB_SYNCED=1 states that vendorlib is current (a sync ran after this module set, e.g. the host-Maven fallback).
+# UPG_JARS_BY_REPAIR=1 (set by upgrade-pipeline.sh): the build step does the sync and the cleanup (repair rows 2 and 3), so a refusal says so instead
+# of asking for them by hand (AGO1).
 # Updated modules (B4T2-10, B4N1-7): this pass's commits AND every earlier "step:" commit (--updated-from-git), so a
 # module committed by an earlier pass (a first pass, then a --from / --accept-unsaved rerun) does not keep its old
 # version's markers as CONFLICT (CommunityCommons 10's pdfbox 2.0.24 next to vendorlib pdfbox 3: javac Misc.java:643).
@@ -596,10 +796,25 @@ if [ $dry = 0 ] && [ $nrun -gt 0 ] && [ -z "${UPG_NO_JARCLEAN:-}" ] && [ -d "$ap
     ${jcids[@]+"${jcids[@]}"} --log "$st/jardedupe.log" > /dev/null 2>&1; jrc=$?
   if [ $jrc = 0 ]; then
     echo "stepupdate: jar cleanup (jardedupe --apply), list in $st/jardedupe.log:"; grep -E '^(REMOVE|UNMATCHED|SHADOWED|summary|shadowed)' "$st/jardedupe.log" | sed 's/^/   /'
-    git -C "$app" add -A userlib vendorlib >/dev/null 2>&1
-    git -C "$app" diff --cached --quiet -- userlib vendorlib || git -C "$app" commit -qm "jar: jardedupe --apply after module updates" -m "$(printf 'Changed-By: toolkit\nUpgrade-Change: repair repair-row-3'; steptrailer repair)" -- userlib vendorlib
+    # a 9.x source has no vendorlib/ before the first sync-java-dependencies: `git add` with a missing pathspec stages
+    # NOTHING, the jar deletions stayed uncommitted and the routed pass refused (TLT, 9.24 to 10.24). Name only what exists.
+    jpaths=(); for jd in userlib vendorlib; do [ -d "$app/$jd" ] && jpaths+=("$jd"); done
+    git -C "$app" add -A -- "${jpaths[@]}" >/dev/null 2>&1
+    # a folder that EXISTS but git knows nothing in (an empty userlib/ on a 10.x app whose jars all live in vendorlib/) is
+    # a pathspec error for `git commit -- userlib`: the whole commit failed and the vendorlib deletions stayed staged, so
+    # the routed pass refused (SNOW, 10.24 to 11.12). Commit only the folders git has a file or a staged change in.
+    cpaths=(); for jd in "${jpaths[@]}"; do
+      [ -z "$(git -C "$app" ls-files -- "$jd")$(git -C "$app" diff --cached --name-only -- "$jd")" ] || cpaths+=("$jd")
+    done
+    h0=$(git -C "$app" rev-parse HEAD 2>/dev/null || true)
+    [ ${#cpaths[@]} = 0 ] || git -C "$app" diff --cached --quiet -- "${cpaths[@]}" || git -C "$app" commit -qm "jar: jardedupe --apply after module updates" -m "$(printf 'Changed-By: toolkit\nUpgrade-Change: repair repair-row-3'; steptrailer repair)" -- "${cpaths[@]}"
+    [ "$(git -C "$app" rev-parse HEAD 2>/dev/null || true)" = "$h0" ] || bash "$bin/mxnote.sh" write --app "$app" >&2 || true   # #212
   else
-    if [ $jrc = 2 ]; then   # T5-16: vendorlib is not proven current; the module updates just changed the module set
+    if [ $jrc = 2 ] && [ "${UPG_JARS_BY_REPAIR:-}" = 1 ]; then
+      # AGO1: under the pipeline step_build runs the sync and jardedupe --apply before the first build (rows 2 and 3, committed as
+      # "repair: sync java dependencies, jardedupe"); the by-hand instruction below read as work left for the agent
+      echo "stepupdate: jar cleanup REFUSED, vendorlib is stale (nothing removed): the run's build step runs mx sync-java-dependencies and repair/jardedupe.py --apply before the first build (repair rows 2 and 3); nothing to do by hand"
+    elif [ $jrc = 2 ]; then   # T5-16: vendorlib is not proven current; the module updates just changed the module set
       echo "stepupdate: jar cleanup REFUSED, vendorlib is stale (nothing removed): run mx sync-java-dependencies (repair row 2), then repair/jardedupe.py --apply (repair row 3)"
       echo "   no sync possible (cloud proxy, B4T2-9): the jars marked 'rests on vendorlib' in $st/jardedupe.log need their newer copy"
       echo "   in vendorlib/; check them, then UPG_VENDORLIB_SYNCED=1 or jardedupe.py --apply --vendorlib-synced (steps/upgrade.md)"
@@ -608,6 +823,23 @@ if [ $dry = 0 ] && [ $nrun -gt 0 ] && [ -z "${UPG_NO_JARCLEAN:-}" ] && [ -d "$ap
     fi
   fi
 fi
+# GM-24: the original-to-now idcheck at the end of every batch. Step mode compares each step with the one before, so a drop one
+# step accepted and a re-creation with new GUIDs at a later step each looked fine (MxModelReflection dropped 11 ExcelImporter
+# associations, ExcelImporter re-created them: step idcheck PASS twice, 11 GUID_CHANGED only at the end, data gone). Here the
+# comparison is against the ORIGINAL with the written approvals only (not the step-only ones).
+batchfail=""
+if [ $dry = 0 ] && [ $nrun -gt 0 ] && [ -n "$baseline" ] && [ -f "$baseline" ]; then
+  bargs=(--approved "$(cd "$(dirname "${apptotal:-$approved}")" && pwd)/$(basename "${apptotal:-$approved}")")
+  [ -n "${apptotal:-$approved}" ] && [ -f "${apptotal:-$approved}" ] || bargs=()
+  python3 "$bin/idcheck.py" "$baseline" "$app/$mpr" ${bargs[@]+"${bargs[@]}"} > "$st/batch.idcheck" 2>&1; brc=$?
+  if [ $brc = 1 ]; then
+    batchfail=1
+    echo "stepupdate: BATCH-IDCHECK original -> now has open data-bearing finding(s) (.stepupdate/batch.idcheck):"
+    grep -E '^RED ' "$st/batch.idcheck" | head -12 | sed 's/^/   BATCH-IDCHECK /'
+  elif [ $brc = 0 ]; then echo "stepupdate: batch idcheck original -> now: PASS"
+  else echo "stepupdate: BATCH-IDCHECK could not run (idcheck exit $brc, .stepupdate/batch.idcheck); the pipeline's total idcheck still runs"; fi
+fi
+[ -z "$chknotrun" ] || echo "stepupdate: STEPCHECK NOT RUN after: $chknotrun (the model check did not finish; those steps were committed on the data check alone)"
 # T6R-7: a module that stays while others move. An updated module that needs something the kept version lacks (T6R:
 # AmazonTranslateConnector 3.1.1 committed, AWSAuthentication kept at 2.1.2: 12 CE1613 and javac) or a kept module that
 # calls what the update removed showed up only at mx check. Every pass that leaves kept.txt non-empty runs keptdeps.py
@@ -622,6 +854,7 @@ if [ $dry = 0 ] && [ -s "$st/kept.txt" ]; then
     1) kdout=$(grep -E '^(FAIL|REVIEW|keptdeps: verdict)' "$st/keptdeps.txt");;
     *) kdout="keptdeps: INVALID (exit $kdrc): $(head -1 "$st/keptdeps.txt"); the kept modules are NOT checked against the updated ones";;
   esac
+  grep '^WARNING: skipped ' "$st/keptdeps.txt" | sed 's/^/stepupdate: keptdeps /' || true   # GF-40: a step subject that is not a module is skipped, the rest is checked
 fi
 # U1: the kept count is what kept.txt holds (a --skip module and a pre-9.18 package are kept without passing the counter);
 # NETWORK lines are counted as network, not as kept
@@ -640,7 +873,8 @@ if [ $nkept -gt 0 ] || [ $nnet -gt 0 ] || [ -n "$nobase_run" ] || [ -s "$st/unsa
   [ -n "${widg_run:-}" ] && [ -s "$st/widgets.txt" ] && while IFS= read -r l; do
     case "$widg_run" in *" ${l%% *} "*) echo "   WIDGETS: $l";; esac
   done < "$st/widgets.txt"
-  [ -z "$kdout" ] && { [ $nkept -gt 0 ] || [ $nnet -gt 0 ]; } && exit 1
+  # the exit waits for the summary blocks below (widget settings, roles, kept dependencies): one run says everything it found
+  [ -z "$kdout" ] && { [ $nkept -gt 0 ] || [ $nnet -gt 0 ]; } && keptexit=1
 fi
 if [ -n "$assoc_run" ] && [ -s "$st/assoc-saved.txt" ]; then
   echo "stepupdate: ASSOCIATIONS-SAVED (owned by other modules, removed by the update, to replay: mxcli exec <file>, then restore_guid.py):"
@@ -648,8 +882,24 @@ if [ -n "$assoc_run" ] && [ -s "$st/assoc-saved.txt" ]; then
     case "$assoc_run" in *" ${l%% *} "*) echo "   $l";; esac
   done < "$st/assoc-saved.txt"
 fi
+if [ -n "$wval_run" ] && [ -s "$st/widgetvalues.txt" ]; then
+  echo "stepupdate: WIDGET SETTINGS RESET by a step (GF-44; widgetvalues.py; write the old values back, then mx check):"
+  while IFS= read -r l; do
+    case "$wval_run" in *" ${l%% *} "*) echo "   WIDGET-VALUES: $l";; esac
+  done < "$st/widgetvalues.txt"
+  wvexit=1   # the exit comes after the roles and kept-dependency blocks, so one run says everything it found
+fi
+if [ -n "$wmkt_run" ] && [ -s "$st/widgetmkt.txt" ]; then
+  echo "stepupdate: MARKETPLACE WIDGET DEFAULTS changed by a module's new version (GF-44; not a failure, no exit code): the Marketplace module's own pages carry the new version's default; leave them as the new version has them, the next module update overwrites them:"
+  while IFS= read -r l; do
+    case "$wmkt_run" in *" ${l%% *} "*) echo "   MARKETPLACE: $l";; esac
+  done < "$st/widgetmkt.txt"
+fi
+if [ -n "$wvnotrun" ]; then
+  echo "stepupdate: WIDGET-VALUES NOT RUN for:$wvnotrun (widgetvalues.py could not read a model): the widget settings were NOT compared; do not read this as 'nothing was reset'"
+fi
 if [ -n "$roles_run" ] && [ -s "$st/newroles.txt" ]; then
-  echo "stepupdate: NEW MODULE ROLES with no user role (PLM-26; rolecheck.py; waive with a reason in $st/roles-waived.txt):"
+  echo "stepupdate: NEW MODULE ROLES with no user role (APPD-26; rolecheck.py; waive with a reason in $st/roles-waived.txt):"
   while IFS= read -r l; do
     case "$roles_run" in *" ${l%% *} "*) echo "   NEW-ROLES: $l";; esac
   done < "$st/newroles.txt"
@@ -661,4 +911,5 @@ if [ -n "$kdout" ]; then
   echo "$kdout" | sed 's/^/   /'
   exit 1
 fi
+[ -z "$batchfail$chknotrun$wvexit$wvnotrun$keptexit" ] || exit 1
 exit 0

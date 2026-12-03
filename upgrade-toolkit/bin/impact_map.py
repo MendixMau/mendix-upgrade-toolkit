@@ -204,7 +204,7 @@ def _menu_items(x, path=(), idx=()):
     """(caption path, action $Type, index path, action dict) of every menu item under x (a menu document or an item
     collection). The index path counts menu items in model order per level (int list markers skipped): Mendix renders
     item i of a menu bar as `.mx-name-<menuBar>-<i>`, its sub item j as `.mx-name-<menuBar>-<i>-<j>` (T2R3-4: the hand
-    journey clicked menuBar2-0 then menuBar2-0-1 "Sign out" and PASSed on the Opcenter app)."""
+    journey clicked menuBar2-0 then menuBar2-0-1 "Sign out" and PASSed on the App A app)."""
     if isinstance(x, dict):
         if x.get("$Type", "").endswith("MenuItem"):
             p = path + (text_of(x.get("Caption")),)
@@ -301,7 +301,7 @@ def layout_sign_out(m, page_qn):
     dropdown "My profile | Sign out"). Returns {"path": [captions], "widget": name, "clicks": [...], "by", "detail"}
     for a menu item of a menu document (or of another navigation profile) a layout menu widget renders,
     {"button": name, "by", "detail"} for a layout button that signs out, or None.
-    T2R3-4, N1R2: the Opcenter user dropdown is an icon-only item (empty caption), so a caption path cannot name it and
+    T2R3-4, N1R2: the App A user dropdown is an icon-only item (empty caption), so a caption path cannot name it and
     the old `all(captions)` test dropped the item: sign-out stayed a hand todo. Every menu hit carries "clicks", the
     index chain of the rendered item names; the journey uses it when a caption on the path is empty.
     B4T2-4: the platform SignOut action wins; else an item or button that calls a flow named like sign-out, else one
@@ -328,14 +328,21 @@ def any_sign_out(m, limit=5):
     and a button / link / card widget with an Action, on any page, layout or snippet. [(where, by, detail)], at most
     `limit`. Empty is the proof run_journeys.py's NO-SIGNOUT evidence needs: the app has no sign-out UI at all."""
     hits = []
+    # A page, layout or snippet no entry point reaches (an add-on's spare layout, or a page only such a layout's pages
+    # use) is no UI a user can open: its sign-out button is not "the app has a sign-out" (run SNOW: an Encryption
+    # add-on layout, 0 of its pages in any menu or link). The reach is gen_journeys.entry_reach, the same one the
+    # inventory uses for no-click-path; imported here, not at the top, because gen_journeys imports this module.
+    from gen_journeys import entry_reach
+    reach = entry_reach(m)
+    unused = {d.qn for d in m.all_docs if d.type in ("Forms$Layout", "Forms$Page", "Forms$Snippet") and d.qn not in reach}
     nav = [("navigation", m.singletons[t]) for t in m.singletons if "Navigation" in t]
-    for qn, data in nav + [(d.qn, d.data) for d in m.all_docs if d.type.startswith(("Forms$", "Pages$", "Menus$"))]:
+    for qn, data in nav + [(d.qn, d.data) for d in m.all_docs if d.type.startswith(("Forms$", "Pages$", "Menus$")) and d.qn not in unused]:
         for p, kind, idx, a in _menu_items(data):
             k = _sign_out_kind(m, p[-1] if p else "", a)
             if k:
                 hits.append((f"{qn}: menu item {' > '.join(p)}", *k))
     for d in m.all_docs:
-        if d.type.startswith(("Forms$", "Pages$")):
+        if d.type.startswith(("Forms$", "Pages$")) and d.qn not in unused:
             for w in m.widgets(d.qn):
                 if isinstance(w.get("Action"), dict) and not NAV_TYPES.search(w.get("$Type", "")):
                     k = _sign_out_kind(m, text_of(w.get("Caption")) if w.get("Caption") else "", w["Action"])
@@ -691,6 +698,8 @@ def role_facts(m, roles):
         home = next((h for h in web.get("homes", []) if h["role"] == r), None) or default
         visible, hidden = [], []
         for cap, items in tops.items():
+            if not (cap or "").strip():  # an icon-only item has no text to look for (cold rfq: caption " ")
+                continue
             targets = [i for i in items if i["target"]]
             ok = any(r in roles.of_doc(i["target"]) for i in targets)
             if not targets:  # sign-out, url, no target: always shown
@@ -704,7 +713,10 @@ def role_facts(m, roles):
                   "home_role_specific": home is not default,
                   "landing": landing_widget(m, hp, () if r == roles.guest else pre_login) if hp else None,
                   "menu_visible": visible, "menu_hidden": hidden,
-                  "sign_out_item": next((i["path"] for i in menu if i["kind"] == "SignOutClientAction"), None),
+                  # a caption path with a blank caption cannot be navigated; gen_journeys then takes the layout menu
+                  # widget that renders the item and clicks it by index (cold rfq: an icon-only sign-out, caption " ")
+                  "sign_out_item": next((i["path"] for i in menu if i["kind"] == "SignOutClientAction"
+                                         and all((c or "").strip() for c in i["path"])), None),
                   "is_admin": r == roles.admin, "is_guest": r == roles.guest}
     return out, web, nav
 
@@ -735,6 +747,23 @@ def tree_refs_constants(m, tree):
     return out
 
 
+def menu_positions(web, visible=None):
+    """(menu item, nth) per item of a navigation profile's menu, in model order. nth is set only for an item whose own
+    caption is blank (icon only): its position among the items with that same caption, the handle the nav verb clicks
+    by (helpers.navTo, #65), since the tree renders every item as a[title] in this order. A field run: every role-menu item
+    was " ", so all impact menu journeys navigated to the first one, and two icon items shared one candidate id.
+    visible: a predicate on an item. The tree a role sees holds only its visible items, so the position is counted over
+    those; a hidden item is neither counted nor yielded (a role with the first icon item hidden must click #1, not #2)."""
+    seen = collections.Counter()
+    for it in web.get("menu", []):
+        if visible is not None and not visible(it):
+            continue
+        cap = it["path"][-1] if it["path"] else ""
+        nth = seen[cap] if not (cap or "").strip() else None
+        seen[cap] += 1
+        yield it, nth
+
+
 class EntryFinder:
     """Walk callers upward from a document to the entry points that reach it (new project)."""
 
@@ -742,13 +771,23 @@ class EntryFinder:
         self.m, self.roles = m, roles
         self.callers = m.callers_index()
         self.menu_by_target = collections.defaultdict(list)
-        for it in web.get("menu", []):
+        self.web, self._nth_cache = web, {}
+        for it, nth in menu_positions(web):
             if it["target"]:
-                self.menu_by_target[it["target"]].append(it["path"])
+                self.menu_by_target[it["target"]].append((it["path"], nth, it))
         self.home_pages = {h["page"]: h["role"] for h in web.get("homes", []) if h.get("page")}
         self.home_pages.update({h["microflow"]: h["role"] for h in web.get("homes", []) if h.get("microflow")})
         self.startup_tree = startup_tree
         self.sched = sched  # microflow -> event name
+
+    def role_nth(self, role, it):
+        """The position of menu item it among the same-caption items role sees (None: not an icon item or not visible)."""
+        if role not in self._nth_cache:
+            def vis(x):
+                t = x.get("target")
+                return not t or t not in self.m.docs or role in self.roles.of_doc(t)
+            self._nth_cache[role] = {id(i): n for i, n in menu_positions(self.web, vis)}
+        return self._nth_cache[role].get(id(it))
 
     def entries(self, qn, max_nodes=600, max_depth=8):
         out, seen = [], {qn}
@@ -760,9 +799,14 @@ class EntryFinder:
                 d = self.m.docs.get(q)
                 typ = d.type if d else ""
                 if q in self.menu_by_target:
-                    for mp in self.menu_by_target[q]:
-                        out.append({"kind": "menu", "menu": mp, "target": q, "via": path,
-                                    "roles": sorted(self.roles.of_doc(q))})
+                    for mp, nth, it in self.menu_by_target[q]:
+                        # an icon item's position is per role: split the roles by the position they see it at
+                        groups = {}
+                        for r in sorted(self.roles.of_doc(q)):
+                            groups.setdefault(None if nth is None else self.role_nth(r, it), []).append(r)
+                        for n, rs in (groups.items() if groups else [(nth, [])]):
+                            out.append({"kind": "menu", "menu": mp, "target": q, "via": path,
+                                        "roles": rs, **({} if n is None else {"menu_nth": n})})
                 if q in self.home_pages:
                     out.append({"kind": "home", "target": q, "via": path, "home_role": self.home_pages[q],
                                 "roles": sorted(self.roles.of_doc(q))})
@@ -789,7 +833,7 @@ class EntryFinder:
         # one entry per (kind, target), shortest path kept
         best = {}
         for e in out:
-            k = (e["kind"], e["target"], tuple(e.get("menu") or ()))
+            k = (e["kind"], e["target"], tuple(e.get("menu") or ()), e.get("menu_nth"))
             if k not in best or len(e["via"]) < len(best[k]["via"]):
                 best[k] = e
         return list(best.values())
@@ -1259,9 +1303,10 @@ def candidates(old, new, changes, roles, rfacts, web):
                 ents = [e for e in ents if e["kind"] not in ("page", "client_microflow")] + fb[:2]
             for e in ents:
                 if e["kind"] == "menu":
-                    cid = "menu:" + " > ".join(e["menu"])
+                    nth = e.get("menu_nth")   # an icon-only item: its position (per role) and its target keep it apart from the other blank ones
+                    cid = "menu:" + " > ".join(e["menu"]) + ("" if nth is None else f" #{nth + 1} {e['target']}")
                     cand(cid, "menu", f"Open {' > '.join(e['menu'])} and use it", e["roles"], why, ch["severity"],
-                         menu=e["menu"], target=e["target"], via=e["via"])
+                         menu=e["menu"], target=e["target"], via=e["via"], **({} if nth is None else {"menu_nth": nth}))
                 elif e["kind"] == "home":
                     cand(f"home:{e['target']}", "home", f"Role home page {e['target']} works",
                          e["roles"] or ([e["home_role"]] if e["home_role"] != "*" else human), why, ch["severity"],

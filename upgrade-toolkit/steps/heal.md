@@ -37,7 +37,8 @@ listed as "needs a decision": check production configurations with an empty or w
 ## Rules
 
 - Heal the test, never the app. A row that may be a real defect is never accepted: it becomes one NEEDS-JUDGMENT item
-  (exit 12 from the diff step) with options and a recommendation (`heal.py nj`).
+  (exit 12 from the diff step) with options and a recommendation (`heal.py nj`). The stop's page starts with the brain's
+  matching notes (`brain notes:`, top 3, path + title, or `brain notes: none matched`; nothing without a brain): read them first.
 - At most 2 rounds. Round 2 only runs when round 1 changed something; a row whose heal already ran is not healed again
   (it becomes likely-real if it still fails). A round that changes nothing stops the loop.
 - No-test-data seeds both databases or neither: a seed on one side would be a difference of its own.
@@ -174,8 +175,9 @@ line, a probe) and `UPG_NATS=1` (the journeys step and the heal step, every jour
 Some pages need a row the app writes itself in real use, for example a per-user settings row created at the first sign-in through the
 identity provider. The test users come from `smoke_users.py`, so the page raises an error ("Change object ... should not be null")
 on the old app too. Put the row in `work/test-setup.sql` (plain SQL, one transaction, ids as `max(id)+n` of the same table, a comment
-for each row). `bin/setup_sql.py` applies it to the database copy of every journeys and heal run, the same file for old and new, never
-to the frozen baseline. Read the app's own microflow first (what does the page retrieve, which key does it match on) and name the
+for each row). `bin/setup_sql.py` applies it to the database copy of every smoke walk (basewalk, afterwalk), journeys and heal run, the
+same file for old and new, never to the frozen baseline; `test-setup-users.sql` follows `smoke_users.py` on those copies too (AGO1). A file
+written after basewalk ran is newer than `smoke-before.json`: afterwalk notes it, and basewalk is run again before the walks are compared. Read the app's own microflow first (what does the page retrieve, which key does it match on) and name the
 reason in the file.
 
 ### Stored sign-in token (`work/test-setup-users.sql`, `UPG_NATS_WS_TOKEN`)
@@ -211,7 +213,7 @@ or from an external system stay empty (no stand-in data), so journeys that need 
 
 ### Parallel runs, browser size, file check (test-gap work)
 
-- Two runs on one machine need their own names and ports: `UPG_NAME` and `PORT_OFF` for the apps, `UPG_NATS_NAME` (default `UPG_NAME`) and `UPG_NATS_WS_PORT` for the broker, `UPG_APIMOCK_PORT` (default 9290) for the stand-in REST server. Check a run's `env.sh` before a second run starts: a copied work folder keeps the first run's ports.
+- Two runs on one machine need their own names and ports: `UPG_NAME` and `PORT_OFF` for the apps, `UPG_NATS_NAME` (default `UPG_NAME`) and `UPG_NATS_WS_PORT` for the broker, `UPG_APIMOCK_PORT` (default 9290 + `PORT_OFF`) for the stand-in REST server. Check a run's `env.sh` before a second run starts: a copied work folder keeps the first run's ports.
 - `smokewalk.js` and `filecheck.js` open the browser at 1440x900 with that screen size, like `run_journeys.py`. At the Playwright default of 1280x720 an app that redirects narrow screens to its tablet profile (`screen.width <= 1280`) lands on the tablet page and the walk judges the wrong page. `UPG_BROWSER_STORAGE` (a JSON object) seeds localStorage before the first page, for apps that read a workstation id there.
 - `filecheck.js` uploads one file as a role user (`mx.data.saveDocument`), reads it back through `getDocumentUrl` (a Promise on the new client) and compares sha256. Run it on the old and the new app, then `node filecheck.js --compare old.json new.json`. A role without create right on the entity cannot upload; use a role that has it.
 - The REST stand-in answers from recorded bodies in `apimock-recorded/<call id>.json`. A wrong length for a String attribute or an empty format setting in a recorded body fails the import quietly (a 200 with null content); read the app log for the mapping error before judging the call.

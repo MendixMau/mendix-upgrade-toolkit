@@ -371,11 +371,16 @@ async function login(page) {
       if (!/username or password/i.test(reason)) {
         console.log(`    ✗ login as "${id.user}" FAULTED: "${reason}" — not a credential failure.`);
         console.log(`      Check the runtime log for the real cause:  docker logs <container> | grep -i login`);
+        console.log(`      A trial runtime allows 6 concurrent sessions: log out after each login or start the app with UPG_SESSION_TIMEOUT=30000.`);
         return { ok: false, user: id.user, usedFallback: false, fault: true, reason };
       }
       console.log(`    ⚠ login as "${id.user}" rejected: ${reason} (not retrying — avoids account lockout)`);
       break;
     }
+  }
+  if (reason === 'login form did not render') {
+    // GH-220: a trial runtime allows 6 concurrent sessions; earlier logins that never logged out fill them and the login page stops rendering
+    reason += ' (if earlier logins on this runtime did not log out: a trial runtime allows 6 concurrent sessions; log out after each login or start the app with UPG_SESSION_TIMEOUT=30000, see bin/runapp.py)';
   }
   return { ok: false, user: cfg.user, usedFallback: false, fault: false, reason };
 }
@@ -492,18 +497,20 @@ async function dismissModal(page, retries = 3) {
 // grid, so Playwright's physical .click() gets pointer-intercepted. We still
 // click the REAL nav anchor via el.click() so the Mendix handler fires reliably
 // (no deeplink navigation). parentTitle opens the group; childTitle is the dest.
-async function navTo(page, parentTitle, childTitle) {
-  const clickTitle = (t) => page.evaluate((title) => {
+// nth (0 based, optional): which of several anchors with the SAME title; an icon-only menu has blank captions, so the
+// model's position among them is the only handle (CHK/PMNT: Predictive Maintenance menu of ten ' ' items).
+async function navTo(page, parentTitle, childTitle, nth) {
+  const clickTitle = (t, k) => page.evaluate(({ title, k }) => {
     // A top-bar layout (the `mxcli new` template's home page) renders the same menu as
     // .mx-navbar with the same a[title] shape; tree-only found nothing there and every
     // journey died at step 1 (card-disbursement requirements-driven build, 2026-09-25).
     const a = [...document.querySelectorAll('.mx-navigationtree a, .mx-navbar a')]
-      .find((x) => x.getAttribute('title') === title);
+      .filter((x) => x.getAttribute('title') === title)[k || 0];
     if (a) { a.scrollIntoView({ block: 'nearest' }); a.click(); return true; }
     return false;
-  }, t).catch(() => false);
+  }, { title: t, k }).catch(() => false);
   if (parentTitle) { await clickTitle(parentTitle); await page.waitForTimeout(Math.round(500 / cfg.speed)); }
-  await clickTitle(childTitle);
+  await clickTitle(childTitle, nth);
   await page.waitForTimeout(Math.round(1500 / cfg.speed));
   await dismissModal(page);
 }

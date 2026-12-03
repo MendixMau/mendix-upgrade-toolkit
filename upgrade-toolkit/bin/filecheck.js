@@ -16,6 +16,8 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { revealLocalLogin } = require('./loginreveal');
+const { pwLaunchOpts } = require('./pwlaunch');
 const zlib = require('zlib');
 const crypto = require('crypto');
 
@@ -111,12 +113,13 @@ function compare(oldF, newF) {
   if (o.compare) return compare(o.compare[0], o.compare[1]);
   if (!o.url || !o.user || !o.password || !o.entity) { console.error('need --url --user --password --entity'); process.exit(2); }
   const { chromium } = loadPlaywright();
-  const browser = await chromium.launch({ args: ['--use-mock-keychain', '--password-store=basic'] });
+  const browser = await chromium.launch(pwLaunchOpts());
   let res = { ok: false, entity: o.entity, user: o.user, steps: [] };
   try {
     // desktop size: a field app sends screen.width <= 1280 to the Tablet profile and reloads the page
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, screen: { width: 1440, height: 900 } })).newPage();
     await page.goto(o.url + o.loginPath, { waitUntil: 'domcontentloaded' });
+    await revealLocalLogin(page);
     await page.fill('#usernameInput', o.user); await page.fill('#passwordInput', o.password); await page.click('#loginButton');
     await page.waitForFunction(() => { try { return !!(mx.session.getUserName() && mx.ui.getContentForm && mx.ui.getContentForm()); } catch (e) { return false; } }, null, { timeout: o.timeout });
     res = Object.assign(res, await page.evaluate(inBrowser, { entity: o.entity, name: o.name, b64: png32().toString('base64'), ms: o.timeout }));

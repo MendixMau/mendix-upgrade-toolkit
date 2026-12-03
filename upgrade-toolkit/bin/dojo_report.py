@@ -28,10 +28,18 @@ Reads: the .mpr (via replacement_check.App), widgets/*.mpk, javascriptsource/, t
   --out       one app: that file; several apps: a directory, one <app folder>.md each
   --overview  several apps: one table of every Dojo package across the apps, most apps first
 
+Also reads, never builds: a widget source project in the app folder (a package.json naming
+@mendix/pluggable-widgets-tools outside node_modules) adds 'widget source found: <path> (<widget>), route RA-22 (a)'.
+Limits of that search: it walks the folder of the .mpr only (a source in a sibling repo or elsewhere is not seen: name it
+in the decision), skips dot-folders (.git, .github, .hidden) and node_modules, deployment, userlib, vendorlib, and stops
+after 2000 package.json files. widgets/ is walked; the .mpk files in it are never opened.
+
 Prints one line per app: 'dojo-react <app>: P packages, R ready, M can move, D delete, C can't move, U not researched,
 X unreadable; legacy core widgets K in N documents; modules not React-ready Q; Dojo JS F files; <ADVISORY|BLOCKING> for <ver>'.
 Target below 12: ADVISORY, exit 0 (the switch is advised, not required). Target 12 or above: BLOCKING when anything but
-ready is left, exit 1. Exit 2 = an app or a table cannot be read.
+ready is left, exit 1. Exit 2 = an app or a table cannot be read, or INVALID: pages use custom widgets while no
+widgets/*.mpk sits next to the .mpr (a bare .mpr copy, a widgets/ folder left out): 'dojo-react <app>: INVALID: ...', no
+--out or --json file for that app (an older one is removed), never '0 packages' (AGO1).
 """
 import argparse, json, re, sys, zipfile
 from pathlib import Path
@@ -124,7 +132,9 @@ def analyse(path, rows, js_rx):
         p["pluggable"] = sum(1 for _, plug in ws if plug)
         for wid, plug in ws:
             if not plug:
-                p["dojo"].append({"id": wid, "uses": sum(used.get(wid, {}).values()), "docs": sorted(used.get(wid, {}))})
+                uses = sum(used.get(wid, {}).values())
+                p["dojo"].append({"id": wid, "uses": uses, "docs": sorted(used.get(wid, {})),
+                                  "lost": app.removal_note([wid]) if uses else ""})   # GM-19: pages, child widgets, actions inside
         inuse = [d for d in p["dojo"] if d["uses"]]
         if not p["dojo"]:
             p["status"] = "ready"
@@ -179,8 +189,50 @@ def analyse(path, rows, js_rx):
             js.append({"file": rel, "module": mod, "tag": app.tag(mod), "apis": hits})
     theme = app.root / "theme"
     index = sorted(str(f.relative_to(app.root).as_posix()) for f in theme.rglob("index*.html")) if theme.is_dir() else []
+    # AGO1: on a bare .mpr copy (the pipeline's $WORK/original.mpr) there is no widgets/ beside it, and the report said a
+    # clean "0 packages" for an app with 42. Pages that use custom widgets while no package can be read: INVALID, never 0.
+    invalid = ""
+    if used and not pkgs:
+        ids = sorted(used)
+        invalid = (f"INVALID: {'no widgets/ folder' if not wdir.is_dir() else 'no widgets/*.mpk'} next to {app.m.path} while "
+                   f"{len({q for w in used.values() for q in w})} document(s) use {len(ids)} custom widget id(s) "
+                   f"(e.g. {', '.join(ids[:3])}): widget packages not read; run it on the app folder, never read this as 0 packages")
     return {"app": Path(app.m.path).resolve().parent.name, "mpr": app.m.path, "packages": pkgs, "core": core, "modules": mods, "js": js,
-            "index_html": index}
+            "index_html": index, "invalid": invalid}
+
+
+SRC_PRUNE = {"node_modules", "deployment", "userlib", "vendorlib"}   # widgets/ is walked: a source may sit under widgets/<name>/ (its .mpk files are never opened, only a file named package.json is read)
+
+
+def widget_sources(root, limit=2000):
+    """Read-only: widget source projects in the app repo, a package.json that names @mendix/pluggable-widgets-tools
+    (dependencies or devDependencies) outside node_modules. Returns [(relative folder, widget name)]; nothing is built."""
+    import os
+    found, seen = [], 0
+    for d, dirs, files in os.walk(root):
+        dirs[:] = sorted(x for x in dirs if x not in SRC_PRUNE and not x.startswith(".") and not x.lower().endswith(".mpk"))
+        if "package.json" not in files:
+            continue
+        seen += 1
+        if seen > limit:
+            break
+        try:
+            pj = json.loads((Path(d) / "package.json").read_text(errors="replace"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(pj, dict):
+            continue
+        deps = {}
+        for k in ("dependencies", "devDependencies"):
+            if isinstance(pj.get(k), dict):
+                deps.update(pj[k])
+        if "@mendix/pluggable-widgets-tools" in deps:
+            found.append((os.path.relpath(d, root), str(pj.get("widgetName") or pj.get("name") or "?")))
+    return found
+
+
+def source_lines(r):
+    return [f"widget source found: {rel} ({name}), route RA-22 (a)" for rel, name in r.get("sources", [])]
 
 
 def counts(r):
@@ -213,7 +265,7 @@ def markdown(r, to, blocking, line):
            f"## Widget packages ({len(r['packages'])})", "",
            "| status | package | version | Dojo widgets in use (uses) | React path | source |", "|---|---|---|---|---|---|"]
     for p in sorted(r["packages"], key=lambda p: (ORDER.index(p["status"]), p["package"].lower())):
-        dw = ", ".join(f"{d['id']} ({d['uses']})" for d in p["dojo"] if d["uses"]) or \
+        dw = ", ".join(f"{d['id']} ({d['uses']})" + (f" [{d['lost']}]" if d.get("lost") else "") for d in p["dojo"] if d["uses"]) or \
             ("none (all pluggable)" if p["status"] == "ready" else "none")
         src = p["source"] + (f" [{p['verified']}]" if p["verified"] and p["verified"] != "yes" else "")
         out.append(f"| {p['status']} | {cell(p['package'])} | {p['version']} | {cell(dw)} | {cell(p['react'])} | "
@@ -249,6 +301,11 @@ def markdown(r, to, blocking, line):
             "'ready' means the package declares pluginWidget=\"true\". The React client also needs a pluggable widget built "
             "with pluggable-widget-tools 9.4.1 or later, which the .mpk does not record: update every widget (R9) and let "
             "Studio Pro's React client check have the last word.", "", line, ""]
+    sl = source_lines(r)
+    if sl:
+        out += ["## Widget source in the app repo", "", *sl, "",
+                "Read only: nothing was built. Route RA-22 (a) in playbooks/rearchitecture.md: upgrade the source, "
+                "then run R35/R36/R38 on the new package.", ""]
     return "\n".join(out)
 
 
@@ -262,8 +319,10 @@ def overview(results, to):
             a["apps"][r["app"]] = p["status"]
             a["uses"] += sum(d["uses"] for d in p["dojo"])
             a["react"] = a["react"] or p["react"]
+    bad = [r["app"] for r in results if r.get("invalid")]
     out = [f"# Dojo to React client: overview of {len(results)} apps (target {to})", "",
            "Every widget package that is not React-ready in at least one app, most apps first.", "",
+           *([f"Not read (INVALID, widget packages missing): {', '.join(bad)}", ""] if bad else []),
            "| package | apps | uses | per app | React path |", "|---|---|---|---|---|"]
     for name, a in sorted(agg.items(), key=lambda x: (-len(x[1]["apps"]), -x[1]["uses"], x[0].lower())):
         per = "; ".join(f"{k}: {v}" for k, v in sorted(a["apps"].items()))
@@ -302,11 +361,23 @@ def main():
         except Exception as e:  # noqa: BLE001
             print(f"dojo_report: cannot read the app {path}: {e}", file=sys.stderr)
             sys.exit(2)
+        if r["invalid"]:
+            line = f"dojo-react {r['app']}: {r['invalid']}"
+            print(line)
+            r["summary"] = line
+            results.append(r)
+            rc = 2
+            if a.out and len(a.apps) == 1 and Path(a.out).is_file():
+                Path(a.out).unlink()   # an older report must not stand in for this one (proposal.py then says "not measured")
+            continue
+        r["sources"] = widget_sources(App(path).root)
         line, open_ = summary(r, a.to, blocking)
         r["summary"] = line
         results.append(r)
         print(line)
-        if blocking and open_:
+        for sl in source_lines(r):
+            print(sl)
+        if blocking and open_ and rc != 2:
             rc = 1
         if a.out:
             dest = Path(a.out)
@@ -317,7 +388,10 @@ def main():
     if a.overview:
         Path(a.overview).write_text(overview(results, a.to))
     if a.json:
-        Path(a.json).write_text(json.dumps(results if len(results) > 1 else results[0], indent=1))
+        if len(results) == 1 and results[0]["invalid"]:
+            Path(a.json).unlink(missing_ok=True)
+        else:
+            Path(a.json).write_text(json.dumps(results if len(results) > 1 else results[0], indent=1))
     sys.exit(rc)
 
 

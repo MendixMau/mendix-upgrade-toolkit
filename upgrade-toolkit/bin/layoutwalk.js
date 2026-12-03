@@ -15,6 +15,8 @@
 // Exit: 0 every page reached, 2 a page not reached, no playwright, or a usage error.
 const fs = require('fs'), path = require('path'), os = require('os');
 const { writeGeometry } = require('./geometry');
+const { revealLocalLogin } = require('./loginreveal');
+const { pwLaunchOpts } = require('./pwlaunch');
 function loadPlaywright() {
   const dirs = [process.env.PLAYWRIGHT_DIR, path.join(os.homedir(), 'mendix-playwright/node_modules/playwright'), 'playwright'].filter(Boolean);
   for (const d of dirs) { try { return require(d); } catch (e) { /* next */ } }
@@ -40,8 +42,7 @@ async function closeErrors(p) {
   }
 }
 (async () => {
-  const args = ['--use-mock-keychain', '--password-store=basic'].concat(process.env.UPG_BROWSER_SPKI ? ['--ignore-certificate-errors-spki-list=' + process.env.UPG_BROWSER_SPKI] : []);
-  const b = await pw.chromium.launch({ args }); let n = 0, reached = 0;
+  const b = await pw.chromium.launch(pwLaunchOpts()); let n = 0, reached = 0;
   for (const [w, h] of widths) for (const s of plan) {
     const dir = path.join(out, `${w}x${h}`); fs.mkdirSync(dir, { recursive: true });
     const cred = users[s.role]; if (!cred) { console.log(`SKIP ${s.name}: no --user for ${s.role}`); continue; }
@@ -50,6 +51,7 @@ async function closeErrors(p) {
     const p = await ctx.newPage(); let ok = true;
     try {
       await p.goto(base + login, { waitUntil: 'domcontentloaded' });
+      await revealLocalLogin(p);
       await p.fill('#usernameInput', cred.u); await p.fill('#passwordInput', cred.p); await p.click('#loginButton');
       await p.waitForSelector('.mx-page', { timeout: 60000 }); await settle(p);
       if (!s.keepDialog) await closeErrors(p);

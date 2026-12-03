@@ -20,7 +20,7 @@ coverage and the human handoff. Keep the machine verdict as evidence; explain th
    **The row reaches `runs/HISTORY.md` through a toolkit PR, with a generic app name, made by the person or the
    orchestrator.** Use a code name such as "field app F1"; no customer app name goes into the repo.
 3b. **Run log.** At the end of the gate step the pipeline runs `bin/runlog.py --work $WORK`, which appends one row to
-   `FIELD-RUNS.md` (the permanent run log: code names only, `not recorded` for anything the folder does not hold, a duplicate
+   `$WORK/FIELD-RUNS.md` (the run log, in the run folder; `UPG_FIELD_RUNS=toolkit` uses the toolkit checkout's own: code names only, `not recorded` for anything the folder does not hold, a duplicate
    run id or a customer name is refused, and so is a row with no app code name). Set `UPG_APP_CODE` (or `UPG_APP_NAME`) and
    `UPG_APP_TYPE` to code names before the run; commit `FIELD-RUNS.md` and `CHANGES.md` through a toolkit PR (the pipeline prints
    that reminder). A refusal or failure never changes the gate verdict or the exit code: the reason is printed, written as a
@@ -34,6 +34,16 @@ coverage and the human handoff. Keep the machine verdict as evidence; explain th
    `contrib/inbox/` for the toolkit and, for each lesson the brain has no note for, a brain-format draft into
    `$UPG_BRAIN/inbox/`. No LLM; review the drafts, then `bin/submit-learnings.sh toolkit` and `bin/submit-learnings.sh brain`
    (leak checks, one branch, one PR each). Internal brain text never goes to the toolkit; the submit refuses it.
+   **Ask in chat.** At every run end and at every exit 3 or 4 (a stalled run included), tell the user how many findings were
+   drafted, show the leak-checked issue summary from `FEEDBACK-REPORT.md` and ask "File this as a GitHub issue on the
+   toolkit?". Yes: `gh issue create -R <owner/repo of the link>` with that title and body if `gh auth status` passes, else give the
+   report's prefilled "Hit something?" link. Read the summary for module or entity names first (NEEDS-JUDGMENT headings can carry them). No link in the report: say why (the report says), write nothing. Never file
+   without the yes.
+3d. **Handover notes.** The gate step runs `bin/mxnote.sh check`: every commit after the run-start marker needs a Studio Pro version
+   note under `refs/notes/mx_metadata`, or the Mendix portal refuses the pushed branch (#212). The toolkit's own commits write it
+   (`mxnote.sh write`, the project's own version: source before the convert, target from it on). A missing one is listed with its
+   backfill command (`mxnote.sh backfill --source V --target V`). Hand commits go through `appcommit.sh`. Push with `mxnote.sh push`
+   (branch and notes ref, fast-forward only).
 4. **Metadata only.** The history holds no app content, screenshots or logs.
 5. **Open and pending work.** `grade.py` lists every rung that is not done with an owner: `person` (a decision or a look),
    `customer` (their systems, keys, licence) or `toolkit` (an open regression, or an instrument that did not measure).
@@ -66,11 +76,13 @@ Layout, top to bottom: the header with the app name on the left and the version 
 version: done green, current amber, next grey, each with its gate). Below it two columns. The main column holds the
 readiness strip of 12 chips, the legend, the matrix (rows grouped App and platform, Steps of this run, Testing setup and
 Go-live; columns Triage, Plan, Upgrade and Test), the test health panel and the feed. The counts by kind (upgrade items
-done, regressions, problems resolved, tested, things that need you) sit folded above it. The right column is a sticky
+done, regressions, problems resolved, tested, things that need you) sit folded above it. The matrix and readiness strip
+are open by default (a fold you can close; FEEDBACK SW-23). The right column is a sticky
 sidebar with the result: the headline, "items closed successfully" with its chips, and "open topics still to validate"
 with group and owner per topic. Under 1000 px wide the sidebar moves above the matrix. The matrix is the page: the
 result never pushes it below the fold. The generator never decides: every verdict is copied from a run file, and a
-missing file shows a grey "Not yet" cell, never a pass. Every non-green cell shows a proposed solution box (Found,
+missing file shows a grey "Not yet" cell, never a pass. Before PROPOSAL.md exists the Triage and Plan cells of the
+runtime and modules rows read versions.txt, localedits.json and plan.txt (SW-24). Every non-green cell shows a proposed solution box (Found,
 Proposed, Trying, Fixed), or "No proposal yet" when none is known. Purple "needs you" cells are real owner decisions only.
 
 Rows come from the run files (runtime, modules, local edits, Java, findings, regressions, decisions, sign-off, outside

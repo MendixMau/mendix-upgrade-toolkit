@@ -19,7 +19,8 @@ What it reads in --work (recursively; a flat run folder and an examples/<app>/<r
   3. grade-notes.tsv, gate-summary.md, AGENT-DECISIONS.md   items owned by the toolkit, WARNING lines, agent decisions
   4. *.py *.sh *.js *.mdl   files the agent wrote in the run that are not a copy of a toolkit file (candidate tools)
 
-Brain lookup (--brain, default $UPG_BRAIN; skipped when the folder has no internal/): each error code and each new fix
+Brain lookup (--brain, default $UPG_BRAIN, else bin/brainpath.py; a brain inside the toolkit checkout is only read: its
+drafts go to <work>/learnings/brain; skipped when the folder has no internal/): each error code and each new fix
 is grepped in <brain>/internal/. The toolkit draft only says whether the brain has a note; it never copies brain text,
 which is internal. Only lessons the brain does not hold get a brain draft.
 
@@ -53,13 +54,15 @@ SHA = re.compile(r"\s*\(`[0-9a-f]{7,40}`\)")
 SCRIPT_EXT = {".py", ".sh", ".js", ".mdl"}
 # folders the pipeline writes itself, never the agent: the patched journey engine copy (<work>/e2e-*/engine, run_journeys.py),
 # editroute's replay MDL and localedits' saved edits. Their files differ from any toolkit file by design (cold CMM: 37 of
-# them were listed as scripts the agent wrote).
+# them were listed as scripts the agent wrote), and the top-level run/ folder, the unpacked runtime of each walked app.
 TOOLKIT_WRITTEN = {"replay", "saved-edits"}
 
 
 def toolkit_written(rel):
     parts = Path(rel).parts
-    return any(p in TOOLKIT_WRITTEN for p in parts[:-1]) or any(
+    # NL1: <work>/run/<old|new|oldwalk|...>/ is the unpacked deployment (minified web JS, login page strings, an absolute app path):
+    # 40 of its files were listed as "scripts the agent wrote" and copied toward contrib/inbox/
+    return parts[0] == "run" or any(p in TOOLKIT_WRITTEN for p in parts[:-1]) or any(
         p == "engine" and i > 0 and parts[i - 1].startswith("e2e-") for i, p in enumerate(parts[:-1]))
 SKIP_DIRS = {".git", "node_modules", "__pycache__", "e2e", "playwright-report", "test-results", "vendor"}
 TEXT_EXT = {".log", ".md", ".txt", ".out", ".tsv"}
@@ -356,8 +359,30 @@ def main():
               file=sys.stderr)
         return 2
     brain = Path(a.brain).expanduser() if a.brain else None
+    if brain:   # an old company-brain-test/brain path (env.sh before the rename): one release only
+        try:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            import brainpath
+            # the same test brainpath.find() uses: a pull leaves the old folder behind when it still holds untracked inbox drafts
+            moved = None if brainpath.has_tables(str(brain)) else brainpath.renamed(str(brain))
+            if moved:
+                print(f"  brain: {brain} is the old path; using {moved} (update UPG_BRAIN)")
+                brain = Path(moved)
+        except Exception:
+            pass
+    if not brain:   # no --brain and no $UPG_BRAIN: the brain bin/brainpath.py finds (local.env, ~/Mendix, the shipped brain)
+        try:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            import brainpath
+            found = brainpath.find()[0]
+            brain = Path(found) if found else None
+        except Exception:
+            brain = None
+    # drafts never land inside the toolkit checkout (the shipped brain is read for its notes, never written)
+    in_toolkit = bool(brain) and TK.parent.resolve() in (brain.resolve(), *brain.resolve().parents)
+    no_internal = False
     if brain and not (brain / "internal").is_dir():
-        print(f"harvest: {brain} has no internal/ folder, brain lookup skipped")
+        no_internal = True
         brain = None
     f = harvest(work, brain)
     new = sum(g["status"] == "new" for g in f["fixes"])
@@ -371,9 +396,13 @@ def main():
     if a.to in ("brain", "both"):
         bd = brain_draft(f, a.code, a.date) if brain else ""
         if bd:
-            target = Path(a.brain_inbox) if a.brain_inbox else brain / "inbox"
+            target = Path(a.brain_inbox) if a.brain_inbox else (work / "learnings" / "brain" if in_toolkit else brain / "inbox")
+            if in_toolkit and not a.brain_inbox:
+                print(f"  brain: {brain} is the brain shipped in the toolkit (read only): the draft goes to {target}")
             ok = write(target / f"{a.date}-{a.code}-upgrade.md", scrub(bd, work), deny, "brain")
             rc, wrote = (rc, wrote + 1) if ok else (1, wrote)
+        elif no_internal:
+            print("  brain: the brain has no internal/ folder, so the lookup was skipped and no brain draft was written")
         elif not brain:
             print("  brain: not configured (set UPG_BRAIN or --brain), no brain drafts")
     if wrote:
