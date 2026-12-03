@@ -613,7 +613,11 @@ for r in $RUNGS; do
   case $h in none) continue;; esac
   nowed=$((nowed + 1))
   case $h in
-    regression) nreg=$((nreg + 1)); REPORT_LINES="$REPORT_LINES$r: REGRESSION to fix: $l; worked on the old app, not on the new one
+    regression) nreg=$((nreg + 1)); why="worked on the old app, not on the new one"
+      # GH-252: a smoke REGRESSION that is only a runtime-log ERROR the old app never logged (every REGRESSION line says so)
+      if [ "$r" = smoke ] && [ -f "$G/smoke.out" ] && grep -q '^  REGRESSION' "$G/smoke.out" && ! grep '^  REGRESSION' "$G/smoke.out" | grep -vq 'runtime-log'; then
+        why="runtime-log ERROR only on the new app (the old app never logged it at any step; read the line in $G/smoke.out)"; fi
+      REPORT_LINES="$REPORT_LINES$r: REGRESSION to fix: $l; $why
 ";;
     decision) ndec=$((ndec + 1)); REPORT_LINES="$REPORT_LINES$r: needs a decision: $l (steps/decide.md, or the accept file named in the rung's report)
 ";;

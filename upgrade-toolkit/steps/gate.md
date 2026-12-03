@@ -76,7 +76,9 @@ endpoints listed by name (E2E-15); both together: `PASS (on stand-in APIs: App A
    of the walk's app), each step keeps the runtime-log ERROR/CRITICAL lines of its window and the compare judges them on
    both sides. The same ERROR at the same step on the old app, and every new client error sharing a 4-word phrase with it,
    is `BASELINE DEFECT (runtime log on both sides)`: listed, exit 0 (the old app's client error only came after its wait).
-   An ERROR only on the new side is a REGRESSION even when the page PASSed; a login form, error dialog, widget error box,
+   An ERROR the old walks never logged at any step is a REGRESSION even when the page PASSed (one they logged at
+   another step, a periodic job, is listed "on both sides at different steps"; the gate report says "runtime-log ERROR
+   only on the new app"); a login form, error dialog, widget error box,
    page not reached or unrelated console error still FAILs as before. An old walk without the log is "not judged" (the
    browser verdict alone, as before): rerun basewalk with the log. Limits: the window runs from the click to the next
    step's home page and is cut by content (the log is read at both ends), not by timestamps, so clock skew does not

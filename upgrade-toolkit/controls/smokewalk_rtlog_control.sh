@@ -9,6 +9,9 @@
 #       oldnolog    the old walk had no runtime log; the new one has the shared ERROR and the console error
 #       nolog       neither walk has a runtime log (the behaviour before GH-252)
 #       logcmd      as shared, the new walk reads the log through UPG_RUNTIME_LOG_CMD (the pipeline's route)
+#       deep        a 50-frame trace: the old app's ERROR is caused by an NPE, the new one's (same top line) by a refused
+#                   database connection, and the new console error quotes the shared top line
+#       otherstep   a background ERROR the old app logged during Inbox and the new app during Orders
 #       unit        no walk: the step window and the explanation rules on the fixture log, one "name: value" line each
 set -u
 B=$1; SF=$(cd "$2" && pwd); W=$3; CASE=$4; R=$SF/rtlog
@@ -28,6 +31,10 @@ case "$CASE" in
   newonly)     walk old "$R/orders-decimal-old.log" "" yes > /dev/null; walk new "$R/orders-decimal-new.log:$R/orders-npe-new.log" "" yes --compare "$W/old.json" ;;
   unexplained) walk old "$R/orders-decimal-old.log" "" yes > /dev/null
                walk new "$R/orders-decimal-new.log" "TypeError: Cannot read properties of undefined (reading 'getGuid')" yes --compare "$W/old.json" ;;
+  deep)        walk old "$R/orders-deep-npe-old.log" "" yes > /dev/null
+               walk new "$R/orders-deep-psql-new.log" "Order totals could not be calculated for the overview" yes --compare "$W/old.json" ;;
+  otherstep)   FAKE_RTLOG_PAGE=Shop/Inbox_Overview.page.xml walk old "$R/background-sched.log" "" yes > /dev/null
+               walk new "$R/background-sched.log" "" yes --compare "$W/old.json" ;;
   oldnolog)    walk old "$R/orders-decimal-old.log" "" no > /dev/null; walk new "$R/orders-decimal-new.log" "$DEC" yes --compare "$W/old.json" ;;
   nolog)       walk old "$R/orders-decimal-old.log" "" no > /dev/null; walk new "$R/orders-decimal-new.log" "$DEC" no --compare "$W/old.json" ;;
   unit) node - "$B/smokewalk.js" "$R" <<'JS'
@@ -48,6 +55,14 @@ console.log('explained dialog: ' + j({ verdict: 'FAIL', landed: 'content', error
 console.log('explained no new log: ' + j({ verdict: 'FAIL', landed: 'content', errors: ["console: Not parsable to Decimal: '1,5'"], log: { read: true, errors: [] } }));
 console.log('phrase generic: ' + m.sharesPhrase('console: An error has occurred while handling the request', g.text));
 console.log('phrase specific: ' + m.sharesPhrase("console: Not parsable to Decimal: '9'", g.text));
+// review of #290: an exception class, a package chain or the microflow prefix shared by two different failures is no match
+const npe = m.logErrors(fs.readFileSync(R + '/orders-npe-new.log', 'utf8').split('\n'))[0];
+const otherNpe = 'console: java.lang.NullPointerException: Cannot invoke "String.length()" because "name" is null';
+console.log('phrase same class other cause: ' + m.sharesPhrase(otherNpe, npe.text));
+console.log('phrase microflow prefix: ' + m.sharesPhrase('console: An error occurred while executing microflow Shop.ACT_Order_Save', npe.text));
+console.log('phrase package chain: ' + m.sharesPhrase('pageerror: com.mendix.modules.microflowengine.MicroflowException at com.mendix.core.Core', npe.text));
+const NL = { read: true, errors: [npe] }, NO = [{ verdict: 'PASS', landed: 'content', log: NL }], nr = { verdict: 'FAIL', landed: 'content', errors: [otherNpe], log: NL };
+console.log('explained same class other cause: ' + m.stepLogJudge(NO, [nr]).explained(nr));
 JS
   ;;
   *) echo "unknown case $CASE"; exit 2 ;;

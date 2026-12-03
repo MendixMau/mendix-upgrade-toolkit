@@ -51,7 +51,9 @@
 //                                   message and cause line, ids, quoted values and digits masked), and every new client
 //                                   error (console, pageerror, mx.ui) shares a 4-word phrase with it: listed, exit 0 (the
 //                                   old app hit it too; its client error just came after the step's wait)
-//   REGRESSION                      an ERROR only the new walk had at this step, even when the page PASSed in the browser;
+//   runtime-log ERROR on both sides at different steps  the old walks logged it at another step (a periodic job, a late
+//                                   line): listed, not a regression
+//   REGRESSION                      an ERROR the old walks never logged at any step, even when the page PASSed in the browser;
 //                                   and, as before, any browser error those shared ERRORs do not explain. A login form, an
 //                                   error dialog, a widget error box or a page not reached is never explained by the log.
 //   not judged                      the old walk has no runtime log for the step (an old results file, or no log source):
@@ -62,7 +64,9 @@
 // than that (a slow request, a scheduled event, another session) counts for a later step or for none, on either side, so
 // an ERROR caused by something else in the app lands on whatever step was open: read a REGRESSION's line before healing.
 // Each step reads the whole log twice (docker logs: about a second on a large log). A log that loses lines during a
-// step (the app restarted, the log rotated) makes that step "not read".
+// step (the app restarted, the log rotated) makes that step "not read"; one vanished line is tolerated, because the log's
+// last line can still be half written at the first read and whole at the second. Stack frames ("at ...") are not kept; a
+// signature carries every "Caused by:" line, and package-qualified names do not count toward the shared phrase.
 // Playwright: PLAYWRIGHT_DIR or ~/mendix-playwright/node_modules/playwright.
 const fs = require('fs');
 // BEGIN clearStaleShots
@@ -256,13 +260,19 @@ function logErrors(lines) {
     const m = LOG_ERR.exec(l);
     if (m) { cur = { lvl: m[1], node: m[2].trim(), msg: m[3], cont: [] }; ents.push(cur); continue; }
     if (LOG_ANY.test(l)) { cur = null; continue; }
-    if (cur && l.trim() && cur.cont.length < 40) cur.cont.push(l.trim());
+    // review of #290: stack frames ("at ...", "... N more") are neither kept nor counted, so a real trace of 50+ frames
+    // keeps its "Caused by:" lines (they decide the signature); other own lines are capped at 40, "Caused by:" never
+    const c = l.trim();
+    if (!cur || !c || /^at\s/.test(c) || /^\.\.\. \d+ more/.test(c)) continue;
+    if (cur.cont.length < 40 || /^Caused by:/.test(c)) cur.cont.push(c);
   }
   const by = new Map();
   for (const e of ents) {
-    const own = e.cont.filter(c => !/^at\s/.test(c) && !/^\.\.\. \d+ more/.test(c));
-    const cause = own.filter(c => /^Caused by:/.test(c)).pop() || own[0];
-    const sig = (e.lvl + ' ' + e.node + ': ' + logMask(e.msg) + (cause ? ' | ' + logMask(cause) : '')).slice(0, 300);
+    const own = e.cont;
+    // every "Caused by:" line, the root cause first, each cut on its own so none is lost to the length cap; else the first own line
+    const causes = own.filter(c => /^Caused by:/.test(c)).reverse();
+    const parts = (causes.length ? causes : own.slice(0, 1)).map(c => logMask(c).slice(0, 200));
+    const sig = [(e.lvl + ' ' + e.node + ': ' + logMask(e.msg)).slice(0, 200), ...parts].join(' | ');
     const g = by.get(sig);
     if (g) g.n++; else by.set(sig, { sig, n: 1, text: [e.node + ': ' + e.msg, ...own].join(' ').slice(0, 2000) });
   }
@@ -281,8 +291,11 @@ function stepLogWindow(before, after) {
 }
 // A client error (console, pageerror, mx.ui.error) is the same failure as a runtime-log entry when they share a phrase of
 // 4 words, digits masked, that is not all generic words ("not parsable to decimal" counts, "an error occurred while" does not)
-const LOG_GENERIC = new Set('a an the of to in on at for and or is was be been has have had error errors occurred occured occurs while when request requests handling handle executing execute exception exceptions failed failure fail could not cannot with from this that action java lang com mendix #'.split(' '));
-const logWords = t => String(t).toLowerCase().replace(/\d+/g, '#').split(/[^a-z#]+/).filter(Boolean);
+// Package-qualified names (com.mendix.core.CoreRuntimeException, Shop.DS_Orders_Totals, java.math.BigDecimal.add) are
+// removed before matching: a shared exception class or package chain says nothing about the cause (review of #290)
+const LOG_GENERIC = new Set(('a an the of to in on at for and or is was be been has have had error errors occurred occured occurs while when request requests handling handle executing execute exception exceptions failed failure fail could not cannot with from this that action java lang com mendix # '
+  + 'microflow nanoflow core runtime connector session user roles id microflowengine coreruntimeexception mendixruntimeexception systemwideinterfaces microflowexception nullpointerexception invoke because null').split(' '));
+const logWords = t => String(t).replace(/\b[a-z]+(\.[a-z_$][\w$]*)+/gi, ' ').toLowerCase().replace(/\d+/g, '#').split(/[^a-z#]+/).filter(Boolean);
 function sharesPhrase(a, b, n = 4) {
   const wa = logWords(a), hay = ' ' + logWords(b).join(' ') + ' ';
   for (let i = 0; i + n <= wa.length; i++) {
@@ -468,8 +481,12 @@ function judge(olds, results) {
   for (const old of olds) for (const r of old.roles || []) for (const s of r.steps || []) {
     const k = stepKey(r.role, s); om.set(k, (om.get(k) || []).concat(stepRuns(s)));
   }
-  const lines = [], tot = { regressions: 0, intermittent: 0, flaky_both: 0, flaky_baseline: 0, coverage_lost: 0, menu_lost: 0, log_both: 0, log_unjudged: 0 };
+  const lines = [], tot = { regressions: 0, intermittent: 0, flaky_both: 0, flaky_baseline: 0, coverage_lost: 0, menu_lost: 0, log_both: 0, log_moved: 0, log_unjudged: 0 };
   let logSeen = false;
+  // review of #290: every signature the old walks logged at any step; one the new walk logs at another step (a periodic
+  // background job, a late line) is on both sides, not new
+  const oldAll = new Set();
+  for (const old of olds) for (const r of old.roles || []) for (const s of r.steps || []) for (const x of stepRuns(s)) for (const g of (x.log && x.log.read && x.log.errors) || []) oldAll.add(g.sig);
   const rate = (rs, v) => rs.filter(x => x.verdict === v).length;
   for (const r of results.roles) for (const s of r.steps) {
     const k = stepKey(r.role, s), N = stepRuns(s);
@@ -486,7 +503,8 @@ function judge(olds, results) {
     const oldPass = rate(O, 'PASS');
     if ([...O, ...N].some(x => x.log && x.log.read)) logSeen = true;
     if (!oldPass) continue;   // never PASSed on the old app: a baseline defect, not a regression
-    const lg = stepLogJudge(O, N);
+    const lg = stepLogJudge(O, N, oldAll);
+    if (lg.moved.size) { tot.log_moved++; lines.push(`  runtime-log ERROR on both sides at different steps ${k}: logged at another step on the old app, not a regression: ${[...lg.moved][0]}`); }
     if (lg.unjudged) { tot.log_unjudged++; lines.push(`  runtime log not read on the old walk: ${k} has ${lg.unjudged} runtime-log ERROR signature(s) on the new app, not judged (walk the old app with the runtime log)`); }
     // GH-252: a new run is bad when the browser saw an error the shared runtime-log errors do not explain, or when the
     // runtime log has an ERROR in the step's window that the old walks never had there
@@ -522,7 +540,7 @@ function judge(olds, results) {
   lines.push(`  PASS steps no longer judged (coverage lost): ${tot.coverage_lost}`);
   lines.push(`  menu links lost (clicked on the old app, opened directly now; exit 2): ${tot.menu_lost}`);
   if (tot.flaky_baseline || tot.flaky_both) lines.push(`  flaky: ${tot.flaky_baseline} only on the old app (listed), ${tot.flaky_both} on both (not a regression and not a pass: exit 2; walk again or pin it)`);
-  if (logSeen || tot.log_unjudged) lines.push(`  runtime log per step: ${tot.log_both} step(s) with the same ERROR on both sides (baseline defects, listed), ${tot.log_unjudged} not judged (old walk without the runtime log)`);
+  if (logSeen || tot.log_unjudged) lines.push(`  runtime log per step: ${tot.log_both} step(s) with the same ERROR on both sides (baseline defects, listed), ${tot.log_moved} with an ERROR the old app logged at another step (listed), ${tot.log_unjudged} not judged (old walk without the runtime log)`);
   lines.push(`  regressions: ${tot.regressions}` + (tot.intermittent ? ` (${tot.intermittent} intermittent: the error never showed on the old app)` : ''));
   return { lines, tot };
 }
@@ -531,8 +549,9 @@ function judge(olds, results) {
 // that a new run has too. explained(x): a not-PASS new run that reached the page and whose every browser error is a client
 // error (console, pageerror, mx.ui) sharing a phrase with a shared runtime-log entry of that run; a login form, an error
 // dialog, a widget error box or a page not reached are never explained. newOnly(x): the run's signatures the old walks
-// never had at this step, only when every old run that reached the page had its log read (else they are "unjudged").
-function stepLogJudge(O, N) {
+// never had at this step nor at any other (oldAll; moved: those the old walks had at another step), only when every old run
+// that reached the page had its log read (else they are "unjudged").
+function stepLogJudge(O, N, oldAll) {
   const sigs = x => (x.log && x.log.read && x.log.errors || []);
   const oldSig = new Map(); for (const x of O) for (const g of sigs(x)) oldSig.set(g.sig, g);
   const oldRead = O.some(x => x.log && x.log.read) && O.every(x => !x.landed || (x.log && x.log.read));
@@ -542,9 +561,11 @@ function stepLogJudge(O, N) {
   const unexplained = x => (x.errors || []).filter(e => !(CLIENT_ERR.test(e) && sharedOf(x).some(g => sharesPhrase(e, g.text) || sharesPhrase(e, oldSig.get(g.sig).text))));
   const reached = x => !!x.landed && !/^still on /.test(x.landed);
   const explained = x => x.verdict === 'FAIL' && reached(x) && sharedOf(x).length > 0 && (x.errors || []).length > 0 && !unexplained(x).length;
-  const newOnly = x => oldRead ? sigs(x).filter(g => !oldSig.has(g.sig)).map(g => g.sig) : [];
+  const elsewhere = g => !oldSig.has(g.sig) && !!oldAll && oldAll.has(g.sig);
+  const newOnly = x => oldRead ? sigs(x).filter(g => !oldSig.has(g.sig) && !elsewhere(g)).map(g => g.sig) : [];
+  const moved = new Set(oldRead ? N.flatMap(x => sigs(x).filter(elsewhere).map(g => g.sig)) : []);
   const unjudged = oldRead ? 0 : new Set(N.flatMap(x => sigs(x).map(g => g.sig))).size;
-  return { shared, explained, unexplained, newOnly, unjudged };
+  return { shared, explained, unexplained, newOnly, moved, unjudged };
 }
 
 // T8R B2-3: a role whose home page is the plan's login page (an API-only role: FSM FSMAPIConsumer, home General.Login_Web)

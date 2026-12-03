@@ -2,7 +2,8 @@
 // at once and every step lands. When the walk lands on Shop/Orders_Overview.page.xml it appends the lines of each file in
 // FAKE_RTLOG_ADD (colon-separated) to the runtime log FAKE_RTLOG, as the app would while serving that page, and, when
 // FAKE_CONSOLE is set, sends that text as a console error inside the step's wait (the new app in the field report; on the
-// old app the same client error came after the wait, so it is left unset there). Loaded through PLAYWRIGHT_DIR.
+// old app the same client error came after the wait, so it is left unset there). FAKE_RTLOG_PAGE writes the lines on
+// another page instead (a background ERROR the old app logged during another step). Loaded through PLAYWRIGHT_DIR.
 'use strict';
 const fs = require('fs');
 function fakePage() {
@@ -13,7 +14,7 @@ function fakePage() {
     goto: async () => {}, waitForTimeout: async () => {}, waitForLoadState: async () => {},
     fill: async () => {}, click: async () => {},
     waitForFunction: async (fn, arg) => {
-      if (fn && fn.name === 'landedWhere' && arg && arg.want === 'Shop/Orders_Overview.page.xml') {
+      if (fn && fn.name === 'landedWhere' && arg && arg.want === (process.env.FAKE_RTLOG_PAGE || 'Shop/Orders_Overview.page.xml')) {
         for (const f of (process.env.FAKE_RTLOG_ADD || '').split(':').filter(Boolean)) fs.appendFileSync(process.env.FAKE_RTLOG, fs.readFileSync(f, 'utf8'));
         if (process.env.FAKE_CONSOLE) for (const cb of on.console) cb({ type: () => 'error', text: () => process.env.FAKE_CONSOLE });
       }
