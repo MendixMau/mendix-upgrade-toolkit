@@ -784,6 +784,8 @@ done < "$plan"
 # (neutral for convertmade). UPG_NO_JARCLEAN=1 skips it. jardedupe refuses removals that rest on vendorlib while no vendorlib
 # SBOM is newer than the module update (T5-16): then the sync (repair row 2) comes first.
 # UPG_VENDORLIB_SYNCED=1 states that vendorlib is current (a sync ran after this module set, e.g. the host-Maven fallback).
+# UPG_JARS_BY_REPAIR=1 (set by upgrade-pipeline.sh): the build step does the sync and the cleanup (repair rows 2 and 3), so a refusal says so instead
+# of asking for them by hand (AGO1).
 # Updated modules (B4T2-10, B4N1-7): this pass's commits AND every earlier "step:" commit (--updated-from-git), so a
 # module committed by an earlier pass (a first pass, then a --from / --accept-unsaved rerun) does not keep its old
 # version's markers as CONFLICT (CommunityCommons 10's pdfbox 2.0.24 next to vendorlib pdfbox 3: javac Misc.java:643).
@@ -808,7 +810,11 @@ if [ $dry = 0 ] && [ $nrun -gt 0 ] && [ -z "${UPG_NO_JARCLEAN:-}" ] && [ -d "$ap
     [ ${#cpaths[@]} = 0 ] || git -C "$app" diff --cached --quiet -- "${cpaths[@]}" || git -C "$app" commit -qm "jar: jardedupe --apply after module updates" -m "$(printf 'Changed-By: toolkit\nUpgrade-Change: repair repair-row-3'; steptrailer repair)" -- "${cpaths[@]}"
     [ "$(git -C "$app" rev-parse HEAD 2>/dev/null || true)" = "$h0" ] || bash "$bin/mxnote.sh" write --app "$app" >&2 || true   # #212
   else
-    if [ $jrc = 2 ]; then   # T5-16: vendorlib is not proven current; the module updates just changed the module set
+    if [ $jrc = 2 ] && [ "${UPG_JARS_BY_REPAIR:-}" = 1 ]; then
+      # AGO1: under the pipeline step_build runs the sync and jardedupe --apply before the first build (rows 2 and 3, committed as
+      # "repair: sync java dependencies, jardedupe"); the by-hand instruction below read as work left for the agent
+      echo "stepupdate: jar cleanup REFUSED, vendorlib is stale (nothing removed): the run's build step runs mx sync-java-dependencies and repair/jardedupe.py --apply before the first build (repair rows 2 and 3); nothing to do by hand"
+    elif [ $jrc = 2 ]; then   # T5-16: vendorlib is not proven current; the module updates just changed the module set
       echo "stepupdate: jar cleanup REFUSED, vendorlib is stale (nothing removed): run mx sync-java-dependencies (repair row 2), then repair/jardedupe.py --apply (repair row 3)"
       echo "   no sync possible (cloud proxy, B4T2-9): the jars marked 'rests on vendorlib' in $st/jardedupe.log need their newer copy"
       echo "   in vendorlib/; check them, then UPG_VENDORLIB_SYNCED=1 or jardedupe.py --apply --vendorlib-synced (steps/upgrade.md)"
