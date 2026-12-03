@@ -45,9 +45,9 @@ jobs:
 
       - name: Secret pattern scan
         run: |
-          set -e
-          if grep -rnE 'ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{10,}|xox[bp]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|BEGIN (RSA|OPENSSH|PRIVATE) KEY|sk-[A-Za-z0-9]{20,}' upgrade-toolkit; then
-            echo "secret-shaped string found in upgrade-toolkit/" >&2
-            exit 1
-          fi
+          # grep exit 2 (a pattern it cannot read, an unreadable file) is a failure, not a clean scan
+          rc=0
+          grep -rnE 'ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{10,}|xox[bp]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|BEGIN ([A-Z]+ )?PRIVATE KEY|sk-[A-Za-z0-9]{20,}' upgrade-toolkit || rc=$?
+          if [ "$rc" = 0 ]; then echo "secret-shaped string found in upgrade-toolkit/" >&2; exit 1; fi
+          if [ "$rc" != 1 ]; then echo "secret scan could not run (grep exit $rc)" >&2; exit 1; fi
           echo "secret scan: clean"

@@ -195,6 +195,10 @@ fi
 set +u
 if [ -f "$WORK/env.sh" ]; then . "$WORK/env.sh"; elif [ -f "$RUN/env.sh" ]; then . "$RUN/env.sh"; fi
 set -u
+# FL1 (field run, macOS): UPG_PYTHON named the venv with bson, but the steps call a bare python3 (160+ call sites) and got
+# the system one; appshape.py then exited 1 and triage stopped with "a module template, not an app". Put UPG_PYTHON's
+# folder first on PATH so every bare python3 is the one the run named.
+if [ -n "${UPG_PYTHON:-}" ] && [ -x "$(dirname "$UPG_PYTHON")/python3" ]; then PATH="$(dirname "$UPG_PYTHON"):$PATH"; export PATH; fi
 if [ -n "$_tk" ] && [ "$TK" != "$_tk" ]; then echo "upgrade-pipeline.sh: ignoring TK=$TK from env.sh: this pipeline runs from $_tk"; TK=$_tk; fi
 : "${RUN:=$(dirname "$WORK")}"
 : "${UPG_TOOLS:=$RUN/tools}"
@@ -569,7 +573,14 @@ fresh_name() { # fresh_name BASE: a database name no earlier snapshot, walk or p
   while db_exists "$n" || { [ -f "$WORK/db-ledger.txt" ] && grep -q "^$n " "$WORK/db-ledger.txt"; }; do i=$((i + 1)); n="${1}_r$i"; done
   echo "$n"
 }
-copy_db() { must docker exec "$PGC" createdb -U mendix -T "$1" "$2"; }
+copy_db() { # AGO1: every copy lands on the container VM's disk; stop with the cause before Postgres runs out (exit 3, environment)
+  if [ "$DRY" != 1 ]; then
+    local out rc=0
+    out=$("$B/diskcheck.sh" --pg "$PGC" --copy-of "$1") || rc=$?
+    [ "$rc" = 0 ] || { echo "upgrade-pipeline.sh: step '$STEP': $out" >&2; exit 3; }
+  fi
+  must docker exec "$PGC" createdb -U mendix -T "$1" "$2"
+}
 # FR-6: --seed-from copies into the working database X. A rerun after an environment stop found X already there ("createdb:
 # database already exists"). Only a copy this run made is dropped: seed_copy stamps it with the run folder (like the frozen
 # one); an X without that stamp may be the person's, so it is refused with the name and the exact command, never dropped.
@@ -1043,6 +1054,14 @@ todo_hsql_replay() {
 demo_snapshot() { [ -n "${APP:-}" ] && find "$APP" -maxdepth 2 -name 'data-snapshot.zip' -print -quit 2> /dev/null || true; }
 # seed_demo: load the package's demo rows into $X (the old app made the schema). 1 = no snapshot or nothing loaded:
 # the caller seeds synthetic rows. The file contents go to $WORK/demo-files, which runapp.py copies into every start.
+# AGO1: the synthetic seed ran without --mpr, so every enum column stayed NULL (167 in the field) and pages that read an
+# enum broke on the baseline (T6R-13: seed_pg.py fills an enum with its first value only when it can read the model).
+seed_synthetic() {
+  local mp=()
+  if [ -f "$WORK/original.mpr" ]; then mp=(--mpr "$WORK/original.mpr"); elif [ -f "${MPR:-}" ]; then mp=(--mpr "$MPR"); fi
+  [ ${#mp[@]} -gt 0 ] || note "seed_pg.py without --mpr: no model file found, enum columns stay NULL"
+  must python3 "$B/seed_pg.py" --psql "$(psql_str "$X")" --per-entity 5 ${mp[@]+"${mp[@]}"}
+}
 seed_demo() {
   local snap rc=0
   snap=$(demo_snapshot); [ -n "$snap" ] || return 1
@@ -1094,22 +1113,66 @@ close_proved_rows() {
 # rows): which release such a module moves to, or whether it stays, is the owner's decision, so that stop is a person section with
 # options, not "Nothing you can answer here" (SW-25, same fix as SW-7). With nothing NOT PICKED the plan is the agent's task. $MODPLAN_NP
 # holds the NOT PICKED lines (read only: no --out, no download). A module only NOT PICKED because its versions are not cached yet
-# (--no-fetch) is the agent's to pick, not the owner's: those lines are left out.
+# (--no-fetch) is the agent's to pick, not the owner's: those lines are left out. The page shows the first 12; the count and the keep
+# answer (AGO1) cover them all: answering keep writes `keep <Module> ...` into $WORK/modplan-keep.txt (nj_writes, decisions.py apply),
+# and modplan_keep_apply acts on it at the next triage.
+modplan_np() { # the NOT PICKED lines the owner is asked about, all of them
+  [ -s "$WORK/localedits.json" ] || return 0
+  python3 "$B/modplan.py" "$WORK/localedits.json" --target "${TARGET:-0}" --no-fetch 2> /dev/null | grep -E '^NOT PICKED ' | grep -v 'versions not cached and --no-fetch given' || true
+}
 modplan_stop_meta() {
-  MODPLAN_NP=""
-  [ ! -s "$WORK/localedits.json" ] || MODPLAN_NP=$(python3 "$B/modplan.py" "$WORK/localedits.json" --target "${TARGET:-0}" --no-fetch 2> /dev/null | grep -E '^NOT PICKED ' | grep -v 'versions not cached and --no-fetch given' | head -n 12 || true)
+  local all
+  all=$(modplan_np)
+  MODPLAN_NP=$(printf '%s\n' "$all" | head -n 12)
+  [ -n "$all" ] || MODPLAN_NP=""
   MODPLAN_HEAD=""   # not inline in the nj_add text: a line starting with a closing brace ends the step_triage range the wired-pass controls sed
   if [ -n "$MODPLAN_NP" ]; then
     MODPLAN_HEAD="NOT PICKED, waiting for the owner:
 $MODPLAN_NP
 
 "
-    nj_meta person "$(printf '%s\n' "$MODPLAN_NP" | grep -c '') module(s) cannot be picked by the toolkit, so no plan is written. What should we do with them?" "none:the right release for each depends on the app and only the owner knows it" \
+    nj_meta person "$(printf '%s\n' "$all" | grep -c '') module(s) cannot be picked by the toolkit, so no plan is written. What should we do with them?" "none:the right release for each depends on the app and only the owner knows it" \
       "pick|Name the release for each|Give --proxy Module=VERSION or --cid Module=ID in localedits.args; the plan then includes them and users get the newer module." \
-      "keep|Keep them at the installed version|modplan --allow-unresolved writes the plan without them; they stay as installed and may not run on the new Mendix version."
+      "keep|Keep them at the installed version|The run writes the plan without them (modplan --allow-unresolved) at the next triage and goes on; they stay as installed and may not run on the new Mendix version. On a two-version run the answer holds for both rungs."
+    nj_writes "keep|modplan-keep.txt|keep $(printf '%s\n' "$all" | sed -n 's/^NOT PICKED \([^:]*\):.*/\1/p' | tr '\n' ' ' | sed 's/ $//')"
   else
     nj_meta agent
   fi
+}
+# modplan_keep_apply (AGO1): the owner answered keep on the NOT PICKED stop, so the run writes the plan itself, as that option says,
+# instead of asking again under a new stop id. Field run AGO1 (9.24 -> 10.24 -> 11.12): keep was recorded and consumed, nothing wrote
+# plan.txt, the rerun stopped again as stop:triage:1.2, and rung 2 asked the same 6 modules once more (exit 13 in interview mode auto).
+# The answer is $WORK/modplan-keep.txt (`keep <Module> ...`, decisions.py apply); rung 2 also reads rung 1's file: a module kept at its
+# installed version on rung 1 is the same module at the same version on rung 2. modplan runs WITH fetch (the plan needs the version
+# tables) into a scratch folder; the files move into place only when every module it leaves NOT PICKED is named by a keep line, so a
+# module the owner never saw (a delisted one is only found by the fetch) still stops. Returns 0 when plan.txt was written.
+modplan_keep_apply() {
+  local kf=() kept np left rc=0 tmp="$WORK/.modplan-keep" pre=()
+  [ ! -s "$WORK/modplan-keep.txt" ] || kf+=("$WORK/modplan-keep.txt")
+  [ "$(basename "$WORK")" != rung2 ] || [ ! -s "$WORK/../modplan-keep.txt" ] || kf+=("$WORK/../modplan-keep.txt")
+  [ "${#kf[@]}" -gt 0 ] && [ -s "$WORK/localedits.json" ] && [ ! -f "$WORK/plan.txt" ] || return 1
+  kept=$(grep -h '^keep ' "${kf[@]}" | sed 's/ #.*//' | cut -d' ' -f2- | tr ' ' '\n' | grep -v '^$' | sort -u || true)
+  [ -n "$kept" ] || return 1
+  if [ "$(major "$SOURCE")" = 10 ] && [ "$(major "$TARGET")" -ge 11 ] 2> /dev/null; then pre=(--pre-target "$SOURCE" --pre-out "$tmp/plan-pre.txt"); fi
+  rm -rf "$tmp"; mkdir -p "$tmp"
+  xo "$WORK/modplan-keep.out" python3 "$B/modplan.py" "$WORK/localedits.json" --target "$TARGET" --app "$APP" --out "$tmp/plan.txt" \
+    --jumps "$tmp/module-jumps.txt" ${pre[@]+"${pre[@]}"} --allow-unresolved || rc=$?
+  if [ "$rc" != 0 ] && [ "$rc" != 3 ] || [ ! -f "$tmp/plan.txt" ]; then
+    note "owner kept the NOT PICKED modules, but modplan --allow-unresolved failed (exit $rc): no plan written, see $WORK/modplan-keep.out"
+    rm -rf "$tmp"; return 1
+  fi
+  np=$(sed -n 's/^NOT PICKED \([^:]*\):.*/\1/p' "$WORK/modplan-keep.out")
+  left=$(printf '%s\n' "$np" | grep -v '^$' | grep -vxF -f <(printf '%s\n' "$kept") || true)
+  if [ -n "$left" ]; then
+    note "owner kept $(printf '%s\n' "$kept" | paste -sd, -), but modplan also leaves $(printf '%s\n' "$left" | paste -sd, -) NOT PICKED: no plan written, the owner is asked again"
+    rm -rf "$tmp"; return 1
+  fi
+  mv "$tmp/plan.txt" "$tmp/module-jumps.txt" "$WORK/"
+  [ ! -f "$tmp/plan-pre.txt" ] || mv "$tmp/plan-pre.txt" "$WORK/"
+  rm -rf "$tmp"
+  note "module plan written by modplan --allow-unresolved on the owner's keep ($(printf '%s\n' "$np" | grep -c . || true) module(s) stay as installed: $(printf '%s\n' "$np" | paste -sd, - | sed 's/,/, /g')); planbuild.py and atlascap.py were not run on it (steps/triage.md item 4), see $WORK/modplan-keep.out"
+  say "triage: module plan written on the owner's keep (modplan --allow-unresolved), see $WORK/modplan-keep.out"
+  return 0
 }
 step_triage() {
   local rc
@@ -1186,6 +1249,8 @@ Decide, in writing: (a) wrap it in a host app (an app with a home page, a theme 
   # DV-3: which company brain this run uses (or that none was found), once, from the same script the gate summary asks
   if [ "$DRY" = 1 ]; then say "+ brainpath.py --describe"; else
     python3 "$B/brainpath.py" --describe 2>&1 | tee "$WORK/brain.txt" || say "brain: not reported (brainpath.py failed)"; fi
+  # AGO1: an owner's keep on the NOT PICKED stop writes the plan here, before the release impact reads module-jumps.txt
+  [ "$DRY" = 1 ] || [ -f "$WORK/plan.txt" ] || modplan_keep_apply || true
   # release impact (V31-RI): needs the module jumps, which come from the plan. --auto with the app's own model and javasource
   # closes the rows the app cannot hit; --evidence: a row stays open only when the app's own modules use what it names, and the
   # environment rows become one go-live checklist (cold test: 190 open rows). The production database and OS come from
@@ -1374,7 +1439,7 @@ step_baseline() {
     app_up old "$old" "$SOURCE" "$X" || die4 "old app did not start on $X (log: $LOG, $WORK/logs/runtime-old.log)"
     app_down old
     if [ -z "$SEED_FROM" ]; then
-      seed_demo || must python3 "$B/seed_pg.py" --psql "$(psql_str "$X")" --per-entity 5
+      seed_demo || seed_synthetic
       app_up old "$old" "$SOURCE" "$X" || die4 "old app did not start after the seed (log: $LOG)"
       app_down old
     fi
@@ -1470,9 +1535,10 @@ step_basewalk() {
   user_args "$roles"
   # smoke walk
   db=$(fresh_name "${X}_smoke_walk")
-  copy_db "$X_FROZEN" "$db"
+  copy_db "$X_FROZEN" "$db"; setup_sql_db "$db"
   app_up oldwalk "$old" "$SOURCE" "$db" || die4 "old app did not start for the smoke walk (log: $LOG)"
   must python3 "$B/smoke_users.py" "$db" $(smoke_entity_args) --roles "$roles" --apply
+  fixture_users_db "$db"
   rc=0; x node "$B/smokewalk.js" --plan "$WORK/plan.json" --url "http://localhost:$APP_PORT" "${UARGS[@]}" $(smoke_mf) --login-path "$(login_path)" \
     --out "$WORK/smoke-before.json" --shots "$WORK/smoke-before-shots" || rc=$?
   app_down oldwalk
@@ -1496,9 +1562,10 @@ step_basewalk() {
   # hand-written journeys (WORK/hand-journeys/<Role>/*.journey.json, e.g. the anonymous visitor) join the generated set
   [ ! -d "$WORK/hand-journeys" ] || cp -R "$WORK/hand-journeys/." "$WORK/journeys-base/journeys/"
   db=$(fresh_name "${X}_smoke_jbase")
-  copy_db "$X_FROZEN" "$db"
+  copy_db "$X_FROZEN" "$db"; setup_sql_db "$db"
   app_up oldj "$old" "$SOURCE" "$db" || die4 "old app did not start for the journeys (log: $LOG)"
   must python3 "$B/smoke_users.py" "$db" $(smoke_entity_args) --roles "$roles" --apply
+  fixture_users_db "$db"
   rc=0; xo "$WORK/journeys-base.out" python3 "$B/run_journeys.py" "$WORK/journeys-base" --label before --port "$APP_PORT" --psql "$(psql_str "$db")" \
     --admin-port "$ADMIN_PORT" --admin-pass "$M2EE_PASS" --users "$WORK/users.json" --login-path "$(login_path)" --work "$WORK/e2e-base" --pause 50 ${ev[@]+"${ev[@]}"} || rc=$?
   app_down oldj
@@ -1558,12 +1625,18 @@ The run stopped on purpose; no step after propose has run. Resume: remove the \`
 }
 # Dojo to React (B6-4) on every run, against the last rung: the move is part of each upgrade, not a later project. Cold
 # test WM1: the pipeline never ran dojo_report.py, so 144 legacy core widgets in 83 documents showed up nowhere.
+# AGO1: it read $WORK/original.mpr, a bare .mpr copy with no widgets/, javascriptsource/ or theme/ beside it, and said
+# "0 packages" for an app with 42 (16 Dojo). It reads the app folder, like replacement_report.
 dojo_report() {
-  [ "$DRY" != 1 ] || { say "+ dojo_report.py $WORK/original.mpr --to ${TARGET2:-$TARGET} --out $WORK/dojo-react.md"; return 0; }
-  [ -f "$WORK/original.mpr" ] || return 0
+  [ "$DRY" != 1 ] || { say "+ dojo_report.py $APP --to ${TARGET2:-$TARGET} --out $WORK/dojo-react.md"; return 0; }
+  [ -d "${APP:-/nonexistent}" ] || return 0
   local rc=0
-  xo "$WORK/dojo-react.out" python3 "$B/dojo_report.py" "$WORK/original.mpr" --to "${TARGET2:-$TARGET}" --out "$WORK/dojo-react.md" || rc=$?
-  [ "$rc" = 0 ] || note "dojo_report.py exit $rc, see $WORK/dojo-react.out"
+  xo "$WORK/dojo-react.out" python3 "$B/dojo_report.py" "$APP" --to "${TARGET2:-$TARGET}" --out "$WORK/dojo-react.md" || rc=$?
+  case "$rc" in
+    0) ;;
+    2) note "dojo_report.py exit 2: $(grep -m1 -E 'INVALID|cannot read' "$WORK/dojo-react.out" 2> /dev/null || echo 'the app or a table could not be read'); the proposal says dojo-react.md not measured, see $WORK/dojo-react.out" ;;
+    *) note "dojo_report.py exit $rc, see $WORK/dojo-react.out" ;;
+  esac
 }
 
 # Replacements (B6) on every run, against the last rung, like dojo_report. Cold CMM: rung 2 built and walked 11.12.7 with
@@ -1735,7 +1808,7 @@ run_stepupdate() { # run_stepupdate PLAN label
   [ -f "$WORK/approved.txt" ] || { [ "$DRY" = 1 ] || printf '# accepted step-idcheck findings: <pattern> # reason\n' > "$WORK/approved.txt"; }
   # an MPR name with a space broke the unquoted {mpr} in T1, T4, T8: quote it
   if [ -n "$cmd" ] && [[ "$cmd" != *"'{mpr}'"* ]] && [[ "$cmd" != *'"{mpr}"'* ]]; then cmd=${cmd//\{mpr\}/\'\{mpr\}\'}; fi
-  local envs=("UPG_ROOT=$RUN")
+  local envs=("UPG_ROOT=$RUN" "UPG_JARS_BY_REPAIR=1")   # AGO1: step_build runs sync-java-dependencies and jardedupe (repair rows 2 and 3)
   [ -z "$cmd" ] || envs+=("UPG_UPDATE_CMD=$cmd")
   # F1 (Purchase Request 10.24, real run): an edited module the judgment says to update anyway (and replay the edits) was
   # always KEPT, since --unattended keeps every refused module. $WORK/force-ui.txt names them, one per line.
@@ -2445,9 +2518,13 @@ step_afterwalk() {
   roles=""; [ "$DRY" = 1 ] || roles=$(roles_all "$WORK/plan-new.json" "$WORK/impact.json")
   [ "$DRY" = 1 ] && roles="Role1,Role2"
   user_args "$roles"
-  db=$(fresh_name "${X}_smoke_new"); copy_db "$X_FROZEN" "$db"
+  local f; for f in test-setup.sql test-setup-users.sql; do   # the baseline walk must have had the same rows as this one
+    if [ -f "$WORK/smoke-before.json" ] && [ "$WORK/$f" -nt "$WORK/smoke-before.json" ]; then note "$f is newer than smoke-before.json: the baseline walk ran without it; rerun basewalk before judging this walk"; fi
+  done
+  db=$(fresh_name "${X}_smoke_new"); copy_db "$X_FROZEN" "$db"; setup_sql_db "$db"
   app_up newwalk "$(mda_new)" "$TARGET" "$db" || { nj_meta agent; nj_file 10 "New app did not start for the smoke walk" "$WORK/logs/runtime-newwalk.log" 20 'ERROR|CRITICAL|Exception'; nj_flush; }
   must python3 "$B/smoke_users.py" "$db" $(smoke_entity_args) --roles "$roles" --apply
+  fixture_users_db "$db"
   x node "$B/smokewalk.js" --plan "$WORK/plan-new.json" --url "http://localhost:$APP_PORT" "${UARGS[@]}" $(smoke_mf) --login-path "$(login_path)" \
     --compare "$WORK/smoke-before.json" --out "$WORK/smoke-after.json" --shots "$WORK/smoke-after-shots" || rc=$?
   app_down newwalk
@@ -2582,6 +2659,12 @@ fixtures_start() { # the test broker (stand-in broker and auth) and the browser'
 fixture_db() { # fixture_db DB: the same test-setup rows in a database copy of the old and the new app (never in the frozen baseline)
   [ "$DRY" != 1 ] || return 0
   if nats_on; then must env UPG_NAME="${UPG_NAME:-mig}" python3 "$B/natsfixture.py" seed --work "$WORK" --psql "$(psql_str "$1")"; fi
+  setup_sql_db "$1"
+}
+# AGO1: the smoke walks (basewalk, afterwalk) got no test-setup rows, so an app that needs one per user (a user linked to a
+# station, else a blocking modal on every page) was walked on the modal. Only test-setup.sql: the test broker is not up there.
+setup_sql_db() { # setup_sql_db DB: $WORK/test-setup.sql in a database copy (never in the frozen baseline)
+  [ "$DRY" != 1 ] || return 0
   [ ! -f "$WORK/test-setup.sql" ] || must python3 "$B/setup_sql.py" --psql "$(psql_str "$1")" --file "$WORK/test-setup.sql"
 }
 heal_drop() { local d; for d in "$@"; do x docker exec "$PGC" dropdb -U mendix --if-exists "$d" || true; done; }   # the heal copies are ~20 MB each and never read again

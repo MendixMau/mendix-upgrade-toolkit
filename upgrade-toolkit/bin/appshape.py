@@ -18,7 +18,11 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from mprmodel import Model  # noqa: E402
+try:
+    from mprmodel import Model  # noqa: E402
+except SystemExit as e:  # FL1: mprmodel exits 1 with a message when bson is missing; exit 1 here means MODULE-ONLY
+    print(f"appshape: UNKNOWN ({e.code})")
+    sys.exit(2)
 
 
 def shape(path):

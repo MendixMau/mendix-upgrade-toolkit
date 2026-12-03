@@ -22,6 +22,13 @@
 #                 Loader flake (FM-2): a retry that follows a crash and dies in the model loader ("Object reference not set",
 #                 "Collection was of a fixed size", rc not 0) on a model that is fine is the same emulation flake, not
 #                 corruption: it is retried once more beyond N (said as "amd64 emulation flake, rerun").
+#                 Reader race (AGO1, a HYPOTHESIS): a non-zero rc whose output names BsonUnitBuilder (the project reader's
+#                 Parallel.ForEach; mxbuild 11.12.8 failed 3 times in 'Reading project file' on an unchanged model, each time with
+#                 a different .NET exception) counts as a crash too, said as "suspected .NET thread race under emulation".
+# .NET under emulation (AGO1, a HYPOTHESIS, not proven beyond 7 builds): on an arm64 host the container also gets
+#      DOTNET_PROCESSOR_COUNT=2 and DOTNET_TieredPGO=0 (next to DOTNET_EnableWriteXorExecute=0); with them the next three
+#      mxbuild calls of the field run passed first time. UPG_DOTNET_TAME=0 leaves them out, =1 adds them on any host; a variable
+#      UPG_EXTRA or UPG_ENV_FILE already names is left to the caller.
 # Egress proxy (batch 1: T1-12, T3-7, T4-2, T6-6, T8-11: a containerised mxcli without the proxy failed every Marketplace
 # call with "x509: certificate signed by unknown authority", and stepupdate recorded every module as KEPT):
 #      HTTPS_PROXY / https_proxy set: passed on as HTTPS_PROXY and https_proxy, with NO_PROXY / no_proxy. A proxy on
@@ -36,6 +43,16 @@ img=${1:?usage: mxrun.sh [docker args... --] <image> <command...>}; shift
 given=${UPG_ROOT:-$PWD}; root=${given:A}
 tools=${UPG_TOOLS:-$root/tools}; tools=${tools:A}
 args=(--rm --platform linux/amd64 --name ${UPG_NAME:-upg}-$$ -e DOTNET_EnableWriteXorExecute=0 -v "$root":/w -v "$root":"$root" -w /w)
+tame=${UPG_DOTNET_TAME:-}
+[[ -z $tame ]] && case ${UPG_HOST_ARCH:-$(uname -m)} in arm64|aarch64) tame=1 ;; esac
+if [[ $tame == 1 ]]; then  # AGO1: fewer .NET worker threads and no tiered PGO under amd64 emulation (hypothesis: a thread race)
+  for kv in DOTNET_PROCESSOR_COUNT=2 DOTNET_TieredPGO=0; do
+    k=${kv%%=*}
+    [[ " ${UPG_EXTRA:-} " == *" $k="* ]] && continue
+    [[ -n ${UPG_ENV_FILE:-} && -f $UPG_ENV_FILE ]] && grep -q "^$k=" "$UPG_ENV_FILE" && continue
+    args+=(-e $kv)
+  done
+fi
 [[ $given != $root && $given == /* ]] && args+=(-v "$root":"${given%/}")  # /var -> /private/var: both spellings work
 case $tools/ in $root/*) ;; *) [[ -d $tools ]] && args+=(-v "$tools":"$tools":ro) ;; esac
 px=${HTTPS_PROXY:-${https_proxy:-}}
@@ -60,6 +77,7 @@ if [[ ${UPG_RETRY_CRASH:-0} -gt 0 ]]; then
     docker run $args $pre ${=UPG_EXTRA} $img "$@" > $o 2> $e; rc=$?
     crashed=0; [[ $rc == 139 ]] && crashed=1
     [[ $rc != 0 ]] && grep -Eq 'signal: aborted|AccessViolationException|Segmentation fault' $o $e && crashed=1
+    race=0; [[ $crashed == 0 && $rc != 0 ]] && grep -q 'BsonUnitBuilder' $o $e && { race=1; crashed=1; }   # AGO1 (hypothesis)
     flake=0
     if [[ $crashed == 0 && $rc != 0 && $prevcrash == 1 && $flaked == 0 ]] && grep -Eq 'Object reference not set|Collection was of a fixed size' $o $e; then
       flake=1; flaked=1; tries=$((tries + 1))   # FM-2: one extra try for a loader flake after a crash retry
@@ -67,7 +85,8 @@ if [[ ${UPG_RETRY_CRASH:-0} -gt 0 ]]; then
     prevcrash=$crashed
     [[ ( $crashed == 1 || $flake == 1 ) && $i -lt $tries ]] || break
     wait=$(( ${UPG_RETRY_CRASH_SLEEP:-30} * (i + 1) ))
-    if [[ $flake == 1 ]]; then print -u2 "mxrun.sh: model loader exception after a crash retry (rc $rc): amd64 emulation flake, rerun $((i + 1)) of $tries"
+    if [[ $race == 1 ]]; then print -u2 "mxrun.sh: .NET exception in the project reader (BsonUnitBuilder, rc $rc): suspected .NET thread race under emulation, retry $((i + 1)) of $tries, waiting $wait s"
+    elif [[ $flake == 1 ]]; then print -u2 "mxrun.sh: model loader exception after a crash retry (rc $rc): amd64 emulation flake, rerun $((i + 1)) of $tries"
     else print -u2 "mxrun.sh: tool crash (rc $rc), retry $((i + 1)) of $tries, waiting $wait s"; fi
     sleep $wait
   done

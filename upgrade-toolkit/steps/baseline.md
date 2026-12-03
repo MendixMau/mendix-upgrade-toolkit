@@ -82,7 +82,9 @@ copy's converted model.
    (`--restart`). A FAIL or REVIEW row with the SAME check and SAME detail in the control is a candidate. A db.attr or db.assoc
    candidate (its detail holds counts alone) is listed START-NOISE (a NOTE, not blocking, never hidden) only when the md5 of that
    column or association in the after snapshot EQUALS the one in `restart.json`; otherwise it stays FAIL, with "(also changes
-   between two old starts; values differ from the control)". Log rows are noise on check and detail. A row the control lacks stays
+   between two old starts; values differ from the control)". One exception (AGO1-GN1): the system `changedDate` column is
+   START-NOISE when the control shows the same check and detail, whatever the md5s: an after-startup that commits rows writes each
+   start's time into it, so two starts never match. Log rows are noise on check and detail. A row the control lacks stays
    FAIL. A `db.entity` row (rows lost) has no per-row fingerprint to compare, so it is listed START-NOISE only when no `db.attr` row of that entity and no `db.assoc` row that names it stayed FAIL. A failing `db.assoc` row blocks its two real endpoint entities, whatever it is called and whichever modules they live in: `snapshot.py` records each association's parent and child entity (`db.assoc_ends`, from `mendixsystem$association`), and those two `db.entity` rows stay FAIL. The name is never used to guess. A failing association with no recorded endpoints (a snapshot taken before this field existed) cannot be pinned, and then EVERY `db.entity` row of every module stays FAIL; take a new before snapshot to get the endpoints. An entity whose lost rows carry no non-null attribute and no association can still read as start noise (read the START-NOISE entity rows). Without `restart.json`, or when it is older than `before.json` (a control of an earlier baseline; a failed twin removes
    the file), the rung says "start noise not measured" and every row stands. The
    mutant control must FAIL: copy X_frozen
@@ -118,6 +120,11 @@ copy's converted model.
    `UPG_SESSION_TIMEOUT=30000`. With `--shots`, smokewalk also saves the page's visible text beside each shot
    (`<shot>.txt`); shotdiff compares those words, so a lost caption or a doubled paging text is a REVIEW whatever the
    pixel share (NR1-25). Keep the .txt files with the png files when you copy or archive a shots folder.
+   Each role has a time limit (AGO1): `--role-timeout SECONDS`, else `UPG_SMOKE_ROLE_TIMEOUT`, else 120 s + 60 s per
+   step. A role that runs past it (a page that never answers, a modal the walk cannot get past) is INVALID "role timed
+   out", its unreached steps are INVALID "not walked", a `shots-<Role>/role-timeout.png` is saved, and the walk goes
+   on with the next role. Open that shot: a blocking modal at login usually means the smoke user lacks data the app
+   needs (journeys.md test-setup SQL).
 7. Journeys, always-on set: [journeys.md](journeys.md) "At baseline". Plan the whole old-app side here, not at the
    gate: run `gen_journeys.py --actions` and the old-app before-picked pass now, on their own database and stand-in
    (NR1-30: left to the gate this was an extra 68 minute old-app run). After the journeys run
