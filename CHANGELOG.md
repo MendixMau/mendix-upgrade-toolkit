@@ -4,6 +4,7 @@ One line per change, newest group first. Add your line in the same commit as the
 
 ## Unreleased
 
+- `playbooks/9-to-10.md` and replacement row R5: the Email Connector Migration Utility 3.0.0 needs Mendix 9.24.43 or newer, so a 9.24 source below it takes a patch rung (newest 9.24 patch) before the EmailTemplate data move and the convert; plan where the event handlers of an own entity that `EmailTemplate.Email` specializes go before the Email entity is removed. Docs only; field report AGO1-EMAIL.
 - `export-public.sh` no longer lists `bin/sync_gitlab.sh` in its drop list: that script and the old mirror it fed are gone; GitHub is the only home of the toolkit.
 - README.md and PUBLIC-README.md: a "Runs on" table (macOS Apple Silicon and Intel, Windows via WSL2 only, Linux) with the doctor checks and proof status per platform.
 - Triage no longer reads a missing `bson` as a module-only template (field run FL1, macOS): `appshape.py` passed on mprmodel's exit 1 ("needs the 'bson' module") as 1 = MODULE-ONLY, so triage stopped with exit 13 asking whether to wrap a module in a host app; it now says `appshape: UNKNOWN (...)` and exits 2 (never a stop). The pipeline also puts `UPG_PYTHON`'s folder first on `PATH`, so its 160+ bare `python3` calls use the python the run named instead of the system one. Controls `fl1-appshape-nobson-catch` (exit 1 on the old code), `fl1-pipeline-upg-python-pass`.
