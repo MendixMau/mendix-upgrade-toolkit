@@ -5456,12 +5456,25 @@ cat > $T/flakedocker/docker <<'EOF2'
 #!/bin/sh
 n=$(cat "$CRASH_COUNT" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > "$CRASH_COUNT"
 [ "$n" = 1 ] && [ "${FLAKE_CRASH:-1}" = 1 ] && exit 139
-[ "$n" -le "$FLAKE_UNTIL" ] && { echo "Unhandled exception. System.NullReferenceException: Object reference not set to an instance of an object." >&2; exit 1; }
+[ -n "$FLAKE_SUMMARY" ] && echo "The app contains: 2 errors."
+[ "$n" -le "$FLAKE_UNTIL" ] && { echo "Unhandled exception. System.NullReferenceException: Object reference not set to an instance of an object." >&2; exit ${FLAKE_RC:-1}; }
 echo "mx check done"; exit 0
 EOF2
 chmod +x $T/flakedocker/docker
 rm -f $T/flake1.n; ctl mx10-loader-flake-retry-pass 0 'mx check done' 'amd64 emulation flake, rerun' -- env "PATH=$T/flakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH=1 UPG_RETRY_CRASH_SLEEP=0 CRASH_COUNT=$T/flake1.n FLAKE_UNTIL=2 zsh $B/mx10.sh 10.24.16 mx check x.mpr
-rm -f $T/flake2.n; ctl mx10-loader-error-without-crash-no-retry-catch 1 'Object reference not set' '!flake' '!mx check done' -- env "PATH=$T/flakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH=1 UPG_RETRY_CRASH_SLEEP=0 CRASH_COUNT=$T/flake2.n FLAKE_UNTIL=9 FLAKE_CRASH=0 zsh $B/mx10.sh 10.24.16 mx check x.mpr
+# (GH-221 moved this one from `mx check` to `mx convert`: a first-call loader exception of mx check is now rerun once, below;
+# convert and every other command keep the FM-2 rule, a loader exception without an earlier crash is the result)
+rm -f $T/flake2.n; ctl mx10-loader-error-without-crash-no-retry-catch 1 'Object reference not set' '!flake' '!mx check done' -- env "PATH=$T/flakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH=1 UPG_RETRY_CRASH_SLEEP=0 CRASH_COUNT=$T/flake2.n FLAKE_UNTIL=9 FLAKE_CRASH=0 zsh $B/mx10.sh 10.24.16 mx convert x.mpr
+# GH-221 / backlog 106 (APPE-9): the FIRST `mx check` dying in the model loader (no earlier crash, rc 1 or the .NET abort rc 134)
+# with no "The app contains:" summary is no check result: one rerun after the backoff wait, said; a second loader death says
+# so and keeps its rc. Never rerun: a check that printed its summary, `mx convert`, mxbuild.
+rm -f $T/gh221a.n; ctl gh221-first-check-loader-retry-catch 0 'model loader exception on the first mx check \(rc 1\), no check result: possible amd64 emulation flake, rerun 1 of 3, waiting 0 s' 'mx check done' '!again on the rerun' -- env "PATH=$T/flakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH_SLEEP=0 UPG_HOST_ARCH=x86_64 CRASH_COUNT=$T/gh221a.n FLAKE_UNTIL=1 FLAKE_CRASH=0 zsh $B/mx10.sh 10.24.16 mx check x.mpr
+rm -f $T/gh221b.n; ctl gh221-first-check-loader-rc134-arm64-retry-catch 0 'first mx check \(rc 134\), no check result.*rerun 1 of 3' 'mx check done' -- env "PATH=$T/flakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH_SLEEP=0 UPG_HOST_ARCH=arm64 CRASH_COUNT=$T/gh221b.n FLAKE_UNTIL=1 FLAKE_CRASH=0 FLAKE_RC=134 zsh $B/mx10.sh 11.12.2 mx check x.mpr
+rm -f $T/gh221c.n; ctl gh221-first-check-loader-twice-catch 1 'rerun 1 of 3' 'died in the model loader again on the rerun \(rc 1\), no check result' '!rerun 2 of' '!mx check done' -- env "PATH=$T/flakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH_SLEEP=0 UPG_HOST_ARCH=x86_64 CRASH_COUNT=$T/gh221c.n FLAKE_UNTIL=9 FLAKE_CRASH=0 zsh $B/mx10.sh 10.24.16 mx check x.mpr
+ctl gh221-first-check-loader-twice-two-calls-pass 0 '^2$' -- cat $T/gh221c.n
+rm -f $T/gh221d.n; ctl gh221-check-with-summary-not-retried-catch 1 'The app contains: 2 errors' '!rerun' '!mx check done' -- env "PATH=$T/flakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH_SLEEP=0 CRASH_COUNT=$T/gh221d.n FLAKE_UNTIL=1 FLAKE_CRASH=0 FLAKE_SUMMARY=1 zsh $B/mx10.sh 10.24.16 mx check x.mpr
+rm -f $T/gh221e.n; ctl gh221-convert-loader-not-retried-pass 1 'Object reference not set' '!rerun' '!mx check done' -- env "PATH=$T/flakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH_SLEEP=0 CRASH_COUNT=$T/gh221e.n FLAKE_UNTIL=1 FLAKE_CRASH=0 zsh $B/mx10.sh 10.24.16 mx convert x.mpr
+rm -f $T/gh221f.n; ctl gh221-mxbuild-loader-not-retried-pass 1 'Object reference not set' '!rerun' -- env "PATH=$T/flakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH_SLEEP=0 CRASH_COUNT=$T/gh221f.n FLAKE_UNTIL=1 FLAKE_CRASH=0 zsh $B/mx10.sh 10.24.16 mxbuild --target=package x.mpr
 # the image report: fake docker answers with the lib lines a real `sh -c` would print
 printf '#!/bin/sh\ncase "$FAKE_LIBS" in all) printf "have libuuid.so.1\\nhave libfreetype.so.6\\nhave libfontconfig.so.1\\n";; *) printf "have libuuid.so.1\\nmissing libfreetype.so.6\\nmissing libfontconfig.so.1\\n";; esac\n' > $T/fakedocker/docker-libs
 mkdir -p $T/fakedocker-libs; cp $T/fakedocker/docker-libs $T/fakedocker-libs/docker; chmod +x $T/fakedocker-libs/docker
