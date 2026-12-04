@@ -22,6 +22,13 @@
 #                 Loader flake (FM-2): a retry that follows a crash and dies in the model loader ("Object reference not set",
 #                 "Collection was of a fixed size", rc not 0) on a model that is fine is the same emulation flake, not
 #                 corruption: it is retried once more beyond N (said as "amd64 emulation flake, rerun").
+#                 First-call loader crash (GH-221, backlog 106, APPE-9): `mx check` alone (read-only; a word `mx` or `.../mx`
+#                 followed by `check`) that dies in the model loader with no earlier crash (rc not 0, rc 134 from a .NET
+#                 unhandled exception included) AND with no "The app contains:" summary line is not a check result: it gets the
+#                 same one extra try, after the backoff wait (said as "model loader exception on the first mx check, no check
+#                 result"). A check that printed its summary (CE errors, a normal non-zero result) is never retried, and
+#                 `mx convert`, mxbuild and every other command keep the old rule (NMR-7). If the rerun dies in the loader too
+#                 it says so: the same exception on a clean rerun means a broken model (steps/repair.md row 29).
 #                 Reader race (AGO1, a HYPOTHESIS): a non-zero rc whose output names BsonUnitBuilder (the project reader's
 #                 Parallel.ForEach; mxbuild 11.12.8 failed 3 times in 'Reading project file' on an unchanged model, each time with
 #                 a different .NET exception) counts as a crash too, said as "suspected .NET thread race under emulation".
@@ -72,25 +79,31 @@ if [[ -n ${UPG_ENV_FILE:-} ]]; then
 fi
 [[ -n $UPG_DRYRUN ]] && { print -r -- docker run $args $pre ${=UPG_EXTRA} $img "$@"; exit 0; }
 if [[ ${UPG_RETRY_CRASH:-0} -gt 0 ]]; then
-  o=$(mktemp) e=$(mktemp); tries=$UPG_RETRY_CRASH; prevcrash=0; flaked=0
+  o=$(mktemp) e=$(mktemp); tries=$UPG_RETRY_CRASH; prevcrash=0; flaked=0; firstload=0
+  ro=0; for ((k = 1; k < $#; k++)); do [[ ${argv[k]:t} == mx && ${argv[k+1]} == check ]] && { ro=1; break; }; done  # GH-221: mx check
   for ((i = 0; i <= tries; i++)); do
     docker run $args $pre ${=UPG_EXTRA} $img "$@" > $o 2> $e; rc=$?
     crashed=0; [[ $rc == 139 ]] && crashed=1
     [[ $rc != 0 ]] && grep -Eq 'signal: aborted|AccessViolationException|Segmentation fault' $o $e && crashed=1
     race=0; [[ $crashed == 0 && $rc != 0 ]] && grep -q 'BsonUnitBuilder' $o $e && { race=1; crashed=1; }   # AGO1 (hypothesis)
     flake=0
-    if [[ $crashed == 0 && $rc != 0 && $prevcrash == 1 && $flaked == 0 ]] && grep -Eq 'Object reference not set|Collection was of a fixed size' $o $e; then
-      flake=1; flaked=1; tries=$((tries + 1))   # FM-2: one extra try for a loader flake after a crash retry
+    if [[ $crashed == 0 && $rc != 0 && $flaked == 0 ]] && grep -Eq 'Object reference not set|Collection was of a fixed size' $o $e; then
+      if [[ $prevcrash == 1 ]]; then flake=1   # FM-2: a loader flake after a crash retry
+      elif [[ $ro == 1 ]] && ! grep -q 'The app contains:' $o $e; then flake=2; firstload=1; fi   # GH-221: first-call, no result
+      [[ $flake != 0 ]] && { flaked=1; tries=$((tries + 1)); }   # one extra try, once
     fi
     prevcrash=$crashed
-    [[ ( $crashed == 1 || $flake == 1 ) && $i -lt $tries ]] || break
+    [[ ( $crashed == 1 || $flake != 0 ) && $i -lt $tries ]] || break
     wait=$(( ${UPG_RETRY_CRASH_SLEEP:-30} * (i + 1) ))
     if [[ $race == 1 ]]; then print -u2 "mxrun.sh: .NET exception in the project reader (BsonUnitBuilder, rc $rc): suspected .NET thread race under emulation, retry $((i + 1)) of $tries, waiting $wait s"
     elif [[ $flake == 1 ]]; then print -u2 "mxrun.sh: model loader exception after a crash retry (rc $rc): amd64 emulation flake, rerun $((i + 1)) of $tries"
+    elif [[ $flake == 2 ]]; then print -u2 "mxrun.sh: model loader exception on the first mx check (rc $rc), no check result: possible amd64 emulation flake, rerun $((i + 1)) of $tries, waiting $wait s"
     else print -u2 "mxrun.sh: tool crash (rc $rc), retry $((i + 1)) of $tries, waiting $wait s"; fi
     sleep $wait
   done
+  again=0; [[ $firstload == 1 && $flake == 0 && $rc != 0 ]] && ! grep -q 'The app contains:' $o $e && grep -Eq 'Object reference not set|Collection was of a fixed size' $o $e && again=1
   cat $o; cat $e >&2; rm -f $o $e
+  [[ $again == 1 ]] && print -u2 "mxrun.sh: mx check died in the model loader again on the rerun (rc $rc), no check result: if a clean rerun a minute later shows the same exception, the model is broken (steps/repair.md row 29)"
   if [[ $crashed == 1 ]]; then
     print -u2 "mxrun.sh: tool crash (rc $rc) on all $((i + 1)) tries: the tool itself crashed, most likely not a model error"
     case ${UPG_HOST_ARCH:-$(uname -m)} in arm64|aarch64) print -u2 "mxrun.sh: this host is arm64 running the amd64 tools under emulation, a known cause of rc 139 crashes; a rerun a minute later usually passes (UPG_RETRY_CRASH_SLEEP sets the wait between tries)";; esac
