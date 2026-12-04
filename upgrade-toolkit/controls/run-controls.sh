@@ -8953,7 +8953,7 @@ ctl pipeline-commit-app-trailers-catch 0 '^convert 11\.12\.6$' '^Changed-By: too
 # The work folders are built by the REAL triage tools over fixture models (localedits.py, replacement_check.py,
 # dojo_report.py, release_impact.py), so the parsers in bin/proposal.py read real output; plan.txt, kept.txt and stranded.md
 # are written by hand because a person or the triage skill writes them. Each must-catch has a must-pass next to it.
-if [ -z "$only" ] || printf '%s\n' proposal-x pipeline-propose-x gate-proposal-x gm12-proposal-x gm21-proposal-x mc11-proposal-x gf-proposal-x gf23-x gf24-x gf25-x gf27-x gf30-x gf32-x | grep -Eq "$only"; then
+if [ -z "$only" ] || printf '%s\n' proposal-x pipeline-propose-x gate-proposal-x gm12-proposal-x gm21-proposal-x gh217-x mc11-proposal-x gf-proposal-x gf23-x gf24-x gf25-x gf27-x gf30-x gf32-x | grep -Eq "$only"; then
 PR=$T/proposal; rm -rf $PR; mkdir -p $PR
 for m in dojo-react replace-wc3 local-edit pkg-administration replace-snippet replace-oidc2 replace-java-m2ee-old; do model $m > /dev/null; done
 # mkw NAME [kept]: work folder $PR/NAME with the triage outputs; with "kept" DataWidgets is on kept.txt
@@ -9276,6 +9276,44 @@ ctl gm21-same-plan-stays-signed-pass 0 '^proposal: signed by Tester on 2026-10-1
 ctl gm21-shrink-never-signs-without-confirm-pass 0 '^unsigned$' '^signed-lines=0$' '!^signed$' -- sh -c "python3 $B/proposal.py --status --work $PR/gm21-shrink; bash $PR/prop.sh $PR/gm21-shrink >/dev/null; python3 $B/proposal.py --status --work $PR/gm21-shrink; echo signed-lines=\$(grep -c '^Signed-off:' $PR/gm21-shrink/PROPOSAL.md)"
 sign21 $PR/gm21-shrink
 ctl gm21-shrink-confirmed-signs-pass 0 '^proposal: signed by Tester on 2026-10-15' -- bash $PR/prop.sh $PR/gm21-shrink
+# GH-217: a regenerate keeps the sign-off only when what was signed did not change. The field case: plan.txt split by hand into
+# plan-pre.txt (updates installable on 10.x) and plan.txt (what differs for the target) after the sign-off; the section-2 lines changed
+# their pass ("after the convert" -> "before the convert") and got a stop on the way, nothing else, and the sign-off was cleared.
+# The stored scope record compares each module update as module + start version + end version; any added, removed or changed item,
+# a changed end version, a changed option or recommendation still clears it, and nothing is signed or answered for the person.
+# split217 DIR [END]: the hand split of the plain plan (DataWidgets ends on END, default 3.11.7)
+split217() { printf '# pre\n116540 2.30.9 DataWidgets\n99 1.0.0 Plainmod\n' > "$1/plan-pre.txt"; printf '# plan\n23513 4.1.0 Administration\n116540 %s DataWidgets\n' "${2:-3.11.7}" > "$1/plan.txt"; }
+pid217() { sed -n "s/^- \[\(P-[0-9]*\)\] $2\$/\1/p" "$1/PROPOSAL.md"; }
+mk21 gh217-split; split217 $PR/gh217-split
+mk21 gh217-end; split217 $PR/gh217-end 3.12.0
+mk21 gh217-add; split217 $PR/gh217-add; printf '77 1.0.0 Newmod\n' >> $PR/gh217-add/plan.txt; printf 'Newmod 0.9.0 -> 1.0.0\n' >> $PR/gh217-add/module-jumps.txt
+mk21 gh217-old; sed -i.sedi '/^<!-- proposal scope: /d' $PR/gh217-old/PROPOSAL.md; rm -f $PR/gh217-old/PROPOSAL.md.sedi; split217 $PR/gh217-old
+# an explicit answer to an unchanged item, given before the regenerate, must survive it
+p1=$(pid217 $PR/gh217-split 'module: Administration'); printf '%s | Administration | module | keep old version for now | owner chose in chat | Ana | CONFIRMED | closes by: x\n' "$p1" >> $PR/gh217-split/DECISIONS.md
+cp $PR/gh217-split/DECISIONS.md $PR/gh217-split-before.md
+ctl gh217-split-keeps-signoff-catch 0 '^proposal: signed by Tester on 2026-10-15; re-planned since the sign-off, nothing signed changed' '!awaits sign-off' -- bash $PR/prop.sh $PR/gh217-split
+ctl gh217-split-shows-route-catch 0 '^## Re-planned since signed \(Tester, 2026-10-15\)' '^- was: module update DataWidgets 2\.30\.4 -> 3\.11\.7 \(after the convert\)$' \
+  '^- now: module update DataWidgets 2\.30\.4 -> 2\.30\.9 \(before the convert\)$' '^- now: module update DataWidgets 2\.30\.9 -> 3\.11\.7 \(after the convert\)$' \
+  '^- now: module update Plainmod 0\.9\.0 -> 1\.0\.0 \(before the convert\)$' '^Signed-off: Tester 2026-10-15$' '!Changed since signed' '!Previously signed-off' '!^- (was|now): .*Administration' -- cat $PR/gh217-split/PROPOSAL.md
+ctl gh217-split-answers-survive-pass 0 '^lost=0$' '^ana-lines=1$' "^  - answer: keep old version for now \\(CONFIRMED\\)$" -- sh -c "n=0; while IFS= read -r l; do grep -qFx -- \"\$l\" $PR/gh217-split/DECISIONS.md || n=\$((n+1)); done < $PR/gh217-split-before.md; echo lost=\$n; echo ana-lines=\$(grep -c '| Administration | .*| Ana | CONFIRMED' $PR/gh217-split/DECISIONS.md); sed -n '/module: Administration\$/,/answer:/p' $PR/gh217-split/PROPOSAL.md"
+ctl gh217-split-rerun-stays-signed-pass 0 '^proposal: signed by Tester on 2026-10-15$' '^blocks=1$' -- sh -c "bash $PR/prop.sh $PR/gh217-split; echo blocks=\$(grep -c '^## Re-planned since signed' $PR/gh217-split/PROPOSAL.md)"
+ctl gh217-split-end-version-changed-clears-pass 14 '^proposal awaits sign-off' '!re-planned' -- bash $PR/prop.sh $PR/gh217-end
+ctl gh217-split-end-version-block-pass 0 '^## Changed since signed \(Tester, 2026-10-15\)' '^- added: 2: - module update DataWidgets 2\.30\.9 -> 3\.12\.0' '!^Signed-off:' '!Re-planned since signed' -- cat $PR/gh217-end/PROPOSAL.md
+ctl gh217-split-added-item-clears-pass 14 '^proposal awaits sign-off' '!re-planned' -- bash $PR/prop.sh $PR/gh217-add
+ctl gh217-split-added-item-block-pass 0 '^## Changed since signed' '^- added: 2: - module update Newmod' '!^Signed-off:' -- cat $PR/gh217-add/PROPOSAL.md
+ctl gh217-split-no-record-clears-pass 14 '^proposal awaits sign-off' '!re-planned' -- bash $PR/prop.sh $PR/gh217-old
+# same plan inputs, a recommendation that changed after the sign-off (a re-architecture catalogue entry now matches the item): it is never
+# accepted in the signer's name; the sign-off is cleared and the item is asked. An item the person already answered keeps the sign-off.
+# the shipped catalogue in both runs (its RA-22 tags stay the same), plus one synthetic entry in the second that matches the stranded module
+cp $B/../playbooks/rearchitecture.md $PR/gh217-ra-none.md; cp $PR/gh217-ra-none.md $PR/gh217-ra.md
+printf '\n### RA-99 control\n- match: PDFReader\n- options: port it | hand to a named person\n- recommendation: port it\n- status: idea\n' >> $PR/gh217-ra.md
+for v in rec ans; do rm -rf $PR/gh217-$v; cp -R $PR/plain $PR/gh217-$v; rm -f $PR/gh217-$v/PROPOSAL.md $PR/gh217-$v/DECISIONS.md; bash $PR/prop.sh $PR/gh217-$v --ra-file $PR/gh217-ra-none.md > /dev/null; sign21 $PR/gh217-$v; done
+p2=$(pid217 $PR/gh217-ans 'module: PDFReader'); printf '%s | PDFReader | module | hand to a named person | owner chose in chat | Ana | CONFIRMED | closes by: x\n' "$p2" >> $PR/gh217-ans/DECISIONS.md
+p1=$(pid217 $PR/gh217-rec 'module: Administration'); printf '%s | Administration | module | keep old version for now | owner chose in chat | Ana | CONFIRMED | closes by: x\n' "$p1" >> $PR/gh217-rec/DECISIONS.md
+ctl gh217-changed-rec-clears-catch 14 '^proposal: the sign-off of Tester \(2026-10-15\) is cleared: 1 section-3 item\(s\) changed their options or recommendation since the sign-off and nobody answered them: module: PDFReader$' '^proposal awaits sign-off' '!signed by' -- bash $PR/prop.sh $PR/gh217-rec --ra-file $PR/gh217-ra.md
+ctl gh217-changed-rec-asked-not-accepted-catch 0 '^- changed: 3: module: PDFReader \(its evidence, options, recommendation' '^Previously signed-off: Tester 2026-10-15 \(cleared' '!^Signed-off:' '!PDFReader \|.*\| Tester \| CONFIRMED' '^  - answer: not yet$' -- sh -c "cat $PR/gh217-rec/PROPOSAL.md $PR/gh217-rec/DECISIONS.md"
+ctl gh217-changed-rec-other-answer-survives-pass 0 '^  - answer: keep old version for now \(CONFIRMED\)$' -- sh -c "sed -n '/module: Administration\$/,/answer:/p' $PR/gh217-rec/PROPOSAL.md"
+ctl gh217-changed-rec-answered-keeps-signoff-pass 0 '^proposal: signed by Tester on 2026-10-15' '!awaits' -- bash $PR/prop.sh $PR/gh217-ans --ra-file $PR/gh217-ra.md
 # GF-27 / GF-32 / GF-23 / GF-24 / GF-25 / GF-30 (a field run): sign-off line pasted with backticks, late items never CONFIRMED in the
 # signer's name, recommendations that read the plan, Dojo-to-React advice apart from the work of the run, a deleted Java file under the item.
 # gf.sh NAME: a fresh copy of the plain work folder with its PROPOSAL.md written; signgf NAME TEXT: what a person does to section 6.

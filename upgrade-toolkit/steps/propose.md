@@ -24,6 +24,7 @@ Ask one question per section-3 item in chat (options and evidence are in the ite
 The person writes section 6: `Signed-off: <name> <yyyy-mm-dd>` or `Status: PAUSED <reason>`. An agent never writes it.
 Signing an item nobody answered accepts its recommendation (recorded as a P-n line, CONFIRMED, signer named).
 A plan that only shrinks after the sign-off (a hold-back: items removed, none added or changed) clears the sign-off like any changed plan: same action (the person signs section 6 again), same exit 14, unattended handling unchanged. Only the reading is lighter: PROPOSAL.md gets a `Held back since signed` block listing exactly the held-back items, so the person sees what differs from the plan they signed. The cockpit page does not show that block. An agent never writes the line. An added or changed item, or a PROPOSAL.md without a readable stored item set (written before GM-21), gets the `Changed since signed` block as before (GM-21).
+A regenerate that changes nothing signed keeps the sign-off (GH-217): the same versions, the same section-3 items with the same evidence, options and recommendations, the same section-4 items, and each module update from the same version to the same version. Moving updates between `plan-pre.txt` and `plan.txt` (a stop on 10.x before the convert) is such a regenerate: PROPOSAL.md keeps the person's section 6 as written and shows a `Re-planned since signed` block with the route change. Anything added, removed or changed still clears the sign-off. A recommendation or option that changed after the sign-off on an item nobody answered is never accepted in the signer's name: the sign-off is cleared and the item is asked again.
 
 ## Gate
 | state | pipeline exit | next |
@@ -32,6 +33,7 @@ A plan that only shrinks after the sign-off (a hold-back: items removed, none ad
 | `Status: PAUSED` | 15 | the resume command is in NEEDS-JUDGMENT.md; remove the line, sign, rerun |
 | signed | 0 | carry on to convert |
 | plan input changed after the signature | 14 | PROPOSAL.md is rewritten with a "Changed since signed" block and the sign-off is cleared |
+| plan input changed, nothing signed changed (only the route of module updates) | 0 | PROPOSAL.md gets a "Re-planned since signed" block; the sign-off is kept |
 
 `Interview mode: unattended` (env `UPG_INTERVIEW_MODE=unattended` or `$W/interview-mode.txt`) signs nothing: the step
 records `ASSUMED (unattended)` P-lines, goes on, and the gate summary and SUMMARY.md say "proposal not signed". A person
