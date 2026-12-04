@@ -38,7 +38,12 @@ GM-21: a rerun whose plan only SHRANK against the signed one (every current item
 that lists exactly the removed items, so the reading is lighter (the person signs section 6 again; nothing is carried over, no Signed-off
 line is written here; the cockpit page does not show the block). A file with no stored item set (written before GM-21) takes the full path below.
 A rerun after sign-off whose plan inputs hash differently rewrites the file with a "Changed since signed" block, clears the
-sign-off and exits 14 (asked again). kept.txt, DECISIONS.md and the count of open release rows are not in the hash: the
+sign-off and exits 14 (asked again), unless nothing signed changed (GH-217): the file stores a "scope" comment (scope_record: the
+versions, section 2 and 4 items, each module update as its start and end version, a digest per section-3 item of its evidence, options,
+recommendation, effort and risk). When the stored record equals the new one, only the route of module updates moved (a hand split into
+plan-pre.txt and plan.txt): the sign-off is kept, section 6 is copied as written and a "Re-planned since signed" block lists the route
+change. With the same plan inputs, a section-3 item whose options or recommendation differ from the stored record and that has no
+DECISIONS.md line clears the sign-off (it is never accepted in the signer's name). A file without the record takes the old path. kept.txt, DECISIONS.md and the count of open release rows are not in the hash: the
 update step writes kept.txt and people close release rows after the sign-off.
 Producer of the inputs: the pipeline steps fetch..basewalk (steps/triage.md) and step_propose, which runs
 action_inventory.py and apimock.py inventory on original.mpr.
@@ -59,6 +64,8 @@ PAUSED = re.compile(r"^Status:[ \t]+PAUSED[ \t]+(\S.*?)[ \t]*$")
 HASH = re.compile(r"^<!-- proposal inputs-hash: ([0-9a-f]{64}) -->$")
 # GM-21: the item set the hash was taken over, so a later plan can be compared with what was signed (base64 of a JSON list)
 ITEMS = re.compile(r"^<!-- proposal items: ([A-Za-z0-9+/=]*) -->$")
+# GH-217: what was signed, without the route of the module updates (scope_record), so a regenerate can keep a sign-off it did not change
+SCOPE = re.compile(r"^<!-- proposal scope: ([A-Za-z0-9+/=]*) -->$")
 # the toolkit's own assumption for the effort range, hours per touchpoint size; shown as an assumption, not a measurement
 HOURS = {"S": (0.5, 2), "M": (2, 8), "L": (8, 40)}
 NOT_BEFORE_CONVERT = [
@@ -1181,7 +1188,8 @@ def render(F, hashval, changed_block, signoff_text):
     rungs = f"rung 1 {F.src} -> {F.tgt}" + (f", rung 2 {F.tgt} -> {F.tgt2}" if F.tgt2 else "")
     L = [f"# Upgrade proposal: {F.src} -> {F.tgt}" + (f" -> {F.tgt2}" if F.tgt2 else ""), "",
          f"<!-- proposal inputs-hash: {hashval} -->",
-         *([f"<!-- proposal items: {base64.b64encode(json.dumps(sorted(set(F.ident))).encode()).decode()} -->"] if getattr(F, "ident", None) else []), "",
+         *([f"<!-- proposal items: {base64.b64encode(json.dumps(sorted(set(F.ident))).encode()).decode()} -->"] if getattr(F, "ident", None) else []),
+         *([f"<!-- proposal scope: {base64.b64encode(json.dumps(F.scope_rec, sort_keys=True).encode()).decode()} -->"] if getattr(F, "scope_rec", None) else []), "",
          "Written by bin/proposal.py from the triage outputs. Nothing in the app model changes before section 6 is signed. "
          "Every line starting with `- ` is an item; sub-lines are evidence.", ""]
     if changed_block:
@@ -1306,6 +1314,50 @@ def signed_items(text):
     return None
 
 
+MODUPD = re.compile(r"^module update (\S+) (\S+) -> (\S+) \(")
+
+
+def scope_record(H):
+    """GH-217: what a person signs, without the route of the module updates. scope: the versions line, section 4, each section-2
+    item that is no module update as written, and each module update as module + the version it starts from + the version it ends
+    on (the pass it runs in, before or after the convert, and a stop on the way are the toolkit's route: a hand split of plan.txt
+    into plan-pre.txt and plan.txt changes only those). items: per section-3 item (kind|name) a digest of its evidence, options,
+    recommendation, effort and risk. route: the section-2 lines as written, to show what moved."""
+    scope, mods = [f"v|{H.src}|{H.tgt}|{H.tgt2}"], {}
+    for it in H.items2:
+        m = MODUPD.match(it["text"])
+        if m and it["key"] == f"module:{m.group(1)}":
+            mods.setdefault(m.group(1), [m.group(2), m.group(3)])[1] = m.group(3)
+        else:
+            scope.append(f"2|{it['key']}|{it['text']}")
+    scope += [f"2m|{k}|{v[0]}|{v[1]}" for k, v in mods.items()] + [f"4|{it['key']}|{it['text']}" for it in H.items4]
+    items = {f"{it['kind']}|{it['name']}": hashlib.sha256("\x1f".join(str(it.get(k, "")) for k in ("evidence", "options", "rec", "effort", "risk"))
+                                                         .encode()).hexdigest()[:16] for it in H.items3}
+    return {"v": 1, "scope": sorted(scope), "items": items, "route": sorted(it["text"] for it in H.items2)}
+
+
+def stored_scope(text):
+    """The scope record a PROPOSAL.md stores (GH-217), or None for one written before it, or unreadable."""
+    for ln in (text or "").splitlines():
+        m = SCOPE.match(ln)
+        if m:
+            try:
+                v = json.loads(base64.b64decode(m.group(1)).decode())
+            except Exception:
+                return None
+            ok = (isinstance(v, dict) and v.get("v") == 1 and isinstance(v.get("scope"), list) and isinstance(v.get("items"), dict)
+                  and isinstance(v.get("route"), list) and all(isinstance(x, str) for x in v["scope"] + v["route"] + list(v["items"].values())))
+            return v if ok else None
+    return None
+
+
+def scope_diff(old, new):
+    """(scope lines only in old, scope lines only in new, items only in old, items only in new, items whose digest differs)."""
+    so, sn, io, inn = set(old["scope"]), set(new["scope"]), old["items"], new["items"]
+    return (sorted(so - sn), sorted(sn - so), sorted(set(io) - set(inn)), sorted(set(inn) - set(io)),
+            sorted(k for k in io if k in inn and io[k] != inn[k]))
+
+
 def ident_label(x):
     """A person-readable line for one ident string of the hash (2|key|text, 3|kind|name|evidence, 4|key|text, v|...)."""
     p = x.split("|")
@@ -1391,6 +1443,8 @@ def main():
         + [f"4|{it['key']}|{it['text']}" for it in H.items4] + [f"v|{H.src}|{H.tgt}|{H.tgt2}"]
     hashval = hashlib.sha256("\n".join(sorted(ident)).encode()).hexdigest()
     F.ident = ident
+    rec_now, rec_old = scope_record(H), stored_scope(old)
+    F.scope_rec = rec_now
     prev_hash = next((m.group(1) for m in (HASH.match(x) for x in (old or "").splitlines()) if m), None)
     so = parse_signoff(old)
     today = os.environ.get("PROPOSAL_TODAY") or datetime.date.today().isoformat()
@@ -1428,11 +1482,40 @@ def main():
     if so and so[0] == "paused":
         print(f"proposal: PAUSED by the owner: {so[1]}. Resume: remove the Status line and sign, then rerun the pipeline.")
         return 15
-    if so and so[0] == "signed" and prev_hash == hashval:
+    # GH-217: a sign-off stays only while what was signed stays. With a stored scope record (scope_record), the plan inputs may hash
+    # differently and the sign-off is still kept when the record is unchanged: the same versions, section-2 items, section-4 items and
+    # section-3 items with the same evidence, options, recommendation, effort and risk, and each module update from the same version to
+    # the same version (a split into plan-pre.txt and plan.txt moves updates between the passes only). Anything added, removed or
+    # changed clears it as before. With the same plan inputs, a section-3 item whose options or recommendation changed since the
+    # sign-off and that has no DECISIONS.md line yet is never accepted in the signer's name: the sign-off is cleared.
+    keep, why_not, replanned = False, [], False
+    if so and so[0] == "signed" and rec_old is not None:
+        d = scope_diff(rec_old, rec_now)
+        if prev_hash == hashval:
+            ans, pid = decisions(a.work), {f"{it['kind']}|{it['name']}": it["id"] for it in F.items3}
+            why_not = [k for k in d[4] if pid.get(k) not in ans]
+            keep = not any(d[:4]) and not why_not
+        else:
+            keep = not any(d)
+            replanned = keep
+    elif so and so[0] == "signed" and prev_hash == hashval:
+        keep = True   # a file written before GH-217 (no scope record): the same plan inputs keep the sign-off, as before
+    if keep:
         # same plan, newer wording (cold test WM1: the signed cards kept saying "keep old version" after the toolkit
-        # recommended the update): re-render the items, the person's sign-off section is copied over as written
+        # recommended the update): re-render the items, the person's sign-off section is copied over as written. The scope record
+        # of what was signed travels with the sign-off; a route that differs from the signed one is shown, never hidden.
+        F.scope_rec = rec_old
+        block = None
+        if rec_old is not None and sorted(rec_old["route"]) != rec_now["route"]:
+            was, now = set(rec_old["route"]), set(rec_now["route"])
+            block = [f"## Re-planned since signed ({so[1]}, {so[2]})", "",
+                     "The plan was regenerated after the sign-off and what was signed did not change: the same versions, the same "
+                     "decisions (section 3: same evidence, options and recommendations), the same items for a person (section 4), and "
+                     "each module update starts and ends on the same versions. Only the route of module updates differs (the pass they "
+                     "run in, before or after the convert, or a stop on the way), so the sign-off is kept. Compared with the signed plan:", ""]
+            block += [f"- was: {x}" for x in sorted(was - now)] + [f"- now: {x}" for x in sorted(now - was)]
         i = old.find("\n## 6. Sign-off\n")
-        cur = render(F, hashval, None, old[i + len("\n## 6. Sign-off\n"):].strip("\n")) if i >= 0 else old
+        cur = render(F, hashval, block, old[i + len("\n## 6. Sign-off\n"):].strip("\n")) if i >= 0 else old
         if cur != old and parse_signoff(cur) == so:
             with open(out_path + ".tmp", "w", encoding="utf-8") as f:
                 f.write(cur)
@@ -1444,7 +1527,9 @@ def main():
         approve_steps(a.work, {s: k for s, k in sids.items() if s not in late}, "approved", so[1], "signoff",
                       {i: deciding_line(l) for i, l in decisions_all(a.work).items()})
         approve_steps(a.work, late, "assumed", "agent", "after-signoff")
-        print(f"proposal: signed by {so[1]} on {so[2]}" + (f"; {n} unanswered section-3 item(s) took their recommendation (DECISIONS.md)" if n else "")
+        print(f"proposal: signed by {so[1]} on {so[2]}" + ("; re-planned since the sign-off, nothing signed changed (only the route of module "
+                                                            "updates; 'Re-planned since signed' in PROPOSAL.md): the sign-off is kept" if replanned else "")
+              + (f"; {n} unanswered section-3 item(s) took their recommendation (DECISIONS.md)" if n else "")
               + (f"; {nl} item(s) appeared after sign-off (ASSUMED in DECISIONS.md, the signer did not see them)" if nl else ""))
         return 0
     changed = None
@@ -1454,7 +1539,9 @@ def main():
         cur = render(F, hashval, None, signoff)
         before, after = item_lines(old), item_lines(cur)
         was, now = signed_items(old), set(ident)
-        held = sorted(set(was) - now) if was is not None and now < set(was) else []
+        dd = scope_diff(rec_old, rec_now) if rec_old is not None else None
+        # a shrink is "none changed" only when no section-3 item's options or recommendation changed either (GH-217 scope record)
+        held = sorted(set(was) - now) if was is not None and now < set(was) and not (dd and dd[4]) else []
         if held:
             # GM-21: the scope only shrank (items removed, none added or changed). The sign-off is cleared and a person signs as
             # before; only the reading is lighter: the held-back list is shown. Nothing is carried over: no Signed-off line is
@@ -1468,12 +1555,16 @@ def main():
                           "sign section 6 again (the held-back list is in the file)")
         else:
             changed = [f"## Changed since signed ({so[1]}, {so[2]})", "",
-                       "The plan inputs changed after the sign-off; the sign-off is cleared and the proposal is asked again. "
+                       ("A recommendation or option changed after the sign-off on an item nobody answered" if why_not else "The plan inputs changed after the sign-off")
+                       + "; the sign-off is cleared and the proposal is asked again. "
                        "Items that differ from the signed version:", ""]
             changed += [f"- removed: {x}" for x in sorted(before - after)] + [f"- added: {x}" for x in sorted(after - before)]
-            if before == after:
+            changed += [f"- changed: 3: {k.replace('|', ': ', 1)} (its evidence, options, recommendation, effort or risk differ from the signed version)"
+                        for k in (dd[4] if dd else [])]
+            if before == after and not (dd and dd[4]):
                 changed.append("- no item text differs; the versions or the evidence behind an item changed (compare the input files)")
-            signoff = f"Previously signed-off: {so[1]} {so[2]} (cleared: the plan inputs changed)\n\n" + signoff
+            signoff = (f"Previously signed-off: {so[1]} {so[2]} (cleared: "
+                       + ("a recommendation or option changed on an item nobody answered" if why_not else "the plan inputs changed") + ")\n\n" + signoff)
     doc = render(F, hashval, changed, signoff)
     tmp = out_path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
@@ -1493,6 +1584,9 @@ def main():
     if shrink_msg:
         print(f"{shrink_msg}: {out_path}")
         return 14
+    if why_not:
+        print(f"proposal: the sign-off of {so[1]} ({so[2]}) is cleared: {len(why_not)} section-3 item(s) changed their options or "
+              f"recommendation since the sign-off and nobody answered them: " + ", ".join(k.replace("|", ": ", 1) for k in why_not))
     prob = signoff_problem(old)
     if prob:
         print(f"proposal: {prob}")
