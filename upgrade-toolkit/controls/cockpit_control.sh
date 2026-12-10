@@ -34,6 +34,15 @@ parkw() { chkw "${1:-}"; NJ_TMP=$W/nj.tmp; : > "$NJ_TMP"; NJ_CODE=0; NJ_META="";
   eval "$(sed -n '/^nj_meta() {/,/^}/p;/^nj_add() {/,/^}/p;/^nj_park() {/,/^}/p' "$B/cloud/upgrade-pipeline.sh")"
   nj_meta info; nj_add 12 "Release impact needs a look" "x"; nj_park; nj_meta info; nj_add 13 "Kept modules" "y"; nj_park; rm -f "$NJ_TMP"
   ck >/dev/null && brief_text | sed -n '/^Do this now/,/^Who/p'; }
+# the plan cell label and the ask flag of one step row, as the page model builds them
+plan_cell() { python3 - "$B" "$W" "$1" <<'PY3'
+import sys; sys.path.insert(0, sys.argv[1])
+import cockpitpage, cockpitmatrix
+w = sys.argv[2]; M = cockpitmatrix.build(w, cockpitpage.build_model(w))
+r = next(r for r in M["rows"] if r["id"] == sys.argv[3])
+print(r["cells"]["plan"]["l"], "| ask:", r["ask"])
+PY3
+}
 cards() { echo "cards: $(grep -o 'data-q="q[0-9]*"' "$T/out.html" | sort -u | wc -l | tr -d ' ')"; }
 # a copy of a real unattended run (fixtures/cockpit/chk-unattended: plan with 19 choices taken at the recommendation, two modules held):
 # chkw [running-step]: the markers of a run that finished everything up to the new app's page walk, optionally with a step running
@@ -819,5 +828,19 @@ PY
             echo "bar: $(grep -o '<div class="stopbar[a-z ]*"' "$T/out.html" | head -1)"
             echo "text: $(grep -o '<div class="stopbar[^>]*><b>[^<]*' "$T/out.html" | head -1 | sed 's/.*<b>//')"
             echo "red stopped: $(cnt 'The run stopped' "$T/out.html")" ;;
+  # GH-294: the stand-ins step (assumed, source unattended) asks nobody (no card), so its plan cell must not say "Needs your OK" once the plan is signed
+  check-standins-signed) mkst; st open --topic standins --title "Review the stand-ins for outside calls" --say "22 need a real test system." >/dev/null
+            printf '{"endpoints": [{"id": "rest:Shop.Pay", "doc": "Shop.Pay", "kind": "rest", "status": "UNKNOWN", "why": "location from data: Shop.Req.Url"}]}' > "$W/apimock-inventory.json"
+                        st propose --id S-4 --say "22 need a real test system before go-live." >/dev/null
+            st approve --id S-4 --state assumed --by agent --source unattended >/dev/null
+            printf '\nSigned-off: Ana 2026-01-02\n' >> "$W/PROPOSAL.md"
+            python3 "$B/cockpitcheck.py" --work "$W" | grep "S-4"; echo "plan cell: $(plan_cell S-4)"
+            ck >/dev/null; echo "cards naming S-4: $(cnt 'The agent chose this on its own: Review the stand-ins' "$T/out.html")" ;;
+  # the same step in an attended run (source "agent"): a person is asked, so the cell still says it and the card is there
+  check-standins-open) mkst; st open --topic standins --title "Review the stand-ins for outside calls" --say "22 need a real test system." >/dev/null
+            printf '{"endpoints": [{"id": "rest:Shop.Pay", "doc": "Shop.Pay", "kind": "rest", "status": "UNKNOWN", "why": "location from data: Shop.Req.Url"}]}' > "$W/apimock-inventory.json"
+                        st propose --id S-4 --say "22 need a real test system before go-live." >/dev/null
+            st approve --id S-4 --state assumed --by agent --source chat >/dev/null
+            echo "cell: $(plan_cell S-4)" ;;
   *) echo "unknown case $case_"; exit 2 ;;
 esac
