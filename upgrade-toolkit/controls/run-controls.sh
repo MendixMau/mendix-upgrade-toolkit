@@ -389,6 +389,44 @@ ctl gm12-addon-not-in-app-catch 1 '^NEEDS AddonMod: called by NotifProd' '!NEEDS
 # NEEDS and NOT CHECKED together: NEEDS wins (exit 1) and the unchecked line is still printed
 printf '4444 4.1.0 NotifProd\n6666 2.0.0 PreMod\n' > $T/gm12-plan-both.txt
 ctl gm12-needs-wins-over-unchecked-catch 1 '^NEEDS MxTokenModule: called by NotifProd' '^NOT CHECKED PreMod 2\.0\.0' -- python3 $B/absentmods.py $M/gm12-app2 --plan-file $T/gm12-plan-both.txt --cache $T/cache-gm12-absent
+# TCU-2: the app's own use of the Teamcenter connector (entities that specialize its entities, attributes, microflows, roles, BO mapping
+# strings) against the target package, static. SYNTHETIC fixtures only: no real TcConnector 3.5.0 / 2512.x package was available, so
+# the module shapes are the ones mkmodel.py builds, not a capture (BACKLOG 176 holds the capture). The release-note renames come from
+# the committed brain table, read for real.
+for m in tc-app tc-clean tc-stale-map tc-new; do model $m > /dev/null; done
+mkdir -p $T/cache-tc $T/cache-tc-none
+(cd $M/tc-new && python3 -c "import zipfile; z=zipfile.ZipFile('$T/cache-tc/9001-2512.0.0.mpk','w'); z.write('App.mpr'); z.close()")
+echo '9001 2512.0.0 TcConnector' > $T/tc-plan.txt; echo '9001 3.5.0 TcConnector' > $T/tc-plan-same.txt; echo '# nothing' > $T/tc-plan-empty.txt
+TC="python3 $B/tcconnector.py"
+ctl tcu2-removed-attribute-catch 1 '^REMOVED attribute TcConnector\.TcSession\.SSOEnabled \(used by Plm\.ACT_Sso\)' '^REMOVED attribute TcConnector\.ItemRevision\.imanfileUID \(used by Plm\.ACT_File\)' -- $TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc
+ctl tcu2-removed-role-catch 1 '^REMOVED module role TcConnector\.Administrator \(used by project security\)' '!TcConnector\.User ' -- $TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc
+ctl tcu2-removed-enum-value-catch 1 '^REMOVED enumeration value TcConnector\.ENUM_Auth\.SSO \(used by Plm\.ACT_Auth\)' '!ENUM_Auth\.Basic' -- $TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc
+ctl tcu2-renamed-from-release-notes-catch 1 '^RENAMED microflow TcConnector\.UserLogin \(used by Plm\.ACT_Login\): release notes 2512\.0\.0: replaced by NAV_UserLogin' '^RENAMED page TcConnector\.AdminHomePage \(used by Plm\.ACT_Home\).*NAV_AdminHomePage' -- $TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc
+# no release notes to read: the same removals are REMOVED with no replacement claimed
+ctl tcu2-no-notes-no-rename-catch 1 '^REMOVED microflow TcConnector\.UserLogin \(used by Plm\.ACT_Login\)$' '!^RENAMED' -- $TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc --notes $T/no-such-notes.md
+ctl tcu2-rename-guess-marked-catch 1 'imanfileUID .*: possible rename to imanFileID \(same type, new in the target; a guess\)' -- $TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc
+ctl tcu2-changed-length-catch 1 '^CHANGED TYPE attribute TcConnector\.ReleaseStatus\.name \(used by Plm\.ACT_Status\): String\(200\) -> String\(32\)' -- $TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc
+ctl tcu2-changed-association-catch 1 '^CHANGED TYPE association TcConnector\.status_ref \(used by Plm\.ACT_Rel\): Reference -> ReferenceSet' -- $TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc
+ctl tcu2-clash-catch 1 '^CLASH attribute Plm\.Part\.release_status_list .*TcConnector\.Item now ships release_status_list' '!CLASH .*item_id' -- $TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc
+ctl tcu2-summary-counts-catch 1 '9 finding\(s\) comparing TcConnector 3\.5\.0 with 2512\.0\.0: 4 REMOVED, 2 RENAMED, 2 CHANGED TYPE, 1 CLASH, 0 BO MAPPING' -- $TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc
+# the owner's list of what only the Teamcenter server can confirm: the property attributes (names with __ first) and the string literal
+ctl tcu2-server-check-list-catch 1 '^CHECK AGAINST THE TEAMCENTER SERVER .*: 5 own attribute name\(s\).*1 string literal\(s\)' "^  property attribute bom__note \(on Plm\.Part\)" "^  string literal 'item_id,object_name,release_status_list__' in Plm\.ACT_Props" '^NOT SEEN: attribute reads in XPath' -- $TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc
+ctl tcu2-uses-and-specializations-catch 1 '^SPECIALIZES Plm\.ChangeRev -> TcConnector\.ItemRevision' '^SPECIALIZES Plm\.Part -> TcConnector\.Item' 'entity member TcConnector\.TcSession\.SSOEnabled x1' -- $TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc
+# BO mapping strings: a stale entry is reported, with the package (compared) and without it (needs none)
+ctl tcu2-bo-mapping-stale-catch 1 '^BO MAPPING mapping entry Item=Plm\.Gone \(used by Plm\.ACT_Stale\): the entity is not in the app' '^BO MAPPING mapping entry ItemRevision=Plm\.Plain .*Plm\.Plain does not specialize a TcConnector entity' '!Item=Plm\.Part' -- $TC $M/tc-stale-map --plan-file $T/tc-plan.txt --cache $T/cache-tc
+ctl tcu2-bo-mapping-offline-catch 1 '^NOT COMPARED' '^BO MAPPING mapping entry Item=Plm\.Gone' -- $TC $M/tc-stale-map --plan-file $T/tc-plan.txt --cache $T/cache-tc-none
+ctl tcu2-bo-mapping-valid-pass 0 '!^BO MAPPING' '1 BO mapping string\(s\)' -- $TC $M/tc-clean --plan-file $T/tc-plan.txt --cache $T/cache-tc
+# the pass control: an app that uses nothing the target removed is clean, with the same fixtures
+ctl tcu2-clean-pass 0 '0 finding\(s\) comparing TcConnector 3\.5\.0 with 2512\.0\.0' '!^(REMOVED|RENAMED|CHANGED TYPE|CLASH|BO MAPPING)' '!NOT COMPARED' -- $TC $M/tc-clean --plan-file $T/tc-plan.txt --cache $T/cache-tc
+# an uncompared run is never clean: no package in the cache, or no target, is exit 3 with the inventory
+ctl tcu2-not-compared-catch 3 '^NOT COMPARED: the package 9001-2512\.0\.0\.mpk is not in the cache' 'the uses below are an inventory, not a verdict' '^USES ' '!finding\(s\) comparing' -- $TC $M/tc-clean --plan-file $T/tc-plan.txt --cache $T/cache-tc-none
+ctl tcu2-no-target-not-compared-catch 3 '^NOT COMPARED: no target version' -- $TC $M/tc-clean --plan-file $T/tc-plan-empty.txt --cache $T/cache-tc
+ctl tcu2-target-flag-catch 1 '^REMOVED attribute TcConnector\.TcSession\.SSOEnabled' -- $TC $M/tc-app --target 2512.0.0 --cache $T/cache-tc
+ctl tcu2-same-version-pass 0 'target 3\.5\.0 is the installed version: nothing changes' '!REMOVED' -- $TC $M/tc-app --plan-file $T/tc-plan-same.txt --cache $T/cache-tc
+ctl tcu2-no-connector-pass 0 'no module TcConnector in the model' -- $TC $M/base --plan-file $T/tc-plan.txt --cache $T/cache-tc
+ctl tcu2-missing-plan-invalid 2 'tcconnector:' -- $TC $M/tc-app --plan-file $T/tc-no-such-plan.txt
+ctl tcu2-json-catch 0 '"compared": true' '"kind": "REMOVED"' '"server_check"' -- sh -c "$TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc --json $T/tc.json > /dev/null; cat $T/tc.json"
+ctl tcu2-md-written-catch 0 '^# Teamcenter connector use: TcConnector 3\.5\.0 -> 2512\.0\.0' '^REMOVED attribute' -- sh -c "$TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc --md $T/tc.md > /dev/null; cat $T/tc.md"
 # repair row 28 as a tool: copydoc.py copies the dropped document from the pre-update model into an own module, with
 # fresh ids (pointers follow) and its roles mapped, and repoints the OWN users only (a Marketplace caller is left alone)
 model copydoc-base > /dev/null; model copydoc-new > /dev/null; model copydoc-v11 > /dev/null
@@ -8966,7 +9004,7 @@ ctl pipeline-commit-app-trailers-catch 0 '^convert 11\.12\.6$' '^Changed-By: too
 # The work folders are built by the REAL triage tools over fixture models (localedits.py, replacement_check.py,
 # dojo_report.py, release_impact.py), so the parsers in bin/proposal.py read real output; plan.txt, kept.txt and stranded.md
 # are written by hand because a person or the triage skill writes them. Each must-catch has a must-pass next to it.
-if [ -z "$only" ] || printf '%s\n' proposal-x pipeline-propose-x gate-proposal-x gm12-proposal-x gm21-proposal-x gh217-x mc11-proposal-x gf-proposal-x gf23-x gf24-x gf25-x gf27-x gf30-x gf32-x | grep -Eq "$only"; then
+if [ -z "$only" ] || printf '%s\n' proposal-x pipeline-propose-x gate-proposal-x gm12-proposal-x gm21-proposal-x gh217-x mc11-proposal-x gf-proposal-x gf23-x gf24-x gf25-x gf27-x gf30-x gf32-x tcu2-x | grep -Eq "$only"; then
 PR=$T/proposal; rm -rf $PR; mkdir -p $PR
 for m in dojo-react replace-wc3 local-edit pkg-administration replace-snippet replace-oidc2 replace-java-m2ee-old; do model $m > /dev/null; done
 # mkw NAME [kept]: work folder $PR/NAME with the triage outputs; with "kept" DataWidgets is on kept.txt
@@ -9201,6 +9239,20 @@ GG=$T/gf39pipe; rm -rf $GG; mkdir -p $GG/w; cp $M/xcall-own/App.mpr $GG/w/origin
 { sed -n '/^own_gone_report() {/,/^}/p' ${PIPE:-$B/cloud/upgrade-pipeline.sh}
   printf '%s\n' 'say() { echo "SAY: $*"; }' 'xo() { local o=$1; shift; "$@" > "$o" 2>&1; }' 'note() { echo "NOTE: $*"; }' 'own_gone_report'; } > $GG/fn.sh
 ctl gf39-pipeline-plan-pre-comment-only-catch 0 '^NOTE: crosscalls --own: own modules use 1 target\(s\) the plan versions drop' '^  GONE page AuthMod\.Login_Page' -- bash -c "(B=$B WORK=$GG/w DRY=0 UPG_CACHE=$T/cache-xc-own-gone bash $GG/fn.sh) 2>&1; cat $GG/w/owngone.out"
+# TCU-2: tcconnector.json (tcconnector.py --json, real output over the fixtures) makes one section-3 item per kind of finding, naming
+# the element and the own document, plus one item for the property names only the Teamcenter server confirms; no package in the cache
+# is "not measured" in section 5; no file, no item. The proposal states findings and never decides.
+mkw tcu2; mkw tcu2-unchecked; mkw tcu2-clean
+python3 $B/tcconnector.py $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc --json $PR/tcu2/tcconnector.json > /dev/null || true
+python3 $B/tcconnector.py $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc-none --json $PR/tcu2-unchecked/tcconnector.json > /dev/null || true
+python3 $B/tcconnector.py $M/tc-clean --plan-file $T/tc-plan.txt --cache $T/cache-tc --json $PR/tcu2-clean/tcconnector.json > /dev/null || true
+bash $PR/prop.sh $PR/tcu2 > /dev/null; bash $PR/prop.sh $PR/tcu2-unchecked > /dev/null; bash $PR/prop.sh $PR/tcu2-clean > /dev/null
+ctl tcu2-proposal-removed-item-catch 0 '^- \[P-[0-9]+\] module: TcConnector 2512\.0\.0: 4 own use\(s\) removed' 'attribute TcConnector\.TcSession\.SSOEnabled used by Plm\.ACT_Sso' 'module role TcConnector\.Administrator used by project security' -- bash $PR/sec.sh $PR/tcu2 3
+ctl tcu2-proposal-renamed-changed-clash-items-catch 0 '^- \[P-[0-9]+\] module: TcConnector 2512\.0\.0: 2 own use\(s\) renamed' '^- \[P-[0-9]+\] module: TcConnector 2512\.0\.0: 2 own use\(s\) changed type' '^- \[P-[0-9]+\] module: TcConnector 2512\.0\.0: 1 own use\(s\) now duplicated' 'replaced by NAV_UserLogin' -- bash $PR/sec.sh $PR/tcu2 3
+ctl tcu2-proposal-server-names-item-catch 0 '^- \[P-[0-9]+\] module: TcConnector: 6 Teamcenter property name\(s\) only the Teamcenter server can confirm' 'someone with a Teamcenter server checks each name' -- bash $PR/sec.sh $PR/tcu2 3
+ctl tcu2-proposal-unchecked-not-measured-catch 0 '!own use\(s\) removed' 'tcconnector\.py TcConnector 3\.5\.0 -> 2512\.0\.0.*not in the cache' -- sh -c "bash $PR/sec.sh $PR/tcu2-unchecked 3; sed -n '/^## 5\\./,/^## 6\\./p' $PR/tcu2-unchecked/PROPOSAL.md"
+ctl tcu2-proposal-clean-no-finding-item-pass 0 '!own use\(s\)' -- bash $PR/sec.sh $PR/tcu2-clean 3
+ctl tcu2-proposal-no-file-no-item-pass 0 '!TcConnector' '!own use\(s\)' -- sh -c "bash $PR/sec.sh $PR/plain 3; cat $PR/plain/PROPOSAL.md"
 ctl gf39-pipeline-dry-both-plan-files-catch 0 'plan-pre\.txt --plan-file .*/plan\.txt >' -- bash -c "B=$B WORK=$GG/w DRY=1 bash $GG/fn.sh"
 # GM-15: keptvendor.json (bin/keptvendor.py --json, real output over the keptvendor fixture) makes one section-3 item per planned
 # package with MISSING uses (options: fix the kept SCSS, or hold the package); a package it could not read is listed under "not
@@ -9566,6 +9618,7 @@ ctl pipeline-propose-signed-exit0-pass 0 'propose +done' '!needs judgment' -- pi
 ctl pipeline-propose-signed-writes-done-pass 0 'propose.done present' -- sh -c "test -f $PNJ/ps/state/propose.done && echo 'propose.done present'"
 ctl pipeline-propose-unattended-assumed-catch 0 'propose +done' '!needs judgment' -- sh -c "PATH=$PR/fakebin:\$PATH UPG_INTERVIEW_MODE=unattended MXCLI= bash -c 'bash $B/cloud/upgrade-pipeline.sh --app-dir $PNJ/app --source 10.24.26.1 --target 11.15.0.1 --work $PNJ/pa --only propose'; grep -c 'ASSUMED (unattended)' $PNJ/pa/DECISIONS.md; grep 'proposal not signed' $PNJ/pa/state/notes.txt"
 ctl pipeline-propose-dry-run-pass 0 'proposal\.py --work .* \(exit 14 unsigned, 15 PAUSED' -- bash $B/cloud/upgrade-pipeline.sh --app-dir $PNJ/app --source 10.24.26.1 --target 11.15.0.1 --work $PNJ/dry --only propose --dry-run
+ctl tcu2-pipeline-dry-propose-catch 0 'tcconnector\.py .*/dry/original\.mpr --plan-file .*/dry/plan\.txt --json .*/dry/tcconnector\.json --md .*/dry/tcconnector\.md' -- bash $B/cloud/upgrade-pipeline.sh --app-dir $PNJ/app --source 10.24.26.1 --target 11.15.0.1 --work $PNJ/dry --only propose --dry-run
 # a plan input edited after the sign-off stops the step after propose (convert here), exit 14, sign-off cleared
 sedi 's/^Status: open$/Signed-off: Jan Jansen 2026-10-15/' $PNJ/pr/PROPOSAL.md
 printf '1 1.0 Added\n' >> $PNJ/pr/plan.txt; printf '# nothing before the convert\n' > $PNJ/pr/plan-pre.txt

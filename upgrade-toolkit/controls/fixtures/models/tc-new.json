@@ -1,0 +1,112 @@
+{
+ "modules": [
+  {
+   "name": "TcConnector",
+   "appstore": [
+    9001,
+    "2512.0.0"
+   ],
+   "entities": [
+    {
+     "name": "WorkspaceObject",
+     "attributes": [
+      {
+       "name": "object_name",
+       "type": "String",
+       "length": 128
+      },
+      {
+       "name": "uid",
+       "type": "String"
+      }
+     ]
+    },
+    {
+     "name": "Item",
+     "generalization": "TcConnector.WorkspaceObject",
+     "attributes": [
+      {
+       "name": "item_id",
+       "type": "String"
+      },
+      {
+       "name": "release_status_list",
+       "type": "String"
+      }
+     ]
+    },
+    {
+     "name": "ItemRevision",
+     "generalization": "TcConnector.WorkspaceObject",
+     "attributes": [
+      {
+       "name": "item_revision_id",
+       "type": "String"
+      },
+      {
+       "name": "imanFileID",
+       "type": "String"
+      }
+     ]
+    },
+    {
+     "name": "TcSession",
+     "attributes": []
+    },
+    {
+     "name": "ReleaseStatus",
+     "attributes": [
+      {
+       "name": "name",
+       "type": "String",
+       "length": 32
+      }
+     ]
+    }
+   ],
+   "associations": [
+    {
+     "name": "revision_item",
+     "parent": "ItemRevision",
+     "child": "Item",
+     "type": "Reference"
+    },
+    {
+     "name": "status_ref",
+     "parent": "ItemRevision",
+     "child": "ReleaseStatus",
+     "type": "ReferenceSet"
+    }
+   ],
+   "docs": [
+    {
+     "type": "Microflows$Microflow",
+     "name": "NAV_UserLogin"
+    },
+    {
+     "type": "Microflows$Microflow",
+     "name": "ExecuteLogin"
+    },
+    {
+     "type": "Forms$Page",
+     "name": "NAV_AdminHomePage"
+    },
+    {
+     "type": "Enumerations$Enumeration",
+     "name": "ENUM_Auth",
+     "data": {
+      "Values": [
+       3,
+       {
+        "Name": "Basic"
+       }
+      ]
+     }
+    }
+   ],
+   "module_roles": [
+    "User"
+   ]
+  }
+ ]
+}
