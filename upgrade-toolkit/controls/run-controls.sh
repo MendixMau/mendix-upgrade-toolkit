@@ -11027,6 +11027,10 @@ ctl cockpit-check-ghost-catch 0 '^ghost-step S-4 \(P-99, Keep or update module O
 ctl cockpit-check-note-mention-no-hide-ghost-catch 0 '^ghost-step S-4 \(P-99, Keep or update module Oldmod\)' 'rc=1' -- $CK check-ghost-note
 ctl cockpit-check-withdraw-pass 0 "withdrawn \['S-4'\]" '!ghost-step' 'rows Oldmod: 0' -- $CK check-withdraw
 ctl cockpit-check-running-no-stopbar-pass 0 'stopbar: 0' '^0$' -- $CK check-running
+# GH-294: the stand-ins step (assumed, source unattended) asks nobody, so after the plan is signed its cell is no "Needs your OK" (wait-no-ask);
+# the same step with a person to ask (any other source) keeps the cell and its buttons
+ctl cockpit-check-standins-signed-no-needs-ok-catch 0 '^plan cell: Assumed, not asked \| ask: False$' '!wait-no-ask' '!Needs your OK' '^cards naming S-4: 0$' -- $CK check-standins-signed
+ctl cockpit-check-standins-open-keeps-needs-ok-pass 0 '^cell: Needs your OK \| ask: True$' -- $CK check-standins-open
 # cold CMM: the "Release notes (check)" and "<M> themesource edits (theme)" cards were ask-no-evidence on every run, as only
 # module names were looked up; each kind has its own source now, and a name that has none still shows nothing
 mkdir -p $T/evw/work; printf 'release_impact: no brain version tables under /x/baseline/versions\n' > $T/evw/work/release-impact.out

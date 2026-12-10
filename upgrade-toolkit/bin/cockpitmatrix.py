@@ -1135,7 +1135,13 @@ def step_cells(rec):
     if state in ("approved", "rejected") and (ap or {}).get("reason"):
         who += f" Reason: {ap['reason']}"
     lines = [x for x in (pr.get("say"), who if state == "assumed" else None) if x]   # why, options and approval are in the action below
-    plan = {"approved": lambda: cell("ok", "Approved", lines), "assumed": lambda: cell("you", "Needs your OK", lines),
+    # GH-294: an assumed step with source "unattended" is listed for review and asks nobody (step_row: no card, no buttons), so its
+    # cell must not read as a stop that waits for a person: the stand-ins step stayed "Needs your OK" after the plan was signed
+    nobody = state == "assumed" and (ap or {}).get("source") == "unattended"
+    if nobody:
+        lines = [x for x in (pr.get("say"), "Taken at the recommendation by the agent; nobody was asked. It is listed for review, and the run does not wait for it.") if x]
+    plan = {"approved": lambda: cell("ok", "Approved", lines),
+            "assumed": lambda: cell("wait", "Assumed, not asked", lines) if nobody else cell("you", "Needs your OK", lines),
             "rejected": lambda: cell("bad", "Rejected", lines)}.get(state, lambda: cell("wait" if pr.get("say") else "none", "Not approved yet" if pr.get("say") else "Not proposed", lines or [gaps.get("proposed") or "Nothing was proposed for this step."]))()
     if (rec.get("topic") or "").startswith("person:"):   # cold test WM1: these showed as open approvals after the plan was approved
         plan = cell("none", "For a person", [pr.get("say") or "A person does this; the toolkit lists it so it is not forgotten."])
