@@ -75,12 +75,27 @@ Cause column: M Mendix, C connector, S Teamcenter server, J Java. "Detect" says 
 1. Triage step 12: record the connector version, the Teamcenter server release per environment, and whether the
    server moves in the same release as the Mendix upgrade. A server move and a Mendix move in one go cannot be told
    apart afterwards.
-2. Before the module replace: list own associations and own entities that touch connector entities; list own Java
+2. Triage step 12, the connector jump question. Ask the owner, and write the answers in `$W/connectors.md`:
+   - Which connector version runs today, and which one the target needs (section 1: 2512.x for 10.24.8, 2606.x for
+     11.12.1)?
+   - Does the jump cross a connector floor: from 3.x (or any version up to 2406.3.0) to 2406.3.1 or later (managed
+     dependencies, `vendorlib`), past 2412 (2412 and lower do not support Teamcenter X), or to 2512.0.0 or later
+     (the removed login microflows, renamed attributes and roles)? Each one crossed is a row group in section 2.
+   - Does the Teamcenter server move in the same release, and which release runs on each environment?
+   - Is there a Teamcenter test system (tenant) the run may call with READ flows, and the user the journeys log in as?
+
+   A jump that crosses one of those floors is a high-risk item in section 3 of the proposal, with the options:
+   move the server first and upgrade the app against the new server; upgrade the app against the old server first;
+   or both at once (only with a test system, and the owner accepts that a failure cannot be traced to one layer).
+   In the field report the connector caused about 14 of 18 runtime errors, none showed in the build, and the fixes
+   took weeks with the vendor's support, one still open at the end. Without a test system the Teamcenter part of the
+   verdict stays "not checked", never passed.
+3. Before the module replace: list own associations and own entities that touch connector entities; list own Java
    that imports `tcconnector.internal`; list `log4j*` and `commons-io*` jars. After it, run the same lists.
-3. Gate: one journey per scheduled or batch flow that calls the server, one non-English login, one file download and
+4. Gate: one journey per scheduled or batch flow that calls the server, one non-English login, one file download and
    one upload, one relation read per displayed relation. A green model and a rendered page prove none of these
    ([steps/triage.md](../steps/triage.md) item 12: mock signs).
-4. Every edit to the connector module (SendService, session retrieval, the SSO login action, UploadFiles) is a local
+5. Every edit to the connector module (SendService, session retrieval, the SSO login action, UploadFiles) is a local
    edit that the next module update removes: record each in the edited-modules list.
 
 Not proved: the version split between connector patches, and which row belongs to the server rather than the
