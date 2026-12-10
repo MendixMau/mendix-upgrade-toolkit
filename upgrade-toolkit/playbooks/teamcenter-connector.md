@@ -1,0 +1,88 @@
+# Playbook: Teamcenter connector (TcConnector) on a 9 to 10 upgrade
+
+Source: one field report of an app moved from Mendix 9.24 with TcConnector 3.5.0 to Mendix 10.24.8 with TcConnector
+2512.1.1 (Java 21), talking to a Teamcenter X (cloud) server at release 2506. Everything below is UNVERIFIED beyond
+that one app unless a row names the connector's own release notes (brain `teamcenter-connector.md`). Route: triage
+step 12 ([steps/triage.md](../steps/triage.md)) records the connector version; read this file when it says TcConnector
+and the target is Mendix 10. The Mendix update itself is [9-to-10](9-to-10.md); this file is what the connector adds.
+
+## 1. Which change caused what (version matrix)
+
+A symptom has four possible parents. Ask for all four before blaming one; the field report could not separate them.
+
+| Layer | Old side | New side | Evidence | Unknown |
+|---|---|---|---|---|
+| Mendix | 9.24.x | 10.24.8 (the minimum of connector 2406.3.1 to 2512.x) | release notes | none |
+| TcConnector | 3.5.0 (3.7.0 needs 9.24.41) | 2512.1.1 (2512.x: 10.24.8; 2606.x: 11.12.1) | brain notes | which 2512 patch holds each fix below |
+| Java | 11 (Mendix 9) | 21 (Mendix 10) | repair row 0 | exact builds |
+| Teamcenter server | not stated (one remark: release 14.2, where FMS needed no authentication) | Teamcenter X 2506 (login response `2506.0006`) | login response | whether the server changed together with the Mendix upgrade |
+
+Connector floor rules that decide the order (brain notes): connector 2412 and lower do not support Teamcenter X
+(2412.0.0 known issue), and 2512.0.0 and later need the module jars in `vendorlib` (managed dependencies, from 2406.3.1)
+with the old `userlib` jars removed first (2406.3.1 migration step). The server version is a separate question per
+environment: development, test and production can differ, so ask at triage which release each one runs.
+
+## 2. Problems in order of the phase they appear
+
+Cause column: M Mendix, C connector, S Teamcenter server, J Java. "Detect" says what shows it without running the app.
+
+### Studio Pro load and consistency errors after "replace existing module"
+
+| Symptom | Cause | Fix | Detect |
+|---|---|---|---|
+| Consistency error on an app entity: an association from an own entity to a connector entity is missing | C: replacing the module drops own associations into it | Re-create each association (only the missing ones) | `mx check` after the replace; compare associations on the old model with `mxcli` before the replace |
+| Errors in expressions or microflows on connector attributes (`DatasetUID` became `datasetUID`, `imanfileUID` became `imanFileID`) | C 2512: attribute names changed | Rename in the app's expressions | `mx check` names each; grep the app's microflows for the old spelling |
+| Missing microflow or page: `ShowLoginPage`, `UserLogin`, `LoginToMultipleTeamcenters`, `AdminLogin`, `AdminHomePage`, `LoginPage_SSO`, `SSO_CreateRedirectURL`, `SSO_RegisterRequestHandlers` | C 2512.0.0: removed or renamed (`NAV_UserLogin`, `NAV_UserLoginMultipleActive`, `NAV_AdminHomePage`, `LoginPage_SSOLogin`; SSO redirect now handled by a snippet on that page) | Point callers at the replacement; where the old logic differed, export the old microflow from Mendix 9 and import it into Mendix 10 (right click, "Export document to file", then "Import document from file"), then align its tail | `mx check` (CE0106-class missing reference) |
+| `SSOEnabled`, `SSORedirectURL` gone from the session or configuration entity | C 2512: replaced by an `AuthenticationType` attribute | Change the conditions that read them | `mx check` |
+| An app-defined entity or relation the old connector lacked (the app invented it) now exists in the connector | C: shipped in 2512 | Use the connector's, change the microflow parameter type, delete the own entity | name clash errors; list own entities that specialise connector ones |
+| Duplicate attribute name: an own specialisation carries an attribute the connector now ships (`release_status_list`) | C 2512 | Rename the own attribute, then see the runtime row on `__` names below before relying on it | `mx check` |
+| Widget version errors, security errors, missing marketplace widget | M | `mx update-widgets`, `mxcli update security`, install the widget: [repair](../steps/repair.md) rows 4, 5, 7 | covered |
+| New connector properties or relations not ticked in the app's user role | C | Tick them (access rules); the error stays until you do | covered by repair row 7, partly |
+
+### Compile
+
+| Symptom | Cause | Fix | Detect |
+|---|---|---|---|
+| javac "cannot assign a value to final variable" on Java action parameters | M 10 | covered: `javafinal.py`, repair row 10 | covered |
+| `cannot find symbol: variable OPERATION_...` in `tcconnector.internal...Constants` from the app's own Java action | C: the app's code uses an internal connector class that is not a stable API | Diff `Constants.java` of the old and new connector and add the missing constants to the app's own code; better, stop using the internal class | javac; grep own Java for `tcconnector.internal` |
+| `rollbackTransAction()` not found | M 10 renamed it `rollbackTransaction()` (vendor modules such as e-mail and scheduler carried it) | Update the module, or rename | javac; add to `java-api.tsv` is backlog |
+| A jar the old build had is missing (`jsr305`) | the jar lived in the old userlib and the update did not carry it | Copy the jar from the old userlib | javac "package does not exist" |
+| `BOMInputStream.builder()` not found in a community module | an old `commons-io` (2.8) in userlib shadows the newer one the module needs (2.12 or later) | Put the newer jar in userlib, update `.classpath`, then `jardedupe.py` and `jarclash.py` | `jardedupe.py` lists two versions |
+| Warnings: `new Integer(int)`, `new Double(double)`, `finalize()` deprecated for removal | J 21 | Not blocking; own Java only | javac |
+
+### Runtime and integration
+
+| Symptom | Cause | Fix | Detect |
+|---|---|---|---|
+| `NoClassDefFoundError ... CommonsFSCWholeFileIOImpl` caused by `NoSuchMethodError ... log4j ... ServiceLoaderUtil.loadServices` (or `LoaderUtil.newCheckedInstanceOfProperty`) | C 2506.0.0 and later manage log4j 2.24.3; older log4j-core, -api, -jcl, -slf4j-impl and log4j 1.2 jars from other modules or from the 3.5.0 era stay on the classpath | Leave exactly one log4j 2 version (2.24.3); remove the older jars and the markers of modules that no longer need them; check the other modules that declare an older one | `jardedupe.py`; list `log4j*` in userlib and vendorlib |
+| The jar you added by hand to `vendorlib` vanishes at the next Studio Pro start or "Synchronize dependencies" | M: `vendorlib` is managed from the modules' Java dependencies | Keep it in `userlib`, or declare it as a managed dependency of the module | after a restart, list `vendorlib` |
+| The same classpath error persists on one machine only | M: the run folder `deployment/model/lib/userlib` still holds the old jars (Studio Pro does not clean it) | Close Studio Pro, rename the `deployment` folder, run again (it is recreated); an `.mda` carries `deployment`, an `.mpk` does not | compare `deployment/model/lib/userlib` with `userlib` |
+| `InvalidUserException (1000) User does not have a valid session` from a service call in a flow that runs without a UI login (scheduled event, batch) | C: in 3.5.0 the `SendService` microflow called `ExecuteRelogin`, so such flows logged in by themselves; the 2512 `SendService` does not | Log in explicitly in the flow. The field fix copied the old `SendService` over the new one, which edits a Marketplace module (see [edited-modules](edited-modules.md): it is lost at the next update) | journey for each scheduled or batch flow that calls the server |
+| "Login to Teamcenter" fails for the app's administrator | C 2512: the Administrator module role no longer grants access; the `TcConnector.User` module role does (2606.0.0 notes: use the User role for integrations) | Map `TcConnector.User` to the administrator's user role | repair row 8 (new module roles not mapped) |
+| `GetProperties` throws on an empty input list | C 2512 checks the list size | Guard the call | journey with an empty result |
+| `getProperties` fails with `InternalServerException (214004)`, cause `214022` JSON parsing; or a relation (`items_tag` of an item revision) comes back empty | C 2512 with S 2506: the full business object mapping is not accepted or does not load the relation | Pass a minimal mapping naming the types you read, e.g. `Item=TcConnector.Item;ItemRevision=<own revision entity>` | journey that reads each relation the app shows |
+| `GetAttributeValue` returns empty or `IllegalArgumentException ... has no corresponding member`, after the own attribute was renamed | C 2512: an attribute that exists on several entities carries a `__` suffix (`release_status_list__`) | Change the app's list of attribute names to the suffixed name; check every other attribute that sits on more than one entity | journey per displayed property |
+| Under SSO, list-of-values come back in English | C 2512: the locale in the SSO login Java action is fixed to `en_US` | Edit the action to read the user's language (a connector edit; 2606.0.0 made the action private) | login journey as a non-English user |
+| Commit fails with a foreign-key error on `System.Session` while the connector writes its session entity | C 2512: the session retrieval flow commits a connector session that points to an uncommitted `System.Session` or user | Commit them first in that flow (a connector edit) | admin or batch login journey |
+| Documents or PDFs do not download: "All FMS servers are unavailable" | S 2506: from Teamcenter 2506 file access (FMS) needs authentication, not needed at 14.2; the connector at that time did not send the token | Set the FMS URL to the authenticating FSC form (`https://<host>:443/tc/fms/authenticatingfsc`); then apply the connector's hotfix (token entity, set the token after the SSO login, replacement `UploadFiles` action) or a newer connector patch. Temporary workaround on the server side: allow volume access without a token | journey that downloads one file |
+| Batch upload of files fails against the cloud server | S 2506 with C: batch users also need an OAuth token | Client-credentials token exchange and a batch login flow, as the connector's support prescribes (open in the field report) | batch journey |
+| Login sessions pile up until the login limit | A: batches never log out; Mendix logout does not end the Teamcenter session | Log out explicitly at the end of every batch; set the shared-session constant to false where the app has one | count server sessions after a batch |
+| Date `yyyyMMddhhmmss` fails, `yyyyMMddHHmmss` works | `hh` is the 12-hour field; the field report blamed the Java upgrade (UNVERIFIED: Mendix 10 parses strictly, see [9-to-10](9-to-10.md) on `parseDateTime`) | Use `HH` | grep expressions for `hh` in format patterns |
+| SSO: `invalid_redirect_uri` on the callback; the SAML module fails on a long certificate serial number; HTTPS to the identity provider fails behind a proxy | environment: allowlist holds an address while the callback uses the host name; the module attribute is 200 long; JVM proxy options written with a scheme and only the `http.*` pair | Register the exact callback; raise the attribute length (4000 was enough, the vendor would not promise a finite size); host without scheme, both `http.*` and `https.*` options | SSO journey in the target environment |
+
+## 3. What to do at triage and gate (so these are found before the user)
+
+1. Triage step 12: record the connector version, the Teamcenter server release per environment, and whether the
+   server moves in the same release as the Mendix upgrade. A server move and a Mendix move in one go cannot be told
+   apart afterwards.
+2. Before the module replace: list own associations and own entities that touch connector entities; list own Java
+   that imports `tcconnector.internal`; list `log4j*` and `commons-io*` jars. After it, run the same lists.
+3. Gate: one journey per scheduled or batch flow that calls the server, one non-English login, one file download and
+   one upload, one relation read per displayed relation. A green model and a rendered page prove none of these
+   ([steps/triage.md](../steps/triage.md) item 12: mock signs).
+4. Every edit to the connector module (SendService, session retrieval, the SSO login action, UploadFiles) is a local
+   edit that the next module update removes: record each in the edited-modules list.
+
+Not proved: the version split between connector patches, and which row belongs to the server rather than the
+connector (several fixes came from the vendor's support, not from release notes). Detection code for the rows
+marked "grep" is [BACKLOG](../BACKLOG.md) item 174; the version split is item 175.
