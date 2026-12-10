@@ -17,9 +17,11 @@ A symptom has four possible parents. Ask for all four before blaming one; the fi
 | Java | 11 (Mendix 9) | 21 (Mendix 10) | repair row 0 | exact builds |
 | Teamcenter server | not stated (one remark: release 14.2, where FMS needed no authentication) | Teamcenter X 2506 (login response `2506.0006`) | login response | whether the server changed together with the Mendix upgrade |
 
-Connector floor rules that decide the order (brain notes): connector 2412 and lower do not support Teamcenter X
-(2412.0.0 known issue), and 2512.0.0 and later need the module jars in `vendorlib` (managed dependencies, from 2406.3.1)
-with the old `userlib` jars removed first (2406.3.1 migration step). The server version is a separate question per
+Connector floor rules that decide the order (brain notes): release note 2412.0.0 says the connector is not supported
+with Teamcenter X 2412 and lower, so ask both the connector version and the Teamcenter X server release; and 2512.0.0
+and later need the module jars in `vendorlib` (managed dependencies, on the main line from 2506.0.0 and in the 2406.3.1
+backport; not in 2412.0.0 or 2412.225.0) with the old `userlib` jars removed first (2406.3.1 migration step). Section 3
+item 2 lists the floors as triage questions. The server version is a separate question per
 environment: development, test and production can differ, so ask at triage which release each one runs.
 
 ## 2. Problems in order of the phase they appear
