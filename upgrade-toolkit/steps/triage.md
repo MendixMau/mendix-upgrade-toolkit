@@ -336,6 +336,9 @@ The brain's practice and pitfall notes are shown for you: every stop in `$W/NEED
    or TeamcenterToolkit). Write `$W/connectors.md`, one block per connector:
    - On a 9 to 10 jump with TcConnector, also record the Teamcenter server release per environment and read
      [playbooks/teamcenter-connector.md](../playbooks/teamcenter-connector.md) (version matrix, symptom to fix rows).
+     Ask its connector jump question (playbook section 3 item 2: today's and the target connector version, the
+     floors the jump crosses, whether the server moves in the same release, a test system to call); a jump across a
+     floor goes to `$W/AGENT-NOTES.md` and is asked as a decision (the toolkit adds no proposal item for it).
    - Version and shape (TC-5): the connector module and its installed version. They differ per app (TcConnector 3.5,
      3.6.1, 2412, 2512, TeamcenterToolkit), and so do the config entity, the credentials page and the step that sets the
      default config. Record which, so baseline seeds the right entity and journeys open the right page.

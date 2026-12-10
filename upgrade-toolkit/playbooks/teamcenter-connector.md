@@ -75,12 +75,33 @@ Cause column: M Mendix, C connector, S Teamcenter server, J Java. "Detect" says 
 1. Triage step 12: record the connector version, the Teamcenter server release per environment, and whether the
    server moves in the same release as the Mendix upgrade. A server move and a Mendix move in one go cannot be told
    apart afterwards.
-2. Before the module replace: list own associations and own entities that touch connector entities; list own Java
+2. Triage step 12, the connector jump question. Ask the owner, and write the answers in `$W/connectors.md`:
+   - Which connector version runs today, and which one the target needs (section 1: 2512.x for 10.24.8, 2606.x for
+     11.12.1)?
+   - Does the jump cross a connector floor? Each one crossed is a row group in section 2:
+     - managed dependencies (`vendorlib`): from a version without them (3.x, 2406.3.0 and older, 2412.0.0, 2412.225.0)
+       to 2406.3.1 or 2506.0.0 and later. The notes do not say whether 2412.3.0 has them: ask.
+     - 2512.0.0 and later: the removed login microflows, the User module role in place of AdminLogin (release notes);
+       renamed attributes such as `DatasetUID` (field report).
+     - Teamcenter X: release note 2412.0.0 says the connector is not supported with Teamcenter X 2412 and lower. Ask
+       both the connector version and the Teamcenter X server release.
+   - Item 1's server answers: does the server move in the same release, and which release runs on each environment?
+   - Is there a Teamcenter test system (tenant) the run may call with READ flows, and the user the journeys log in as?
+
+   The toolkit does not turn this into a proposal item: `proposal.py` does not read `connectors.md`, and
+   `PROPOSAL.md` is never edited by hand. When the jump crosses a floor, the agent writes the jump, the floors and
+   the three options below in `$W/AGENT-NOTES.md` (shown in the proposal and the cockpit) and asks the owner as a
+   decision ([steps/decide.md](../steps/decide.md)): move the server first and upgrade the app against the new
+   server; upgrade the app against the old server first; or both at once (only with a test system, and the owner
+   accepts that a failure cannot be traced to one layer). In the field report the connector caused about 14 of 18
+   runtime errors, none showed in the build, and the fixes took weeks with the vendor's support, one still open at
+   the end. Without a test system the Teamcenter part of the verdict stays "not checked", never passed.
+3. Before the module replace: list own associations and own entities that touch connector entities; list own Java
    that imports `tcconnector.internal`; list `log4j*` and `commons-io*` jars. After it, run the same lists.
-3. Gate: one journey per scheduled or batch flow that calls the server, one non-English login, one file download and
+4. Gate: one journey per scheduled or batch flow that calls the server, one non-English login, one file download and
    one upload, one relation read per displayed relation. A green model and a rendered page prove none of these
    ([steps/triage.md](../steps/triage.md) item 12: mock signs).
-4. Every edit to the connector module (SendService, session retrieval, the SSO login action, UploadFiles) is a local
+5. Every edit to the connector module (SendService, session retrieval, the SSO login action, UploadFiles) is a local
    edit that the next module update removes: record each in the edited-modules list.
 
 Not proved: the version split between connector patches, and which row belongs to the server rather than the
