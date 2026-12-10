@@ -2768,6 +2768,11 @@ ctl mxversion-window-uses-unknown-catch 2 'unknown --uses tag clientcert; known 
 ctl mxversion-window-shortrow-catch 0 'line 3 has 3 columns, want 8: row skipped' -- bash -c "printf 'id\tfrom\n#c\nPWX\t1\t2\n' > $T/short.tsv; python3 -c 'import sys; sys.path.insert(0, \"$B\"); import mxversion as m; m.windows(sys.argv[1])' $T/short.tsv"
 ctl mxversion-window-clientcert-11-15-catch 1 '^REFUSE 11\.15\.0: .*Fixed in 11\.16\.0' -- python3 $B/mxversion.py --check 11.15.0 --uses client-certificate
 ctl mxversion-window-clientcert-11-15-warn-catch 0 '^WARN 11\.15\.0 \(applies if: client-certificate\).*Fixed in 11\.16\.0' -- python3 $B/mxversion.py --check 11.15.0
+# PW8 (11.17.0 and 11.17.1 Known Issues, checked 2026-12-10): the client certificate issue is back with no fixed release named; refused with the tag,
+# warned without it, a pick among only those patches finds none, and the window ends at 11.17.1
+ctl mxversion-window-clientcert-11-17-catch 1 '^REFUSE 11\.17\.1: .*No fixed version yet' -- python3 $B/mxversion.py --check 11.17.1 --uses client-certificate
+ctl mxversion-window-clientcert-11-17-warn-catch 0 '^WARN 11\.17\.0 \(applies if: client-certificate\)' -- python3 $B/mxversion.py --check 11.17.0
+ctl mxversion-window-clientcert-11-17-pick-catch 2 'no usable 11\.17 patch' -- python3 $B/mxversion.py --pick 11.17 --available 11.17.0,11.17.1 --uses client-certificate
 ctl mxversion-window-clientcert-11-16-pass 0 '^OK 11\.16\.0' '^OK 11\.16\.1' -- bash -c "python3 $B/mxversion.py --check 11.16.0 --uses client-certificate; python3 $B/mxversion.py --check 11.16.1 --uses client-certificate"
 ctl mxversion-window-clientcert-11-15-pick-catch 2 'no usable 11\.15 patch' -- python3 $B/mxversion.py --pick 11.15 --available 11.15.0 --uses client-certificate
 ctl mxversion-window-clientcert-11-15-pick-pass 0 '^11\.15\.0$' -- python3 $B/mxversion.py --pick 11.15 --available 11.15.0

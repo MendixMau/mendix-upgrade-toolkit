@@ -23,10 +23,11 @@ feature, security), `upgrade_relevant, area, affected[], text, tickets[], fixed_
 ## Provenance
 
 Records with `"model": "claude-haiku-4-5-20251001"` came from `extract_sp.py`. Records with `"model": "session-agent"` (the
-11 patches 9.24.45, 10.24.27 to 10.24.29, 11.6.12, 11.6.13, 11.12.6 to 11.12.8, 11.16.0, 11.16.1; 245 records) were written by
+11 patches 9.24.45, 10.24.27 to 10.24.29, 11.6.12, 11.6.13, 11.12.6 to 11.12.8, 11.16.0, 11.16.1; 245 records, and 9.24.46, 11.12.9, 11.17.0, 11.17.1 on 2026-12-10; 105 records) were written by
 an AI agent session reading each bullet, following the `SYSTEM` prompt of `extract_sp.py`, because no API key was available.
 Each comes from a real bullet with its real anchor. The change_type on Improvements and Fixes bullets is a judgment call;
-Breaking, Deprecation and Known Issues types follow the section heading. Extraction is unreviewed.
+Breaking, Deprecation and Known Issues types follow the section heading. Extraction is unreviewed. On 2026-12-10 the 11.16.0 and 11.16.1 client certificate known-issue records were removed: the 11.16 notes no
+longer list that issue (only its fix in 11.16.0), an edit the incremental mode had missed.
 
 ## Not here yet
 
