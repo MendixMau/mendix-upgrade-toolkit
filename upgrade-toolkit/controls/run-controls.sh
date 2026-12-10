@@ -416,6 +416,15 @@ ctl tcu2-uses-and-specializations-catch 1 '^SPECIALIZES Plm\.ChangeRev -> TcConn
 ctl tcu2-bo-mapping-stale-catch 1 '^BO MAPPING mapping entry Item=Plm\.Gone \(used by Plm\.ACT_Stale\): the entity is not in the app' '^BO MAPPING mapping entry ItemRevision=Plm\.Plain .*Plm\.Plain does not specialize a TcConnector entity' '!Item=Plm\.Part' -- $TC $M/tc-stale-map --plan-file $T/tc-plan.txt --cache $T/cache-tc
 ctl tcu2-bo-mapping-offline-catch 1 '^NOT COMPARED' '^BO MAPPING mapping entry Item=Plm\.Gone' -- $TC $M/tc-stale-map --plan-file $T/tc-plan.txt --cache $T/cache-tc-none
 ctl tcu2-bo-mapping-valid-pass 0 '!^BO MAPPING' '1 BO mapping string\(s\)' -- $TC $M/tc-clean --plan-file $T/tc-plan.txt --cache $T/cache-tc
+# a real expression holds the mapping as a quoted literal ('Item=...'), inside a larger expression ($x + "..."), with either quote style
+# and Mendix's doubled quote as the escape: each literal is read, the stale entries are reported with their own document (a bare
+# string, the constant-default case, is the stale-map fixture above)
+model tc-quoted-map > /dev/null
+ctl tcu2-bo-mapping-quoted-literal-catch 1 '4 BO mapping string\(s\)' '^BO MAPPING mapping entry Item=Plm\.Gone \(used by Plm\.ACT_Quoted\): the entity is not in the app' '^BO MAPPING mapping entry ItemRevision=Plm\.Plain \(used by Plm\.ACT_Quoted\)' -- $TC $M/tc-quoted-map --plan-file $T/tc-plan.txt --cache $T/cache-tc
+ctl tcu2-bo-mapping-concat-double-quote-catch 1 '^BO MAPPING mapping entry ItemRevision=Plm\.Plain \(used by Plm\.ACT_Concat\)' -- $TC $M/tc-quoted-map --plan-file $T/tc-plan.txt --cache $T/cache-tc
+ctl tcu2-bo-mapping-doubled-quote-escape-catch 1 '^BO MAPPING mapping entry Item=Plm\.Gone2 \(used by Plm\.ACT_Esc\)' -- $TC $M/tc-quoted-map --plan-file $T/tc-plan.txt --cache $T/cache-tc
+ctl tcu2-bo-mapping-escaped-quote-not-a-mapping-pass 1 '!Gone3' '4 BO mapping string\(s\)' -- $TC $M/tc-quoted-map --plan-file $T/tc-plan.txt --cache $T/cache-tc
+ctl tcu2-bo-mapping-bare-string-still-read-catch 1 '^BO MAPPING mapping entry Item=Plm\.Gone \(used by Plm\.ACT_Stale\)' -- $TC $M/tc-stale-map --plan-file $T/tc-plan.txt --cache $T/cache-tc
 # the pass control: an app that uses nothing the target removed is clean, with the same fixtures
 ctl tcu2-clean-pass 0 '0 finding\(s\) comparing TcConnector 3\.5\.0 with 2512\.0\.0' '!^(REMOVED|RENAMED|CHANGED TYPE|CLASH|BO MAPPING)' '!NOT COMPARED' -- $TC $M/tc-clean --plan-file $T/tc-plan.txt --cache $T/cache-tc
 # an uncompared run is never clean: no package in the cache, or no target, is exit 3 with the inventory
@@ -9253,6 +9262,16 @@ ctl tcu2-proposal-server-names-item-catch 0 '^- \[P-[0-9]+\] module: TcConnector
 ctl tcu2-proposal-unchecked-not-measured-catch 0 '!own use\(s\) removed' 'tcconnector\.py TcConnector 3\.5\.0 -> 2512\.0\.0.*not in the cache' -- sh -c "bash $PR/sec.sh $PR/tcu2-unchecked 3; sed -n '/^## 5\\./,/^## 6\\./p' $PR/tcu2-unchecked/PROPOSAL.md"
 ctl tcu2-proposal-clean-no-finding-item-pass 0 '!own use\(s\)' -- bash $PR/sec.sh $PR/tcu2-clean 3
 ctl tcu2-proposal-no-file-no-item-pass 0 '!TcConnector' '!own use\(s\)' -- sh -c "bash $PR/sec.sh $PR/plain 3; cat $PR/plain/PROPOSAL.md"
+# a signed proposal: the same tcconnector findings on a re-run keep the sign-off; a different finding set clears it (the scope record)
+mkw tcu2-sg-same; mkw tcu2-sg-new
+for w in tcu2-sg-same tcu2-sg-new; do
+  python3 $B/tcconnector.py $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc --json $PR/$w/tcconnector.json > /dev/null || true
+  bash $PR/prop.sh $PR/$w > /dev/null
+  sed -i.sedi 's/^Status: open$/Signed-off: Tester 2026-10-15/' $PR/$w/PROPOSAL.md; rm -f $PR/$w/PROPOSAL.md.sedi
+done
+python3 $B/tcconnector.py $M/tc-quoted-map --plan-file $T/tc-plan.txt --cache $T/cache-tc --json $PR/tcu2-sg-new/tcconnector.json > /dev/null || true
+ctl tcu2-proposal-same-findings-stays-signed-pass 0 '^proposal: signed by Tester on 2026-10-15' '!awaits sign-off' -- bash $PR/prop.sh $PR/tcu2-sg-same
+ctl tcu2-proposal-changed-findings-clears-signoff-catch 14 '^proposal awaits sign-off' '!proposal: signed by' -- bash $PR/prop.sh $PR/tcu2-sg-new
 ctl gf39-pipeline-dry-both-plan-files-catch 0 'plan-pre\.txt --plan-file .*/plan\.txt >' -- bash -c "B=$B WORK=$GG/w DRY=1 bash $GG/fn.sh"
 # GM-15: keptvendor.json (bin/keptvendor.py --json, real output over the keptvendor fixture) makes one section-3 item per planned
 # package with MISSING uses (options: fix the kept SCSS, or hold the package); a package it could not read is listed under "not

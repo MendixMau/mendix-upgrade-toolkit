@@ -41,6 +41,8 @@ printed, never read as clean; BO mapping lines need no package and still give ex
 Limits (stated in the output too): attributes read inside XPath or expression paths without a module qualifier (`$Item/item_id`)
 are not resolved; a document moved to the connector's private folder is not seen; constants' default values are not compared;
 the module is read from the package's project.mpr as the other bin/ scripts do.
+A BO mapping string is read bare (a constant default) and as each quoted literal inside an expression ('Item=Plm.X;...', either
+quote style, a doubled quote as the escape, also inside $x + '...'); one assembled at run time from pieces ('Item=' + $name) is not seen.
 Evidence: proven on synthetic fixtures only (golden input NOT captured: no TcConnector 3.5.0 or 2512.x package was available);
 BACKLOG 176 holds the capture from a real connector.
 Producer: triage step 12 writes $W/tcconnector.md and $W/tcconnector.json; proposal.py reads the json.
@@ -56,6 +58,8 @@ DEFAULT_NOTES = os.path.join(HERE, "..", "..", "brain", "baseline", "versions", 
 MAPPING = re.compile(r"^\s*[A-Za-z_]\w*\s*=\s*[A-Za-z_]\w*\.[A-Za-z_]\w*(?:\s*;\s*[A-Za-z_]\w*\s*=\s*[A-Za-z_]\w*\.[A-Za-z_]\w*)*\s*;?\s*$")
 PAIR = re.compile(r"([A-Za-z_]\w*)\s*=\s*([A-Za-z_]\w*)\.([A-Za-z_]\w*)")
 LITERAL = re.compile(r"'([^'\n]{1,300})'")
+# a quoted literal inside an expression, either quote style, with Mendix's doubled quote as the escape
+QUOTED = re.compile(r"'((?:[^'\n]|'')*)'|\"((?:[^\"\n]|\"\")*)\"")
 TOKEN = re.compile(r"^[A-Za-z_][\w.]*$")
 STOP = {"true", "false", "empty", "null", "yes", "no", "Active", "Inactive"}
 JPROP = re.compile(r"\bgetProperty\w*\s*\(\s*\"([^\"]+)\"")
@@ -183,8 +187,11 @@ def main():
                     uses.setdefault((kind, n1, ""), set()).add(label)
                 if kind == "document":
                     calls_conn = True
-            if MAPPING.match(s):
-                maps.append((label, [m.groups() for m in PAIR.finditer(s)]))
+            # the bare string (a constant default) and every quoted literal in the expression ('Item=Plm.Gone;...', $x + '...')
+            cands = [s] + [(a or b).replace("''", "'").replace('""', '"') for a, b in QUOTED.findall(s)]
+            for cand in dict.fromkeys(cands):
+                if MAPPING.match(cand):
+                    maps.append((label, [m.groups() for m in PAIR.finditer(cand)]))
         if calls_conn:
             for s in strs:
                 for lit in LITERAL.findall(s):
