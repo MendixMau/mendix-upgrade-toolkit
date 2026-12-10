@@ -436,6 +436,19 @@ ctl tcu2-no-connector-pass 0 'no module TcConnector in the model' -- $TC $M/base
 ctl tcu2-missing-plan-invalid 2 'tcconnector:' -- $TC $M/tc-app --plan-file $T/tc-no-such-plan.txt
 ctl tcu2-json-catch 0 '"compared": true' '"kind": "REMOVED"' '"server_check"' -- sh -c "$TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc --json $T/tc.json > /dev/null; cat $T/tc.json"
 ctl tcu2-md-written-catch 0 '^# Teamcenter connector use: TcConnector 3\.5\.0 -> 2512\.0\.0' '^REMOVED attribute' -- sh -c "$TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc --md $T/tc.md > /dev/null; cat $T/tc.md"
+# TS-2: integrations.py, the chains that cross the app's edge (research/testing-scope.md part 1). SYNTHETIC fixture: a published
+# REST service whose handler creates Order, an enabled scheduled event that calls the ERP and fills Order through an import
+# mapping, a page that shows Order to Clerk, an admin page action that calls the ERP; a disabled event, a clean-up event with no
+# call and no rows, and a Marketplace module's event are not flows
+model integrations-chain > /dev/null
+IG="python3 $B/integrations.py"
+ctl ts2-scheduled-chain-catch 0 '^\| F2 \| scheduled: Shop\.SE_SyncOrders \| SE_SyncOrders \| erp\.example\.invalid \(MOCKED\) \| Order \| Order_Overview \(Clerk\) \|' -- sh -c "$IG $M/integrations-chain --md $T/ig.md > /dev/null; cat $T/ig.md"
+ctl ts2-inbound-chain-catch 0 '^\| F1 \| inbound: Shop\.PRS_Orders \| PRS_PostOrder \| none \| Order \| Order_Overview \(Clerk\) \| contract diff' 'send one real message to the NEW app; check the Order rows it creates, and that they show on Order_Overview for Clerk' -- sh -c "$IG $M/integrations-chain --md $T/ig.md > /dev/null; cat $T/ig.md"
+ctl ts2-outbound-from-page-catch 0 '^\| F3 \| outbound: rest:Shop\.ACT_Resend \| Order_Admin \|.*As Admin, on Order_Admin, do the action that calls erp\.example\.invalid' -- sh -c "$IG $M/integrations-chain --md $T/ig.md > /dev/null; cat $T/ig.md"
+ctl ts2-not-flows-pass 0 '^integrations: 3 flows \(1 inbound, 1 scheduled, 1 outbound\); systems: erp\.example\.invalid' '!SE_Off' '!SE_Clean' '!SE_VendorPing' '!rest:Shop\.SUB_FetchOrders' -- sh -c "$IG $M/integrations-chain --md $T/ig.md; cat $T/ig.md"
+ctl ts2-no-flows-pass 0 '^integrations: 0 flows' 'No flow crosses the app.s edge in the model' -- sh -c "$IG $(model base) --md $T/ig0.md; cat $T/ig0.md"
+ctl ts2-json-catch 0 '"kind": "scheduled"' '"writes": \[' -- sh -c "$IG $M/integrations-chain --json $T/ig.json > /dev/null; cat $T/ig.json"
+ctl ts2-missing-app-invalid 2 'not found' -- $IG $T/no-such-app
 # repair row 28 as a tool: copydoc.py copies the dropped document from the pre-update model into an own module, with
 # fresh ids (pointers follow) and its roles mapped, and repoints the OWN users only (a Marketplace caller is left alone)
 model copydoc-base > /dev/null; model copydoc-new > /dev/null; model copydoc-v11 > /dev/null

@@ -1291,6 +1291,9 @@ Decide, in writing: (a) wrap it in a host app (an app with a home page, a theme 
   fi
   rc=0; xo "$WORK/test-inventory.out" python3 "$B/test_inventory.py" "$APP" --md "$WORK/test-inventory.md" --endpoints "$WORK/endpoints.txt" || rc=$?
   [ "$rc" = 0 ] || note "test_inventory.py exit $rc: no endpoints list (see $WORK/test-inventory.out)"
+  # TS-2: the processes that cross the app's edge, as chains, with the owner's end-to-end test per flow (handoff, readiness)
+  rc=0; xo "$WORK/integrations.out" python3 "$B/integrations.py" "$WORK/original.mpr" --md "$WORK/integrations.md" --json "$WORK/integrations.json" || rc=$?
+  [ "$rc" = 0 ] || note "integrations.py exit $rc: no integrations list for the handoff (see $WORK/integrations.out)"
   rc=0; xo "$WORK/jarclash-before.out" python3 "$B/repair/jarclash.py" "$APP" --md "$WORK/jarclash-before.md" || rc=$?
   # impact map of the old app alone (always-on journey set, steps/journeys.md)
   must python3 "$B/impact_map.py" "$WORK/original.mpr" "$WORK/original.mpr" --out "$WORK/impact-base.json"

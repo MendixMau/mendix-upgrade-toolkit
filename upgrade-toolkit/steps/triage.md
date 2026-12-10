@@ -159,6 +159,11 @@ The brain's practice and pitfall notes are shown for you: every stop in `$W/NEED
    It flags published operations whose name suggests a side effect: take those out of endpoints.txt. It does not yet
    read the published base path or check that a listed service answers at runtime (E5b-3): probe each endpoint once
    on the old app (on a copy, recorded in the ledger) and drop the 404s.
+   Then `python3 $B/integrations.py $W/original.mpr --md $W/integrations.md --json $W/integrations.json` (the pipeline runs
+   it, TS-2): every process that crosses the app's edge as a chain (a published service, an enabled scheduled event, a
+   page action that calls out; its outside calls, the entities it writes, the pages and roles that show them), what the
+   toolkit covers of it, and one end-to-end test line per flow for the owner. Those lines go into the handoff's
+   real-system closure tests; add a flow the model cannot see (a file drop, a mail box) by hand.
    Then `python3 $B/repair/jarclash.py app/ --md $W/jarclash-before.md`: class clashes BEFORE the upgrade (also a
    library hidden inside another jar, which no file-name check sees). The upgrade does not own these, but a module
    update that brings a newer copy of the same library turns them into compile errors (AC-6).

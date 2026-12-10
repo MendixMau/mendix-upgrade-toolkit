@@ -5,6 +5,10 @@ Research note, 10 Dec 2026. No code changed. Sources: `BACKLOG.md`, `FEEDBACK.md
 Field run code names as in FEEDBACK.md. The newest field run (macOS + colima, 10.24 to 11.12, Dec) is called **the
 colima run** here; its numbers come from the field report, not from a `timing.tsv` in this repo.
 
+**Built after review (owner: "agree with all, go"):** TS-1, the cockpit header splits machine time, waiting for you and
+time since start (`bin/cockpitpage.py run_clock`); TS-2, `bin/integrations.py` writes `integrations.md` at triage (the
+first step of option d below). Both on synthetic fixtures; neither seen on a field app yet.
+
 ---
 
 ## Part 1: processes that span systems
