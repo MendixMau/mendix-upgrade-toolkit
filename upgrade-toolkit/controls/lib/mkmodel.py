@@ -295,7 +295,8 @@ def build(spec, out):
             attrs = [{"$ID": gid("id:" + qn + "." + a["name"]), "$Type": "DomainModels$Attribute", "Name": a["name"],
                       "GUID": gid(qn + "." + a["name"], a.get("guid")),
                       "Type": {"$ID": gid("t:" + qn + a["name"]), "$Type": f"DomainModels${a.get('type', 'String')}AttributeType",
-                               **({"Enumeration": a["enum"]} if a.get("enum") else {})},
+                               **({"Enumeration": a["enum"]} if a.get("enum") else {}),
+                               **({"Length": a["length"]} if a.get("length") else {})},
                       "Value": {"$ID": gid("v:" + qn + a["name"]),
                                 "$Type": "DomainModels$CalculatedValue" if a.get("calculated") else "DomainModels$StoredValue",
                                 **({"DefaultValue": a["default"]} if "default" in a else {})}}

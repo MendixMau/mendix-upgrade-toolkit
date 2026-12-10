@@ -368,6 +368,46 @@ class Facts:
                       f"change the own documents to the replacement the {pm} release notes name before the update, or hold {pm}",
                       "S", f"each is CE1613 at the build ({total} target(s)); mx check on the old model does not see it")
 
+    def tcconnector(self):
+        """TCU-2: tcconnector.py --json (tcconnector.json). The app's own use of the Teamcenter connector (entities that specialize
+        its entities, attributes, microflows, roles, BO mapping strings) compared with the target package. Findings only: one section-3
+        item per kind of finding, naming each element and the own document; the owner decides. A run that could not compare (no package in
+        the cache) is listed as not measured, never as clean; the property names only the Teamcenter server can confirm are one item."""
+        t = read(self.p("tcconnector.json"))
+        if t is None:
+            return
+        try:
+            d = json.loads(t)
+            fs, conn = d.get("findings") or [], d.get("connector") or "TcConnector"
+        except (ValueError, AttributeError):
+            self.not_measured.append(("tcconnector.json", "not valid JSON; the app's use of the Teamcenter connector was not compared"))
+            return
+        self.measured.append("tcconnector.json")
+        if not d.get("compared"):
+            self.not_measured.append((f"tcconnector.py {conn} {d.get('installed') or '?'} -> {d.get('target') or '?'}",
+                                      (d.get("why") or "not compared") + ": uses of removed or renamed connector elements not checked"))
+        label = {"REMOVED": "removed", "RENAMED": "renamed", "CHANGED TYPE": "changed type", "CLASH": "now duplicated", "BO MAPPING": "BO mapping entry broken"}
+        for k in ("REMOVED", "RENAMED", "CHANGED TYPE", "CLASH", "BO MAPPING"):
+            rows = [f for f in fs if f.get("kind") == k]
+            if not rows:
+                continue
+            ex = "; ".join(f"{f['what']} {f['name']} used by {', '.join(f['where'][:2])}" + (f" ({f['detail']})" if f.get("detail") else "") for f in rows[:5])
+            ex += f"; and {len(rows) - 5} more" if len(rows) > 5 else ""
+            self.add3("module", f"{conn} {d.get('target') or ''}: {len(rows)} own use(s) {label[k]}",
+                      f"{conn} {d.get('installed') or '?'} -> {d.get('target') or '?'}: {ex} (static comparison with the target package; see tcconnector.md)",
+                      f"change the own documents named to the {conn} {d.get('target') or 'target'} form before the update | hold {conn} at {d.get('installed') or 'its installed version'} | hand to a named person",
+                      f"change the own documents named to the {conn} {d.get('target') or 'target'} form before the update, or hold {conn}",
+                      "S", f"each is a build error or a silent wrong read after the update ({len(rows)} use(s)); a guessed rename is marked as a guess")
+        sc = d.get("server_check") or {}
+        n = len(sc.get("attributes") or []) + len(sc.get("literals") or []) + len(sc.get("java") or [])
+        if n:
+            self.add3("module", f"{conn}: {n} Teamcenter property name(s) only the Teamcenter server can confirm",
+                      f"own attribute names on {conn} specializations ({len(sc.get('attributes') or [])}), string literals that call the connector ({len(sc.get('literals') or [])}) "
+                      f"and Java getProperty names ({len(sc.get('java') or [])}) are Teamcenter property names; they cannot be checked offline (tcconnector.md lists them)",
+                      "someone with a Teamcenter server checks each name against the server's type definition after the update | hand to a named person",
+                      "someone with a Teamcenter server checks each name against the server's type definition after the update",
+                      "S", "a name the server does not know reads empty or fails at run time, with a green build")
+
     def keptvend(self, only=None):
         """GM-15: a kept module's themesource uses a mixin, variable or file that a planned package no longer has (the theme compile
         fails after the update). keptvendor.json is optional (the pipeline writes it at triage for the app's own styling, GF-56, and again after the update step for kept modules once .stepupdate/kept.txt exists; an older run has none). One
@@ -749,7 +789,7 @@ class Facts:
 
     def build(self):
         self.versions(); self.repairmap(); self.plans(); self.keptmods(); self.strandedmods(); self.localedits()
-        self.release(); self.absent(); self.owngone(); self.keptvend(); self.keptstyle(); self.replacements(); self.javaapi_rows(); self.dojo(); self.sizes_and_actions(); self.apimock()
+        self.release(); self.absent(); self.owngone(); self.tcconnector(); self.keptvend(); self.keptstyle(); self.replacements(); self.javaapi_rows(); self.dojo(); self.sizes_and_actions(); self.apimock()
         for tool, why in NOT_BEFORE_CONVERT:
             self.not_measured.append((tool, why))
         # modules that are decisions, never "done by the toolkit"

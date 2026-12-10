@@ -761,8 +761,9 @@ Add new items at the end with status open; the next triage round gives each one 
 | TC-5 | Connector versions differ per app (TcConnector 3.5, 3.6.1, 2412, 2512, TeamcenterToolkit): config entity, credentials page and default-config step differ | doc | steps/triage.md 12 (connectors.md records which) | |
 | TC-6 | One account, one session at a time: parallel sessions on one external account collided (HTTP 500) | doc | steps/baseline.md 8, steps/journeys.md "Connector pages"; serialization in code is part of backlog #45 | |
 | TCU-1 | Field report, Teamcenter connector 3.5.0 to 2512.1.1 on a 9.24 to 10.24 upgrade: about 40 distinct problems (removed login microflows and renamed attributes, log4j clash, vendorlib sync deleting a hand-placed jar, stale `deployment/` folder, `SendService` no longer logging in, `__` attribute names, business-object mapping, authenticated FMS on a Teamcenter X 2506 server) had no place in the toolkit | doc (closed by guidance; nothing detects them yet) | playbooks/teamcenter-connector.md, 9-to-10.md, steps/triage.md item 12, SKILL.md | |
-| TCU-2 | The mechanically detectable rows of TCU-1 (own Java on `tcconnector.internal`, `rollbackTransAction`, every log4j version across userlib, vendorlib and the run folder, an unmanaged vendorlib jar) are not detected | backlog 174 | playbooks/teamcenter-connector.md sections 2 and 3 | |
+| TCU-2 | The mechanically detectable rows of TCU-1 (own Java on `tcconnector.internal`, `rollbackTransAction`, every log4j version across userlib, vendorlib and the run folder, an unmanaged vendorlib jar) are not detected | partly: the attribute, microflow, role and BO mapping rows are now detected by `tcconnector.py` (TCU-4); the Java and jar rows stay backlog 174 | playbooks/teamcenter-connector.md sections 2 and 3 | |
 | TCU-3 | The report does not separate connector patch, Teamcenter server release and Java as causes; the old-side server release is not stated | unproved (answers only the owner of the app can give) | playbooks/teamcenter-connector.md section 1, backlog 175 | |
+| TCU-4 | Teamcenter apps had no check on their connector use: BO mappings, own entities that specialize connector entities and reads of connector attributes, microflows and roles break silently when TcConnector goes 3.5.0 to 2512.x | unproved: `bin/tcconnector.py` (static, no Teamcenter system; wired to triage item 12, the pipeline propose step and section 3 of the proposal) has catch and pass controls and a mutation run, but only on synthetic fixtures: no real TcConnector 3.5.0 or 2512.x package was available, golden input not captured (backlog 176) | bin/tcconnector.py, steps/triage.md item 12, playbooks/teamcenter-connector.md | |
 | NMR-1 | `diff.py --emit-allow` wrote one allow line per check id with no detail pattern, so one noise error from the restart run (`log.new_error`) accepted every later new error of that check in the upgrade diff; a NullPointerException came out as PASS* | fixed | bin/diff.py `--emit-allow`: each line is `check detail # why`, the detail of the noise row itself (fnmatch metacharacters escaped, `#` and line breaks as `?`); a row with no detail is not written and the count is printed | diff-emit-allow-detail-pass, diff-emit-allow-detail-line-pass, diff-emit-allow-npe-catch, diff-emit-allow-noise-accepted-pass |
 | NMR-2 | restoreunit.py refuses nearly every page and microflow: module roles and associations are counted as removed documents, only `--force` passes and it also disables the Studio Pro lock check; a removed attribute (`Module.Entity.Attribute`) is not caught | backlog #98 | BACKLOG.md item 81 | |
 | NMR-3 | widgetcover.py gave PASS with exit 0 for an unreadable .mpk (a Git LFS pointer, a truncated file) or when widgets/ was missing although pages use custom widgets; the docstring says exit 2 | fixed | bin/widgetcover.py: any unreadable package, or used custom widgets with no package, prints `verdict: INVALID (could not measure ...)` and exits 2; an app whose pages use no custom widget stays PASS | widgetcover-unreadable-mpk-invalid, widgetcover-no-widgets-folder-invalid, widgetcover-no-widgets-used-pass |
@@ -1771,3 +1772,18 @@ TCU-1 to TCU-3 added after that (Teamcenter connector field report: 1 doc, 1 bac
 | partly | 3 |
 | new | 1 |
 | total | 851 |
+
+TCU-4 added after that (the static Teamcenter connector use check, unproved: synthetic fixtures only), and TCU-2 moved from backlog to partly (the attribute, microflow, role and BO mapping rows are covered by it; the Java and jar rows stay backlog 174). Counted from the table rows above: 852 rows, 459 fixed, 106 doc, 14 closed, 7 won't fix, 39 unproved, 181 backlog, 41 open, 4 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 459 |
+| doc (closed by guidance) | 106 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 39 |
+| backlog | 181 |
+| open | 41 |
+| partly | 4 |
+| new | 1 |
+| total | 852 |

@@ -355,6 +355,16 @@ The brain's practice and pitfall notes are shown for you: every stop in `$W/NEED
    - Proof value per connector-backed page (TC-1): the value only the real source returns, found on the old app. If the
      app shows mock data on a failed call, name the fallback too.
    - One account, one session (TC-6): note the account the connector logs in with; connector checks run one at a time.
+   - Static use check for TcConnector (TCU-2, TCU-4; no Teamcenter system needed):
+     `python3 $B/tcconnector.py app/ --plan-file $W/plan.txt --json $W/tcconnector.json --md $W/tcconnector.md`
+     (the cloud pipeline runs it at the propose step). It lists what the app uses of the connector (own entities that
+     specialize its entities, attributes, microflows, pages, enumeration values, roles, the `Type=Module.Entity;...`
+     BO mapping strings) and compares each use with the target package: REMOVED, RENAMED (only when the release notes
+     say so; otherwise "possible rename ... a guess"), CHANGED TYPE, CLASH, and BO MAPPING entries that no longer
+     resolve. The property names the app reads by name are listed under "CHECK AGAINST THE TEAMCENTER SERVER": only the
+     server can confirm them. Exit 0 compared and clean, 1 findings, 2 input error, 3 NOT COMPARED (no target package
+     in the cache): 3 is not clean. The findings go into section 3 of the proposal for the owner to decide; this check
+     decides nothing. Proven on synthetic fixtures only (backlog 176), so read its output next to the playbook rows.
 13. Test readiness (RD-1), last, before any upgrade work and before the baseline: `python3 $B/readiness.py $W --app app/`
    (add `--test-systems FILE` with lines `<System> <url>` when the customer has test systems, `--data FILE` for a demo
    data snapshot). It reads what triage wrote (test inventory, connectors.md, processes.md, the apimock inventory of

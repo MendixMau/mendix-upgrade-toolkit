@@ -1746,10 +1746,30 @@ own_gone_report() {
   esac
 }
 
+# TCU-2: the app's own use of the Teamcenter connector against the plan's target package (static, no Teamcenter system). Findings go to the
+# proposal; a package not in the cache is exit 3 = NOT COMPARED, never clean. Fresh each time, like owngone.out.
+tc_connector_report() {
+  local pf=()
+  [ ! -f "$WORK/plan-pre.txt" ] || pf+=(--plan-file "$WORK/plan-pre.txt")
+  pf+=(--plan-file "$WORK/plan.txt")
+  [ "$DRY" != 1 ] || { say "+ tcconnector.py $WORK/original.mpr ${pf[*]} --json $WORK/tcconnector.json --md $WORK/tcconnector.md"; return 0; }
+  [ -f "$WORK/plan.txt" ] && [ -e "$WORK/original.mpr" ] || return 0
+  local rc=0
+  rm -f "$WORK/tcconnector.json" "$WORK/tcconnector.md"
+  xo "$WORK/tcconnector.out" python3 "$B/tcconnector.py" "$WORK/original.mpr" "${pf[@]}" --json "$WORK/tcconnector.json" --md "$WORK/tcconnector.md" || rc=$?
+  case "$rc" in
+    0) ;;
+    1) note "tcconnector.py: $(grep -cE '^(REMOVED|RENAMED|CHANGED TYPE|CLASH|BO MAPPING) ' "$WORK/tcconnector.out" 2> /dev/null || true) own use(s) of the Teamcenter connector the target changes (section 3 of the proposal), see $WORK/tcconnector.md" ;;
+    3) note "tcconnector.py: the target connector package is not in the cache: NOT COMPARED, not clean, see $WORK/tcconnector.out" ;;
+    *) note "tcconnector.py failed (exit $rc): the Teamcenter connector use NOT checked, see $WORK/tcconnector.out" ;;
+  esac
+}
+
 step_propose() {
   local rc=0
   absent_modules_report
   own_gone_report
+  tc_connector_report
   # a run whose triage predates the report
   [ -s "$WORK/dojo-react.md" ] || dojo_report
   [ -s "$WORK/replacements.md" ] || replacement_report
