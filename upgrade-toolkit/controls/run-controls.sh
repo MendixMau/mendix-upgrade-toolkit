@@ -637,6 +637,13 @@ ctl cockpit-chat-line-says-recommended-catch 0 '^    chat: decisions\.py add .* 
 ctl cockpit-dvs-stop-flushed-twice-second-id-pass 0 '^rows: 2$' '^--item stop:update:1\.2$' '!^--item stop:update:1$' '^1$' -- bash $here/cockpit_control.sh dvs-stop-flush
 ctl cockpit-stop-ids-first-stop-plain-pass 0 '^--item stop:update:1$' -- bash $here/cockpit_control.sh stop-ids-first
 ctl cockpit-stop-ids-later-stop-own-id-catch 0 '^--item stop:update:1\.2$' '!^--item stop:update:1$' -- bash $here/cockpit_control.sh stop-ids-later
+# field report (Dec): the run drafted a learning, printed "send them back: ... --dry-run" and nobody ever sent it; the only ask
+# was a chat line at a run end that never came (the gate stayed open). A card now asks whenever unsent drafts exist, never blocking
+ctl cockpit-learnings-card-catch 0 '^learnings:[0-9a-f]{10}  Send 1 learning back to the toolkit$' '^    send \(recommended\): Send them$' '^    never: Never for this run$' '!Waiting for 1 answer' '^card on the page: [1-9]' -- bash $here/cockpit_control.sh learn-card
+ctl cockpit-learnings-send-runs-submit-catch 0 ': sent \(learnings/\.send\.log\)$' '^stub: submit toolkit --inbox .*/learn/work/learnings$' '^drafts left: 0$' '^asked after: 0$' -- bash $here/cockpit_control.sh learn-send
+ctl cockpit-learnings-send-failed-asks-again-catch 0 'send failed \(toolkit: exit 3, push failed\); the card asks again' '^asked again: 1$' '^The last send failed: toolkit: exit 3' -- bash $here/cockpit_control.sh learn-send-fail
+ctl cockpit-learnings-later-new-draft-asks-pass 0 '^after later: 0$' '^after a new draft: 1 new id: yes$' -- bash $here/cockpit_control.sh learn-later-new
+ctl cockpit-learnings-never-quiet-pass 0 '^after never and a new draft: 0$' '^sent: no$' -- bash $here/cockpit_control.sh learn-never
 # the pipeline's own stop site goes through widget_drop_stop; a failing widgetfix falls back to the generic wording (the controls above)
 ctl pipeline-update-widgetdrop-uses-widgetfix-catch 0 'nj_writes "\$\{ws\[@\]\}"' '--json "\$WORK/widgetdrop\.json"' '^  decisions_apply   # resume' -- grep -E 'nj_writes "\$\{ws|--json "\$WORK/widgetdrop.json"|^  decisions_apply   # resume' $B/cloud/upgrade-pipeline.sh
 # widgetrestore.py (repair row 33, cold CMM): an app where update-widgets already dropped the Roles filter's association
@@ -11773,12 +11780,15 @@ ctl submit-loose-inbox-lands-in-contrib-pass 0 'upgrade-toolkit/contrib/inbox/20
 ctl submit-loose-inbox-draft-left-pass 0 '^2026-01-02-HV1-upgrade.md$' '!harvest' -- ls $LS/brain
 # 4. the line at the end of a run
 cp -R $HV/run $FB/eol; fbr --work $FB/eol --exit 4 --step build --code HV1 --source 9.24.0 --target 10.24.0 > $FB/eol.out 2>&1
-ctl feedback-end-line-catch 0 '^1 learnings drafted .{1,3} send them back: bin/submit-learnings\.sh toolkit --inbox .*/eol/learnings --dry-run$' 'toolkit bug\? the issue summary is in .*FEEDBACK-REPORT\.md' -- cat $FB/eol.out
+ctl feedback-end-line-catch 0 '^1 learnings drafted, not sent: the cockpit asks .Send them back. \(decisions\.py pending --work .*/eol lists it; by hand: bin/submit-learnings\.sh toolkit --inbox .*/eol/learnings --dry-run\)$' 'toolkit bug\? the issue summary is in .*FEEDBACK-REPORT\.md' -- cat $FB/eol.out
 ctl feedback-end-line-is-last-pass 0 'learnings drafted' -- tail -n 1 $FB/eol.out
 fbr --work $FB/eol --exit 0 --step x --code HV1 > $FB/eol0.out 2>&1
 ctl feedback-end-line-pass-run-no-bug-line-pass 0 '^1 learnings drafted' '!toolkit bug' -- cat $FB/eol0.out
 ctl feedback-end-line-no-drafts-quiet-pass 0 '^feedback: ' '!learnings drafted' -- fbr --work $FB/nocode --exit 13
 ctl feedback-end-line-command-works-pass 0 'checks clean, 1 file' '^dry run: nothing committed or pushed$' -- sl toolkit --inbox $FB/eol/learnings --repo $SL/repo --dry-run
+# the leak checks run at every exit, so the learnings card shows what Send would do (field report, Dec)
+ctl feedback-dry-run-written-catch 0 'checks clean, 1 file' '^dry run: nothing committed or pushed$' '^exit 0$' -- cat $FB/eol/learnings/.dry-run.txt
+ctl feedback-dry-run-in-report-pass 0 '^Dry run of the send, now:$' 'press Send on the cockpit card' -- cat $FB/eol/FEEDBACK-REPORT.md
 # 6. the triage workflow: a stand-in gh, the labelling block of the workflow file run as written
 WF=$TK/../.github/workflows/triage.yml; TRI=$T/triage; mkdir -p $TRI/bin
 awk '/# --- triage begin/{f=1;next}/# --- triage end/{f=0}f' $WF | sed 's/^ \{10\}//' > $TRI/label.sh

@@ -149,7 +149,12 @@ information section in `NEEDS-JUDGMENT.md` and fix the cause. **A FIELD-RUNS.md 
 At the end of every run, before the work folder goes: `bin/harvest.py --work $WORK --code <APP>` drafts what the run taught
 into `contrib/inbox/` (toolkit, generic, code names) and `$UPG_BRAIN/inbox/` (brain note drafts, internal, only for lessons the
 brain lacks). Review them, then `bin/submit-learnings.sh toolkit|brain [--dry-run]`: denylist, credential and home-path checks,
-then one `learnings/` branch and one PR. A single finding by hand: copy `contrib/inbox/TEMPLATE.md`. The other direction, brain
+then one `learnings/` branch and one PR. The pipeline does this at every exit and runs the dry run itself; while unsent drafts
+exist, the cockpit shows the optional card "Send N learnings back to the toolkit" (`learnings:<hash>`; Send, Not now, Never for
+this run). At every stop, say in chat how many learnings wait and ask "Send them back?" with the card's dry-run result. Yes:
+`bin/decisions.py add --work $WORK --item learnings:<hash> --choice send --by NAME --source chat`, then `bin/decisions.py apply --work $WORK`
+(it runs the submit once). Never send without that yes, never ask twice for the same drafts. When you work around a toolkit gap
+during the run, write a draft in `$WORK/learnings/` right then, from `contrib/inbox/TEMPLATE.md`, so the card carries it. A single finding by hand: copy `contrib/inbox/TEMPLATE.md`. The other direction, brain
 to toolkit table rows, is `bin/brain_mine.py`. Details: [contrib/inbox/README.md](contrib/inbox/README.md).
 
 At every run end and every exit 3 or 4, say in chat how many findings `$WORK/FEEDBACK-REPORT.md` drafted, show its issue

@@ -20,8 +20,9 @@ everyone: every change is backed by a field run or a control, not a guess.
 
 ## One intake for everyone
 
-Every user's learnings come back to this repo, whatever their setup. A run ends with a line such as
-`2 learnings drafted: send them back: bin/submit-learnings.sh toolkit --inbox <run>/learnings --dry-run`. The flow:
+Every user's learnings come back to this repo, whatever their setup. While a run holds unsent drafts, its cockpit shows the
+card "Send N learnings back to the toolkit" with the dry run of the leak checks, and the agent asks at every stop. Send runs the
+steps below for you. By hand:
 
 1. Read the drafts (`<run>/learnings/`) for customer, app, person and host names.
 2. `upgrade-toolkit/bin/submit-learnings.sh toolkit --inbox <run>/learnings --dry-run`, then again without `--dry-run`.

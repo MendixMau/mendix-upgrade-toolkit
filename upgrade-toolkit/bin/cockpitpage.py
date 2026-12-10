@@ -574,6 +574,58 @@ def stop_meta(body):
     return out
 
 
+LEARN_SKIP = ("README.md", "TEMPLATE.md")
+
+
+def learnings_drafts(work):
+    """The drafts in <work>/learnings/ that submit-learnings.sh would send: toolkit *.md at the top, brain *.md in brain/."""
+    out = {}
+    for sub, mode in (("", "toolkit"), ("brain", "brain")):
+        d = os.path.join(work, "learnings", sub)
+        out[mode] = sorted(f for f in glob.glob(os.path.join(d, "*.md")) if os.path.basename(f) not in LEARN_SKIP) if os.path.isdir(d) else []
+    return out
+
+
+def learnings_id(drafts):
+    """learnings:<hash of the draft names and texts>: new or changed drafts are a new question, the same drafts are not asked twice."""
+    import hashlib
+    h = hashlib.sha256()
+    for f in drafts["toolkit"] + drafts["brain"]:
+        h.update(os.path.basename(f).encode() + b"\0" + (rd(f) or "").encode() + b"\0")
+    return "learnings:" + h.hexdigest()[:10]
+
+
+def learnings_card(work, ledger):
+    """The "send learnings back" question (field report: one learning sat in learnings/ for days because the only ask was a chat
+    line at a run end that never came; the gate stayed open on hand-offs). Asked whenever unsent drafts exist, at every stop and
+    on the page, never blocking: optional, so it is not counted as a thing that needs you and the page can still say Ready. Send is the person's yes; decisions.py apply sends."""
+    drafts = learnings_drafts(work)
+    if not drafts["toolkit"] and not drafts["brain"]:
+        return None
+    if any(str(r.get("item", "")).startswith("learnings:") and r.get("choice") == "never" and not r.get("consumed") for r in ledger):
+        return None
+    dry = (rd(os.path.join(work, "learnings", ".dry-run.txt")) or "").strip()
+    failed = (rd(os.path.join(work, "learnings", ".send-failed.txt")) or "").strip()
+    refused = "REFUSED" in dry
+    names = [os.path.basename(f) for f in drafts["toolkit"]] + ["brain/" + os.path.basename(f) for f in drafts["brain"]]
+    where = " and ".join(x for x in ("a PR to the public toolkit" if drafts["toolkit"] else "",
+                                       "your private brain" if drafts["brain"] else "") if x)
+    problem = (f"The run drafted {pl(len(names), 'learning')} for the toolkit: {short(', '.join(names), 160)}. Read them in learnings/. "
+               f"Send makes {where} after the leak checks (names, credentials, home paths).")
+    if failed:
+        problem = f"The last send failed: {short(failed, 200)} " + problem
+    tech = [f"learnings/{n}" for n in names] + ([f"dry run: {short(dry, 300)}"] if dry else [])
+    return {"id": learnings_id(drafts), "kind": "learnings", "dot": "warn", "optional": True, "step": "report",
+            "title": f"Send {pl(len(names), 'learning')} back to the toolkit",
+            "meta": "Optional, the run does not wait for it", "problem": problem, "tech": tech,
+            "rec": "later" if refused else "send",
+            "rec_text": ("The dry run refused a draft: fix the lines it names in learnings/, then send." if refused else
+                         "What one run teaches, the next run gets. Nothing is sent without this yes."),
+            "options": [{"key": "send", "label": "Send them", "causes": "Runs bin/submit-learnings.sh: one branch and one PR; the sent drafts leave learnings/."},
+                        {"key": "later", "label": "Not now", "causes": "Asked again when the drafts change."},
+                        {"key": "never", "label": "Never for this run", "causes": "Not asked again in this run; the drafts stay in learnings/."}]}
+
+
 def build_model(work):
     work = os.path.abspath(work)
     P = parse_proposal(rd(os.path.join(work, "PROPOSAL.md")))
@@ -784,8 +836,11 @@ def build_model(work):
              "meta": f"{pl(n, 'choice')} {'was' if n == 1 else 'were'} assumed by the agent" if n else "Nothing changes in the app before you approve",
              "step": "propose", "problem": "Nothing changes in the app before you approve the plan. Review it under Plan. To change one choice first, answer its question or say so in chat (decisions.py pending lists them).",
              "rec": "sign", "rec_text": "", "options": [{"key": "sign", "label": "Approve and continue"}], "plan_hash": P["hash"], "assumed_rows": arows})
-    visible = [i for i in items if not i.get("hidden")]
-    open_visible = [i for i in visible if not (i.get("decided") and i["kind"] != "signoff") and i.get("open", 1)]
+    lc = learnings_card(work, ledger)
+    if lc:
+        add(lc)
+    visible =[i for i in items if not i.get("hidden")]
+    open_visible = [i for i in visible if not (i.get("decided") and i["kind"] != "signoff") and i.get("open", 1) and not i.get("optional")]
     order = {"bad": 0, "warn": 1}
     visible.sort(key=lambda i: order.get(i["dot"], 2))
     items = visible + [i for i in items if i.get("hidden")]

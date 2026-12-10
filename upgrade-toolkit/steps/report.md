@@ -34,6 +34,9 @@ coverage and the human handoff. Keep the machine verdict as evidence; explain th
    `contrib/inbox/` for the toolkit and, for each lesson the brain has no note for, a brain-format draft into
    `$UPG_BRAIN/inbox/`. No LLM; review the drafts, then `bin/submit-learnings.sh toolkit` and `bin/submit-learnings.sh brain`
    (leak checks, one branch, one PR each). Internal brain text never goes to the toolkit; the submit refuses it.
+   The pipeline runs the dry run at every exit (`learnings/.dry-run.txt`) and the cockpit asks with an optional card while
+   unsent drafts exist; Send (page or chat, `decisions.py add ... --choice send` then `apply`) runs the submit once, a failed
+   send asks again with the reason (`learnings/.send-failed.txt`, every try in `learnings/.send.log`).
    **Ask in chat.** At every run end and at every exit 3 or 4 (a stalled run included), tell the user how many findings were
    drafted, show the leak-checked issue summary from `FEEDBACK-REPORT.md` and ask "File this as a GitHub issue on the
    toolkit?". Yes: `gh issue create -R <owner/repo of the link>` with that title and body if `gh auth status` passes, else give the
