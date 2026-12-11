@@ -92,6 +92,9 @@ HERE = Path(__file__).resolve().parent
 DEFAULT_TABLE = HERE.parent / "playbooks" / "replacements.tsv"
 COLS = ["id", "pattern", "deprecated_in", "removed_in", "replacement", "detect", "applies_on_jump", "effort", "risk",
         "unchecked", "source", "verified"]
+# owner-facing wording per row, read by bin/proposal.py only (load_rep_plain): the class override and the plain fields of the cockpit's
+# question (proposal.py OWNER_FIELDS; "-" or empty = none, the item falls back to today's text, marked so). Not used by this check.
+OWNER_COLS = ["class", "ask", "going_on", "we_do", "means", "users_notice", "risk_plain", "catch", "plan_check"]
 NOT_USED_HOSTS = ("Forms$BuildingBlock", "Forms$PageTemplate")
 WIDGET_HOSTS = ("Forms$Page", "Forms$Snippet", "Forms$Layout")
 EXPR_HOSTS = ("Microflows$Microflow", "Microflows$Nanoflow", "Microflows$Rule")
@@ -127,13 +130,14 @@ def read_table(path):
                 continue
             cells = line.split("\t")
             if header is None:
-                if cells != COLS:
-                    raise TableError(f"{path}:{n}: header is not {' '.join(COLS)}")
+                # the owner columns (OWNER_COLS, cockpit plain decisions) are optional at the end: an extra rule table keeps the plain header
+                if cells not in (COLS, COLS + OWNER_COLS):
+                    raise TableError(f"{path}:{n}: header is not {' '.join(COLS)} (optionally followed by {' '.join(OWNER_COLS)})")
                 header = cells
                 continue
-            if len(cells) != len(COLS):
-                raise TableError(f"{path}:{n}: {len(cells)} fields, want {len(COLS)}")
-            r = dict(zip(COLS, cells))
+            if len(cells) != len(header):
+                raise TableError(f"{path}:{n}: {len(cells)} fields, want {len(header)}")
+            r = dict(zip(header, cells))
             r["ast"] = parse_detect(r["detect"], f"{path}:{n} {r['id']}")
             jumps(r["applies_on_jump"], f"{path}:{n} {r['id']}")
             rows.append(r)

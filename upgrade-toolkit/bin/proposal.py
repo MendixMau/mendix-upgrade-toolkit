@@ -32,6 +32,11 @@ human effort; sign-off). A comment line stores the hash of the plan inputs. Sect
   Signed-off: <name> <yyyy-mm-dd>        or        Status: PAUSED <reason>
 Exit: 0 signed (the section-3 items nobody answered take their recommendation, recorded P-n CONFIRMED in DECISIONS.md),
       or unattended (nothing signed; ASSUMED (unattended) lines in DECISIONS.md), 14 unsigned, 15 PAUSED, 2 usage.
+Each section-3 and section-4 item carries, before its evidence, a `class:` sub-line (FACT, ASK, PERSON, ASSUME_VISIBLE, ASSUME_INVISIBLE;
+classify()) and the owner sub-lines `ask:`, `going_on:`, `we_do:`, `means:`, `users_notice:`, `risk_plain:`, `catch:` (OWNER_FIELDS; `plain: fallback`
+when no owner wording exists yet). The cockpit asks FACT, ASK and PERSON and lists ASSUME_* as decided (cockpitmatrix.h_decide). They are
+neither in the item ident nor in the scope record, so they never clear a sign-off. Generator warnings (an item that contradicts the module
+plan, a question with no recommendation, a title over 8 words) are printed after the status line of proposal.out, never shown as items.
 W/AGENT-NOTES.md (agent notes, free text) is shown in an "Agent notes" section; this script only reads it, so a rerun keeps the notes.
 GM-21: a rerun whose plan only SHRANK against the signed one (every current item was in the signed item set, which the file stores in an
 "items" comment; none added or changed) clears the sign-off the same way (same action, same exit, unattended handling unchanged) but writes a "Held back since signed" block
@@ -84,7 +89,7 @@ def load_ra(path=None):
     out = []
     for blk in re.split(r"(?m)^### (?=RA-\d+\b)", t or "")[1:]:
         m = re.match(r"(RA-\d+)", blk)
-        f = {k.lower(): v.strip() for k, v in re.findall(r"(?m)^- ([a-z]+): (.*)$", blk)}
+        f = {k.lower(): v.strip() for k, v in re.findall(r"(?m)^- ([a-z_]+): (.*)$", blk)}   # a_b: the owner fields (OWNER_FIELDS)
         try:
             rx = re.compile(f.get("match", ""), re.I) if f.get("match") else None
         except re.error:
@@ -92,7 +97,112 @@ def load_ra(path=None):
         if m and rx and f.get("options") and f.get("recommendation"):
             eff = f.get("effort", "M")[:1].upper()
             out.append({"id": m.group(1), "rx": rx, "options": f["options"], "rec": f["recommendation"],
-                        "effort": eff if eff in "SML" else "M", "status": f.get("status", "idea")})
+                        "effort": eff if eff in "SML" else "M", "status": f.get("status", "idea"),
+                        "plain": {k: f[k] for k in OWNER_FIELDS if f.get(k) and f[k] != "-"}})
+    return out
+
+
+# ---- plain decisions (owner review 2026-12-11, cockpit-sim RULES.md v2) ----
+# The owner reads the cockpit, not the evidence: "the questions are hard to understand, and many offer one real option". Every
+# section-3/4 item gets a class and plain fields beside its evidence (never instead of it: options, recommendation, effort and risk
+# stay byte for byte, they are the GH-217 scope digest). ASSUME_* is decided for the owner (two lists on the page: users will notice /
+# invisible), ASK and FACT are asked, PERSON is a task for a named person. Producers build the plain fields from their own variables;
+# a replacements.tsv row and an RA entry carry them as owner columns / fields (the same names), an item with none falls back to
+# today's text, marked `plain: fallback`.
+CLASSES = ("FACT", "ASK", "PERSON", "ASSUME_VISIBLE", "ASSUME_INVISIBLE")
+OWNER_FIELDS = ("class", "ask", "going_on", "we_do", "means", "users_notice", "risk_plain", "catch", "plan_check")
+# options that are always there and so are no choice (v1 rule 1): a hand-off, a pause, staying where the app is
+ALWAYS = re.compile(r"^(?:hand (?:to|off)|pause|keep\b|hold\b|stay on|accept the risk|accept, no change)", re.I)
+# never decided for the owner (v2 rule 3): data loss or corruption, a silent failure (green build, breaks when a user opens it),
+# an app that does not start; the risk text says it. Unless the item names how the run catches it before go-live (catch).
+NEVER_ASSUME = re.compile(r"data (?:loss|risk)|\blos[est]\b|corrupt|unreadab|silent|runtime only|at run ?time|build stays green|"
+                          r"green build|no build error|does not start|refuses? to start|stops the runtime", re.I)
+# open-ended rebuild cost with no ceiling (v2 rule 3; review B: CPM P-15 "rebuild" decided for the owner)
+UNCAPPED = re.compile(r"\brebuil[dt]\b", re.I)
+LABELS = re.compile(r"\b(?:R\d{1,2}|RA-\d+|AGO1(?:-\w+)?|GH-\d+|G[MF]-\d+|MC-\d+|BT-\d+|TCU-\d+|CE\d{4})\b|replacements\.(?:tsv|md)|"
+                    r"rearchitecture\.md|\bmxcli\b|\bstepupdate\b|\blocaledits\b|\bidcheck\b|\bmx update-widgets\b|\w+\.(?:json|tsv|md|txt|out)\b")
+
+
+def delabel(t):
+    """Text without the internal labels the owner cannot read (rule 3): row ids, RA tags, field codes, tool and file names. For the
+    fallback of an item that has no owner wording yet; the evidence keeps every label."""
+    t = re.sub(r"\s*\[RA-\d+[^\]]*\]", "", t or "")
+    t = re.sub(r"\s*\((?:[^()]*\b(?:replacements\.tsv|AGO1|GH-\d+)[^()]*)\)", "", t)
+    t = re.sub(r"^R\d{1,2}\s+", "", t)
+    t = LABELS.sub("", t)
+    return re.sub(r"\s{2,}", " ", re.sub(r"\s+([,;.)])", r"\1", re.sub(r"\(\s*\)", "", t))).strip(" ;,")
+
+
+def words(t, n=8):
+    """At most n words, cut at a word, never inside one (the risk sentence was cut at 80 characters: "REST paramet")."""
+    w = str(t or "").split()
+    return " ".join(w[:n]) + ("..." if len(w) > n else "")
+
+
+def screens_of(ev):
+    """The screens (pages, snippets, layouts) the evidence names: 'Module.Doc (own)' and 'used by own Module.Doc', in order, once.
+    Review D2: name the screens so the owner can answer; an item whose evidence names none says so (users_notice)."""
+    got = []
+    for m in re.finditer(r"\b([A-Z]\w*)\.([A-Za-z]\w*) \((?:own|Marketplace)\)|used by own ([A-Z]\w*)\.([A-Za-z]\w*)", ev or ""):
+        mod, doc = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+        if f"{doc} ({mod})" not in got:
+            got.append(f"{doc} ({mod})")
+    more = re.search(r"\((\d+) documents\)", ev or "")
+    n = max(len(got), int(more.group(1)) if more else 0)
+    return got, n
+
+
+def notice(ev, what):
+    """users_notice: the named screens and what changes there, or the plain fact that the screens are not known yet."""
+    got, n = screens_of(ev)
+    if not got:
+        return f"{what}; which screens is not known yet (the screen check after the build shows each changed one)."
+    return f"{what} on {', '.join(got[:6])}" + (f" and {n - min(len(got), 6)} more" if n > min(len(got), 6) else "") + "."
+
+
+def means_line(pairs):
+    """`means:` sub-line: one `[o<n>] Label = meaning` per option the owner can pick instead of the recommendation; o<n> is the n-th
+    option of `options:` (the cockpit's answer key), [new] an answer that has no option line of its own (written as its label)."""
+    return " | ".join(f"[{k}] {lab} = {say}" for k, lab, say in pairs)
+
+
+def plain_why(t):
+    """A held reason without its file references: '(localedits.json / kept.txt)', 'see .stepupdate/...'."""
+    return delabel(re.sub(r"\s*\(?see \S+\)?|\s*\([^()]*\.(?:json|txt|md)[^()]*\)", "", t or ""))
+
+
+def plain_fill(it, p, keys=None):
+    """Fill an item's plain fields from p (a dict of OWNER_FIELDS), with {name} and {module} filled in, and its class override."""
+    nm = re.sub(r"^R\d+\s+", "", it["name"])
+    got, n = screens_of(it["evidence"])
+    scr = (", ".join(got[:6]) + (f" and {n - min(len(got), 6)} more" if n > min(len(got), 6) else "")) if got else "the screens that use it (which ones is not known yet)"
+    for k in keys or OWNER_FIELDS:
+        v = (p or {}).get(k)
+        if v and v != "-":
+            v = v.replace("{name}", nm).replace("{module}", nm.split()[0] if nm.split() else nm).replace("{screens}", scr)
+            if k == "class":
+                it["cls"] = v.strip().upper()
+            elif k != "plan_check":
+                it.setdefault("plain", {})[k] = v
+            else:
+                it["plan_check"] = v
+    return it
+
+
+def load_rep_plain(path=None):
+    """The owner columns of playbooks/replacements.tsv (OWNER_FIELDS, optional at the end of the header), {row id: {field: text}}.
+    replacements.md (the triage output this script reads) has no such columns: the owner wording belongs to the row, not to the hit."""
+    t = read(path or os.path.join(TK, "playbooks", "replacements.tsv")) or ""
+    head, out = None, {}
+    for ln in t.splitlines():
+        if not ln.strip() or ln.startswith("#"):
+            continue
+        c = ln.split("\t")
+        if head is None:
+            head = c
+            continue
+        r = dict(zip(head, c))
+        out[r.get("id", "")] = {k: r[k].strip() for k in OWNER_FIELDS if r.get(k, "").strip() not in ("", "-")}
     return out
 
 
@@ -163,6 +273,7 @@ class Facts:
         self.effort = {}        # S/M/L -> count (section 3 items)
         self.java_seen = set()  # replacements rows decided per call site by java-api.json
         self.filedocs = None    # FileDocument specializations in original.mpr (None: the model was not read)
+        self.warn = []          # generator warnings (plan contradictions, guards), printed at the end of proposal.out, never a page item
 
     def p(self, name):
         return os.path.join(self.W, name)
@@ -175,9 +286,11 @@ class Facts:
         self.measured.append(name)
         return t
 
-    def add3(self, kind, name, evidence, options, rec, effort, risk):
+    def add3(self, kind, name, evidence, options, rec, effort, risk, cls=None, plain=None):
+        """cls: the producer's class (CLASSES) where the rule cannot see it; plain: the owner fields (OWNER_FIELDS), from the
+        producer's own variables. Neither is in the item ident or the scope digest, so a signed plan is not cleared by them."""
         self.items3.append({"kind": kind, "name": name, "evidence": evidence, "options": options, "rec": rec,
-                            "effort": effort, "risk": risk})
+                            "effort": effort, "risk": risk, **({"cls": cls} if cls else {}), **({"plain": plain} if plain else {})})
 
     # ---- inputs ----
     def versions(self):
@@ -291,7 +404,16 @@ class Facts:
                       "run the check first: give the run the company brain (its version tables), then rerun triage | "
                       "go on without it: a named person reads the Mendix release notes for every version on the route before go-live | "
                       "pause the upgrade",
-                      "run the check first: give the run the company brain (its version tables), then rerun triage", "S", "a change in the new Mendix versions is only found at the build or the test, or after go-live")
+                      "run the check first: give the run the company brain (its version tables), then rerun triage", "S", "a change in the new Mendix versions is only found at the build or the test, or after go-live",
+                      cls="ASK", plain={
+                          "ask": "Check what the new Mendix versions change first?",
+                          "going_on": "The check of what each new Mendix version changes for your app did not run here.",
+                          "we_do": "Run it first, once your company's upgrade knowledge base is on this machine: a small delay.",
+                          "means": means_line([("o2", "Go on without it", "a person in your team reads the Mendix release notes for every "
+                                                "version on the route before go-live"),
+                                               ("o3", "Pause the upgrade", "nothing changes until you resume")]),
+                          "users_notice": "Nothing now; a change nobody read about can show up for users after go-live.",
+                          "risk_plain": "A change in the new Mendix versions is found only at the build, at the test, or after go-live."})
             return
         tot = opn = 0
         for head, rows in tables(t):
@@ -336,7 +458,13 @@ class Facts:
                       f"install {x} from the Marketplace before the update (mxcli marketplace search {x}), add it to the plan | "
                       f"hold {callers} at its installed version | hand to a named person",
                       f"install {x} from the Marketplace before the update and add it to the plan",
-                      "S", f"every reference to {x} is CE1613 at the build, and the update step cannot add a module")
+                      "S", f"every reference to {x} is CE1613 at the build, and the update step cannot add a module",
+                      plain={"ask": f"Add the {x} module?",
+                             "going_on": f"The new version of {callers} needs the {x} module, which your app does not have yet.",
+                             "we_do": f"Install {x} from the Marketplace before the update, so {callers} keeps working.",
+                             "means": means_line([("o2", f"Keep {callers} at its current version", "no new module, but no update of it either")]),
+                             "users_notice": "Nothing; it is a building block other modules use.",
+                             "risk_plain": "Without it the new version does not build; the build shows it, so nothing reaches users."})
         for u in unchecked:
             self.not_measured.append((f"absentmods.py {u.get('module')} {u.get('version')}", u.get("reason") or "package not read"))
 
@@ -366,7 +494,16 @@ class Facts:
                       f"{pm} {inst or '?'} -> {pv}: {total} target(s) the app's own modules use are gone from the {pv} package: {ex}",
                       f"change the own documents to the replacement the {pm} release notes name before the update | hold {pm} at {inst or 'its installed version'} | hand to a named person",
                       f"change the own documents to the replacement the {pm} release notes name before the update, or hold {pm}",
-                      "S", f"each is CE1613 at the build ({total} target(s)); mx check on the old model does not see it")
+                      "S", f"each is CE1613 at the build ({total} target(s)); mx check on the old model does not see it",
+                      plain={"ask": f"Adjust your screens to the new {pm}?",
+                             "going_on": f"The new version of {pm} ({pv}) no longer has {total} thing(s) your own part of the app uses "
+                                         f"({', '.join(sorted({k for k, _t, _s in gone}))}).",
+                             "we_do": f"Before the update, switch your own parts to what the {pm} release notes name instead, so {pm} can be updated.",
+                             "means": means_line([("o2", f"Keep {pm} at {inst or 'its current version'}", "no change now; it misses the fixes of the new version")]),
+                             "users_notice": notice(ex, "These parts may look or behave slightly differently")
+                             if any(k in ("layout", "page", "snippet") or re.search(r"Snippet|_View|_Edit|_New|Page|Overview|Popup", src)
+                                    for k, _t, src in gone) else "",
+                             "risk_plain": "If one is missed, the new version does not build; the build shows it before anything reaches users."})
 
     def tcconnector(self):
         """TCU-2: tcconnector.py --json (tcconnector.json). The app's own use of the Teamcenter connector (entities that specialize
@@ -397,7 +534,13 @@ class Facts:
                       f"{conn} {d.get('installed') or '?'} -> {d.get('target') or '?'}: {ex} (static comparison with the target package; see tcconnector.md)",
                       f"change the own documents named to the {conn} {d.get('target') or 'target'} form before the update | hold {conn} at {d.get('installed') or 'its installed version'} | hand to a named person",
                       f"change the own documents named to the {conn} {d.get('target') or 'target'} form before the update, or hold {conn}",
-                      "S", f"each is a build error or a silent wrong read after the update ({len(rows)} use(s)); a guessed rename is marked as a guess")
+                      "S", f"each is a build error or a silent wrong read after the update ({len(rows)} use(s)); a guessed rename is marked as a guess",
+                      plain={"ask": f"Adjust your Teamcenter links to {conn} {d.get('target') or ''}?".replace(" ?", "?"),
+                             "going_on": f"{len(rows)} place(s) where your app uses the Teamcenter connector are {label[k]} in its new version.",
+                             "we_do": f"Change those places to the new form before the update.",
+                             "means": means_line([("o2", f"Keep {conn} at {d.get('installed') or 'its current version'}", "no change now; no update of the connector either")]),
+                             "users_notice": "Teamcenter data on the screens that use these places could read empty or wrong if one is missed.",
+                             "risk_plain": "A missed one is a build error, or worse, a value that silently reads wrong after the update."})
         sc = d.get("server_check") or {}
         n = len(sc.get("attributes") or []) + len(sc.get("literals") or []) + len(sc.get("java") or [])
         if n:
@@ -406,7 +549,13 @@ class Facts:
                       f"and Java getProperty names ({len(sc.get('java') or [])}) are Teamcenter property names; they cannot be checked offline (tcconnector.md lists them)",
                       "someone with a Teamcenter server checks each name against the server's type definition after the update | hand to a named person",
                       "someone with a Teamcenter server checks each name against the server's type definition after the update",
-                      "S", "a name the server does not know reads empty or fails at run time, with a green build")
+                      "S", "a name the server does not know reads empty or fails at run time, with a green build",
+                      cls="PERSON", plain={
+                          "ask": "Who can check names on your Teamcenter server?",
+                          "going_on": f"{n} names your app reads from Teamcenter can only be checked on your Teamcenter server, not offline.",
+                          "we_do": "Ask someone with access to your Teamcenter server to check each name after the update; we send them the list.",
+                          "users_notice": "A wrong name shows as an empty or failing Teamcenter value on the screens that read it.",
+                          "risk_plain": "A name the server does not know reads empty or fails only when used; the build looks fine."})
 
     def keptvend(self, only=None):
         """GM-15: a kept module's themesource uses a mixin, variable or file that a planned package no longer has (the theme compile
@@ -440,7 +589,13 @@ class Facts:
                       f"keptvendor.json: {len(xs)} use(s) in {who} that {pkg} {ver} no longer has: {what}",
                       f"fix the {'own' if isown else 'kept'} SCSS (use what {pkg} {ver} offers instead) | hold {pkg}: the package stays at its installed version | hand to a named person",
                       f"fix the {'own' if isown else 'kept'} SCSS (the build fails at the theme compile otherwise)",
-                      "M", f"the theme compile fails at the build for every use listed ({len(xs)}), and the update step does not edit {'the app' + chr(39) + 's own styling' if isown else 'a kept module'}")
+                      "M", f"the theme compile fails at the build for every use listed ({len(xs)}), and the update step does not edit {'the app' + chr(39) + 's own styling' if isown else 'a kept module'}",
+                      plain={"ask": f"Fix styling that {pkg} {ver} no longer supports?",
+                             "going_on": f"{len(xs)} piece(s) of {'your own styling' if isown else 'styling in a module kept at its version'} use something the new {pkg} no longer has.",
+                             "we_do": f"Rewrite those pieces with what {pkg} {ver} offers, so the theme still builds.",
+                             "means": means_line([("o2", f"Keep {pkg} at its current version", "no styling work now; no update of it either")]),
+                             "users_notice": "The look of the screens that use these styles may shift slightly; which screens is not known yet (the screen check after the build shows each changed one).",
+                             "risk_plain": "Until fixed, the theme does not build; the build shows it before anything reaches users."})
             self.items3[-1]["fixed"] = True
             if not isown:
                 self.items3[-1]["own"] = True   # late (written after the sign-off); its options are fixed (see "fixed")
@@ -474,7 +629,13 @@ class Facts:
                       f"keptstyle.json: {len(xs)} platform widget selector(s) in the kept themesource of {m}: {what}",
                       "look at a page with each of these widgets after the update and restyle the kept SCSS if it broke | accept the risk | hand to a named person",
                       "look at a page with each widget after the update (the screens rung names this cause)",
-                      "S", f"a widget major can change the markup these selectors target; the layout may break with no build error ({len(xs)} selector(s) in {m})")
+                      "S", f"a widget major can change the markup these selectors target; the layout may break with no build error ({len(xs)} selector(s) in {m})",
+                      plain={"ask": f"Check {m} styling after the update?",
+                             "going_on": f"Styling kept from {m} targets {len(xs)} standard screen element(s) whose inner structure can change in the new version.",
+                             "we_do": f"Look at a screen with each of these elements after the update and restyle what broke.",
+                             "users_notice": "The layout of screens with these elements may shift; which screens is not known yet.",
+                             "risk_plain": "A broken layout shows no build error; only a look at the screen finds it.",
+                             "catch": "The screen check after the build compares every walked screen with the old app and names this styling as the cause."})
             self.items3[-1]["own"] = True   # late (after the sign-off); fixed options: the evidence names themesource paths, which RA-6 (vendor theme edits) would claim
             self.items3[-1]["fixed"] = True
 
@@ -515,8 +676,19 @@ class Facts:
                           f"{rep} (replacements.tsv row {rid})" if rep and rep != "-" else "see replacements.tsv row " + rid,
                           f"follow replacements.tsv row {rid}: {rep}" if rep and rep != "-" else "hand to a named person",
                           eff, (col(head, r, "risk") or "see the row")[:80])
+                # the risk sentence whole (owner review C: "REST paramet"); `risk` keeps its 80-character cut, it is in the GH-217 digest
+                self.items3[-1]["risk_full"] = col(head, r, "risk") or ""
+                self.items3[-1]["rid"] = rid
+                if rep in ("", "-"):
+                    self.items3[-1]["cls"] = "PERSON"   # no replacement known: a person works it out, the convert waits (hand-off)
+                plain_fill(self.items3[-1], self.rep_plain().get(rid))
                 # GM-20: the packages this hit names (widgets/<file>.mpk in its evidence), for the per-package merge
                 self.items3[-1]["rpkgs"] = sorted(set(re.findall(r"widgets/([^\s;/]+\.mpk)\b", ev))) if st == "HIT" and kind == "widget" else []
+
+    def rep_plain(self):
+        if not hasattr(self, "_rep_plain"):
+            self._rep_plain = load_rep_plain(getattr(self.a, "rep_file", None))
+        return self._rep_plain
 
     def javaapi_item(self, rid, st, ev, pat, short):
         """A replacements row that java-api.json (javaapi.py, triage) decided per call site: True when handled here. No call site
@@ -592,23 +764,97 @@ class Facts:
                        "publisher keeps for the new version; the app's own logic reads neither attribute")
                 opts = ("accept, no change in the app (the reads are Marketplace code) | check each read and change only the ones before a "
                         "commit (S per read) | hand to a named person")
+                pl = {"ask": "Leave the 'last changed' reads in Marketplace code?",
+                      "going_on": f"Mendix {major(self.tgt2 or self.tgt) or 'on the target'} fills 'last changed on/by' only when a record is saved. Every place "
+                                  f"that reads it early is inside Marketplace modules ({', '.join(names)}), not in your own logic.",
+                      "we_do": "Change nothing in the app: the publisher keeps those modules working on the new version.",
+                      "means": means_line([("o2", "Check each read anyway", "a small amount of work per place")])}
             else:
                 rec = (f"check each read and change only the ones before a commit: {n} in Java" if hits else "check each read and change only "
                        "the ones before a commit") + (" plus the flows" if other else "") + "; where a read comes before the commit of the same object, set and read an own attribute instead"
                 opts = "check each read and change only the ones before a commit (S per read) | hand to a named person"
+                flows = screens_of(other)[1] or len(re.findall(r"\b[A-Z]\w*\.\w+ \((?:own|Marketplace)\)", other))
+                pl = {"ask": "Fix early reads of 'last changed' data?",
+                      "going_on": "The new Mendix fills 'last changed on/by' only when a record is saved. Your app reads it in "
+                                  + (f"{n} Java place(s)" if hits else "") + (" and " if hits and other else "")
+                                  + (f"{flows or 'some'} logic document(s)" if other else "") + "; a read before the save gets an old value.",
+                      "we_do": "Check each read and fix the ones that come before the save, with a value your logic sets itself.",
+                      "means": means_line([("o2", "Hand it to a developer you name", "the run waits for their answer")]),
+                      "users_notice": "Nothing if done right; a missed read shows an old 'last changed' value or a wrong sync decision, "
+                                      "for example in offline sync that compares these dates.",
+                      "risk_plain": "A missed read fails silently: the build stays green and the data is quietly wrong."}
         elif mech:
             rec = (f"let the toolkit rewrite the mechanical calls and port the rest by hand: {len(mech)} of the {n} calls are 1:1 rewrites the "
                    "toolkit makes as one commit, each other call has its replacement named; this item needs your explicit answer: "
                    "signing the proposal alone does not approve the rewrite")
             opts = ("let the toolkit rewrite the mechanical calls and port the rest by hand (as listed) | update the module that holds the code "
                     "when a newer version exists | hand to a named person")
+            pl = {"ask": f"May we rewrite {len(mech)} Java calls automatically?",
+                  "going_on": f"{n} Java calls in your app no longer exist in the new Mendix; {len(mech)} have a one-for-one replacement.",
+                  "we_do": "Let the toolkit rewrite those as one reviewable change and port the others by hand; signing the plan alone does not approve this.",
+                  "means": means_line([("o2", "Update the module that holds the code", "only where a newer version exists")]),
+                  "users_notice": "Nothing; the calls do the same thing.",
+                  "risk_plain": "Until each call is changed, the new version does not build."}
         else:
             rec = f"port the calls by hand: each of the {n} calls has its replacement named"
             opts = "port the calls by hand (as listed) | update the module that holds the code when a newer version exists | hand to a named person"
+            mods = sorted({h.get("module") for h in hits if h.get("module")})
+            pl = {"cls": "ASSUME_INVISIBLE",   # the toolkit's own work (v1 rule 1): each call has its replacement named
+                  "ask": "Rewrite Java calls the new Mendix removed",
+                  "we_do": f"We rewrite {n} Java call(s)" + (f" in {', '.join(mods)}" if mods else "") + " that the new Mendix no longer accepts; "
+                           "each has its named replacement" + (f", and {len(gone)} more go away with the planned module updates." if gone else "."),
+                  "means": means_line([("o2", "Update the module that holds the code instead", "only where a newer version exists")]),
+                  "users_notice": "Nothing; the calls do the same thing.",
+                  "risk_plain": "Until each call is changed, the new version does not build."}
+        cls = pl.pop("cls", "ASK" if mech and not behaviour else None)   # the rewrite needs an explicit answer (javaapi.SIGNOFF_REASON)
         self.add3("Java", title, f"replacements.md row {rid} HIT: " + (sites if hits else "") + (f"; {other.strip(' ;')}" if other else ""),
-                  opts, rec, eff, "the build fails on the target until each call is ported" if not behaviour else "silent data risk: the build stays green")
+                  opts, rec, eff, "the build fails on the target until each call is ported" if not behaviour else "silent data risk: the build stays green",
+                  cls=cls, plain=pl)
         self.items3[-1]["no_ra"] = True
         return True
+
+    def held_plain(self, m, kind, why, stranded, back, newest):
+        """The owner fields of a held module or Java item (build()): what the app changed in it, in words (cockpitmatrix.OPTION_SAYS
+        and context_of hold most of them), and the options by their place in the option list (back adds one before the _Ext move)."""
+        b = 1 if back else 0
+        if stranded:
+            return {"ask": f"Who replaces the {m} module?",
+                    "going_on": f"No version of {m} fits the new Mendix. It has to be ported, replaced or removed, which a developer works out.",
+                    "we_do": "Hand it to a developer you name; the conversion waits for their answer.",
+                    "users_notice": f"Whatever uses {m} changes or goes; which screens is not known yet.",
+                    "risk_plain": "Until someone decides, the upgrade cannot pass this module."}
+        if kind == "Java":
+            return {"ask": f"Keep your Java changes in {m}?",
+                    "going_on": f"Your team changed Java code inside {m}; an update would replace it.",
+                    "we_do": "Keep the current library and pin it, so your changes stay.",
+                    "means": means_line([(f"o{2 + b}", "Port the changes to the new version", "more work now; no old code left behind"),
+                                         (f"o{3 + b}", "Replace it with a Marketplace module or logic", "most work; the custom code goes")]),
+                    "users_notice": "Nothing if the code keeps doing the same thing.",
+                    "risk_plain": "What your changes did is lost if the code is replaced without them."}
+        added = re.findall(r"ADDED (\w+) [\w.]+\.(\w+)", why)
+        loss = re.search(r"persistence loss|removal", why)
+        if m in self.red:
+            go = (f"Your team added {len(added)} link(s) or table(s) to the standard {m} module (" + ", ".join(n for _k, n in added[:4])
+                  + "). They hold stored data; a plain update drops them.") if added else f"Your team changed data structures inside the standard {m} module; they hold stored data."
+        elif m in self.kept:
+            go = (f"The update step held {m} back: its check found that the new version may remove data the app stores."
+                  if loss else f"The update step held {m} back at its version ({plain_why(why)}).")
+        else:
+            go = f"Your team changed logic inside the standard {m} module; an update replaces the module."
+        opts = [(f"o{2 + b}", "Move them to your own module", "more hand work"),
+                (f"o{3 + b}", "Keep the old version", "no work now; needs an end date"),
+                (f"o{4 + b}", "Take the clean Marketplace version", "your additions and their data go")]
+        if newest:
+            opts = [(f"o{4 + b}", "Replace it with the Marketplace equivalent", "your additions and their data are removed unless moved first")]
+        return {"ask": f"How do we carry over your {m} changes?" if not newest else f"Keep {m} as it is?",
+                "going_on": go,
+                "we_do": ("Keep the installed version: it is already the newest, so there is nothing to update to." if newest else
+                          "Update the module and carry your changes over, so the data stays."),
+                "means": means_line(opts),
+                "users_notice": "Nothing if the changes carry over; which screens use them is not known yet.",
+                "risk_plain": ("Our check already found that the update may remove stored data; nothing is updated until that is settled."
+                               if loss else "Stored data is lost if your additions are dropped instead of carried over."
+                               if m in self.red else "What your changes did is lost if the module is replaced without them.")}
 
     def javaapi(self):
         if not hasattr(self, "_javaapi"):
@@ -654,7 +900,15 @@ class Facts:
                     self.add3("widget", (pkg if ver in ("", "?") else f"{pkg} {ver}"), f"dojo-react.md: {st}: {r[3] if len(r) > 3 else ''}",
                               "keep old package, accept the risk | swap to a successor (dojo-successors.tsv) | rebuild as pluggable / native | hand to a named person",
                               "rebuild as pluggable / native (no React path found; keep the old package only for this rung, Mendix 12 blocks it)", "L" if st == "can't move" else "M",
-                              "does not run on the React client; Mendix 12 removes the Dojo client")
+                              "does not run on the React client; Mendix 12 removes the Dojo client",
+                              plain={"ask": f"Rebuild the {pkg.rsplit('.', 1)[0]} widget?",
+                                     "going_on": f"The {pkg.rsplit('.', 1)[0]} widget only runs on the old page engine (Dojo), and no newer version "
+                                                 "for the new one was found. It keeps working on this upgrade; Mendix 12 removes the old engine.",
+                                     "we_do": "Rebuild it with standard widgets or as a new widget; keep the old one only for this step.",
+                                     "means": means_line([("o2", "Swap it for a known successor", "less work where one fits"),
+                                                          ("o1", "Keep the old widget", "no work now; it stops working on Mendix 12")]),
+                                     "users_notice": "The screens with this widget change once it is rebuilt; which screens is not known yet.",
+                                     "risk_plain": "It does not run on the new page engine; Mendix 12 removes the old one."})
                     self.items3[-1]["dojopkg"] = pkg
                 elif st in ("can move", "delete"):
                     into.append({"key": f"react:{pkg}", "text": f"Dojo to React on the {last} rung: widget package {pkg} ({st}: {r[4] if len(r) > 4 else ''})"})
@@ -664,7 +918,13 @@ class Facts:
                                   f"dojo-react.md: can move: {r[3] if len(r) > 3 else ''}; the successor depends on the content of each snippet",
                                   "keep on the Dojo client for now | HTML Element widget | JavaScript action + nanoflow + Events | pluggable widget | hand to a named person",
                                   "HTML Element widget for every snippet that holds HTML only; classify the rest (script, DOM work) per snippet", "M",
-                                  "script in a snippet runs on the Dojo page DOM; Mendix 12 removes the Dojo client")
+                                  "script in a snippet runs on the Dojo page DOM; Mendix 12 removes the Dojo client",
+                                  plain={"ask": f"Move {pkg.rsplit('.', 1)[0]} snippets to the new page engine?",
+                                         "going_on": "Snippets of HTML or script run on the old page engine (Dojo); what replaces each depends on what it holds.",
+                                         "we_do": "Move every snippet that holds only HTML to the standard HTML element; sort the others one by one.",
+                                         "means": means_line([("o1", "Keep them on the old engine for now", "no work now; they stop working on Mendix 12")]),
+                                         "users_notice": "Nothing for an HTML-only snippet; a script snippet may behave differently.",
+                                         "risk_plain": "Script in a snippet works on the old page engine only; Mendix 12 removes it."})
 
     def merge_packages(self):
         """GM-20: one item per widget package. A replacement HIT (crash or replace finding) and the dojo-report item name the
@@ -708,6 +968,10 @@ class Facts:
             d["effort"] = max([d["effort"]] + [r["effort"] for r in reps], key="SML".index)
             d["risk"] = "; ".join(dict.fromkeys(r["risk"] for r in reps)) + "; " + d["risk"]
             d["merged_keys"] = [f"{d['kind']}:{d['name']}"] + [f"{r['kind']}:{r['name']}" for r in reps]
+            # the replacement finding leads, so its owner text does (or none: the fallback); the dojo item's text described its own options
+            d.pop("cls", None)
+            d["plain"] = dict(next((r["plain"] for r in reps if r.get("plain")), {}))
+            d["risk_full"] = "; ".join(dict.fromkeys(r.get("risk_full") or r["risk"] for r in reps)) + "; " + (d.get("risk_full") or d["risk"]).split("; ")[-1]
         self.items3 = [i for i in self.items3 if id(i) not in gone]
 
     def sizes_and_actions(self):
@@ -785,7 +1049,18 @@ class Facts:
                   "some do: start on 10.x until the app team has moved the old file documents as the 11.0 release note describes, then convert | "
                   "I cannot read an environment's database: hand to a named person; the convert waits for their answer | pause the upgrade",
                   "I cannot read an environment's database: hand to a named person; the convert waits for their answer",
-                  "M", "the app does not start on Mendix 11 in an environment whose database still holds an old file document")
+                  "M", "the app does not start on Mendix 11 in an environment whose database still holds an old file document",
+                  cls="FACT", plain={
+                      "ask": "Could your databases hold very old files?",
+                      "going_on": f"Mendix 11 does not start while a database holds a file stored the old way (before Mendix 5.12, about 2015). "
+                                  f"Your app stores files in {len(self.filedocs)} places.",
+                      "we_do": "Someone who can read your databases runs one short read-only count; the conversion waits.",
+                      "means": means_line([("o1", "Data began on 5.12 or later", "go ahead"),
+                                           ("o2", "Checked, none found", "go ahead"),
+                                           ("o3", "Some found", "stay on Mendix 10 until moved"),
+                                           ("o5", "Pause the upgrade", "nothing changes")]),
+                      "users_notice": "Nothing, unless an old file is there: then the app does not start on Mendix 11 in that environment.",
+                      "risk_plain": "The app does not start on Mendix 11 in an environment whose database still holds such a file."})
 
     def build(self):
         self.versions(); self.repairmap(); self.plans(); self.keptmods(); self.strandedmods(); self.localedits()
@@ -818,7 +1093,17 @@ class Facts:
                 self.add3("renamed module", m, held[m] + f" ({self.renamed[m]['row']}, playbooks/module-renames.tsv)",
                           "install the new module and move the references | keep the installed module as is and test it at the gate | hand to a named person",
                           "install the new module" if self.renamed[m]["kind"] == "RENAMED" else "keep the installed module, test it at the gate; the owner decides on the new listing",
-                          "M", "references and data of the old module are moved by hand" if self.renamed[m]["kind"] == "RENAMED" else "the installed version may not run on the target")
+                          "M", "references and data of the old module are moved by hand" if self.renamed[m]["kind"] == "RENAMED" else "the installed version may not run on the target",
+                          plain={"ask": f"Move to the new {m} listing?",
+                                 "going_on": f"The Marketplace now lists {m} under a new name ('{self.renamed[m]['new']}'); no update of the old one is planned.",
+                                 "we_do": ("Install the new module and move your app's links to it." if self.renamed[m]["kind"] == "RENAMED"
+                                           else "Keep the installed module and test it at the end; you decide on the new listing later."),
+                                 "means": means_line([("o1", "Install the new module", "medium work; references and data move by hand")]
+                                                     if self.renamed[m]["kind"] != "RENAMED" else
+                                                     [("o2", "Keep the installed module", "no work now; it may not run on the new version")]),
+                                 "users_notice": "Nothing if the move is complete; which screens use it is not known yet.",
+                                 "risk_plain": "References and stored data of the old module move by hand; a missed one is lost."
+                                 if self.renamed[m]["kind"] == "RENAMED" else "The installed version may not run on the new Mendix."})
                 continue
             rec = ("hand to a named person (no version fits; port, replace or remove)" if stranded else
                    f"{UPDATE_CARRY}; a real logic edit is held until it is moved to {m}_Ext" if kind == "module" else "keep old jar, pin")
@@ -848,12 +1133,19 @@ class Facts:
                        "replace with the Marketplace equivalent (replacements.tsv row) | hand to a named person")
                       if kind == "module" else ("keep old jar, pin | " + (back + " | " if back else "") + "port to the new API | replace with a Marketplace module or a microflow | hand to a named person"),
                       rec,
-                      "L" if stranded else "M", "data loss if a RED edit is replaced" if m in self.red else "behaviour of local edits is lost on update")
+                      "L" if stranded else "M", "data loss if a RED edit is replaced" if m in self.red else "behaviour of local edits is lost on update",
+                      cls="PERSON" if stranded else None, plain=self.held_plain(m, kind, why, stranded, bool(back), newest if kind == "module" and not stranded else False))
         for m, rows in sorted(self.files.items()):
             if any(x.get("kind") == "theme" for x in rows):
                 self.add3("theme", f"{m} themesource edits", f"localedits.json FILES-EDITED rows of {m} in themesource/",
                           "keep module styling and replay | adopt the package styling | hand to a named person",
-                          "replay the edits after the update (UI-only edits are replayed by the pipeline)", "S", "look only")
+                          "replay the edits after the update (UI-only edits are replayed by the pipeline)", "S", "look only",
+                          plain={"ask": f"Keep your styling changes to {m}?",
+                                 "going_on": f"Your team edited styling files inside the standard {m} module; an update replaces those files.",
+                                 "we_do": "Put your edits back after the update; the pipeline replays look-only edits itself.",
+                                 "means": means_line([("o2", f"Take the new {m} styling", "your edits are dropped; the look follows the new version")]),
+                                 "users_notice": f"The look of the screens styled by {m} could shift if an edit no longer fits; which screens is not known yet.",
+                                 "risk_plain": "Look only; no data or logic is touched."})
         for mod, fr, to, when in self.plan:
             if mod in held:
                 continue
@@ -868,7 +1160,12 @@ class Facts:
                       "read the release notes of every version in the range, record what you found in the handled cell of its Not covered row | "
                       "add a brain file for the module, then rerun triage | hand to a named person",
                       f"read the release notes of {mod} for {vr}, or add a brain file for it", "S",
-                      "a breaking change in the module is only found at the build or the test")
+                      "a breaking change in the module is only found at the build or the test",
+                      cls="ASSUME_INVISIBLE", plain={
+                          "ask": f"Read the {mod} release notes",
+                          "we_do": f"We read the {mod} release notes ({vr}) before the update and note what affects the app.",
+                          "users_notice": "Nothing; this is reading, not a change.",
+                          "risk_plain": "A breaking change in the module would otherwise show up only at the build or the test."})
         self.items2.sort(key=lambda x: x["key"])
         self.advisory.sort(key=lambda x: x["key"])
         self.items3.sort(key=lambda x: (x["kind"], x["name"]))
@@ -879,6 +1176,9 @@ class Facts:
                 if e["rx"].search(f"{it['kind']} {it['name']} {it['evidence']}"):
                     it["options"], it["effort"] = e["options"], e["effort"]
                     it["rec"] = f"{e['rec']} [{e['id']}, {e['status']}, playbooks/rearchitecture.md]"
+                    # the owner fields follow the options: the producer's or the row's text described the options just replaced
+                    it.pop("plain", None); it.pop("cls", None); it.pop("plan_check", None)
+                    plain_fill(it, e["plain"])
                     break
             else:
                 # a none-found widget that no catalogue entry claimed keeps its own options; they cite RA-22 (custom-widget route) only when the catalogue was read
@@ -886,6 +1186,9 @@ class Facts:
                     it["options"] = it["options"].replace("rebuild as pluggable / native |", "rebuild as pluggable / native [RA-22] |")
         self.merge_packages()   # after the catalogue prefill: the merged item takes each finding's own options and recommendation
         self.filedoc_item()
+        for it in self.items3:   # last: after every writer of options, recommendation and owner fields
+            classify(it, self.warn)
+        self.plan_contradictions()
         # section 4: a person anyway
         if self.release_open:
             self.items4.append({"key": "release-rows", "text": "release-impact rows a person must judge",
@@ -901,6 +1204,128 @@ class Facts:
             self.items4.append({"key": "apis:none", "text": "external systems: none found by apimock.py inventory", "detail": ""})
         self.items4.append({"key": "go-live", "text": "go-live actions (deployment, data migration window, rollback decision)",
                             "detail": "outside the toolkit"})
+        for it in self.items4:
+            it["cls"], it["plain"] = "PERSON", self.person_plain(it)
+
+    def person_plain(self, it):
+        """Section 4 (a person anyway, v2 class PERSON): "who in your team does X?" and a message the owner can forward."""
+        k = it["key"]
+        if k == "release-rows":
+            return {"ask": "Who judges the open release-note lines?",
+                    "we_do": f"Someone who knows the app reads {self.release_open} lines about what the new Mendix versions change and marks each as handled."}
+        if k == "key-user":
+            return {"ask": "Who confirms how people use the app?",
+                    "we_do": "Name one or two key users. They confirm the main tasks people do in the app, so the tests cover what matters."}
+        if k == "visual":
+            return {"ask": "Who signs off the changed screens?",
+                    "we_do": "Name the person who looks at each changed screen after the build and accepts or rejects it."}
+        if k.startswith("apis:") and self.systems:
+            names = api_names(self.p("apimock-inventory.json"))
+            return {"ask": "Who can give test access to outside services?",
+                    "going_on": (f"Your app calls {len(names)} outside service(s): {', '.join(names[:8])}" + (f" and {len(names) - 8} more" if len(names) > 8 else "")
+                                 if names else f"Your app has {self.nendpoints} outside service address(es)") + ". The tests use stand-ins for them; a real test system per service shows more.",
+                    "we_do": "Name the person who knows which of these services have a test system and can give the tests access."}
+        if k == "go-live":
+            return {"ask": "Who plans the go-live?",
+                    "we_do": "Name the person who plans the deployment, the data migration window and the decision to roll back."}
+        return {"ask": words(delabel(it["text"]), 8), "we_do": delabel(it["text"]), "plain": "fallback"}
+
+    def plan_contradictions(self):
+        """Owner review C/D4: an item that contradicts the module plan is fixed by the generator, never shown: a generator warning in
+        proposal.out (not a page item). plan_check (a replacements.tsv column or RA field): `Module>=version` (the item needs at least
+        that version; the plan installs less) or `replaces:Module` (the item replaces a module the plan updates)."""
+        last = {}
+        for mod, fr, to, _w in self.plan:
+            last[mod.lower()] = (mod, to)
+        for it in self.items3:
+            for chk in re.split(r"\s*;\s*", it.get("plan_check") or ""):
+                m = re.match(r"^(\w+)\s*>=\s*([\d.]+)$", chk)
+                r = re.match(r"^replaces:(\w+)$", chk)
+                if m and m.group(1).lower() in last and vt(last[m.group(1).lower()][1]) < vt(m.group(2)):
+                    mod, to = last[m.group(1).lower()]
+                    self.warn.append(f"proposal: WARNING {it['kind']}: {it['name']}: needs {mod} {m.group(2)} or newer, "
+                                     f"but the module plan installs {mod} {to}; fix the plan or the item (the cockpit does not show this conflict)")
+                elif r and r.group(1).lower() in last:
+                    mod, to = last[r.group(1).lower()]
+                    self.warn.append(f"proposal: WARNING {it['kind']}: {it['name']}: replaces {mod}, "
+                                     f"but the module plan updates {mod} to {to}; fix the plan or the item (the cockpit does not show this conflict)")
+
+
+def vt(v):
+    return tuple(int(x) for x in re.findall(r"\d+", str(v))[:4])
+
+
+def api_names(path):
+    """The outside services by name (review D2: "the 7 services are not named"): the system, else the module that holds the calls,
+    with its number of calls; a URL constant no modelled call reads (UNCALLED) is no service of its own."""
+    try:
+        eps = json.loads(read(path) or "{}").get("endpoints") or []
+    except (ValueError, AttributeError):
+        return []
+    by = {}
+    for e in eps:
+        if e.get("status") == "UNCALLED":
+            continue
+        n = e.get("system") if e.get("system") not in (None, "", "unclassified") else (e.get("module") or str(e.get("doc") or "?").split(".")[0])
+        by[n] = by.get(n, 0) + 1
+    return [f"{n} ({k} call{'s' if k != 1 else ''})" for n, k in sorted(by.items(), key=lambda x: -x[1])]
+
+
+def classify(it, warn):
+    """The class of one section-3 item (CLASSES; cockpit-sim RULES.md v2), after every writer of options and recommendation.
+    An explicit class (producer, replacements.tsv `class`, RA `class:`) wins, except that ASSUME is never kept for an item that can
+    lose data, fails silently or has an open-ended rebuild cost unless the item names how the run catches it (`catch`). Else: a
+    hand-off recommendation is FACT for data (only the customer knows) and PERSON otherwise; one real option besides hand-off,
+    pause, keep or stay on is ASSUME (VISIBLE when users see the change: a widget, theme or page item, or a users_notice that names
+    something), two or more is ASK. Fills the owner fields an item lacks with today's text, marked `plain: fallback`."""
+    p = it.setdefault("plain", {})
+    real = [o for o in it["options"].split(" | ") if o.strip() and not ALWAYS.match(o.strip())]
+    risky = NEVER_ASSUME.search(" ".join([it.get("risk") or "", it.get("risk_full") or "", p.get("risk_plain") or ""])) \
+        or UNCAPPED.search(re.sub(r"\[RA-\d+[^\]]*\]", "", it["rec"]))
+    c = it.get("cls") if it.get("cls") in CLASSES else None
+    if c and c.startswith("ASSUME") and risky and not p.get("catch"):
+        warn.append(f"proposal: WARNING {it['kind']}: {it['name']}: class {c} kept out: the item can lose data, fail silently or has no cost "
+                    "ceiling and names no catch; it is asked (ASK)")
+        c = "ASK"
+    if not c:
+        if HANDOFF.search(it["rec"]):
+            c = "FACT" if it["kind"] == "data" else "PERSON"
+        elif len(real) >= 2 or (risky and not p.get("catch")):
+            c = "ASK"
+        else:
+            seen = it["kind"] in ("widget", "theme", "page") or (p.get("users_notice") and not p["users_notice"].startswith("Nothing"))
+            c = "ASSUME_VISIBLE" if seen else "ASSUME_INVISIBLE"
+    it["cls"] = c
+    if not p.get("ask") or not p.get("we_do"):
+        # no owner wording for this item yet: today's text without its labels, marked so (a reviewer sees which rows still need words)
+        p.setdefault("ask", words(delabel(it["name"]), 8))
+        p.setdefault("we_do", delabel(it["rec"].split(";")[0]) or delabel(it["rec"]))
+        p["plain"] = "fallback"
+    if c == "ASSUME_VISIBLE" and not p.get("users_notice"):
+        p["users_notice"] = notice(it["evidence"], "What users see changes")
+    if c in ("ASK", "FACT") and not p.get("we_do"):
+        warn.append(f"proposal: WARNING {it['kind']}: {it['name']}: a question with no recommendation; handed to a person (PERSON)")
+        it["cls"] = "PERSON"
+    p.setdefault("risk_plain", delabel(it.get("risk_full") or it.get("risk") or ""))
+    long = sum(len(str(p.get(k) or "").split()) for k in ("going_on", "we_do")) + sum(
+        len(x.split()) for x in re.findall(r"\] (.*?)(?= \| \[|$)", p.get("means") or ""))
+    if long > 80 and c in ("ASK", "FACT"):   # rule 2: parts 1 to 3 together at most 80 words
+        warn.append(f"proposal: WARNING {it['kind']}: {it['name']}: the three parts are {long} words (at most 80); shorten its owner text")
+    if len((p.get("ask") or "").split()) > 8:
+        warn.append(f"proposal: WARNING {it['kind']}: {it['name']}: question title over 8 words, cut: {p['ask']}")
+        p["ask"] = words(p["ask"], 8)
+    return it["cls"]
+
+
+def plain_lines(it):
+    """The class and owner sub-lines of one item, before its evidence (cockpitpage.parse_proposal reads every `key: value`)."""
+    p = it.get("plain") or {}
+    out = [f"  - class: {it['cls']}"] if it.get("cls") else []
+    for k in ("ask", "going_on", "we_do", "means", "users_notice", "risk_plain", "catch", "plain"):
+        v = " ".join(str(p.get(k) or "").split())
+        if v:
+            out.append(f"  - {k}: {v}")
+    return out
 
 
 def ids_for(items, work):
@@ -1249,6 +1674,7 @@ def render(F, hashval, changed_block, signoff_text):
           "Signing section 6 without an answer accepts the recommendation of that item.", ""]
     for it in F.items3:
         L.append(f"- [{it['id']}] {it['kind']}: {it['name']}")
+        L += plain_lines(it)
         L.append(f"  - evidence: {it['evidence']}")
         L.append(f"  - options: {it['options']}")
         L.append(f"  - recommendation: {it['rec']}; effort {it['effort']}; risk: {it['risk']}")
@@ -1259,6 +1685,7 @@ def render(F, hashval, changed_block, signoff_text):
     L += ["", "## 4. Needs a person anyway", ""]
     for it in F.items4:
         L.append(f"- {it['text']}")
+        L += plain_lines(it)
         if it["detail"]:
             L.append(f"  - {it['detail']}")
     # section 5
@@ -1461,6 +1888,7 @@ def main():
         print(f"proposal: no work folder {a.work}", file=sys.stderr)
         return 2
     F = Facts(a)
+    RUN["F"] = F
     F.build()
     ids_for(F.items3, a.work)
     reanswer(F.items3, a.work)
@@ -1634,5 +2062,10 @@ def main():
     return 14
 
 
+RUN = {}   # the Facts of this run, for the warnings printed after main's own last line (head -n 3 of proposal.out stays the status)
+
 if __name__ == "__main__":
-    sys.exit(main())
+    rc = main()
+    for w in getattr(RUN.get("F"), "warn", []):
+        print(w)
+    sys.exit(rc)

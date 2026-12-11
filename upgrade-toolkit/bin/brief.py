@@ -96,7 +96,8 @@ def render(work):
         own = sum(1 for i in decisions.open_items(work) if i.get("unattended"))
         # the same number as the status sentence above (the questions that wait for a person); the AI's own choices are counted apart
         out.append(f"Open questions: {f['n']}. Answer them here or on the cockpit page."
-                   + (f" {n - f['n']} more are the AI's own choices, or confirmations; review is optional." if n > f["n"] else ""))
+                   + (f" {n - f['n']} more are the AI's own choices, plan questions the run went past with our recommendation, or "
+                      "confirmations; review is optional." if n > f["n"] else ""))
         out.append("\n".join(pending(work).splitlines()[1:]).strip())   # the first line is its own count
     return "\n".join(out)
 

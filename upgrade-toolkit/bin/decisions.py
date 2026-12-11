@@ -353,7 +353,7 @@ def open_items(w, model=None):
     model = model or cockpitpage.build_model(w)
     last = lastmap(load(w))
     # the page asks only what is neither in the ledger nor already decided by the signed plan (i["decided"]); chat asks the same list
-    return [i for i in model["items"] if not (i["id"] in last) and not i.get("decided") and i["kind"] != "confirmgroup"]   # the group row is only a page heading; its changes are the items
+    return cockpitpage.open_list(model, last)   # one list with the page's "Open questions" (an ASSUME_* plan item is never in it)
 
 
 def cmd_pending(a):

@@ -9013,7 +9013,7 @@ ctl pipeline-commit-app-trailers-catch 0 '^convert 11\.12\.6$' '^Changed-By: too
 # The work folders are built by the REAL triage tools over fixture models (localedits.py, replacement_check.py,
 # dojo_report.py, release_impact.py), so the parsers in bin/proposal.py read real output; plan.txt, kept.txt and stranded.md
 # are written by hand because a person or the triage skill writes them. Each must-catch has a must-pass next to it.
-if [ -z "$only" ] || printf '%s\n' proposal-x pipeline-propose-x gate-proposal-x gm12-proposal-x gm21-proposal-x gh217-x mc11-proposal-x gf-proposal-x gf23-x gf24-x gf25-x gf27-x gf30-x gf32-x tcu2-x | grep -Eq "$only"; then
+if [ -z "$only" ] || printf '%s\n' proposal-x proposal-class-x proposal-plain-x pipeline-propose-x gate-proposal-x gm12-proposal-x gm21-proposal-x gh217-x mc11-proposal-x gf-proposal-x gf23-x gf24-x gf25-x gf27-x gf30-x gf32-x tcu2-x | grep -Eq "$only"; then
 PR=$T/proposal; rm -rf $PR; mkdir -p $PR
 for m in dojo-react replace-wc3 local-edit pkg-administration replace-snippet replace-oidc2 replace-java-m2ee-old; do model $m > /dev/null; done
 # mkw NAME [kept]: work folder $PR/NAME with the triage outputs; with "kept" DataWidgets is on kept.txt
@@ -9060,6 +9060,110 @@ bash $PR/prop.sh $PR/fd11 --original $M/fd-files/App.mpr --source 11.0.0 > /dev/
 ctl proposal-file-documents-blocker-catch 0 '^- \[P-[0-9]+\] data: BLOCKER: pre-5\.12 file documents in each environment.s database' 'FileDocument specializations: Shop\.Attachment, Shop\.Photo' 'which databases do the app.s environments' 'select count\(\*\) from "system\$filedocument" where __uuid__ is null' '!to be confirmed on a real database' 'in Postgres syntax' 'file document rows with no uuid \(it does not filter hascontents\)' 'recommendation: I cannot read an environment.s database: hand to a named person; the convert waits for their answer' 'the convert goes ahead' 'as the 11\.0 release note describes' 'first created on Mendix 5\.12 or later' '!local file system' '!10\.x only' -- bash $PR/sec.sh $PR/fd 3
 ctl proposal-file-documents-no-entities-pass 0 '!BLOCKER' '!file documents' -- bash $PR/sec.sh $PR/fdclean 3
 ctl proposal-file-documents-already-on-11-pass 0 '!BLOCKER' -- bash $PR/sec.sh $PR/fd11 3
+# --- cockpit plain decisions (owner review 2026-12-11): every section-3/4 item gets a class (FACT, ASK, PERSON, ASSUME_VISIBLE,
+# ASSUME_INVISIBLE) and plain owner sub-lines before its evidence; the cockpit asks FACT, ASK and PERSON in three parts and lists
+# ASSUME_* under "What we decided for you" (users will notice / invisible). Catch + pass per class, the fields, the lists, the count,
+# no labels outside the Details folds, an answered item shown as answered, and the generator guards.
+cat > $PR/cls.py <<'PY'
+import sys; sys.path.insert(0, sys.argv[1]); import proposal as p
+def it(kind, opts, rec, risk="look only", **k):
+    d = {"kind": kind, "name": k.pop("name", "x"), "evidence": k.pop("evidence", "ev"), "options": opts, "rec": rec, "effort": "S", "risk": risk}
+    d.update(k); return d
+w = []
+case = sys.argv[2]
+x = {"fact": it("data", "created on 5.12 or later | I cannot read it: hand to a named person; the convert waits | pause the upgrade", "I cannot read it: hand to a named person; the convert waits"),
+     "fact-pass": it("module", "created on 5.12 or later | I cannot read it: hand to a named person | pause the upgrade", "created on 5.12 or later"),
+     "person": it("module", "update | keep old version | hand to a named person", "hand to a named person (no version fits; port, replace or remove)"),
+     "ask": it("module", "update and carry the edits over | update, move the edits to X_Ext by hand | keep old version | hand to a named person", "update and carry the edits over"),
+     "ask-pass": it("module", "install X before the update | hold Y at its installed version | hand to a named person", "install X before the update"),
+     "visible": it("widget", "Data grid 2 of Data Widgets 3.x (replacements.tsv row R11)", "follow replacements.tsv row R11: Data grid 2", evidence="widget W on Tickets.Ticket_Overview (own)"),
+     "invisible": it("module", "App Settings = PKIX (replacements.tsv row R34)", "follow replacements.tsv row R34: PKIX"),
+     "silent": it("widget", "current versions (replacements.tsv row R9)", "follow replacements.tsv row R9: current versions", "breaks at runtime only: the build stays green"),
+     "silent-catch": it("widget", "current versions (replacements.tsv row R9)", "follow replacements.tsv row R9: current versions", "breaks at runtime only: the build stays green",
+                        plain={"ask": "Update every widget", "we_do": "We update the widgets.", "catch": "The page walk opens every screen."}),
+     "override-unsafe": it("module", "fix it (replacements.tsv row R14)", "follow row R14: fix it", "HIGH data risk: a wrong key makes stored secrets unreadab", cls="ASSUME_INVISIBLE"),
+     "rebuild": it("widget", "rebuild as pluggable / native", "rebuild as pluggable / native"),
+     "norec": it("module", "a | b", "", plain={"ask": "Which one?", "we_do": ""}, cls="ASK"),
+     "longrisk": it("module", "x (replacements.tsv row R21)", "follow replacements.tsv row R21: x", ("SILENT behaviour risk: empty strings no longer concatenate as null, REST paramet"),
+                    risk_full="SILENT behaviour risk: empty strings no longer concatenate as null, REST parameters no longer encoded; run journeys")}[case]
+c = p.classify(x, w)
+print("class:", c); print("plain:", x["plain"].get("plain", "own")); print("ask:", x["plain"].get("ask")); print("risk_plain:", x["plain"].get("risk_plain"))
+print("users_notice:", x["plain"].get("users_notice", "")); [print(m) for m in w]
+PY
+cls() { python3 $PR/cls.py $B "$1"; }
+ctl proposal-class-fact-catch 0 '^class: FACT$' -- cls fact
+ctl proposal-class-fact-pass 0 '^class: ASK$' '!FACT' -- cls fact-pass
+ctl proposal-class-person-catch 0 '^class: PERSON$' -- cls person
+ctl proposal-class-person-pass 0 '^class: ASK$' '!PERSON' -- cls ask   # a hand-off that is only one of the options, not the recommendation
+ctl proposal-class-ask-catch 0 '^class: ASK$' -- cls ask
+ctl proposal-class-ask-pass 0 '^class: ASSUME_INVISIBLE$' '^plain: fallback$' -- cls ask-pass
+ctl proposal-class-assume-visible-catch 0 '^class: ASSUME_VISIBLE$' '^users_notice: .*Ticket_Overview \(Tickets\)' -- cls visible
+ctl proposal-class-assume-invisible-catch 0 '^class: ASSUME_INVISIBLE$' '^ask: SSL|^ask: App Settings|^ask: x' '!R34' '!replacements' -- cls invisible
+ctl proposal-class-assume-visible-pass 0 '!ASSUME_VISIBLE' -- cls invisible   # a module item users do not see is not on the users-notice list
+ctl proposal-class-assume-invisible-pass 0 '!ASSUME_INVISIBLE' -- cls visible
+ctl proposal-class-silent-never-assumed-catch 0 '^class: ASK$' -- cls silent
+ctl proposal-class-silent-with-catch-pass 0 '^class: ASSUME_VISIBLE$' -- cls silent-catch
+ctl proposal-class-unsafe-override-catch 0 '^class: ASK$' 'WARNING .*class ASSUME_INVISIBLE kept out' -- cls override-unsafe
+ctl proposal-class-open-rebuild-catch 0 '^class: ASK$' -- cls rebuild
+ctl proposal-plain-no-recommendation-catch 0 '^class: PERSON$' 'WARNING .*a question with no recommendation' -- cls norec
+ctl proposal-plain-risk-whole-pass 0 '^risk_plain: SILENT behaviour risk: .*REST parameters no longer encoded; run journeys$' -- cls longrisk
+# the real producers on the fixture work folders: class and owner sub-lines before the evidence, the options and recommendation unchanged
+ctl proposal-plain-fields-catch 0 '^  - class: FACT$' '^  - ask: Could your databases hold very old files\?$' '^  - going_on: Mendix 11 does not start' '^  - we_do: ' \
+  '^  - means: \[o1\] Data began on 5\.12 or later = go ahead \| \[o2\] ' '^  - users_notice: ' '^  - risk_plain: The app does not start' \
+  'recommendation: I cannot read an environment.s database: hand to a named person' -- sh -c "sed -n '/data: BLOCKER/,/answer:/p' $PR/fd/PROPOSAL.md"
+ctl proposal-plain-fields-before-evidence-pass 0 '^ok$' -- sh -c "sed -n '/data: BLOCKER/,/answer:/p' $PR/fd/PROPOSAL.md | awk '/^  - (class|ask|going_on|we_do|means|users_notice|risk_plain):/{if(e)bad=1} /^  - evidence:/{e=1} END{print bad?\"plain after evidence\":\"ok\"}'"
+ctl proposal-plain-kept-classes-catch 0 '^PERSON module: PDFReader$' '^ASK module: Administration$' '^ASK module: DataWidgets$' -- sh -c "awk '/^- \\[P-/{h=\$0; sub(/^- \\[P-[0-9]+\\] /, \"\", h)} /^  - class:/{print \$3\" \"h}' $PR/kept/PROPOSAL.md"
+ctl proposal-plain-titles-8-words-pass 0 '^ok$' -- sh -c "grep -h '^  - ask: ' $PR/kept/PROPOSAL.md $PR/fd/PROPOSAL.md | awk '{if (NF - 2 > 8) {print \"long: \" \$0; bad = 1}} END {if (!bad) print \"ok\"}'"
+ctl proposal-plain-fallback-marked-catch 0 '^  - plain: fallback$' -- sh -c "sed -n '/widget: Stuck.mpk/,/answer:/p' $PR/kept/PROPOSAL.md"
+ctl proposal-plain-section4-person-pass 0 '^  - class: PERSON$' '^  - ask: Who plans the go-live\?$' '^  - ask: Who confirms how people use the app\?$' -- bash $PR/sec.sh $PR/kept 4
+# guard: an item that contradicts the module plan is a generator warning (proposal.out), never a page item
+cat > $PR/plancheck.py <<'PY'
+import sys; sys.path.insert(0, sys.argv[1]); import proposal as p
+F = p.Facts.__new__(p.Facts); F.warn = []
+F.plan = [("Atlas_Core", "3.8.1", sys.argv[2], "before the convert"), ("DeepLink", "9.0.5", "10.0.10", "before the convert")]
+F.items3 = [{"kind": "theme", "name": "R7 Atlas 3 theme to Atlas Core 4", "plan_check": "Atlas_Core>=4.0.0"},
+            {"kind": "page", "name": "R4 Deep Link module", "plan_check": "replaces:" + sys.argv[3]}]
+F.plan_contradictions(); print("\n".join(F.warn) or "no warning")
+PY
+ctl proposal-plain-plan-contradiction-catch 0 'WARNING theme: R7 .*needs Atlas_Core 4\.0\.0 or newer, but the module plan installs Atlas_Core 3\.22\.1' 'WARNING page: R4 .*replaces DeepLink, but the module plan updates DeepLink' -- python3 $PR/plancheck.py $B 3.22.1 DeepLink
+ctl proposal-plain-plan-contradiction-pass 0 '^no warning$' -- python3 $PR/plancheck.py $B 4.1.0 Gone
+ctl proposal-plain-warning-after-status-pass 0 '^proposal awaits sign-off' -- sh -c "bash $PR/prop.sh $PR/fd --original $M/fd-files/App.mpr | head -n 1"
+# the cockpit page from a hand-written PROPOSAL.md: one item per class, P-6 answered by a person (DECIDED), P-4/P-5 decided for the owner
+CPF=$PR/cockpit-plain; rm -rf $CPF; mkdir -p $CPF/state; cp $FX/cockpit-plain/PROPOSAL.md $CPF/PROPOSAL.md
+printf 'P-6 | R3 MendixSSO module | module | keep the module (S, until it leaves the Marketplace) | by Maurits via chat | Maurits | DECIDED | closes by: x\n' > $CPF/DECISIONS.md
+python3 $B/cockpitpage.py --work $CPF --out $CPF/COCKPIT.html > /dev/null
+cpf_vis() { python3 - "$1" <<'PY'
+import html, re, sys
+h = open(sys.argv[1], encoding="utf-8").read()
+v = re.sub(r"(?s)<script.*?</script>|<style.*?</style>", " ", h)
+while True:   # every Details fold out, innermost first (open or closed)
+    n = re.sub(r"(?s)<details[^>]*>(?:(?!<details).)*?</details>", " ", v)
+    if n == v: break
+    v = n
+t = html.unescape(re.sub(r"<[^>]+>", "\n", v))
+print("\n".join(x for x in (re.sub(r"[ \t\r]+", " ", y).strip() for y in t.split("\n")) if x))
+PY
+}
+ctl proposal-plain-cockpit-decided-lists-catch 0 'Your users will notice \(1\)' 'Invisible to users \(1\)' 'We move them to Data Widgets 3' 'Ticket_Overview \(Tickets\)' 'data-choice="p1" class="over">Change: Stay on Data Widgets 2' -- cat $CPF/COCKPIT.html
+ctl proposal-plain-cockpit-assume-not-asked-pass 0 '!<article class="pq qcard" data-item="P-4"' '!<article class="pq qcard" data-item="P-5"' '<article class="pq qcard" data-item="P-1"' -- cat $CPF/COCKPIT.html
+ctl proposal-plain-cockpit-order-fact-ask-person-catch 0 '^P-1 P-2 P-3 $' -- sh -c "grep -o '<article class=\"pq qcard\" data-item=\"P-[0-9]*\"' $CPF/COCKPIT.html | grep -o 'P-[0-9]*' | tr '\n' ' '"
+ctl proposal-plain-cockpit-three-parts-catch 0 '<b>What is going on\.</b> Your app uses the Deep Link module' '<b>What we would do, and why\.</b> Replace Deep Link' '<b>Keep the Deep Link module for now</b>' 'links work as today' 'Recommended, preselected' '<b>What your users notice\.</b> Links people already have' -- cat $CPF/COCKPIT.html
+ctl proposal-plain-cockpit-count-one-source-catch 0 '^Open questions: 4$' 'Waiting for 4 answers from you' '!Open questions: [56]' -- cpf_vis $CPF/COCKPIT.html
+ctl proposal-plain-cockpit-count-terminal-pass 0 '^Open questions: 4\. ' -- python3 $B/brief.py --work $CPF
+ctl proposal-plain-cockpit-no-labels-catch 0 '!\bR[0-9]{1,2}\b' '!RA-[0-9]' '!replacements\.tsv' '!AGO1' '!mxcli' '!\bP-[0-9]' -- cpf_vis $CPF/COCKPIT.html
+ctl proposal-plain-cockpit-labels-in-details-pass 0 '<details class="tech"><summary>Details</summary><p class="m">P-2 · page: R4 Deep Link module' 'replacements\.tsv row R4' '\[RA-16, idea' -- cat $CPF/COCKPIT.html
+ctl proposal-plain-cockpit-answered-catch 0 '<article class="pq answered" data-item="P-6">' 'Your answer:</b> Keep the module' '!<article class="pq qcard" data-item="P-6"' -- cat $CPF/COCKPIT.html
+CPU=$PR/cockpit-plain-unanswered; rm -rf $CPU; cp -R $CPF $CPU
+printf 'P-6 | R3 MendixSSO module | module | keep the module | unattended: recommendation taken, nobody asked | - | ASSUMED (unattended) | closes by: x\n' > $CPU/DECISIONS.md
+python3 $B/cockpitpage.py --work $CPU --out $CPU/COCKPIT.html > /dev/null
+ctl proposal-plain-cockpit-answered-pass 0 '<article class="pq qcard" data-item="P-6"' '!<article class="pq answered"' -- cat $CPU/COCKPIT.html
+cpf_pre() { python3 - "$1" <<'PY'
+import re, sys
+a = re.findall(r'(?s)<article class="pq qcard".*?</article>', open(sys.argv[1], encoding="utf-8").read())
+print(f"cards {len(a)}, preselected {sum(1 for x in a if 'aria-pressed=\"true\"' in x)}")
+PY
+}
+ctl proposal-plain-cockpit-every-question-preselected-pass 0 '^cards 4, preselected 4$' -- cpf_pre $CPU/COCKPIT.html
 # re-architecture catalogue (playbooks/rearchitecture.md): a section-3 item that fits RA-1's match gets the RA options and cites the id; a non-matching item does not
 mkw ra kept; python3 - "$PR/ra/dojo-react.md" <<'PY'
 import re, sys

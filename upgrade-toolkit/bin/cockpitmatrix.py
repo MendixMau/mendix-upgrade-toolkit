@@ -1217,6 +1217,7 @@ def step_row(rec, work=None):
     r = row(rec["id"], rec["title"] or rec["id"], f"{rec['id']} · {rec['topic']}", STEP_GROUP[0], cells, rec["found"].get("evidence") or [])
     r["trail"] = [act]
     r["fromSteps"] = True
+    r["alias"] = rec.get("alias") or ""   # the P-n of a plan item: a classed one is asked or listed by its plan item, never twice
     r["story"] = {"found": [x for x in [rec["found"].get("say")] if x], "means": fd.get("means") or [],
                   "plan": [x for x in [rec["proposed"].get("say"), rec["proposed"].get("why")] if x]}
     if rec.get("phase"):   # a two-version upgrade: the version this step belongs to (steps.py UPG_PHASE)
@@ -1711,6 +1712,8 @@ def brief(work, model, rows, g, tl):
     # a stop whose first instruction is "write <file>" is the agent's task; the other sections of that stop file are its context
     agent_task = [i for i in allq if i["id"].startswith("stop:") and AGENT_TASK.search(i["title"])]
     qs = [i for i in allq if not (agent_task and i["id"].startswith("stop:"))]
+    classed = {i["id"] for i in model["items"] if i.get("cls")}   # cockpit plain decisions: asked or listed as the plan item itself
+    rows = [r for r in (rows or []) if not (r.get("alias") and r["alias"] in classed)]
     asks = own_asks([r for r in (rows or []) if r.get("fromSteps") and r.get("ask") and r["cells"]["plan"]["s"] == "you"], qs)
     stopped, running = model.get("stopped"), model.get("running")
     # a stop that is the agent's own task comes first, and after the conversion no run waits for the plan: the unsigned plan of an unattended run is no ask above
@@ -1719,6 +1722,10 @@ def brief(work, model, rows, g, tl):
     own_stop = [o for o in ((stopped or {}).get("owners") or []) if o != "info"]
     agent_stop = stopped and ((own_stop and all(o == "agent" for o in own_stop)) or agent_task)
     past_plan = bool(cp.rd(os.path.join(work, "state", "convert.done")))   # the conversion ran: nothing waits for the plan's sign-off any more
+    review = []   # classed plan questions the run no longer waits for (it went past the plan at their recommendation); still answerable
+    if past_plan and str(stopped.get("code") if stopped else "") not in ("14", "15"):
+        review = [i for i in qs if i.get("cls")]
+        qs = [i for i in qs if not i.get("cls")]
     if str(stopped.get("code") if stopped else "") not in ("14", "15") and (agent_stop or (past_plan and not stopped)):
         held = [i for i in qs if i["kind"] == "signoff"]
         if held and len(qs) == len(held) and not asks:
@@ -1838,11 +1845,17 @@ def brief(work, model, rows, g, tl):
             i = qs[0]
             act = {"kind": "ask", "text": ("Decide: " if i["kind"] not in ("plan-choice", "signoff", "confirm") and not i.get("asked") else "") + ask_line(i), "q": allq.index(i) and f"q{allq.index(i) + 1}" or "q1", "time": "One click" + (f", then {nask - 1} more" if nask > 1 else "")}
             rl = plain(next((o["label"] for o in i["options"] if o["key"] == i.get("rec")), ""))
-            if len(i["options"]) > 1:   # the choices are said in the card: behind the button they were invisible (SNOW review 03: "Nothing you can answer here" for a keep-or-rewind question)
+            if i.get("plain"):   # a classed item: its own words, the recommendation first (the Details fold keeps the option texts)
+                act["opts"] = ["what we recommend"] + [o["plain"] for o in i["options"] if o["key"] != "rec" and o.get("plain")]
+                if len(act["opts"]) < 2:
+                    del act["opts"]
+            elif len(i["options"]) > 1:   # the choices are said in the card: behind the button they were invisible (SNOW review 03: "Nothing you can answer here" for a keep-or-rewind question)
                 act["opts"] = [plainwords(plain(o["label"])).rstrip(".") for o in i["options"]]
             if i.get("asked") and i["id"].startswith("stop:"):   # a stop section written for a person: say the run waits and that nobody else can answer
                 act["time"] = "The run is paused until you answer. " + act["time"]
             act["rec"] = ("We recommend: " + plainwords(rl)) if rl and len(i["options"]) > 1 else "No recommendation: this one is your call." + (f" {i['norec_why']}" if i.get("norec_why") else "")
+            if i.get("plain"):
+                act["rec"] = "We recommend: " + i["plain"].get("we_do", "")
             if i["kind"] == "signoff":
                 act["rec"] = "We recommend: approve, once the other answers are in."
         else:
@@ -1886,12 +1899,15 @@ def brief(work, model, rows, g, tl):
     elif cp.rd(os.path.join(work, "PROPOSAL.md")):
         dec = cp.rd(os.path.join(work, "DECISIONS.md")) or ""
         k = nchosen or len(re.findall(r"^P-[1-9]\d* .*ASSUMED", dec, re.M))
+        if classed:   # the plan's classed items are listed under "What we decided for you", the rest are the AI's own choices
+            k = nchosen + sum(1 for i in model["items"] if i.get("assume"))
         if "ASSUMED" in dec:
             who += (f" Nobody has approved the plan yet; the AI made {k} {'choice' if k == 1 else 'choices'} on its own" if k else
                     " Nobody has approved the plan yet; the AI made some choices on its own") + (" (unattended run)." if "unattended" in dec.lower() else ".")
         else:
             who += " The plan is not approved by a person yet."
     return {"status": status, "broken": {"s": broken[0], "text": broken[1]}, "unmeasured": unmeasured, "act": act, "who": who, "n": nask,
+            "review": len(review) + sum(1 for i in optional if i.get("cls")),
             "chosen": {"n": nchosen, "top": top, "routine": routine}}
 
 
@@ -2151,6 +2167,14 @@ details.ctx>summary{cursor:pointer;font-weight:600;color:var(--muted);margin-bot
 .qk{font:12px var(--mono);color:var(--muted)}.qcard h3{margin:4px 0 10px;font-size:19px}.qcard p{margin:6px 0;font-size:14px;line-height:1.45}
 .qev{margin:10px 0;padding:10px 12px;border:1px solid var(--line,#ddd);border-radius:8px}.qev ul{margin:6px 0 4px 18px;padding:0}.qev li{margin:2px 0}.qev small{opacity:.7}
 .qrec{padding:8px 10px;border-radius:10px;background:var(--accentbg)}
+.decide{padding:18px 20px;display:grid;gap:10px}.decide h2{font-size:19px}.decide h3{font-size:15px;margin:10px 0 4px}
+.pqs{display:grid;gap:12px}.pq{border:1px solid var(--line);border-radius:12px;padding:14px 16px}.pq.answered{opacity:.75;background:var(--okbg)}
+.pq h3{margin:4px 0 8px;font-size:18px}.pq p{margin:5px 0;font-size:14px}.pq .qopts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.pq .qopts button{flex:1 1 220px}.pq .qopts button[aria-pressed=true]{outline:2px solid var(--you)}
+.dlist{margin:0;padding-left:18px;display:grid;gap:6px;font-size:14px}.dlist .pun,.dlist .pct{color:var(--muted)}
+.dlist .over{font:inherit;font-size:12px;padding:2px 8px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--fg)}
+details.tech{margin-top:6px;font-size:12px;color:var(--muted)}details.tech p{font-size:12px;margin:3px 0;overflow-wrap:anywhere}
+.fw{display:block;color:var(--muted)}.m{color:var(--muted)}
 .qdlg.wide{max-width:1100px;width:92vw}.chead{font-size:17px!important;font-weight:600}
 .ctiles{display:flex;gap:10px;margin:10px 0}.ct{flex:1;border:1px solid var(--line);border-radius:10px;padding:8px 12px;text-align:center}.ct b{display:block;font-size:28px}.ct span{font-size:13px;color:var(--muted)}
 .ct.ok b{color:var(--ok)}.ct.bad b{color:var(--bad)}.ct.wait b{color:var(--wait)}
@@ -2719,8 +2743,10 @@ def h_stopped(s):
 
 def open_questions(model):
     """The items a person still has to answer, one question card each: plan choices and judgments first, the sign-off last."""
-    qs = [i for i in model["items"] if i.get("options") and not i.get("decided") and i["kind"] != "confirmgroup" and not i.get("unattended")]
-    return sorted(qs, key=lambda i: i["kind"] == "signoff")
+    qs = [i for i in model["items"] if i.get("options") and not i.get("decided") and i["kind"] != "confirmgroup" and not i.get("unattended")
+          and not i.get("assume")]   # ASSUME_*: decided for the owner, listed under "What we decided for you", never counted (DV-13)
+    # a classed plan item (cockpit plain decisions) after the run's own questions, FACT then ASK then PERSON; the sign-off last
+    return sorted(qs, key=lambda i: (i["kind"] == "signoff", {"FACT": 1, "ASK": 2, "PERSON": 3}.get(i.get("cls"), 0)))
 
 
 def own_asks(asks, qs):
@@ -2734,6 +2760,8 @@ def own_asks(asks, qs):
 
 
 def question_of(i):
+    if (i.get("plain") or {}).get("ask"):   # the owner's title (proposal.py `ask:`, at most 8 words)
+        return i["plain"]["ask"]
     if i["title"].endswith("(check)"):   # a triage check that did not run (proposal.py, release notes)
         return f"The {i['title'][:-8].strip().lower()} check did not run. How do we go on?"
     t = re.sub(r"\s*\((module|widget|jar|java)\)$", "", i["title"])
@@ -2765,6 +2793,8 @@ def context_of(i):
                 "Approving starts the upgrade with your answers to the other questions, and with what the toolkit does on its own: the "
                 "Marketplace module updates, the conversion to the new version and the stand-ins for outside systems (all listed in the matrix).",
                 "Every change is a Git commit, so you can review or revert each one."]
+    if i.get("plain"):
+        return [x for x in (i["plain"].get("going_on"),) if x]
     if i["kind"] == "plan-choice" and (i.get("problem") or "").startswith("the release-note check did not run"):
         return ["Before the plan, the toolkit reads what each Mendix version on the route changes (the release notes) and checks this app against it.",
                 "That check did not run" + (": the company brain's version tables are not on this machine" if "version tables" in i["problem"] else "")
@@ -2896,6 +2926,105 @@ def h_case(c):
             + (f'<details class="cdet"><summary>The evidence</summary><ul>{dt}</ul></details>' if dt else ""))
 
 
+CLS_SAY = {"FACT": "Only you can answer this", "ASK": "Your choice", "PERSON": "Needs a person in your team"}
+CLS_ORDER = ("FACT", "ASK", "PERSON")
+
+
+def plain_btn(o, rec, i):
+    """One answer button in the owner's words: the recommendation is preselected (aria-pressed), the label is what DECISIONS.md records."""
+    lab = "What we recommend" if rec else (o.get("plain") or plain(o["label"]))
+    say = "" if rec and i.get("plain") else (o.get("causes") or "")   # the recommendation is the paragraph above the buttons; said once
+    return (f'<button type="button" disabled data-choice="{E(o["key"])}" class="{"rec" if rec else ""}" aria-pressed="{"true" if rec else "false"}">'
+            f'<b>{E(lab)}</b>{"<em>Recommended, preselected</em>" if rec else ""}{"<small>" + E(say) + "</small>" if say else ""}</button>')
+
+
+def h_tech(i):
+    """The Details fold of a classed item: the item exactly as the proposal states it (id, row ids, file names stay here, rule 3)."""
+    t = i.get("tech") or {}
+    ev = i.get("evidence") or {}
+    what = "".join(f"<li>{E(w)}</li>" for w in (ev.get("what") or [])[:15])
+    return (f'<details class="tech"><summary>Details</summary><p class="m">{E(i["id"])} · {E(t.get("kind", ""))}: {E(t.get("name", ""))}</p>'
+            f'<p><b>Evidence:</b> {E(t.get("evidence", ""))}</p><p><b>Options as written:</b> {E(t.get("options", ""))}</p>'
+            f'<p><b>Recommendation as written:</b> {E(t.get("recommendation", ""))}</p>'
+            + (f'<ul>{what}</ul><small>From: {E(", ".join(ev.get("files") or []))}</small>' if what else "")
+            + ('<p class="m">No owner wording for this item yet: the text above the fold is the proposal\'s own, without its labels.</p>'
+               if (i.get("plain") or {}).get("plain") == "fallback" else "") + "</details>")
+
+
+def h_plain_q(i):
+    """(the three parts, the answer buttons, the Details fold) of a classed question (cockpit-sim RULES.md v2 rule 2)."""
+    p = i["plain"]
+    parts = "".join(f'<p class="{c}"><b>{h}</b> {E(p[k])}</p>' for k, h, c in (
+        ("going_on", "What is going on.", "pgo"), ("we_do", "What we would do, and why.", "pdo"),
+        ("users_notice", "What your users notice.", "pun"), ("risk_plain", "The risk.", "prk"), ("catch", "How we catch it.", "pct")) if p.get(k))
+    shown = [o for o in i["options"] if o["key"] == "rec" or o.get("plain")]
+    bt = "".join(plain_btn(o, o["key"] == "rec", i) for o in shown)
+    return parts, bt, h_tech(i)
+
+
+def cap(t):
+    return t[:1].upper() + t[1:]
+
+
+def h_decide(model, b):
+    """The plain decision page part (owner review 2026-12-11): questions first (FACT, ASK, PERSON), each in three parts with the
+    recommendation preselected and the old text in a Details fold; answered ones as answered; then "What we decided for you" in two
+    lists (users will notice / invisible), one line each with the overrule; then the people tasks of section 4. The open count is the
+    brief's (b["n"], one source with "waiting for N answers" and decisions.py pending)."""
+    its = [i for i in model["items"] if i.get("cls")]
+    if not its:
+        return ""
+    qs = [i for i in open_questions(model) if i.get("cls") in CLS_ORDER]
+    done = [i for i in its if i["cls"] in CLS_ORDER and i.get("decided")]
+    cards = []
+    for i in qs:
+        ctx, bt, tech = h_plain_q(i)
+        cards.append(f'<article class="pq qcard" data-item="{E(i["id"])}"><div class="qk">{E(CLS_SAY[i["cls"]])}</div><h3>{E(question_of(i))}</h3>'
+                     f'{ctx}<div class="qopts">{bt}</div><div class="qmsg" data-qmsg aria-live="polite"></div>{tech}</article>')
+    for i in done:
+        d = i["decided"]
+        lab = next((o.get("plain") or plain(o["label"]) for o in i["options"] if o["label"] == d.get("choice") or o["key"] == d.get("choice")), "")
+        cards.append(f'<article class="pq answered" data-item="{E(i["id"])}"><div class="qk">Answered</div><h3>{E(question_of(i))}</h3>'
+                     f'<p class="pans"><b>Your answer:</b> {E(cap(lab or plain(d.get("choice") or "")))}'
+                     + (f' ({E(re.sub(r"[(].*", "", str(d.get("by") or "")).strip())})' if d.get("by") else "") + f'</p>{h_tech(i)}</article>')
+    # the counts of brief.py (terminal), from the same two sources: cp.open_list (decisions.py pending) and the brief's waiting count
+    n, tot = b.get("n", 0), len(cp.open_list(model))
+    if not tot:
+        head = '<h2>Open questions: 0</h2><p class="m">Nothing waits for you.</p>'
+    elif not n:
+        head = (f'<h2>Open questions: {tot}</h2><p class="m">None holds the run up: the run went on with our recommendation, preselected '
+                'on each. Answer one to change it.</p>')
+    else:
+        head = (f'<h2>Open questions: {n}</h2><p class="m">The run waits for {"this answer" if n == 1 else "these answers"}; each has our '
+                'recommendation preselected.' + (f' {tot - n} more do not hold the run.' if tot > n else "") + '</p>')
+    def line(i):
+        p = i["plain"]
+        alt = next((o for o in i["options"] if o["key"] != "rec" and o.get("plain")), None)
+        d = i.get("decided")
+        over = (f'<button type="button" disabled data-choice="{E(alt["key"])}" class="over">Change: {E(alt["plain"])}</button>' if alt
+                else '<span class="m">To change it, tell your agent in chat.</span>')
+        if d:
+            over = f'<span class="m">Changed: {E(next((o.get("plain") or plain(o["label"]) for o in i["options"] if o["label"] == d.get("choice")), plain(d.get("choice") or "")))}</span>'
+        extra = "".join(f' <span class="{c}">{E(p[k])}</span>' for k, c in (("users_notice", "pun"), ("catch", "pct")) if p.get(k) and i["cls"] == "ASSUME_VISIBLE")
+        return (f'<li class="qcard" data-item="{E(i["id"])}"><b>{E(p.get("we_do") or question_of(i))}</b>{extra} {over}'
+                f'<span class="qmsg" data-qmsg aria-live="polite"></span>{h_tech(i)}</li>')
+    vis = [i for i in its if i["cls"] == "ASSUME_VISIBLE"]
+    inv = [i for i in its if i["cls"] == "ASSUME_INVISIBLE"]
+    dec = ""
+    if vis or inv:
+        dec = ('<h2>What we decided for you</h2><p class="m">Decided, not asked: each has one sensible way. You can still change any of them.</p>'
+               + (f'<h3>Your users will notice ({len(vis)})</h3><ul class="dlist vis">' + "".join(line(i) for i in vis) + "</ul>" if vis else "")
+               + (f'<h3>Invisible to users ({len(inv)})</h3><ul class="dlist inv">' + "".join(line(i) for i in inv) + "</ul>" if inv else ""))
+    ppl = model.get("people") or []
+    pp = ""
+    if ppl:
+        pp = ('<h2>For a person in your team</h2><p class="m">These do not hold the run. Name someone and forward the line to them.</p><ul class="dlist ppl">'
+              + "".join(f'<li><b>{E(x["plain"].get("ask", ""))}</b> {E(x["plain"].get("going_on", ""))} <span class="fw">Message to forward: {E(x["plain"].get("we_do", ""))}</span>'
+                        f'<details class="tech"><summary>Details</summary><p>{E(x["title"])}</p>' + (f'<p>{E(x["detail"])}</p>' if x.get("detail") else "") + "</details></li>"
+                        for x in ppl) + "</ul>")
+    return (f'<section class="card decide" id="decide" aria-label="Decisions">{head}<div class="pqs">{"".join(cards)}</div>{dec}{pp}</section>')
+
+
 def h_questions(model, matrix=None, cases_=None):
     """The open questions: a "Blocked on you" list in the sidebar, each with a Resolve button that opens one question in a dialog
     with its context, one button per option and what each option does. The buttons post to the local server (cockpitserve.py
@@ -2914,6 +3043,13 @@ def h_questions(model, matrix=None, cases_=None):
         rows.append(f'<li><span>{E(ask_line(i, 140))}</span><button type="button" class="resolve" data-q="q{n}">Resolve →</button></li>')
         btns = []
         cs = (cases_ or {}).get(case_id(i["id"])) or {}
+        if i.get("plain"):   # a classed plan item: the three parts, the recommendation preselected, the evidence in a Details fold
+            ctx, bt, _more = h_plain_q(i)
+            dlgs.append(f'<dialog class="qdlg" id="q{n}"><div class="qcard" data-item="{E(i["id"])}"><div class="qk">Question {n} of {len(qs)} · '
+                        f'{E(CLS_SAY.get(i["cls"], ""))}</div><h3>{E(question_of(i))}</h3>{ctx}<div class="qopts">{bt}</div>'
+                        '<div class="qmsg" data-qmsg aria-live="polite"></div><p class="qhint">The buttons work in the live cockpit. On a copy, answer in chat.</p>'
+                        f'{_more}<button type="button" class="qclose">Close</button></div></dialog>')
+            continue
         for o in i["options"]:
             lab = plain(o["label"]) or o["label"]
             co = (cs.get("options") or {}).get(o["key"]) or {}
@@ -2931,7 +3067,7 @@ def h_questions(model, matrix=None, cases_=None):
         ar = i.get("assumed_rows") or []   # the rows the "n choices were assumed" count is made of (same list, DV-13)
         if ar:
             ctx += ('<div class="qev" id="assumed-list"><b>' + E(f"{len(ar)} {'choice' if len(ar) == 1 else 'choices'} assumed by the agent") + '</b><ul>'
-                    + "".join(f"<li>{E(x['id'])}: {E(x['text'])}</li>" for x in ar[:5])
+                    + "".join(f"<li>{E(x['text'])}</li>" if x.get("plain") else f"<li>{E(x['id'])}: {E(x['text'])}</li>" for x in ar[:5])
                     + (f'<li><a href="#matrix">+{len(ar) - 5} more, see the matrix</a></li>' if len(ar) > 5 else "") + "</ul></div>")
         # what exactly is behind it, from the run's own files (cold test WM1: "how can a person ever decide without those details?")
         ev = i.get("evidence") or {}
@@ -2976,9 +3112,9 @@ def render(model, matrix):
             f"      <h1>{e(model['title'])}</h1>\n      <div class=\"ver\">{e(sub_)}</div>\n"
             "    </div>\n"
             f"    {h_ladder(matrix.get('ladder'))}\n  </header>\n"
-            f"  {h_brief(matrix['brief'], qlist)}\n"
+            f"  {h_brief(matrix['brief'], qlist)}\n  {h_decide(model, matrix['brief'])}\n"
             f"  {h_stopped(model.get('stopped'))}{h_running(model.get('running'))}\n"
-            '  <details class="card fold" id="fold" open><summary><b>Matrix and proof</b> <span>every item by stage (Triage, Plan, Upgrade, Test), the readiness checks, test results and history. Open by default; tap to fold it away.</span></summary>\n'
+            '  <details class="card fold" id="fold"' + ("" if any(i.get("cls") for i in model["items"]) else " open") + '><summary><b>Matrix and proof</b> <span>every item by stage (Triage, Plan, Upgrade, Test), the readiness checks, test results and history. ' + ("Open by default; tap to fold it away." if not any(i.get("cls") for i in model["items"]) else "Folded: the decisions above come first; tap to open.") + '</span></summary>\n'
             '  <div class="layout">\n  <div class="main">\n'
             '  <details class="card more"><summary>Counts by kind (tap one to mark its rows)</summary>\n'
             f'    <div class="headline" id="headline">{head_}</div>\n    <div class="tiles" id="tiles">{tiles_}</div>\n  </details>\n'

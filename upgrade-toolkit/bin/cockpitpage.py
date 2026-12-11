@@ -145,6 +145,39 @@ def parse_proposal(text):
     return P
 
 
+# cockpit plain decisions (owner review 2026-12-11): the class and owner sub-lines proposal.py writes before an item's evidence
+QUESTION_CLASSES = ("FACT", "ASK", "PERSON")     # asked, in this order on the page
+PLAIN_KEYS = ("ask", "going_on", "we_do", "users_notice", "risk_plain", "catch", "plain")
+
+
+def plain_of(sub):
+    """The owner fields of one PROPOSAL.md item ({} for an item written before them): the texts, and `means` as
+    [(answer key, label, meaning)] where the key is o<n> (the n-th option, the page's option key) or new (an answer of its own)."""
+    if not sub.get("class"):
+        return {}
+    out = {k: sub.get(k, "") for k in PLAIN_KEYS}
+    out["means"] = []
+    for x in (sub.get("means") or "").split(" | "):
+        m = re.match(r"^\[(o\d+|new)\] (.+?) = (.+)$", x.strip())
+        if m:
+            out["means"].append((m.group(1), m.group(2), m.group(3)))
+    return out
+
+
+def by_person(row):
+    """A DECISIONS.md line a person answered (proposal.answers_handoff, by_hand): CONFIRMED, APPROVED or DECIDED, by a signer that is a
+    name (not empty, -, agent or toolkit). Owner review C: FSM P-27 was answered (DECIDED) and still listed as an open question."""
+    return bool(row) and len(row) > 5 and row[5].strip().upper() in ("CONFIRMED", "APPROVED", "DECIDED") \
+        and row[4].strip().lower() not in ("", "-", "agent", "toolkit")
+
+
+def open_list(model, answered=()):
+    """The questions still open: the one list the page (Open questions), the chat (`decisions.py pending`) and the terminal brief
+    (brief.py) all count (DV-13). answered: ids the ledger holds. An ASSUME_* plan item is decided for the owner, never in it."""
+    return [i for i in model["items"] if i["id"] not in answered and not i.get("decided") and i["kind"] != "confirmgroup"
+            and not i.get("assume")]   # the group row is only a page heading; its changes are the items
+
+
 def parse_decisions_md(text):
     out = {}
     for ln in (text or "").splitlines():
@@ -742,6 +775,19 @@ def build_model(work):
         for n, o in enumerate(opts_txt, 1):
             if short(o, 110) != opts[0]["label"]:   # the recommended option is already the first one (WM1: "keep old version" twice)
                 opts.append({"key": f"o{n}", "label": short(o, 110), "causes": ""})
+        cls = (it["sub"].get("class") or "").strip().upper()
+        plo = plain_of(it["sub"])
+        if plo:
+            # the owner's words on the buttons; the label stays the option text DECISIONS.md records (the hand-off hold and
+            # javaapi read it). An option the recommendation already covers (deduplicated above) takes the rec key.
+            keys = {o["key"] for o in opts}
+            opts[0]["plain"], opts[0]["causes"] = "What we recommend", plo.get("we_do", "")
+            for n, (k, lab, say) in enumerate(plo["means"], 1):
+                o = next((x for x in opts if x["key"] == (k if k in keys else "rec")), None) if k != "new" else None
+                if o is None:
+                    opts.append({"key": f"p{n}", "label": short(lab, 110), "causes": say, "plain": lab})
+                elif o["key"] != "rec":
+                    o["plain"], o["causes"] = lab, say
         for o in opts:
             o["writes"] = [{"decisions_md": {"id": pid, "name": it["name"], "kind": it["kind"], "option": o["label"]}}]
         is_assumed = bool(row and "ASSUMED" in (row[5] if len(row) > 5 else "")) or not row
@@ -754,6 +800,8 @@ def build_model(work):
         # Blocked on you while DECISIONS.md held them CONFIRMED with the sign-off)
         if not jopen and not last.get(pid) and signed and row and len(row) > 5 and row[5] in ("CONFIRMED", "DECIDED"):
             last[pid] = {"item": pid, "choice": row[2], "by": row[4], "via": "sign-off"}
+        if plo and not jopen and not last.get(pid) and by_person(row):
+            last[pid] = {"item": pid, "choice": row[2], "by": row[4], "via": "DECISIONS.md"}
         if is_assumed and not last.get(pid):
             assumed.append(pid)
         need = ""
@@ -767,6 +815,14 @@ def build_model(work):
                       "options": opts, "decided": last.get(pid), "assumed": is_assumed,
                       "unattended": bool(row and len(row) > 5 and "ASSUMED (unattended)" in row[5]),   # nobody was asked: listed for review, no card (issue 11 item 4) "effort": effort_of(rec_txt),
                       "evidence": evidence.for_item(work, it["name"], it["kind"])})
+        if plo:
+            # a classed item: ASK, FACT and PERSON are questions even in an unattended run (the unattended answer is the preselect, and
+            # the convert holds on a hand-off anyway); ASSUME_* is decided for the owner, listed, never a question (one count, DV-13)
+            items[-1].update(cls=cls, plain=plo, assume=cls.startswith("ASSUME"), unattended=False,
+                             tech={"evidence": it["sub"].get("evidence", ""), "options": it["sub"].get("options", ""),
+                                   "recommendation": rec_txt, "kind": it["kind"], "name": it["name"]})
+    model_people = [{"title": x.get("text", ""), "plain": plain_of(x["sub"]), "detail": x["sub"].get("note", "")}
+                    for x in P["sec4"] if plain_of(x.get("sub") or {})]
     plan_signed = bool(signed)
     if P["present"] and not plan_signed:
         # The list and the count are ONE source (DV-13): every decision the agent recorded in AGENT-DECISIONS.md (one per Dn) plus the plan
@@ -776,9 +832,14 @@ def build_model(work):
             arows = [{"id": k, "text": short(" ".join(x for x in (d["title"], d["choice"]) if x), 140)} for k, d in AD.items()]
             for pid in assumed:
                 it_ = by_id.get(pid) or {}
+                if it_.get("plain"):   # a classed item in the owner's words, without its id and row labels (rule 3)
+                    arows.append({"id": pid, "plain": True, "text": short(it_["plain"].get("we_do") or it_["plain"].get("ask") or pid, 140)})
+                    continue
                 arows.append({"id": pid, "text": short(" ".join(x for x in ((it_.get("title") or pid) + ":", (it_.get("options") or [{}])[0].get("label")) if x), 140)})
         else:
-            arows = [{"id": r["id"], "text": short(r.get("title") or r["id"], 140)} for r in recs if (r.get("approval") or {}).get("state") == "assumed"]
+            arows = [{"id": r["id"], "text": short(r.get("title") or r["id"], 140)} if not (by_id.get(r.get("alias")) or {}).get("plain") else
+                     {"id": r["id"], "plain": True, "text": short(by_id[r["alias"]]["plain"].get("we_do") or by_id[r["alias"]]["plain"].get("ask") or r["id"], 140)}
+                     for r in recs if (r.get("approval") or {}).get("state") == "assumed"]   # a classed plan item's step in the owner's words (rule 3)
         n = len(arows)
         add({"id": "signoff", "kind": "signoff", "dot": "warn", "title": "Sign the plan",
              "meta": f"{pl(n, 'choice')} {'was' if n == 1 else 'were'} assumed by the agent" if n else "Nothing changes in the app before you approve",
@@ -989,7 +1050,8 @@ def build_model(work):
         sub += f" · {failed[0]} failed"
     return {"title": f"{app_name(work)} upgrade", "sub": sub, "state": {"dot": state[0], "text": state[1]}, "planHash": P["hash"],
             "signed": list(signed) if signed else None, "phases": phases, "items": items, "running": run,
-            "stopped": stopinfo, "failed": {"step": failed[0], "code": failed[1], "cmd": failed[2], "log": failed[3]} if failed else None}
+            "stopped": stopinfo, "failed": {"step": failed[0], "code": failed[1], "cmd": failed[2], "log": failed[3]} if failed else None,
+            "people": model_people}
 
 
 # --live: poll the server's status (the "Running now" bar, in place) and stamp, reload on change and keep the scroll place; an open drawer holds the reload until it closes

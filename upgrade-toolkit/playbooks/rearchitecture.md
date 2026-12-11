@@ -24,7 +24,14 @@ Relation to the other files (this file builds on them, it does not replace them)
 - evidence: <apps by code name, FEEDBACK ids, decision ids, result>
 - status: proven | tried once | idea
 - cards: <remedies.tsv keys, or none>
+- class: <optional: FACT | ASK | PERSON | ASSUME_VISIBLE | ASSUME_INVISIBLE; else bin/proposal.py classify() decides>
+- ask / going_on / we_do / means / users_notice / risk_plain / catch: <optional owner wording of the cockpit question, one line each>
 ```
+The owner fields (cockpit plain decisions; bin/proposal.py OWNER_FIELDS) say the prefilled item in the app owner's words: `ask` a title of
+at most 8 words, `going_on` what is going on, `we_do` the recommendation and why, `means` one `[o<n>] Label = what it means for you` per
+other option (o<n> is the n-th option above) joined by " | ", `users_notice` what users see (`{screens}` is filled with the screens the
+evidence names), `risk_plain` the risk in plain words, `catch` how the run catches it before go-live. `{name}` and `{module}` are filled
+from the item. An entry without them shows today's text on the page, marked fallback. No row ids, RA ids or tool names in these fields.
 `proven` = worked on two or more runs or on a gate that measured it. `tried once` = one run, result stated. `idea` = no field result.
 Never raise a status without a run; a new pattern from a stuck item enters as `tried once` or `idea` (steps/decide.md).
 
@@ -59,6 +66,12 @@ need the feature rebuilt from platform widgets, or kept alive on the old platfor
 - evidence: notif RT r2: 19 instances, smoke and screens PASS, menu opens, Edit works (RT-7, RT-10); the move needs a unit-level tool, MPR v2 only so far.
 - status: proven
 - cards: react19-dropdowncontainer
+- ask: Replace the drop-down button container?
+- going_on: The drop-down container widget on {screens} stops working on Mendix 11, and its maker has no new version.
+- we_do: Replace each one with a standard pop-up menu, done by a script so nothing is retyped. Medium effort.
+- means: [o1] Keep it on the current version = works until its support ends; it breaks on Mendix 11.6 and later | [o3] Use a combo box where it offers one choice = medium work
+- users_notice: The button on {screens} becomes a pop-up menu: people click it the same way, the menu looks different.
+- risk_plain: It fails only when a user opens the screen ('Could not render widget'); the build looks fine.
 
 ### RA-3 Widget that bundles its own React (3D Viewer, react-loading 2.x)
 - topic: widget-gone
@@ -107,7 +120,7 @@ design properties; no compat stylesheet, no Atlas 3 pin on Mendix 11 (decision 1
 
 ### RA-6 Vendor theme file edited locally, replayed onto the new package
 - topic: atlas
-- match: themesource|vendor theme|replay.{0,20}patch|hero|navbar|min-height
+- match: ^(?!\S+ R\d+ ).*(?:themesource|vendor theme|replay.{0,20}patch|hero|navbar|min-height)
 - trigger: localedits.json FILES-EDITED rows in `themesource/atlas_*`; the replay patch (`replay/<Module>.patch`) selectors.
 - why: the edit was tuned to the old package's CSS (`min-height:500%` on `.region-topbar .mx-navbar`; hero image `top:-200%`); the new package or a widget update (Image 1.5.0 `.mx-image-viewer{height:100%}`) changes the parent, so the same edit now hides the element.
 - options: replay as is (S, repeats the break) | restore the package file and move wanted styling to the app's `theme/web/main.scss` (S) | express it with design properties of the widget (M, best) | hand off
@@ -117,6 +130,12 @@ design properties; no compat stylesheet, no Atlas 3 pin on Mendix 11 (decision 1
 - evidence: PR: R19 root cause A (hero not visible and not clickable, Image 1.5.0 vs the replayed `top:-200%`); repair R1 proposed. Not proven by a second app. TOUR (batch-templates, 2026-10-22): proposal item P-1 matched on Atlas_Core 3.0.2 FILES-EDITED rows (2 scss files, 3 font/image files under themesource); recipe not run, no decision taken. The match is loose: this entry's recommendation (hero Image fit) does not describe those edits. COLLAB (batch-templates): proposal item P-3 matched on DataWidgets 2.3.0 FILES-EDITED row (1 themesource file); recipe not run, no decision taken; loose match again (the recommendation text is about the hero image). CMPL (batch-templates): proposal item P-6 matched on PushNotifications 5.3.0 FILES-EDITED rows (4 themesource files); recipe not run, no decision taken; loose match (hero image text).
 - status: tried once
 - cards: none
+- ask: Redo your styling changes to {module}?
+- going_on: Your team edited styling files inside the standard {module} module. Copying those edits onto the new version can break the look (it did before: a hidden image).
+- we_do: Drop the copied edits and get the same look with the widget's own style settings.
+- means: [o1] Copy the edits as they are = small work; it may repeat the break | [o2] Move them to your own theme file = small work
+- users_notice: The look of the screens styled by {module} should stay the same; which screens is not known yet.
+- risk_plain: Look only; no data or logic is touched.
 
 ### RA-7 Renamed or dropped Atlas helper classes on own pages
 - topic: atlas
@@ -187,6 +206,12 @@ ready / delete / can move / can't move / not researched. Clear what blocks on 11
 - evidence: APPE (App E): APPE-3, APPE-4 (LVC 1.3.16 calls it in 6 files); shim proven in a browser only (APPE A37); AGO1-LOGGER (second app, 11.12.8: Dojo widgets threw on the bare `logger`, the two-part shim above fixed the pages); AM-M4 and AC-9 for the scanner gap.
 - status: proven
 - cards: widget-mxlogger
+- ask: Fix widgets that call the removed logger?
+- going_on: Some widgets on {screens} write to a log in a way Mendix 11 removed; they stop the screen from loading.
+- we_do: Take a newer version of each widget; else a small stand-in in the app's own theme, with an owner and an end date.
+- means: [o3] Rebuild that part with standard widgets = medium work, no stand-in left behind | [o5] Stay on Mendix 10.24 = no work now, and no Mendix 11
+- users_notice: Nothing if fixed; a missed one shows an endless loading indicator on {screens}.
+- risk_plain: A missed widget fails only when a user opens the screen; the build looks fine.
 
 ### RA-12 Dojo JavaScript in own actions (dojo, dijit, mx.modulePath, mx.ui.openForm)
 - topic: dojo
@@ -257,6 +282,12 @@ symptom (CE1613, CE6779); the redesign is in what carries the data.
 - evidence: R3 research only; MendixSSO seen in fsm, kanban, app-b (kept); AM-T4/AM-T9 are harness items on an SSO app. No migration run.
 - status: idea
 - cards: none
+- ask: How should people sign in, long term?
+- going_on: Your app signs people in with the Mendix SSO module, which Mendix is phasing out. The successor depends on your company's sign-in service, which IT decides.
+- we_do: Keep today's sign-in for this upgrade; move to your company's sign-in service (OIDC) once IT has chosen it. Large effort, later.
+- means: [o3] SAML, LDAP or local passwords = medium work, if IT runs one | [o1] Keep the module, no move planned = small work; it leaves the Marketplace one day
+- users_notice: Nothing now; the sign-in screen changes when you move.
+- risk_plain: When the move happens, the user accounts tied to the old module have to move too.
 
 ### RA-17 Document Templates (Generate Document action) removed
 - topic: module-api
@@ -273,8 +304,8 @@ symptom (CE1613, CE6779); the redesign is in what carries the data.
 
 ### RA-18 Legacy scheduled events and queue modules
 - topic: module-api
-- match: scheduled ?event|processqueue|queue module|MicroflowScheduledEventManager
-- trigger: replacements.tsv R20 (ScheduledEvent.Schedule=null), R28.
+- match: ScheduledEvents\$|processqueue|queue module|MicroflowScheduledEventManager|^(?!\S+ R20 )\S+ .*scheduled ?event
+- trigger: replacements.tsv R20 (ScheduledEvent.Schedule=null), R28. An R20 hit claims this entry only when its evidence names a scheduled event: the row's title also covers Glyphicons, and an icon-only hit got this recommendation (owner review 2026-12-11, FSM: 103 icons on 33 pages, recommendation about scheduled events).
 - why: a legacy scheduled event stops the runtime from starting; the queue modules are deprecated.
 - options: repeating scheduled event with a Schedule (S) | Task Queue for queued work (M) | hand off
 - recommendation: repeating scheduled events for timed work, Task Queue for queued work.
@@ -296,6 +327,12 @@ symptom (CE1613, CE6779); the redesign is in what carries the data.
 - evidence: dojo-successors.tsv rows HTMLSnippet and snippetjs (docs.mendix.com React client guide, HTML/JavaScript Snippet page); RA-9, RA-12; replacements.tsv R8; research/snippet-oidc/proof-snippet.md: a public showcase app with 28 identical JS-DOM snippets, convert, detect, propose and the recipe applied and `mx check`ed (5 errors before and after, none a snippet); no build, no screen comparison, no gate, so the behaviour is not measured.
 - status: idea
 - cards: generic-dojo
+- ask: Move the HTML and script snippets?
+- going_on: Your app's HTML and script snippet widgets run only on the old page engine, which Mendix 12 removes.
+- we_do: Sort every snippet: plain HTML to the standard HTML element, small scripts to a script action, the rest rebuilt before Mendix 12; on Mendix 11 they keep working.
+- means: [o4] Keep them on the old engine for now = no work now; they must move before Mendix 12
+- users_notice: Nothing for plain HTML; a script snippet may behave slightly differently on {screens}.
+- risk_plain: Script in a snippet works on the old page engine only; Mendix 12 removes it.
 
 ### RA-20 OIDC SSO module version upgrade across its breaking versions
 - topic: module-api
