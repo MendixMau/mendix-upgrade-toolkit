@@ -2,17 +2,18 @@
 """enum_conditions.py: add enumeration values a new Mendix version brought to the visibility and editability conditions
 that list the old ones (CE0456 "Condition for visibility needs to be updated", steps/repair.md row 9).
 
-Why (11.15.0 -> 11.18.0-rc.5 on a field app with Workflow Commons 4.11.1): 11.18 adds the value AdHocSubProcess to the
-System enumeration WorkflowActivityRecord.ActivityType. Workflow Commons shows one icon or detail block per activity type,
+Why (11.15.0 -> 11.18.0-rc.5 on a field app with Workflow Commons 4.11.1): 11.18 adds the values AdHocSubProcess and EndOfPath
+to the System enumeration WorkflowActivityType. Workflow Commons shows one icon or detail block per activity type,
 each a container whose visibility condition lists every value with a yes or no. After the convert each of those 53
-conditions lacks the new value and mx check gives 53 x CE0456 with no document named; the build stops. Workflow Commons
-4.12.0 (the newest, built with 11.16.0) does not know the value either, so a module update does not help. The same holds
+conditions lacks the new values and mx check gives 53 x CE0456 with no document named; the build stops. Workflow Commons
+4.12.0 (the newest, built with 11.16.0) does not know the values either, so a module update does not help. The same holds
 for an app enumeration that grew. Studio Pro's quick fix adds the value per condition, by hand.
 
   enum_conditions.py <app dir> --attribute Module.Entity.Attribute [--attribute ...] --add Value [--add ...] [--visible] [--apply]
 
 The 11.18 case names two attributes of the one System enumeration WorkflowActivityType:
-  --attribute System.WorkflowActivityRecord.ActivityType --attribute System.WorkflowActivityDetails.ActivityType --add AdHocSubProcess
+  --attribute System.WorkflowActivityRecord.ActivityType --attribute System.WorkflowActivityDetails.ActivityType --add AdHocSubProcess --add EndOfPath
+(with only AdHocSubProcess all 53 CE0456 stay; mx check gave 0 errors with both)
 
 Finds every ConditionalVisibilitySettings / ConditionalEditabilitySettings (pages, snippets, layouts, building blocks,
 any module) whose Attribute is one of the given ones and whose condition list lacks an --add value, and adds it: hidden (and not

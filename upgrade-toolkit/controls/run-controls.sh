@@ -787,7 +787,7 @@ mkdir -p $RI/c; python3 $RI/mk.py $RI/c own
 ctl repoint-images-movedmodule-own-catch 0 '1 reference\(s\) in 1 unit\(s\); written' '^Home: PDS\.Restricted_Images\.Logo ' '^Inner: PDS\.Images\.Logo$' -- bash -c "python3 $B/repair/repoint_images.py $RI/c --log $RI/check.log --apply; python3 $RI/show.py $RI/c/App.mpr"
 ctl repoint-images-noproject-pass 2 'repoint_images: .*expected exactly one \.mpr' -- python3 $B/repair/repoint_images.py $RI --image PDS.Images.Logo
 ctl repoint-images-noinput-pass 2 'give --log' -- python3 $B/repair/repoint_images.py $RI/a
-# enum_conditions.py (repair row 9, LV-8): 11.18 adds AdHocSubProcess to System.WorkflowActivityType; every visibility condition
+# enum_conditions.py (repair row 9, LV-8): 11.18 adds AdHocSubProcess (and EndOfPath) to System.WorkflowActivityType; every visibility condition
 # on an attribute of it (Workflow Commons: WorkflowActivityRecord.ActivityType and WorkflowActivityDetails.ActivityType) lacks it,
 # CE0456. Added hidden, before "(empty)"; a condition on another attribute, an expression condition and a list that already has it stay
 EC=$T/ec; mkdir -p $EC/a
