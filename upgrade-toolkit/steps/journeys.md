@@ -139,6 +139,28 @@ unique per run, so a reused database cannot satisfy the check with a row from an
 `"delta": 0` in the create spec (default 1) and the data rung asks for no change in the count; the own-row check on `attr` then
 carries the proof that the save landed, so `"delta": 0` without a field that has `attr` is refused (RM-2).
 
+### Can the old app pass its own click paths? (VNV-1, WK-5)
+
+The always-on set has no denominator, so it cannot say whether the gate's 30% bar is reachable. Right after it, the pipeline's
+basewalk generates the action paths from the OLD model and walks a sample of them on the old app (`oldapp_sample`):
+
+```
+python3 $B/gen_journeys.py $W/impact-base.json --actions $W/actions.json --out-dir $W/journeys-pre --roles-with-users <roles> --users $W/users.json --data-rung [--scope ...]
+python3 $B/oldapp_check.py pick $W/journeys-pre --n 60          # a fixed, role-spread sample of the act-* paths
+python3 $B/run_journeys.py $W/journeys-pre --label oldapp --only <sample> ... --work $W/e2e-oldapp
+python3 $B/oldapp_check.py judge $W/e2e-oldapp --sample --md $W/oldapp-check.md --json $W/oldapp-check.json
+```
+
+The walk has the journeys step's old-app set-up (a copy of X_frozen, test-setup rows, sole-target smoke users). `judge` says YES
+or NO in plain words, classes each failing path (no-data, refused, page-error, not-shown, login, guest, field, not-run, other) and
+says what the owner must bring: test data, test users per role, guest and sign-out routes; paths the toolkit must fix are listed
+apart. It stops (exit 3, the pipeline's stop 11 before propose) only when the 95% lower bound of the sample's fail share is above
+the bar: 25 or more of 60. Fewer than 10 walked paths, or a share above the bar that is not sure, is said and the run goes on.
+The stop asks: bring what is listed and rerun (`--from baseline` after new data, `--from basewalk` after users or routes), or go
+on without a journeys verdict (`go` in `$W/oldapp-accept.txt`; the run then skips the sample and the journeys rung stays
+INVALID). `UPG_OLDAPP_SAMPLE=N` sets the sample size, 0 turns it off. After the full old-app pass in the journeys step the same
+report is written for the whole set (`$W/oldapp-check-full.md`, the gate's own share), as a note only.
+
 ## At the gate (new app, on a copy of X_frozen)
 
 ```

@@ -12472,6 +12472,29 @@ ctl mxnote-push-remote-has-notes-no-temp-ref-pass 0 '!remote' -- git -C $MN/d fo
 # the pipeline and the other committers call the one writer
 ctl mxnote-wired-pipeline-gate-and-stepupdate-pass 0 '^upgrade-pipeline.sh:mxnote.sh write$' '^upgrade-pipeline.sh:mxnote.sh check$' '^stepupdate.sh:mxnote.sh write$' '^appcommit.sh:mxnote.sh write$' -- bash -c 'cd $1; for f in cloud/upgrade-pipeline.sh stepupdate.sh appcommit.sh; do grep -o "mxnote.sh\"\? \(write\|check\)" $f | sed "s/\"//" | sort -u | sed "s|^|$(basename $f):|"; done' _ $B
 
+# VNV-1 (FEEDBACK WK-5): can the unchanged old app pass its own click paths? bin/oldapp_check.py judges an old-app summary (the gate's own
+# share for the full set; the 95% lower bound for a sample), names the cause of each failing path and what the owner must bring; the
+# pipeline's oldapp_sample walks a sample right after the baseline and stops (exit 11) before propose. Synthetic summaries, one field case.
+OAC="bash $here/oldapp_check_control.sh"
+ctl oldapp-full-over-bar-catch 3 '^old app: CANNOT JUDGE: NO: the old app cannot pass its own tests\. 6 of 10 actions fail' '^- \*\*Roles\*\* \(6 paths\)' 'the gate will call it not measured' -- $OAC full-over-bar $T/oac/full-over
+ctl oldapp-full-under-bar-pass 0 '^old app: CAN JUDGE: YES: 2 of 10 actions' '!CANNOT' -- $OAC full-under-bar $T/oac/full-under
+ctl oldapp-full-deferred-out-of-denominator-catch 3 '3 of 6 actions fail .*\(50%' -- $OAC full-cap-out $T/oac/full-cap
+ctl oldapp-sample-over-bar-stops-catch 3 '^old app: CANNOT JUDGE: .*24 of a sample of 40 click paths .*\(60%' 'the run stops here, before any change to the app' '^  cause no-data 24:' -- $OAC sample-stop $T/oac/s-stop
+ctl oldapp-sample-borderline-goes-on-pass 0 '^old app: LIKELY NOT: .*15 of a sample of 40 .*95% lower bound 24%' '!CANNOT' -- $OAC sample-borderline $T/oac/s-border
+ctl oldapp-sample-too-few-never-stops-pass 0 '^old app: TOO FEW: NOT SAID: only 6 click paths walked' -- $OAC sample-too-few $T/oac/s-few
+ctl oldapp-sample-not-run-rows-not-counted-catch 3 '18 of a sample of 20 click paths' -- $OAC sample-dir $T/oac/s-dir
+ctl oldapp-causes-one-per-class-catch 0 '^\| no-data \| 1 \|' '^\| refused \| 2 \|' '^\| page-error \| 1 \|' '^\| not-shown \| 1 \|' '^\| field \| 1 \| .* toolkit \(the generator\), not the owner \|$' '^\| login \| 1 \|' '^\| guest \| 1 \|' '^\| other \| 1 \|' -- $OAC causes $T/oac/causes
+ctl oldapp-causes-owner-groups-pass 0 '^- \*\*Test data\*\* \(4 paths\)' '^- \*\*Roles\*\* \(2 paths\)' '^- \*\*Routes\*\* \(1 path\)' '^Not the owner.s job: 2 paths fail on the toolkit' -- $OAC causes $T/oac/causes2
+ctl oldapp-unreadable-not-judged-catch 2 '^oldapp_check: cannot read' -- $OAC unreadable $T/oac/unread
+ctl oldapp-pick-spread-stable-pass 0 '^same pick twice$' '^role Admin 2$' '^role Clerk 2$' '^role Manager 1$' '^empty pick$' '!LOGIN PICKED' -- $OAC pick $T/oac/pick
+ctl oldapp-field-fsm-rung1-catch 3 '231 of 454 actions fail .*\(50%' '^\| not-shown \| 140 \|' '^\| no-data \| 70 \|' '^\| refused \| 9 \|' -- $OAC field-fsm $T/oac/fsm
+ctl pipeline-oldapp-sample-stops-before-propose-catch 11 '^NJ_META person \| The unchanged old app already fails too many' '^NJ_WRITES go\|oldapp-accept\.txt\|go: ' '^NJ_FILE 11 The old app cannot pass its own tests' '^NJ_FLUSH$' '^calls: walk 40$' '^calls: drop x_smoke_jsample$' '!went on' -- $OAC pipe-stop $T/oac/p-stop
+ctl pipeline-oldapp-sample-under-bar-goes-on-pass 0 '^NOTE: old app: CAN JUDGE' '^went on$' '!NJ_FLUSH' -- $OAC pipe-pass $T/oac/p-pass
+ctl pipeline-oldapp-sample-accepted-not-walked-pass 0 'the owner chose to go on without a journeys verdict' '^went on$' '!calls: walk' -- $OAC pipe-accepted $T/oac/p-acc
+ctl pipeline-oldapp-sample-off-pass 0 'old-app sample off \(UPG_OLDAPP_SAMPLE=0\)' '^went on$' '!calls: walk' -- env OFF=1 $OAC pipe-off $T/oac/p-off
+ctl pipeline-oldapp-sample-wired-pass 0 '^  oldapp_sample "\$old" "\$roles"' -- sed -n '/^step_basewalk() {/,/^}/p' $B/cloud/upgrade-pipeline.sh
+ctl pipeline-oldapp-full-report-wired-pass 0 'oldapp_check\.py" judge "\$WORK/e2e-before-picked"' -- sed -n '/^step_journeys() {/,/^}/p' $B/cloud/upgrade-pipeline.sh
+
 echo
 echo "controls: $npass passed, $nfail failed, $nskip skipped"
 [ -n "$failed" ] && echo "failed:$failed"

@@ -1635,11 +1635,66 @@ step_basewalk() {
     --admin-port "$ADMIN_PORT" --admin-pass "$M2EE_PASS" --users "$WORK/users.json" --login-path "$(login_path)" --work "$WORK/e2e-base" --pause 50 ${ev[@]+"${ev[@]}"} || rc=$?
   app_down oldj
   mark_used "$db" journeys; drop_copy_if "$rc" "$db"
-  if [ "$rc" != 0 ]; then
-    nj_meta agent; nj_file 11 "Always-on journeys are not all PASS on the OLD app (exit $rc): fix the journey, drop it, or write the todo" "$WORK/journeys-base.out" 40 'FAIL|INVALID|todo|skipped|INFO'
+  local aon=$rc
+  if [ "$aon" != 0 ]; then
+    nj_meta agent; nj_file 11 "Always-on journeys are not all PASS on the OLD app (exit $aon): fix the journey, drop it, or write the todo" "$WORK/journeys-base.out" 40 'FAIL|INVALID|todo|skipped|INFO'
     nj_meta info; nj_add 11 "Plan items" "plan: $WORK/journeys-base/plan.json (skipped, todo, not_browser). An MFA journey needs a user with an MFA type (users.json \`_mfa\`); this script cannot create one."
-    nj_park
   fi
+  oldapp_sample "$old" "$roles"   # a stop here also carries the always-on items above (one stop, both lists)
+  [ "$aon" = 0 ] || nj_park
+}
+
+# VNV-1 (FEEDBACK WK-5): can the unchanged OLD app pass its own click paths? Only 5 of 36 runs in runs/HISTORY.md ended PASS; most
+# ended INVALID because the generated paths failed on the old app above the gate's 30% bar, which the journeys step measured only after
+# convert, update and build (Field Service rung 1: 231 of 454, found after 16 h). A sample of the action journeys, generated from the
+# OLD model, is walked here on a copy of the frozen database (the same set-up as the journeys step's old-app pass), and
+# oldapp_check.py says per cause what the owner must bring. Stop (exit 11) only when the 95% lower bound is above the bar.
+# UPG_OLDAPP_SAMPLE=N paths (default 60; 0 = off). The answer "go" (oldapp-accept.txt) goes on without the sample.
+oldapp_sample() { # oldapp_sample OLD_MDA ROLES
+  local n=${UPG_OLDAPP_SAMPLE:-60} ids db rc=0 SC=() create=()
+  [ "$n" != 0 ] || { note "old-app sample off (UPG_OLDAPP_SAMPLE=0): whether the old app passes its own click paths is first measured in the journeys step"; return 0; }
+  if [ "$DRY" = 1 ]; then
+    say "+ gen_journeys.py $WORK/impact-base.json --actions $WORK/actions.json --out-dir $WORK/journeys-pre; oldapp_check.py pick --n $n; run_journeys.py --label oldapp --only <sample> --work $WORK/e2e-oldapp; oldapp_check.py judge --sample (exit 3 = stop 11)"
+    return 0
+  fi
+  if grep -qE '^go([^[:alnum:]]|$)' "$WORK/oldapp-accept.txt" 2> /dev/null; then
+    note "old-app sample not walked: the owner chose to go on without a journeys verdict (oldapp-accept.txt); answer 'data' or remove the line to measure again"
+    return 0
+  fi
+  [ -f "$WORK/original.mpr" ] || { note "old-app sample not walked: no original.mpr to generate the click paths from"; return 0; }
+  { [ -s "$WORK/actions.json" ] && [ "$WORK/actions.json" -nt "$B/action_inventory.py" ]; } \
+    || must python3 "$B/action_inventory.py" "$WORK/original.mpr" --out "$WORK/actions.json"
+  scope_run
+  [ ! -f "$WORK/create-spec.json" ] || create=(--create "$WORK/create-spec.json")
+  rm -rf "$WORK/journeys-pre" "$WORK/e2e-oldapp"
+  must python3 "$B/gen_journeys.py" "$WORK/impact-base.json" --actions "$WORK/actions.json" --out-dir "$WORK/journeys-pre" --roles-with-users "$2" \
+    --users "$WORK/users.json" --data-rung ${create[@]+"${create[@]}"} ${SC[@]+"${SC[@]}"}
+  ids=$(python3 "$B/oldapp_check.py" pick "$WORK/journeys-pre" --n "$n") || die4 "oldapp_check.py pick failed"
+  [ -n "$ids" ] || { note "old-app sample: no action journey was generated, nothing to sample"; return 0; }
+  fixtures_start
+  db=$(fresh_name "${X}_smoke_jsample"); copy_db "$X_FROZEN" "$db"; fixture_db "$db"
+  app_up oldjs "$1" "$SOURCE" "$db" || die4 "old app did not start for the old-app sample (log: $LOG)"
+  must python3 "$B/smoke_users.py" "$db" $(smoke_entity_args) --roles "$2" --sole-target --apply
+  fixture_users_db "$db"
+  rc=0; xo "$WORK/oldapp-sample.out" python3 "$B/run_journeys.py" "$WORK/journeys-pre" --label oldapp --only "$ids" --port "$APP_PORT" --psql "$(psql_str "$db")" \
+    --admin-port "$ADMIN_PORT" --admin-pass "$M2EE_PASS" --users "$WORK/users.json" --login-path "$(login_path)" --work "$WORK/e2e-oldapp" --pause 50 \
+    --actions "$WORK/actions.json" || rc=$?
+  app_down oldjs
+  mark_used "$db" journeys; drop_copy "$db"   # failures on the old app are what is measured here: the copy is not kept
+  [ "$rc" != 2 ] || { note "old-app sample: run_journeys.py exit 2 (could not start), not judged: $WORK/oldapp-sample.out"; return 0; }
+  rc=0; xo "$WORK/oldapp-check.out" python3 "$B/oldapp_check.py" judge "$WORK/e2e-oldapp" --sample --md "$WORK/oldapp-check.md" --json "$WORK/oldapp-check.json" || rc=$?
+  say "$(head -n 1 "$WORK/oldapp-check.out")"
+  case "$rc" in
+    0) note "$(head -n 1 "$WORK/oldapp-check.out") ($WORK/oldapp-check.md)"; return 0 ;;
+    3) ;;
+    *) note "oldapp_check.py exit $rc: the old-app sample is not judged (see $WORK/oldapp-check.out)"; return 0 ;;
+  esac
+  local q="The unchanged old app already fails too many of its own click paths, so the upgrade cannot get a journeys verdict. What should we do?"
+  local od="data|Bring what the old app needs, then rerun from the baseline|The test data, test users per role or guest routes listed below; nothing in the app has changed yet. Rerun with --from baseline after new data, --from basewalk after users or routes."
+  local og="go|Go on without a journeys verdict|The run upgrades and checks build, data, screens and the rest; the journeys check stays not measured, so the end result is INVALID at best."
+  nj_meta person "$q" "data" "$od" "$og"; nj_writes "go|oldapp-accept.txt|go: the old app fails its own click paths above the bar; journeys not measured"
+  nj_file 11 "The old app cannot pass its own tests (a sample of its click paths, before any change)" "$WORK/oldapp-check.md" 60
+  nj_flush
 }
 
 # propose (trust spec section 2): nothing in the app model changes before a person signs $WORK/PROPOSAL.md.
@@ -2755,6 +2810,11 @@ step_journeys() {
   app_down oldjp
   mark_used "$db" journeys; drop_copy_if "$rc" "$db"
   [ "$rc" = 0 ] || note "before-picked journeys on the old app exit $rc (baseline defects are listed apart): $WORK/journeys-before-picked.out"
+  # VNV-1: the full old-app pass in plain words, the gate's own share, per cause and what the owner must bring (information, never a stop)
+  if [ "$DRY" != 1 ]; then
+    local oc=0; xo "$WORK/oldapp-check-full.out" python3 "$B/oldapp_check.py" judge "$WORK/e2e-before-picked" --md "$WORK/oldapp-check-full.md" --json "$WORK/oldapp-check-full.json" || oc=$?
+    [ "$oc" != 3 ] || note "$(head -n 1 "$WORK/oldapp-check-full.out") Causes and what the owner must bring: $WORK/oldapp-check-full.md"
+  fi
   db=$(fresh_name "${X}_smoke_jnew"); copy_db "$X_FROZEN" "$db"; fixture_db "$db"
   app_up newjp "$(mda_new)" "$TARGET" "$db" || { nj_meta agent; nj_file 10 "New app did not start for the journeys" "$WORK/logs/runtime-newjp.log" 20 'ERROR|CRITICAL|Exception'; nj_flush; }
   # PR-F32: each smoke user is its role's only holder, so a workflow that targets "all users with role X" picks it

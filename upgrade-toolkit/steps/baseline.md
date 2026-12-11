@@ -154,5 +154,10 @@ copy's converted model.
    say INVALID however the upgrade goes (notif R2: 233 of 406, 57%). So does an empty frozen database for the data
    rung. Fix it here (confirmed key-user processes with JOURNEY_BAR=processes, demo data the old app passes on), or
    tell the customer before step 2 which verdict the run can reach at best.
+   The always-on summary has no denominator (RD-5), so the pipeline measures the share itself at the end of basewalk: a
+   sample of 60 generated action paths on the old app, judged by `oldapp_check.py` (steps/journeys.md, "Can the old app pass
+   its own click paths?"). When the old app cannot pass, the run stops before propose with the cause of each failing path
+   and what the owner must bring (test data, test users per role, guest and sign-out routes), in `$W/oldapp-check.md`.
 
-Output: X_frozen, `$W/before.json`, the old start log, `$W/smoke-before.json`, `$W/journeys-base/` summary, `$W/readiness.md` (re-checked).
+Output: X_frozen, `$W/before.json`, the old start log, `$W/smoke-before.json`, `$W/journeys-base/` summary, `$W/oldapp-check.md`
+(the old-app sample), `$W/readiness.md` (re-checked).
