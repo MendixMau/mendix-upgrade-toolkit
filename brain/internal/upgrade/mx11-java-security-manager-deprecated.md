@@ -11,7 +11,8 @@ sources:
   - {title: "Studio Pro 11.0 release notes", url: "https://docs.mendix.com/releasenotes/studio-pro/11.0/", date: "2026-09-19"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.0.0: 'No longer support JVM parameters -Djava.security.manager and -Djava.security.policy.'; upgrade guide: 'Java Security Manager is deprecated and non-functional in Java 21'", why: ""}
 
 ---
 **What changes:** The Java Security Manager is deprecated and non-functional under Java 21. Category: deprecation. Severity in the catalog: medium.

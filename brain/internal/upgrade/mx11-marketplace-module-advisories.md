@@ -13,7 +13,8 @@ sources:
   - {title: "Deep Link", url: "https://docs.mendix.com/appstore/modules/deep-link/", date: "2026-09-16"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: wrong
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "docs.mendix.com/appstore/modules/mendix-sso/: 'This module is deprecated as of May 1, 2026, and will be removed from the public Marketplace on November 1, 2026 ... Mendix recommends migrating to the OIDC SSO module'", why: "The Mendix SSO replacement is wrong: the note says SAML or LDAP, the docs say OIDC SSO (or local credentials). The dates, Deep Link and Atlas 3 to 4 parts match the sources."}
 
 ---
 **General:** Upgrade Marketplace modules and widgets before moving to Mendix 11, choosing releases compatible with both the latest Studio Pro 10 and the target 11 version. Upgrade in place: do not remove and re-import a module unless its own release notes tell you to, because that can discard data and configuration tied to the component.

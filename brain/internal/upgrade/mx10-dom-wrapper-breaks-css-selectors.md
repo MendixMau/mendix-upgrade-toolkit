@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 10.0.0: 'DOM structure changed: div[data-widget-wrapper] placed around React widgets in Dojo containers; script element removed. May affect CSS with child/sibling/nth-child selectors.' docs refguide10/upgrading-from-9-to-10: 'If your application is currently using the Atlas theme, this is easily solved by upgrading Atlas Core to version 3.11 or above' (DOM and glyphicon sections).", why: ""}
 ---
 **Symptom**
 - After upgrading to Mx10:

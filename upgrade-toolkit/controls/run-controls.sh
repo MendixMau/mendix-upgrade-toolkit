@@ -436,6 +436,19 @@ ctl tcu2-no-connector-pass 0 'no module TcConnector in the model' -- $TC $M/base
 ctl tcu2-missing-plan-invalid 2 'tcconnector:' -- $TC $M/tc-app --plan-file $T/tc-no-such-plan.txt
 ctl tcu2-json-catch 0 '"compared": true' '"kind": "REMOVED"' '"server_check"' -- sh -c "$TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc --json $T/tc.json > /dev/null; cat $T/tc.json"
 ctl tcu2-md-written-catch 0 '^# Teamcenter connector use: TcConnector 3\.5\.0 -> 2512\.0\.0' '^REMOVED attribute' -- sh -c "$TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc --md $T/tc.md > /dev/null; cat $T/tc.md"
+# TS-2: integrations.py, the chains that cross the app's edge (research/testing-scope.md part 1). SYNTHETIC fixture: a published
+# REST service whose handler creates Order, an enabled scheduled event that calls the ERP and fills Order through an import
+# mapping, a page that shows Order to Clerk, an admin page action that calls the ERP; a disabled event, a clean-up event with no
+# call and no rows, and a Marketplace module's event are not flows
+model integrations-chain > /dev/null
+IG="python3 $B/integrations.py"
+ctl ts2-scheduled-chain-catch 0 '^\| F2 \| scheduled: Shop\.SE_SyncOrders \| SE_SyncOrders \| erp\.example\.invalid \(MOCKED\) \| Order \| Order_Overview \(Clerk\) \|' -- sh -c "$IG $M/integrations-chain --md $T/ig.md > /dev/null; cat $T/ig.md"
+ctl ts2-inbound-chain-catch 0 '^\| F1 \| inbound: Shop\.PRS_Orders \| PRS_PostOrder \| none \| Order \| Order_Overview \(Clerk\) \| contract diff' 'send one real message to the NEW app; check the Order rows it creates, and that they show on Order_Overview for Clerk' -- sh -c "$IG $M/integrations-chain --md $T/ig.md > /dev/null; cat $T/ig.md"
+ctl ts2-outbound-from-page-catch 0 '^\| F3 \| outbound: rest:Shop\.ACT_Resend \| Order_Admin \|.*As Admin, on Order_Admin, do the action that calls erp\.example\.invalid' -- sh -c "$IG $M/integrations-chain --md $T/ig.md > /dev/null; cat $T/ig.md"
+ctl ts2-not-flows-pass 0 '^integrations: 3 flows \(1 inbound, 1 scheduled, 1 outbound\); systems: erp\.example\.invalid' '!SE_Off' '!SE_Clean' '!SE_VendorPing' '!rest:Shop\.SUB_FetchOrders' -- sh -c "$IG $M/integrations-chain --md $T/ig.md; cat $T/ig.md"
+ctl ts2-no-flows-pass 0 '^integrations: 0 flows' 'No flow crosses the app.s edge in the model' -- sh -c "$IG $(model base) --md $T/ig0.md; cat $T/ig0.md"
+ctl ts2-json-catch 0 '"kind": "scheduled"' '"writes": \[' -- sh -c "$IG $M/integrations-chain --json $T/ig.json > /dev/null; cat $T/ig.json"
+ctl ts2-missing-app-invalid 2 'not found' -- $IG $T/no-such-app
 # repair row 28 as a tool: copydoc.py copies the dropped document from the pre-update model into an own module, with
 # fresh ids (pointers follow) and its roles mapped, and repoints the OWN users only (a Marketplace caller is left alone)
 model copydoc-base > /dev/null; model copydoc-new > /dev/null; model copydoc-v11 > /dev/null
@@ -7352,6 +7365,17 @@ print("error layout ignored" if A.norm_error(old) == A.norm_error(new) else "LAY
 print("real error difference kept" if A.norm_error(old) != A.norm_error(new.replace("Error calling REST service", "Error parsing JSON")) else "ERROR MASKED")
 print("real value difference kept" if resp([o("1", "h", "x")], []) != resp([o("2", "h", "z")], []) else "VALUE MASKED")
 EOF
+# field report CR1: the same 500 on both sides, only the stack frame differs (the old runtime names the sub-microflow, the new one
+# its caller and the wrapper): compare the message, not the frame; a different message is still a difference
+ctl apidirect-error-frame-ignored-catch 0 '^same error: yes$' '^other message: differs$' -- python3 - $B <<'EOF'
+import sys
+sys.path.insert(0, sys.argv[1]); import apidirect as A
+old = "ERROR - Connector: An error has occurred while handling the request.: Error calling REST service | at Survey.SUB_GetAndCache (CallRest : 'Get') | at Survey.SUB_GetResponse (SubMicroflow : 'Call')"
+new = "ERROR - Connector: An error has occurred while handling the request.: Error calling REST service | at Survey.SUB_GetResponse (CallRest : 'Get') | at ApiDirectTest.T_0040 (SubMicroflow : 'Call')"
+r = lambda m: A.norm_response({"http": 500, "response": {"message": m}, "log_error": m})
+print("same error:", "yes" if A.first_diff(r(old), r(new)) is None else "no: " + str(A.first_diff(r(old), r(new))))
+print("other message:", "differs" if A.first_diff(r(old), r(new.replace("calling REST service", "parsing JSON"))) else "MASKED")
+EOF
 else
   for c in apidirect-compare-pass apidirect-check-pass apidirect-request-diff-catch apidirect-request-diff-check-catch apidirect-response-diff-catch apidirect-response-diff-check-catch apidirect-error-diff-catch apidirect-error-diff-check-catch apidirect-invalid-catch apidirect-invalid-check-catch apidirect-info-pass apidirect-info-check-pass apidirect-volatile-ids-pass apimock-check-classified-info-pass apimock-check-direct-pass apimock-check-direct-fail-catch apimock-check-direct-invalid-catch apidirect-standin-modes-pass apidirect-normalize-pass; do skip $c "no python bson"; done
 fi
@@ -9005,6 +9029,45 @@ ctl brainnotes-stop-none-matched-catch 0 '^brain notes: none matched$' '!^  - ' 
 ctl brainnotes-stop-no-brain-silent-catch 0 '^bytes=0$' -- sh -c "o=\$(env HOME=$BPH/empty UPG_BRAIN= UPG_BRAIN_SHIPPED=0 python3 $B/brainnotes.py --stop 'custom reason phrases' 2>&1); echo bytes=\${#o}"
 ctl brainnotes-stop-brain-without-notes-silent-catch 0 '^bytes=0$' -- sh -c "o=\$(env HOME=$BPH/empty UPG_BRAIN=$RB python3 $B/brainnotes.py --stop 'custom reason phrases' 2>&1); echo bytes=\${#o}"
 ctl brainnotes-stop-shipped-found-catch 0 '^brain notes:$' '^  - internal/upgrade/' -- env -u UPG_BRAIN -u UPG_BRAIN_SHIPPED HOME="$BPH/empty" python3 $B/brainnotes.py --stop "Community Commons update PDFBox JAR userlib"
+# Brain coverage (research/brain-coverage.md, GH-233): brainreview.py marks a field note reviewed / wrong / stale / unverifiable
+# with who, when and the source; braincover.py is the coverage card (KNOWN / PARTLY / UNKNOWN per module of the plan)
+BRV=$T/brv; mkdir -p $BRV; BCF=$FX/brain-cover
+cp -R $BCF/brain $BRV/b
+ctl brainreview-no-against-refused 2 '--against is required' -- python3 $B/brainreview.py mark draft-note --verdict reviewed --by ctl --brain $BRV/b
+ctl brainreview-wrong-no-why-refused 2 '--why is required for wrong' -- python3 $B/brainreview.py mark draft-note --verdict wrong --by ctl --against 'src row' --brain $BRV/b
+ctl brainreview-duplicate-verdict-refused 2 'duplicate is no verdict' -- python3 $B/brainreview.py mark draft-note --verdict duplicate --by ctl --against x --brain $BRV/b
+ctl brainreview-unknown-note-refused 2 'no note no-such-note under' -- python3 $B/brainreview.py mark no-such-note --verdict reviewed --by ctl --against x --brain $BRV/b
+ctl brainreview-mark-wrong-catch 0 '^marked wrong: upgrade/draft-note\.md$' '^status: wrong$' '^review: \{by: "ctl", kind: "agent", date: "2026-12-11", checked_against: "src row", why: "says other"\}$' '!draft-unreviewed' -- sh -c "python3 $B/brainreview.py mark draft-note --verdict wrong --by ctl --agent --date 2026-12-11 --against 'src row' --why 'says other' --brain $BRV/b && cat $BRV/b/internal/upgrade/draft-note.md"
+ctl brainreview-draft-roundtrip-pass 0 '^identical$' -- sh -c "python3 $B/brainreview.py mark draft-note --verdict draft --brain $BRV/b > /dev/null && cmp -s $BCF/brain/internal/upgrade/draft-note.md $BRV/b/internal/upgrade/draft-note.md && echo identical"
+ctl brainreview-status-pass 0 '^brain notes: 3 under .*: 1 draft-unreviewed, 1 reviewed, 1 wrong, 0 stale, 0 unverifiable \(reviews by a person 1, by an agent 1\)$' '^  WRONG  upgrade/known-module-wrong\.md - the table has the break in 2\.0\.0, not 1\.5$' -- python3 $B/brainreview.py status --brain $BCF/brain
+ctl brainreview-check-fixture-pass 0 '^brainreview check: 3 notes, 0 problem\(s\)$' -- python3 $B/brainreview.py check --brain $BCF/brain
+cp -R $BCF/brain $BRV/bad; sedi 's/^review: .*$//' $BRV/bad/internal/upgrade/known-module-reviewed.md; sedi 's/^status: draft-unreviewed$/status: approved/' $BRV/bad/internal/upgrade/draft-note.md
+ctl brainreview-check-incomplete-catch 1 '^REVIEW upgrade/known-module-reviewed\.md: reviewed without review by, kind, date, checked_against$' "^REVIEW upgrade/draft-note\.md: status 'approved' is not one of" '2 problem\(s\)' -- python3 $B/brainreview.py check --brain $BRV/bad
+# the shipped brain: every note has a known status and every reviewed, wrong, stale or unverifiable one a complete review line
+ctl brainreview-shipped-brain-pass 0 ' 0 problem\(s\)$' -- python3 $B/brainreview.py check --brain $TK/../brain
+printf 'slug\tverdict\tduplicate_of\tevidence\tnote\ndraft-note\tsolid\t\tsrc row\t\nknown-module-reviewed\tstale\t\tsrc row\t\n' > $BRV/apply.tsv
+cp -R $BCF/brain $BRV/ap
+ctl brainreview-apply-refused-row-catch 2 '^marked reviewed: upgrade/draft-note\.md$' '--why is required for stale' '^applied 1 review\(s\), 1 refused$' -- python3 $B/brainreview.py apply $BRV/apply.tsv --by ctl --brain $BRV/ap
+ctl brainnotes-stop-wrong-tagged-catch 0 '^  - internal/upgrade/known-module-wrong\.md - Known Module 2 drops the old API in 1\.5 \[marked wrong: read its review line\]$' -- python3 $B/brainnotes.py --stop "Known Module old API 1.5" --brain $BCF/brain
+ctl brainnotes-stop-reviewed-untagged-pass 0 '^  - internal/upgrade/known-module-reviewed\.md - Known Module 2 needs the new setting$' -- python3 $B/brainnotes.py --stop "Known Module new setting" --brain $BCF/brain
+ctl braincover-all-known-pass 0 '^brain coverage: 1 modules: 1 known, 0 partly, 0 unknown$' '!^(PARTLY|UNKNOWN)' -- python3 $B/braincover.py --brain $BCF/brain --plan $BCF/plan-known.txt
+ctl braincover-partly-unknown-catch 1 '^brain coverage: 5 modules: 1 known, 2 partly, 2 unknown$' '^PARTLY +VersionsOnly: versions only, no release-note rows' '^PARTLY +OldTable: table ends at 1\.5\.0, older than 2\.0\.0' '^UNKNOWN MysteryModule: no brain table' '^UNKNOWN KeptThing: no brain table' -- python3 $B/braincover.py --brain $BCF/brain --plan $BCF/plan-gaps.txt --installed $BCF/installed.txt --md $BRV/card.md
+ctl braincover-card-catch 0 '^\| KnownModule \| 1\.0\.0 -> 2\.0\.0 \| KNOWN \| modules/known-module\.md \| 2 \(1\) \| 3 \| 2\.0\.0 \| 2 \(1 reviewed, 1 wrong or stale: known-module-wrong\) \|' '^\| KeptThing \| 3\.1\.0 \(kept\) \| UNKNOWN \|' '^## Toolkit gaps \(2\)$' '^- MysteryModule: no brain table' -- cat $BRV/card.md
+ctl braincover-company-brain-layer-pass 1 '^brain coverage: 4 modules: 2 known, 2 partly, 0 unknown$' '^\| MysteryModule .*\| KNOWN \| modules/mystery-module\.md \(brain 1\) \|' '^\| KnownModule .*modules/known-module\.md \(brain 2\)' '^Brain 1: ' -- sh -c "python3 $B/braincover.py --brain $BCF/company --brain $BCF/brain --plan $BCF/plan-gaps.txt --md $BRV/layer.md; rc=\$?; cat $BRV/layer.md; exit \$rc"
+printf 'Renamed_Known 1.0.0 -> 2.0.0\n' > $BRV/plan-cid.txt; printf 'Renamed_Known 1.0.0 1001\n' > $BRV/inst-cid.txt
+ctl braincover-cid-from-installed-pass 0 '1 known, 0 partly, 0 unknown' -- python3 $B/braincover.py --brain $BCF/brain --plan $BRV/plan-cid.txt --installed $BRV/inst-cid.txt
+ctl braincover-cid-missing-catch 1 '^UNKNOWN Renamed_Known: no brain table' -- python3 $B/braincover.py --brain $BCF/brain --plan $BRV/plan-cid.txt
+ctl braincover-nobrain-invalid 2 'no brain module tables' -- python3 $B/braincover.py --brain $T/no-brain --plan $BCF/plan-known.txt
+printf 'KnownModule 1.0.0 -> 2.0.0\nthis is no plan line at all\n' > $BRV/bad-plan.txt
+ctl braincover-bad-plan-invalid 2 'line 2: not a plan line' -- python3 $B/braincover.py --brain $BCF/brain --plan $BRV/bad-plan.txt
+# the pipeline's triage runs brain_coverage after the release impact: a note with the summary line, never a stop
+BCP=$T/bcpipe; mkdir -p $BCP/w/state $BCP/w2/state
+{ awk '/^brain_coverage\(\) \{/,/^}$/' $B/cloud/upgrade-pipeline.sh; printf '%s\n' 'say() { echo "$*"; }' 'xo() { local o=$1; shift; "$@" > "$o" 2>&1; }' \
+  'note() { echo "$STEP: $*" >> "$WORK/state/notes.txt"; }' 'brain_coverage; echo rc=$?'; } > $BCP/fn.sh
+cp $BCF/plan-gaps.txt $BCP/w/module-jumps.txt
+ctl pipeline-brain-coverage-catch 0 '^rc=0$' '^triage: brain coverage: 4 modules: 1 known, 2 partly, 1 unknown \(target 11\.12\.6\), see .*/brain-coverage\.md$' '^## Toolkit gaps \(1\)$' -- bash -c "B=$B WORK=$BCP/w STEP=triage DRY=0 TARGET=11.12.6 UPG_BRAIN=$BCF/brain HOME=$BPH/empty UPG_BRAIN_SHIPPED=0 bash $BCP/fn.sh; cat $BCP/w/state/notes.txt $BCP/w/brain-coverage.md"
+ctl pipeline-brain-coverage-no-plan-pass 0 '^rc=0$' '^no-card$' -- bash -c "B=$B WORK=$BCP/w2 STEP=triage DRY=0 TARGET=11.12.6 bash $BCP/fn.sh; test -f $BCP/w2/brain-coverage.md || echo no-card; cat $BCP/w2/state/notes.txt 2>/dev/null; true"
+ctl pipeline-brain-coverage-dry-pass 0 '^\+ braincover\.py --plan .*/module-jumps\.txt --to 11\.12\.6 --md .*/brain-coverage\.md$' -- bash -c "B=$B WORK=$BCP/w2 STEP=triage DRY=1 TARGET=11.12.6 bash $BCP/fn.sh"
 # a pipeline stop (the module plan is missing, exit 13) starts with the matching notes; without a brain it is unchanged
 mkdir -p $BPH/fakebin; printf '#!/bin/sh\nexit 0\n' > $BPH/fakebin/docker; chmod +x $BPH/fakebin/docker   # preflight asks `docker info`
 ctl pipeline-stop-brain-notes-catch 0 'needs judgment \(exit 13\)' '^brain notes:$' '^  - internal/upgrade/module-plan-order\.md - Write the module plan before the update step' -- bash -c "rm -rf $NJ/wbn; PATH=$BPH/fakebin:\$PATH MXCLI= UPG_BRAIN=$BNB bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/wbn --from update --only update; cat $NJ/wbn/NEEDS-JUDGMENT.md"
@@ -11110,7 +11173,8 @@ ctl cockpit-brief-tests-stopped-not-unstarted-catch 0 '^The tests stopped during
 ctl cockpit-brief-nothing-needed-ranked-choices-catch 0 '^Nothing needed from you now\.$' '^The AI made 18 choices on its own\. Open this to see the 3 with the most impact$' '^ranked: Atlas_Web_Content: held back at its old version, a person has to look\. \| DeepLink: held back at its old version, a person has to look\. \| AmazonTranslateConnector: your own edits are kept or carried over\.$' '^The other 15 are routine version updates and rules\.' '!choices are open for your review' -- $CK chk-chosen
 ctl cockpit-brief-routine-choices-no-ranking-pass 0 '^The AI made 18 choices on its own$' '^None of the 18 changes how the app behaves; they are routine version updates and rules\.' '!most impact' -- $CK chk-routine-only
 ctl cockpit-brief-who-plain-catch 0 '^Shown after the final check\. So far every change is a commit you can review\. Nobody has approved the plan yet; the AI made 18 choices on its own \(unattended run\)\.$' '^Who changed what:$' '!ASSUMED' '!Counted from' -- $CK chk-who
-ctl cockpit-header-time-labelled-catch 0 '· chk · 60 min run time so far$' '· chk · 1 h 01 run time$' -- $CK chk-header
+ctl cockpit-clock-split-catch 0 '^open stop: 60 min machine time so far · 1 h 36 waiting for you · 2 h 38 since start$' '^running: 1 h 10 machine time so far · 1 h 26 waiting for you · 2 h 38 since start$' '^no timing: None$' -- $CK clock
+ctl cockpit-header-time-labelled-catch 0 '· chk · 1 h 0[12] machine time so far · [0-9][0-9 hmin]* waiting for you · [0-9][0-9 hmin]* since start$' '· chk · 1 h 01 machine time · 26 min waited for you · 1 h 29 start to end$' '!run time' -- $CK chk-header
 # WTD round (field run WTD, auto mode): parked items are counted and located on the page, never "Nothing needed"; with nothing parked it still says so
 ctl cockpit-parked-not-nothing-catch 0 '^3 parked items wait for your answer\. The run went on without them\.$' '^They are listed in NEEDS-JUDGMENT\.md in the work folder' '!^Nothing needed from you now\.$' -- $CK parked-idle
 ctl cockpit-parked-none-says-nothing-pass 0 '^Nothing needed from you now\.$' '!parked' -- $CK parked-none
