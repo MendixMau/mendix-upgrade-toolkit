@@ -308,10 +308,12 @@ def regression_groups(heal, notes):
             key, kind = "module-" + module, "module"
         e = g.get(key)
         if e is None:
-            e = g[key] = {"key": key, "kind": kind, "note": note, "module": module, "pages": [], "ids": [], "ev": []}
+            e = g[key] = {"key": key, "kind": kind, "note": note, "module": module, "pages": [], "jpages": [], "ids": [], "ev": []}
             order.append(key)
         if page not in e["pages"]:
             e["pages"].append(page)
+        if not i.startswith("data:") and page not in e["jpages"]:
+            e["jpages"].append(page)
         e["ids"].append(i)
         e["ev"].append(ev)
     out = []
@@ -357,6 +359,22 @@ def regression_groups(heal, notes):
         e["meta"] = "Real regression · " + (places + " · " if places else "") + f"{pl(npg, 'page')} {'fails' if npg == 1 else 'fail'}"
         out.append(e)
     return out
+
+
+def regression_writes(e, verdict):
+    """What accepting a regression group writes. A data row (data:<check>, a diff.py check such as db.assoc.M.A) goes to allow.txt,
+    the file the data check reads, so the acceptance counts (field report CR1: Accept wrote journey:act-db.assoc.* lines to
+    regression-decisions.txt, the data check never saw them and the same question came back four times). Journey pages stay a
+    record in regression-decisions.txt."""
+    return ([{"file": "allow.txt", "line": i[len("data:"):]} for i in e["ids"] if i.startswith("data:")]
+            + [{"file": "regression-decisions.txt", "line": f"journey:act-{pg}.* {verdict}"} for pg in e["jpages"]])
+
+
+def regression_causes(e):
+    data = any(i.startswith("data:") for i in e["ids"])
+    return ("Written to allow.txt with your name and reason: the data check counts the row as accepted (PASS*)." if data and not e["jpages"] else
+            "Data rows go to allow.txt (the data check counts them as accepted), pages to regression-decisions.txt, with your name and reason." if data else
+            "Recorded in regression-decisions.txt with your name and reason.")
 
 
 # ---- app git log ----
@@ -640,10 +658,10 @@ def build_model(work):
              "meta": e["meta"], "problem": e["problem"], "tech": e["ids"],
              "rec": "fix", "rec_text": e["rec_text"],
              "options": [{"key": "fix", "label": "Fix the app", "causes": "The row stays open until the new app passes it."},
-                         {"key": "accept", "label": "Accept the change as intended", "causes": "Recorded in regression-decisions.txt with your name and reason.",
-                          "writes": [{"file": "regression-decisions.txt", "line": f"journey:act-{pg}.* accepted"} for pg in e["pages"]]},
-                         {"key": "old-wrong", "label": "The old behaviour was wrong", "causes": "Recorded in regression-decisions.txt with your name and reason.",
-                          "writes": [{"file": "regression-decisions.txt", "line": f"journey:act-{pg}.* old-behaviour-wrong"} for pg in e["pages"]]}]})
+                         {"key": "accept", "label": "Accept the change as intended", "causes": regression_causes(e),
+                          "writes": regression_writes(e, "accepted")},
+                         {"key": "old-wrong", "label": "The old behaviour was wrong", "causes": regression_causes(e),
+                          "writes": regression_writes(e, "old-behaviour-wrong")}]})
     for j in djo:
         if regs and j.get("step") in ("journeys", "diff", "gate"):
             continue   # folded into the regression rows above
