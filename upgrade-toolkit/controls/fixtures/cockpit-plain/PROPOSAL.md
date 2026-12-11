@@ -9,6 +9,7 @@
 ## 2. Done by the toolkit
 
 - module update Plainmod 0.9.0 -> 1.0.0 (before the convert)
+- module update Encryption 9.0.1 -> 10.0.0 (before the convert)
 
 ## 3. Needs your decision before we start
 
@@ -111,6 +112,18 @@
   - evidence: replacements.md row R14 HIT: module Encryption 9.0.1 (Marketplace)
   - options: same module, newer major; LegacyEncryptionKey for old values (replacements.tsv row R14)
   - recommendation: follow replacements.tsv row R14: same module, newer major; effort S; risk: HIGH data risk
+  - answer: not yet
+
+- [P-11] module: R3 MendixSSO module
+  - class: ASSUME_INVISIBLE
+  - ask: How should people sign in, long term?
+  - we_do: Keep today's sign-in for this upgrade.
+  - means: [o3] Another sign-in system your IT already runs = medium work
+  - users_notice: Nothing now; the sign-in screen changes when you move.
+  - later_step: Move to your company's own sign-in service once IT has chosen it (large work).
+  - evidence: replacements.md row R3 HIT: module MendixSSO 4.1.0 (Marketplace)
+  - options: keep the module (S) | OIDC SSO with the IdP (M-L) | SAML / LDAP / local credentials (M)
+  - recommendation: OIDC with the IdP once the IdP decision is made; keep until then. [RA-16, idea, playbooks/rearchitecture.md]; effort L; risk: user-data migration
   - answer: not yet
 
 ## 4. Needs a person anyway

@@ -110,7 +110,7 @@ def load_ra(path=None):
 # a replacements.tsv row and an RA entry carry them as owner columns / fields (the same names), an item with none falls back to
 # today's text, marked `plain: fallback`.
 CLASSES = ("FACT", "ASK", "PERSON", "ASSUME_VISIBLE", "ASSUME_INVISIBLE")
-OWNER_FIELDS = ("class", "ask", "act", "going_on", "we_do", "means", "users_notice", "risk_plain", "catch", "plan_check")
+OWNER_FIELDS = ("class", "ask", "act", "going_on", "we_do", "means", "users_notice", "risk_plain", "catch", "later_step", "plan_check")
 # options that are always there and so are no choice (v1 rule 1): a hand-off, a pause, staying where the app is
 ALWAYS = re.compile(r"^(?:hand (?:to|off)|pause|keep\b|hold\b|stay on|accept the risk|accept, no change)", re.I)
 # never decided for the owner (v2 rule 3): data loss or corruption, a silent failure (green build, breaks when a user opens it),
@@ -778,7 +778,7 @@ class Facts:
                       "going_on": "The new Mendix fills 'last changed on/by' only when a record is saved. Your app reads it in "
                                   + (f"{n} Java place(s)" if hits else "") + (" and " if hits and other else "")
                                   + (f"{flows or 'some'} logic document(s)" if other else "") + "; a read before the save gets an old value.",
-                      "we_do": "Check each read and fix the ones that come before the save, with a value your logic sets itself.",
+                      "we_do": "We check every place that reads 'last changed on/by' and fix the ones that read it before the record is saved.",
                       "means": means_line([("o2", "Hand it to a developer you name", "the run waits for their answer")]),
                       "users_notice": "Nothing if done right; a missed read shows an old 'last changed' value or a wrong sync decision, "
                                       "for example in offline sync that compares these dates.",
@@ -798,10 +798,11 @@ class Facts:
         else:
             rec = f"port the calls by hand: each of the {n} calls has its replacement named"
             opts = "port the calls by hand (as listed) | update the module that holds the code when a newer version exists | hand to a named person"
-            mods = sorted({h.get("module") for h in hits if h.get("module")})
+            names = {m.lower(): m for m in [x for x, *_ in self.plan] + list(self.kept) + list(self.jumps)}   # as written in the app
+            mods = sorted({names.get(h["module"].lower(), h["module"]) for h in hits if h.get("module")})
             pl = {"cls": "ASSUME_INVISIBLE",   # the toolkit's own work (v1 rule 1): each call has its replacement named
                   "ask": "Rewrite Java calls the new Mendix removed",
-                  "we_do": f"We rewrite {n} Java call(s)" + (f" in {', '.join(mods)}" if mods else "") + " that the new Mendix no longer accepts; "
+                  "we_do": f"We rewrite {n} piece(s) of custom code" + (f" in {', '.join(mods)}" if mods else "") + " that the new Mendix no longer accepts; "
                            "each has its named replacement" + (f", and {len(gone)} more go away with the planned module updates." if gone else "."),
                   "means": means_line([("o2", "Update the module that holds the code instead", "only where a newer version exists")]),
                   "users_notice": "Nothing; the calls do the same thing.",
@@ -849,7 +850,7 @@ class Facts:
         return {"ask": f"How do we carry over your {m} changes?" if not newest else f"Keep {m} as it is?",
                 "going_on": go,
                 "we_do": ("Keep the installed version: it is already the newest, so there is nothing to update to." if newest else
-                          "Update the module and carry your changes over, so the data stays."),
+                          f"We update {m} and carry your changes over, so the data stays."),
                 "means": means_line(opts),
                 "users_notice": "Nothing if the changes carry over; the screens are not named yet.",
                 "risk_plain": ("Our check already found that the update may remove stored data; nothing is updated until that is settled."
@@ -1214,6 +1215,7 @@ class Facts:
         k = it["key"]
         if k == "release-rows":
             return {"ask": "Who judges the open release-note lines?",
+                    "going_on": f"The release notes of the new Mendix versions hold {self.release_open} line(s) nobody has judged for your app yet.",
                     "we_do": f"Someone who knows the app reads {self.release_open} lines about what the new Mendix versions change and marks each as handled."}
         if k == "key-user":
             return {"ask": "Who confirms how people use the app?",
@@ -1356,8 +1358,8 @@ def plain_lines(it):
     """The class and owner sub-lines of one item, before its evidence (cockpitpage.parse_proposal reads every `key: value`)."""
     p = it.get("plain") or {}
     out = [f"  - class: {it['cls']}"] if it.get("cls") else []
-    for k in ("ask", "act", "going_on", "we_do", "means", "users_notice", "risk_plain", "catch", "later", "plain"):
-        v = plural_fix(" ".join(str(p.get(k) or "").split()))
+    for k in ("ask", "act", "going_on", "we_do", "means", "users_notice", "risk_plain", "catch", "later", "later_step", "plain"):
+        v = plural_fix(" ".join(str(p.get(k) or "").split())).replace(" -> ", " to ")   # owner review 3: no "->"
         if v:
             out.append(f"  - {k}: {v}")
     return out

@@ -23,6 +23,9 @@ import argparse, collections, re, sys
 LINE = re.compile(r"^\[error\]\s*\[(CE\d+)\]\s*(.*)$")
 SUMMARY = re.compile(r"The app contains:\s*(\d+) errors")
 # what a reader notices; only codes whose meaning is certain. Anything else is said with its code.
+# codes the build's own repair rows fix without a person (steps/repair.md row 5: update-widgets for CE0463, row 6: design_props_guard
+# for CE6087): an update that only adds these is recommended "accept" (owner review 3: keeping the module was not the logical answer)
+AUTO_REPAIR = {"CE6087": "renamed design properties, fixed by the build (repair row 6)", "CE0463": "widget settings, fixed by the build (repair row 5)"}
 SAYS = {"CE1613": "something refers to an element that is gone",
         "CE0463": "a widget no longer matches the settings saved on its pages"}
 
@@ -96,7 +99,7 @@ def main():
          f"before this update{' (' + says + ')' if says else ''}. The app would not build until they are repaired. What should we do?")
     print(f"Q\t{q}")
     forced = mod in [m for m in a.force_ui.split(",") if m]  # exact match, like stepupdate.sh
-    print("R\taccept" if forced else "R\tkeep")
+    print("R\taccept" if forced or set(per) <= set(AUTO_REPAIR) else "R\tkeep")
     print(f"O\tkeep|Keep {mod} at the installed version|The update is undone and {mod} stays as it is, so the app has no more errors than before; "
           f"modules whose update needs the newer {mod} are reported before the build")
     print(f"O\taccept|Carry on with the update and repair these errors in the build step|The update stays, the app does not build until "

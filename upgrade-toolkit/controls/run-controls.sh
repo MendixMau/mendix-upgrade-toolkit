@@ -252,6 +252,9 @@ ctl stepcheck-new-errors-catch 1 '^NEW CE6085' 'adds? ?|new error\(s\) \(CE6085 
 # issue 44: a module named by --force-ui is meant to be updated, so the stop recommends accept; any other module keeps `keep`
 ctl stepcheck-forceui-recommends-accept-catch 1 '^R.*accept$' '!^R.*keep$' -- python3 $B/stepcheck.py $SC/before.log $SC/after-worse.log --module ModX --version 2.0.0 --force-ui ,ModX, --fields
 ctl stepcheck-forceui-other-module-keeps-catch 1 '^R.*keep$' -- python3 $B/stepcheck.py $SC/before.log $SC/after-worse.log --module ModX --version 2.0.0 --force-ui ,ModY, --fields
+# owner review 3: an update whose only new errors are ones the build's repair rows fix (CE6087 row 6, CE0463 row 5) is recommended, not kept
+sed 's/CE6085/CE6087/g' $SC/after-worse.log > $SC/after-auto.log; sed 's/CE6085/CE6087/g' $SC/before.log > $SC/before-auto.log
+ctl stepcheck-auto-repair-recommends-accept-catch 1 '^R.accept$' '!^R.keep$' -- python3 $B/stepcheck.py $SC/before-auto.log $SC/after-auto.log --module ModX --version 2.0.0 --fields
 ctl stepcheck-fewer-errors-pass 0 'no new error' '!^NEW' -- python3 $B/stepcheck.py $SC/before.log $SC/after-better.log --module ModX --version 2.0.0 --fields
 echo 'ModX CE6085  # accepted by a person' > $T/sc-acc.txt
 ctl stepcheck-accepted-pass 0 'no new error' -- python3 $B/stepcheck.py $SC/before.log $SC/after-worse.log --module ModX --accepted $T/sc-acc.txt
@@ -9152,12 +9155,12 @@ t = html.unescape(re.sub(r"<[^>]+>", "\n", v))
 print("\n".join(x for x in (re.sub(r"[ \t\r]+", " ", y).strip() for y in t.split("\n")) if x))
 PY
 }
-ctl proposal-plain-cockpit-decided-lists-catch 0 'Your users will notice \(2\)' 'Invisible to users \(1\)' 'We move them to Data Widgets 3' 'Ticket_Overview \(Tickets\)' 'data-choice="p1" class="over">Change: Stay on Data Widgets 2' -- cat $CPF/COCKPIT.html
-ctl proposal-plain-cockpit-assume-not-asked-pass 0 '!<article class="pq qcard[^"]*" data-item="P-(4|5|7|8|9|10)"' '<article class="pq qcard" data-item="P-1"' -- cat $CPF/COCKPIT.html
-ctl proposal-plain-cockpit-order-fact-ask-person-catch 0 '^P-1 P-2 P-3 $' -- sh -c "grep -o '<article class=\"pq qcard\" data-item=\"P-[0-9]*\"' $CPF/COCKPIT.html | grep -o 'P-[0-9]*' | tr '\n' ' '"
+ctl proposal-plain-cockpit-decided-lists-catch 0 'Your users will notice \(3\)' 'Invisible to users \(2\)' 'We move them to Data Widgets 3' 'Ticket_Overview \(Tickets\)' 'data-choice="p1" class="over">Change: Stay on Data Widgets 2' -- cat $CPF/COCKPIT.html
+ctl proposal-plain-cockpit-assume-not-asked-pass 0 '!<article class="pq qcard[^"]*" data-item="P-(3|4|5|7|8|9|10|11)"' '<article class="pq qcard" data-item="P-1"' -- cat $CPF/COCKPIT.html
+ctl proposal-plain-cockpit-order-fact-ask-person-catch 0 '^P-1 P-2 $' -- sh -c "grep -o '<article class=\"pq qcard\" data-item=\"P-[0-9]*\"' $CPF/COCKPIT.html | grep -o 'P-[0-9]*' | tr '\n' ' '"
 ctl proposal-plain-cockpit-three-parts-catch 0 '<b>What is going on\.</b> Your app uses the Deep Link module' '<b>What we would do, and why\.</b> Replace Deep Link' '<b>Keep the Deep Link module for now</b>' 'links work as today' '<b>Replace with built-in page links</b><em>Recommended</em><em>Preselected</em>' '<b>What your users notice\.</b> Links people already have' -- cat $CPF/COCKPIT.html
-ctl proposal-plain-cockpit-count-one-source-catch 0 '^Open questions: 4$' 'Waiting for 4 answers from you' '!Open questions: [56]' -- cpf_vis $CPF/COCKPIT.html
-ctl proposal-plain-cockpit-count-terminal-pass 0 '^Open questions: 4\. ' -- python3 $B/brief.py --work $CPF
+ctl proposal-plain-cockpit-count-one-source-catch 0 '^Open questions: 3$' 'Waiting for 3 answers from you' '!Open questions: [4-6]' -- cpf_vis $CPF/COCKPIT.html
+ctl proposal-plain-cockpit-count-terminal-pass 0 '^Open questions: 3\. ' -- python3 $B/brief.py --work $CPF
 ctl proposal-plain-cockpit-no-labels-catch 0 '!\bR[0-9]{1,2}\b' '!RA-[0-9]' '!replacements\.tsv' '!AGO1' '!mxcli' '!\bP-[0-9]' -- cpf_vis $CPF/COCKPIT.html
 ctl proposal-plain-cockpit-labels-in-details-pass 0 '<details class="tech"><summary>Details</summary><p class="m">P-2 · page: R4 Deep Link module' 'replacements\.tsv row R4' '\[RA-16, idea' -- cat $CPF/COCKPIT.html
 ctl proposal-plain-cockpit-answered-catch 0 '<article class="pq answered" data-item="P-6">' 'Your answer:</b> Keep the module' '!<article class="pq qcard" data-item="P-6"' -- cat $CPF/COCKPIT.html
@@ -9165,6 +9168,19 @@ CPU=$PR/cockpit-plain-unanswered; rm -rf $CPU; cp -R $CPF $CPU
 printf 'P-6 | R3 MendixSSO module | module | keep the module | unattended: recommendation taken, nobody asked | - | ASSUMED (unattended) | closes by: x\n' > $CPU/DECISIONS.md
 python3 $B/cockpitpage.py --work $CPU --out $CPU/COCKPIT.html > /dev/null
 ctl proposal-plain-cockpit-answered-pass 0 '<article class="pq qcard" data-item="P-6"' '!<article class="pq answered"' -- cat $CPU/COCKPIT.html
+cpf_lines() { python3 - "$1" <<'PY'
+import html, re, sys
+h = open(sys.argv[1], encoding="utf-8").read()
+bad = []
+for li in re.findall(r'(?s)<li class="dline[^"]*".*?</li>', h):
+    folds = li.count("<details")
+    vis = re.sub(r"(?s)<details.*?</details>", " ", li)
+    w = len(html.unescape(re.sub(r"<[^>]+>", " ", vis)).split())
+    if folds > 1 or w > 40 or vis.count("<button") > 1:
+        bad.append(f"{folds} folds, {w} words: {html.unescape(re.sub(r'<[^>]+>', ' ', vis))[:80]}")
+print("\n".join(bad) or "ok")
+PY
+}
 cpf_pre() { python3 - "$1" <<'PY'
 import re, sys
 a = re.findall(r'(?s)<article class="pq qcard".*?</article>', open(sys.argv[1], encoding="utf-8").read())
@@ -9172,16 +9188,16 @@ a = [x for x in a if "Needs a person in your team" not in x]   # a person task c
 print(f"cards {len(a)}, preselected {sum(1 for x in a if 'aria-pressed=\"true\"' in x)}")
 PY
 }
-ctl proposal-plain-cockpit-every-question-preselected-pass 0 '^cards 3, preselected 3$' -- cpf_pre $CPU/COCKPIT.html
+ctl proposal-plain-cockpit-every-question-preselected-pass 0 '^cards 4, preselected 4$' -- cpf_pre $CPU/COCKPIT.html
 # round 2: one count everywhere (brief, "All N questions", Open questions, brief.py, "We decided N" = the lines shown); buttons named
 # by their action; later items apart; one line per subject; a person task that holds nothing listed for a person; an agent's answer
 # is the toolkit's assumption, never "Your answer"; the stepcheck stop in plain words
-ctl proposal-plain-cockpit-one-count-catch 0 'Waiting for 4 answers from you' '^Open questions: 4$' 'We decided 3 things for you without asking' -- cpf_vis $CPF/COCKPIT.html
-ctl proposal-plain-cockpit-all-n-questions-pass 0 'All 4 questions waiting for you</summary>' -- cat $CPF/COCKPIT.html
-ctl proposal-plain-cockpit-lines-match-count-pass 0 '^lines 3$' -- sh -c "echo lines \$(grep -o '<li class=\"dline\"' $CPF/COCKPIT.html | wc -l | tr -d ' ')"
+ctl proposal-plain-cockpit-one-count-catch 0 'Waiting for 3 answers from you' '^Open questions: 3$' 'We decided 5 things for you without asking' -- cpf_vis $CPF/COCKPIT.html
+ctl proposal-plain-cockpit-all-n-questions-pass 0 'All 3 questions waiting for you</summary>' -- cat $CPF/COCKPIT.html
+ctl proposal-plain-cockpit-lines-match-count-pass 0 '^lines 5$' -- sh -c "echo lines \$(grep -o '<li class=\"dline' $CPF/COCKPIT.html | wc -l | tr -d ' ')"
 ctl proposal-plain-cockpit-no-what-we-recommend-catch 0 '!What we recommend' -- cat $CPF/COCKPIT.html
 ctl proposal-plain-cockpit-later-apart-catch 0 '<h2>Later, not in this upgrade</h2>' 'needs Atlas_Core 4\.0\.0 or newer; this upgrade installs Atlas_Core 3\.22\.1' '!data-item="P-7"><b>We move the theme' -- cat $CPF/COCKPIT.html
-ctl proposal-plain-cockpit-one-line-per-subject-catch 0 'We swap the timer for the Events widget\. For each logging widget that is not replaced anyway' -- cpf_vis $CPF/COCKPIT.html
+ctl proposal-plain-cockpit-one-decision-per-line-catch 0 '^ok$' -- cpf_lines $CPF/COCKPIT.html   # review 3: no merged bullets, one fold, at most ~30 words
 ctl proposal-plain-cockpit-person-listed-pass 0 'Who manages the encryption keys of your environments\?' 'Message to forward: Please set the current encryption key' '!<article class="pq qcard[^"]*" data-item="P-10"' -- cat $CPF/COCKPIT.html
 CPA=$PR/cockpit-plain-agent; rm -rf $CPA; cp -R $CPF $CPA
 printf 'P-1 | BLOCKER | data | the app\047s data was first created on Mendix 5.12 or later: the convert goes ahead | by agent (lab run) via chat | agent (lab run, no database) | DECIDED | closes by: x\n' > $CPA/DECISIONS.md
@@ -9205,8 +9221,29 @@ writes: keep|step-keep.txt|Atlas_Core
 The step was undone before anything was committed.
 NJ
 python3 $B/cockpitpage.py --work $CPS --out $CPS/COCKPIT.html > /dev/null
-ctl proposal-plain-cockpit-stepcheck-plain-catch 0 '^Update Atlas_Core now, or keep it for later\?$' '^Keep Atlas_Core as it is$' '^Update Atlas_Core and repair the app in the build$' '!CE6087' '!breaks the model' '!steps/repair\.md' '!step-keep\.txt' -- cpf_vis $CPS/COCKPIT.html
+ctl proposal-plain-cockpit-stepcheck-plain-catch 0 '^Update Atlas_Core and let the build repair it\?$' '^Keep Atlas_Core as it is$' '^Update Atlas_Core and let the build repair it$' '!CE6087' '!breaks the model' '!steps/repair\.md' '!step-keep\.txt' -- cpf_vis $CPS/COCKPIT.html
+ctl proposal-plain-cockpit-stepcheck-auto-recommends-update-catch 0 'data-choice="accept" class="rec" aria-pressed="true"' -- cat $CPS/COCKPIT.html
 ctl proposal-plain-cockpit-stepcheck-raw-in-details-pass 0 '<details class="tech"><summary>Details</summary>.*CE6087' -- cat $CPS/COCKPIT.html
+CPK=$PR/cockpit-plain-stop-keep; rm -rf $CPK; cp -R $CPS $CPK; sedi 's/(CE6087 x1)/(CE1613 x1)/' $CPK/NEEDS-JUDGMENT.md
+python3 $B/cockpitpage.py --work $CPK --out $CPK/COCKPIT.html > /dev/null
+ctl proposal-plain-cockpit-stepcheck-other-code-keeps-pass 0 'data-choice="keep" class="rec" aria-pressed="true"' -- cat $CPK/COCKPIT.html
+ctl proposal-plain-cockpit-stepcheck-other-code-plain-pass 0 '^Update Atlas_Core now, or keep it for later\?$' -- cpf_vis $CPK/COCKPIT.html
+# review 3: the approve card names its action and says why; the pop-up's count is the decided lines; sign-in is decided with a Later
+# line; a person task never is a card and says what waits for it; parked items are on the page, counted; past the plan nothing says it waits
+ctl proposal-plain-cockpit-approve-named-catch 0 '<b>Approve the plan and start</b><em>Recommended</em>' 'What happens next: the upgrade starts' 'can still be changed after you approve' -- cat $CPF/COCKPIT.html
+ctl proposal-plain-cockpit-popup-count-catch 0 'id="assumed-list"><b>5 decisions made for you</b>' '!choices assumed by the agent' -- cat $CPF/COCKPIT.html
+ctl proposal-plain-cockpit-later-step-catch 0 '<b>Move to your company.{1,6}s own sign-in service once IT has chosen it \(large work\)\.</b>' 'Keep today.{1,6}s sign-in for this upgrade\.' -- cat $CPF/COCKPIT.html
+ctl proposal-plain-cockpit-person-not-a-card-catch 0 '!<article class="pq qcard[^"]*" data-item="P-3"' '<b>Who replaces the PDFReader module\?</b>' 'Waits for this: the conversion to the new Mendix version' -- cat $CPF/COCKPIT.html
+ctl proposal-plain-cockpit-person-waits-module-catch 0 'Who manages the encryption keys of your environments\?</b>.*Waits for this: the update of Encryption 9\.0\.1 to 10\.0\.0' -- cat $CPF/COCKPIT.html
+CPP=$PR/cockpit-plain-parked; rm -rf $CPP; cp -R $CPF $CPP; mkdir -p $CPP/parked
+printf '# parked\n\n## upgrade complete except kept modules (never reported as upgraded) (exit 13)\n\nfile: /x/work/kept.txt\n\n## Decision (exit 13)\n\nacknowledge the list: copy kept.txt to kept-ack.txt\n<!-- park exit 13 step gate -->\n' > $CPP/parked/gate.md
+python3 $B/cockpitpage.py --work $CPP --out $CPP/COCKPIT.html > /dev/null
+ctl proposal-plain-cockpit-parked-on-page-catch 0 '^A module was kept at its old version$' '^Let the agent check the data and update it$' '^Open questions: 4$' 'Waiting for 4 answers from you' '!NEEDS-JUDGMENT' '!parked/' '!kept-ack' -- cpf_vis $CPP/COCKPIT.html
+ctl proposal-plain-cockpit-parked-terminal-pass 0 '^Open questions: 4\. ' '5 decisions made for you' -- python3 $B/brief.py --work $CPP
+CPR=$PR/cockpit-plain-past; rm -rf $CPR; cp -R $CPP $CPR; echo done > $CPR/state/convert.done
+python3 $B/cockpitpage.py --work $CPR --out $CPR/COCKPIT.html > /dev/null
+ctl proposal-plain-cockpit-past-plan-no-wait-catch 0 'None holds the run up' '!The run waits for this' '!Waiting for [0-9]' -- cpf_vis $CPR/COCKPIT.html
+ctl proposal-plain-cockpit-past-plan-terminal-pass 0 '^Open questions: 4\. None holds the run up' -- python3 $B/brief.py --work $CPR
 # re-architecture catalogue (playbooks/rearchitecture.md): a section-3 item that fits RA-1's match gets the RA options and cites the id; a non-matching item does not
 mkw ra kept; python3 - "$PR/ra/dojo-react.md" <<'PY'
 import re, sys

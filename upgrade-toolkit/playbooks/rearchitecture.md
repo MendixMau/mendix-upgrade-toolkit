@@ -25,12 +25,12 @@ Relation to the other files (this file builds on them, it does not replace them)
 - status: proven | tried once | idea
 - cards: <remedies.tsv keys, or none>
 - class: <optional: FACT | ASK | PERSON | ASSUME_VISIBLE | ASSUME_INVISIBLE; else bin/proposal.py classify() decides>
-- ask / act / going_on / we_do / means / users_notice / risk_plain / catch: <optional owner wording of the cockpit question, one line each>
+- ask / act / going_on / we_do / means / users_notice / risk_plain / catch / later_step: <optional owner wording of the cockpit question, one line each>
 ```
 The owner fields (cockpit plain decisions; bin/proposal.py OWNER_FIELDS) say the prefilled item in the app owner's words: `ask` a title of
 at most 8 words, `act` the action name of the recommendation (its button), `going_on` what is going on, `we_do` the recommendation and why, `means` one `[o<n>] Label = what it means for you` per
 other option (o<n> is the n-th option above) joined by " | ", `users_notice` what users see (`{screens}` is filled with the screens the
-evidence names), `risk_plain` the risk in plain words, `catch` how the run catches it before go-live. `{name}` and `{module}` are filled
+evidence names), `risk_plain` the risk in plain words, `catch` how the run catches it before go-live, `later_step` the step that follows outside this upgrade (a "Later" line). `{name}` and `{module}` are filled
 from the item. An entry without them shows today's text on the page, marked fallback. No row ids, RA ids or tool names in these fields.
 `proven` = worked on two or more runs or on a gate that measured it. `tried once` = one run, result stated. `idea` = no field result.
 Never raise a status without a run; a new pattern from a stuck item enters as `tried once` or `idea` (steps/decide.md).
@@ -282,8 +282,8 @@ symptom (CE1613, CE6779); the redesign is in what carries the data.
 - evidence: R3 research only; MendixSSO seen in fsm, kanban, app-b (kept); AM-T4/AM-T9 are harness items on an SSO app. No migration run.
 - status: idea
 - cards: none
-- class: ASK
 - ask: How should people sign in, long term?
+- later_step: Move to your company's own sign-in service once IT has chosen it (large work).
 - act: Keep today's sign-in for now
 - going_on: Your app signs people in with the Mendix SSO module, which Mendix is phasing out. The successor depends on your company's sign-in service, which IT decides.
 - we_do: Keep today's sign-in for this upgrade; move to your company's own sign-in service once IT has chosen it. Large effort, later.

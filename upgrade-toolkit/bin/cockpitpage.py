@@ -147,7 +147,7 @@ def parse_proposal(text):
 
 # cockpit plain decisions (owner review 2026-12-11): the class and owner sub-lines proposal.py writes before an item's evidence
 QUESTION_CLASSES = ("FACT", "ASK", "PERSON")     # asked, in this order on the page
-PLAIN_KEYS = ("ask", "act", "going_on", "we_do", "users_notice", "risk_plain", "catch", "later", "plain")
+PLAIN_KEYS = ("ask", "act", "going_on", "we_do", "users_notice", "risk_plain", "catch", "later", "later_step", "plain")
 
 
 def plain_of(sub):
@@ -181,6 +181,7 @@ def by_agent(row):
 
 # the stepcheck stop (stepcheck.py --fields: "Updating M to V breaks the model: n new error(s) (CE.. xn) ..."), in the owner's words; the
 # raw question, codes and file names stay in its Details fold (owner review 2: "CE6087", "breaks the model")
+AUTO_REPAIR = {"CE6087": "renamed design properties", "CE0463": "widget settings"}   # stepcheck.AUTO_REPAIR, in the owner's words
 STEPCHECK_Q = re.compile(r"^Updating (\S+?)(?: to (\S+))? breaks the model: (\d+) new error")
 
 
@@ -189,6 +190,18 @@ def stepcheck_plain(i):
     if not m:
         return None
     mod, ver, n = m.group(1), m.group(2) or "its new version", int(m.group(3))
+    codes = set(re.findall(r"\b(CE\d{4}) x\d+", i.get("title") or ""))
+    if codes and codes <= set(AUTO_REPAIR):   # the build's own repair rows fix every new error: updating is the logical answer (owner review 3)
+        return {"ask": f"Update {mod} and let the build repair it?", "rec": "accept",
+                "going_on": f"The new version of {mod} ({ver}) needs {n} small change{'s' if n != 1 else ''} in your app "
+                            f"({', '.join(sorted(AUTO_REPAIR[c] for c in codes))}). The build makes {'it' if n == 1 else 'them'} itself.",
+                "we_do": f"Update {mod} to {ver}; the build makes the change and checks the app, so the plan's own version line holds.",
+                "users_notice": "The look may shift slightly where the renamed settings are used; the page walk compares every page before go-live.",
+                "act": f"Update {mod} and let the build repair it", "means": [],
+                "labels": {"keep": f"Keep {mod} as it is", "accept": f"Update {mod} and let the build repair it",
+                           "hand": "Stop, a developer looks first"},
+                "says": {"keep": "No change now; modules that need the newer version wait.", "accept": "The build makes the change itself.",
+                         "hand": "The run stays stopped; nothing else changes."}}
     return {"ask": f"Update {mod} now, or keep it for later?",
             "going_on": f"The new version of {mod} ({ver}) does not fit your app as it is: {n} part{'s' if n != 1 else ''} of the app "
                         f"would need a repair before the app builds again. Nothing has changed yet: the update was undone.",
@@ -199,6 +212,44 @@ def stepcheck_plain(i):
                        "hand": "Stop, a developer looks first"},
             "says": {"keep": "The upgrade goes on with the version you have.", "accept": "The repair is part of the build step.",
                      "hand": "The run stays stopped; nothing else changes."}}
+
+
+def subjects(i):
+    """What an item is about: the widget packages its evidence names (by base name) and the modules ("module X"); for the page's
+    one-line-per-decision list (owner review 3: only exact repeats are merged) and the person tasks a decided item waits for."""
+    ev = (i.get("tech") or {}).get("evidence") or ""
+    pk = re.findall(r"widgets/([\w.]+?)\.mpk", ev) + re.findall(r"([A-Za-z]\w*)\\?\.widget\b", ev)
+    out = {"pkg:" + x.split(".")[-1].lower() for x in pk if x.lower() not in ("mendix", "com", "custom", "web")}
+    return out | {"mod:" + x.lower() for x in re.findall(r"\bmodule (\w+)", ev)}
+
+
+def decided_groups(model):
+    """The "What we decided for you" lines: one per ASSUME_* plan item (only exact repeats of the same sentence share a line),
+    minus those that go with an open question or wait for a person task (shown there). Returns (visible, invisible, {id: [items]}).
+    One source for the lines and every "decided" count (brief, sign-off pop-up, terminal)."""
+    its = [i for i in model["items"] if i.get("assume") and not i.get("later")]
+    hosts = [i for i in model["items"] if i.get("cls") and not i.get("assume") and not i.get("later") and not i.get("decided")]
+    goes = {}
+    for i in list(its):
+        h = next((h for h in hosts if subjects(h) & subjects(i)), None)
+        if h:
+            goes.setdefault(h["id"], []).append(i)
+            its.remove(i)
+    groups, seen = [], {}
+    for i in its:
+        k = (i.get("plain") or {}).get("we_do", "")
+        if k and k in seen:
+            seen[k].append(i)
+        else:
+            seen[k] = [i]
+            groups.append(seen[k])
+    vis = [g for g in groups if any(x["cls"] == "ASSUME_VISIBLE" for x in g)]
+    return vis, [g for g in groups if g not in vis], goes
+
+
+def decided_count(model):
+    vis, inv, _g = decided_groups(model)
+    return len(vis) + len(inv) + len(model.get("decided_extra") or [])
 
 
 def open_list(model, answered=()):
@@ -607,6 +658,56 @@ def stop_handoff(secs, meta, repeats):
     return None
 
 
+# what a parked section means for the owner, by its title (the pipeline's own words stay in the Details fold); unknown titles fall back
+PARKED_PLAIN = [
+    (r"journeys are not all PASS on the OLD app", "Some test paths already fail on the old app",
+     "A few of the user paths the tests follow do not work on today's app either, so they cannot show a difference.",
+     "Let the agent repair or drop those test paths", "Accept: test without them"),
+    (r"gate\.sh: open", "Some final checks are still open",
+     "The final comparison of the old and the new app found differences nobody has judged yet: something that works on the old app "
+     "and fails on the new one, and screens that changed.", "Let the agent fix the difference and show you the screens", "Accept them as they are"),
+    (r"release_impact.*open rows", "Release-note lines still need a judgment",
+     "Some lines in the release notes of the new versions have not been judged for your app yet.", "Let the agent judge them", "Accept them unjudged"),
+    (r"NOT RUN by the pipeline", "Some checks must be done by hand",
+     "A few checks cannot run automatically; someone has to do them once and note the result.", "Let the agent do them with you", "Skip them, with a reason"),
+    (r"except kept modules", "A module was kept at its old version",
+     "One module was not updated because its update may remove stored data. It stays as it is until that is checked.",
+     "Let the agent check the data and update it", "Keep it at the old version"),
+    (r"except held replays", "Some of your own changes were not carried over",
+     "Some changes your team made inside a standard module could not be copied onto its new version automatically.",
+     "Let the agent copy them over by hand", "Accept losing them"),
+    (r"Smoke walk on the OLD app", "The quick click-through of the old app did not finish",
+     "The first quick click-through of today's app did not complete, so it cannot be compared with the new app yet.",
+     "Let the agent repair the click-through", "Accept: test without it"),
+    (r"update-widgets would drop", "A widget setting would be lost",
+     "Updating a widget would drop a setting saved on one of your screens.", "Update the module that ships the widget first", "Accept losing the setting"),
+]
+
+
+def parked_items(work):
+    """The items Interview mode auto parked (parked/<step>.md, one per park marker), as page items: plain title and meaning
+    (PARKED_PLAIN), two action buttons, the pipeline's own text in the Details fold. Counted with the open questions."""
+    out, d = [], os.path.join(work, "parked")
+    for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        t = rd(os.path.join(d, f)) or ""
+        chunks = re.split(r"^<!-- park exit \d+ step \w+ -->\s*$", t, flags=re.M)
+        for n, c in enumerate(chunks, 1):
+            title = next((x for x in re.findall(r"^## (.+?) \(exit \d+\)$", c, re.M) if not x.startswith("Decision")), "")
+            if not title:
+                continue
+            hit = next((r for r in PARKED_PLAIN if re.search(r[0], title, re.I)), None)
+            ask, go, fix, acc = (hit[1:] if hit else ("A check the run set aside", "The run met something it could not judge alone and went on "
+                                                      "without it; the Details say what.", "Let the agent handle it", "Accept it as it is"))
+            step = f[:-3]
+            out.append({"id": f"park:{step}:{n}", "kind": "parked", "dot": "warn", "title": ask, "step": step, "hidden": True,
+                        "meta": "Set aside while the run went on", "problem": go, "rec": "fix", "rec_text": fix,
+                        "plain": {"ask": ask, "going_on": go, "we_do": fix + ".", "act": fix, "means": []},
+                        "tech": {"evidence": re.sub(r"\s+", " ", c).strip()[:1200], "options": "", "recommendation": "", "kind": "set aside", "name": title},
+                        "options": [{"key": "fix", "label": fix, "plain": fix, "causes": "The agent does it in its next round."},
+                                    {"key": "accept", "label": acc, "plain": acc, "causes": "Recorded with your name."}]})
+    return out
+
+
 def stop_meta(body):
     """The lines nj_meta writes under a stop section's heading: owner, question, recommended, option (key|label|what it does).
     A section without them is owner "" and is read as before."""
@@ -759,6 +860,8 @@ def build_model(work):
                     it_ = items[-1]
                     for o in it_["options"]:
                         o["plain"], o["causes"] = sp["labels"].get(o["key"], o["label"]), sp["says"].get(o["key"], o["causes"])
+                    if sp.get("rec"):
+                        it_["rec"] = sp["rec"]
                     it_.update(plain=sp, tech={"evidence": it_["title"] + " " + mt["body"], "options": " | ".join(o["label"] for o in it_["options"]),
                                                "recommendation": mt["rec"], "kind": "run stop", "name": title})
                 continue
@@ -799,6 +902,11 @@ def build_model(work):
                       "meta": "Listed under Upgrade, marked confirm" if nopen else "All decided, waiting for the pipeline", "step": "build",
                       "problem": "Each change has its commit. Accept or reject one by one; a rejected one goes back into the plan.",
                       "rec": "", "rec_text": "Review them one by one.", "options": [], "children": ckids, "decided": None, "open": nopen})
+    # parked items (Interview mode auto set them aside and went on): on the page in plain words, counted with the questions (owner review
+    # 3: "6 parked items" pointed at a file in the work folder); only for a plan with owner wording, an older page keeps its card
+    if any(x.get("sub", {}).get("class") for x in P["sec3"]):
+        for x in parked_items(work):
+            add(x)
     # P-n choices: pending in chat; on the page they belong to the sign-off row
     assumed = []
     java_open = set()   # owner decision: Java items the sign-off accepted at the rewrite recommendation, still an open card
@@ -863,9 +971,9 @@ def build_model(work):
             # not a question (notq): decided (ASSUME), later (contradicts the module plan), or a person task that holds nothing (no
             # hand-off waits, or an agent already answered it: it is listed for confirmation)
             holds = bool(re.search(r"hand to a named person", rec_txt, re.I)) and not agent_ans
-            notq = cls.startswith("ASSUME") or bool(plo.get("later")) or (cls == "PERSON" and not holds)
+            notq = cls.startswith("ASSUME") or bool(plo.get("later")) or cls == "PERSON"   # a person task is listed for a person (review 3)
             items[-1].update(cls=cls, plain=plo, assume=cls.startswith("ASSUME") and not plo.get("later"), notq=notq, later=plo.get("later") or "",
-                             agent_answer=agent_ans, unattended=False,
+                             agent_answer=agent_ans, holds=holds, unattended=False,
                              tech={"evidence": it["sub"].get("evidence", ""), "options": it["sub"].get("options", ""),
                                    "recommendation": rec_txt, "kind": it["kind"], "name": it["name"]})
     model_people = [{"title": x.get("text", ""), "plain": plain_of(x["sub"]), "detail": x["sub"].get("note", "")}
@@ -1099,13 +1207,21 @@ def build_model(work):
         sub += f" · stopped at {stopped[0]}"
     elif failed:
         sub += f" · {failed[0]} failed"
-    return {"title": f"{app_name(work)} upgrade", "sub": sub, "state": {"dot": state[0], "text": state[1]}, "planHash": P["hash"],
+    model = {"title": f"{app_name(work)} upgrade", "sub": sub, "state": {"dot": state[0], "text": state[1]}, "planHash": P["hash"],
             "signed": list(signed) if signed else None, "phases": phases, "items": items, "running": run,
             "stopped": stopinfo, "failed": {"step": failed[0], "code": failed[1], "cmd": failed[2], "log": failed[3]} if failed else None,
             "people": model_people,
+            # the module updates of section 2 by module, for a person task that a module update waits for (owner review 3: encryption keys)
+            "plan_updates": {m.group(1).lower(): f"{m.group(1)} {m.group(2)} to {m.group(3)}" for x in P["sec2"]
+                             for m in [re.match(r"module update (\S+) (\S+) -> (\S+)", x.get("text", ""))] if m},
             # what was decided for the owner beyond the classed plan items (routine steps the agent took): listed with them, one count
             "decided_extra": [r for r in ((next((i for i in items if i["kind"] == "signoff"), {}) or {}).get("assumed_rows") or [])
                               if not r.get("plain") and not str(r.get("id", "")).startswith("P-")] if any(i.get("cls") for i in items) else []}
+    if model["decided_extra"] or any(i.get("cls") for i in items):   # the sign-off's count is the decided lines (owner review 3: 19 vs 22)
+        n_ = decided_count(model)
+        for so_ in [i for i in items if i["kind"] == "signoff"]:
+            so_["meta"] = f"{pl(n_, 'decision')} made for you, listed under What we decided for you" if n_ else so_["meta"]
+    return model
 
 
 # --live: poll the server's status (the "Running now" bar, in place) and stamp, reload on change and keep the scroll place; an open drawer holds the reload until it closes

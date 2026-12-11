@@ -1724,11 +1724,11 @@ def brief(work, model, rows, g, tl):
     past_plan = bool(cp.rd(os.path.join(work, "state", "convert.done")))   # the conversion ran: nothing waits for the plan's sign-off any more
     if str(stopped.get("code") if stopped else "") not in ("14", "15") and (agent_stop or (past_plan and not stopped)):
         # the plan's own questions (the sign-off and the classed plan items) hold nothing once the run went past the plan
-        held = [i for i in qs if i["kind"] == "signoff" or i.get("cls")]
+        held = [i for i in qs if i["kind"] in ("signoff", "parked") or i.get("cls")]
         if held and len(qs) == len(held) and not asks:
             so = [i for i in held if i["kind"] == "signoff"]
             qs, later = [], ("The plan still waits for your sign-off; the run does not wait for it." if len(held) == len(so) else
-                             f"The plan's {len(held)} open questions wait for you; the run does not wait for them.")
+                             f"{len(held)} open questions wait for you; the run does not wait for them.")
             later_q = f"q{allq.index((so or held)[0]) + 1}"
     # choices the AI made on its own while the run goes on are an optional review, not something the run waits for (lane review 03)
     # a run that is running waits for nobody: every open question is then a review, not a block (lane review 03: "Blocked on you: 21"
@@ -1740,8 +1740,13 @@ def brief(work, model, rows, g, tl):
     own_items = [i for i in model["items"] if i.get("unattended") and not i.get("decided")] + [i for i in optional if "cells" not in i]
     own_rows = [r for r in (rows or []) if r.get("unattended")] + [r for r in optional if "cells" in r]
     nchosen, top, routine = chosen_by_ai(own_items, own_rows)
-    if classed:   # one count: the lines under "What we decided for you" (decided_groups), nothing else
+    if classed:   # one count: the lines under "What we decided for you" (decided_groups), nothing else; the approve pop-up lists the same
         nchosen, top, routine = decided_count(model), [], 0
+        vis_, inv_, _g = decided_groups(model)
+        for so_ in [i for i in model["items"] if i["kind"] == "signoff"]:
+            so_["assumed_rows"] = [{"id": g[0]["id"], "plain": True, "text": g[0]["plain"].get("we_do", "")} for g in vis_ + inv_] + \
+                [dict(x, plain=True) for x in model.get("decided_extra") or []]
+            so_["meta"] = f"{cp.pl(nchosen, 'decision')} made for you, listed under What we decided for you"
     nask = len(qs) + len(asks)
     if mp:
         prog = f"{mp.group(1)} of {mp.group(2)} checks closed ({mp.group(3)}%)"
@@ -1839,13 +1844,13 @@ def brief(work, model, rows, g, tl):
         unmeasured = f"{unm} {'check has' if unm == 1 else 'checks have'} not run yet. That is not a failure: nobody knows yet."
     else:
         unmeasured = "Everything planned has been measured."
-    if dec:
+    if dec and not classed:   # a classed plan: the open items are counted once, under Open questions (owner review 3)
         unmeasured += f" {dec} {'needs' if dec == 1 else 'need'} a decision."
     # the one thing to do now
     if qs or asks:
         if qs:
             i = qs[0]
-            act = {"kind": "ask", "text": ("Decide: " if i["kind"] not in ("plan-choice", "signoff", "confirm") and not i.get("asked") else "") + ask_line(i), "q": allq.index(i) and f"q{allq.index(i) + 1}" or "q1", "time": "One click" + (f", then {nask - 1} more" if nask > 1 else "")}
+            act = {"kind": "ask", "text": ("Decide: " if i["kind"] not in ("plan-choice", "signoff", "confirm", "parked") and not i.get("asked") else "") + ask_line(i), "q": allq.index(i) and f"q{allq.index(i) + 1}" or "q1", "time": "One click" + (f", then {nask - 1} more" if nask > 1 else "")}
             rl = plain(next((o["label"] for o in i["options"] if o["key"] == i.get("rec")), ""))
             if i.get("plain"):   # a classed item or plain stop: the action names, the recommendation first (Details keep the option texts)
                 act["opts"] = [o.get("plain") or "" for o in i["options"] if o["key"] == rec_key(i) and i.get("cls") != "PERSON"]
@@ -1879,6 +1884,11 @@ def brief(work, model, rows, g, tl):
                "time": "The run goes on from that step once it passes."}
     elif parked_count(work):   # after the stop branch: a stop that needs an agent or a person takes precedence over the parked count
         act = parked_act(parked_count(work), running)
+        pk = [i for i in model["items"] if i["kind"] == "parked"]
+        if classed and pk and not running:   # the parked items are on the page, in plain words (owner review 3: no file names here)
+            act = {"kind": "wait", "text": f"{len(pk)} {'item was' if len(pk) == 1 else 'items were'} set aside while the run went on.",
+                   "rec": "They are under Open questions below, each with what we would do. Answer them in one round; the agent then reruns once.",
+                   "q": "", "time": ""}
     elif running:
         act = {"kind": "wait", "text": "Nothing needed from you now." if nchosen else "Nothing. Come back later.", "rec": "", "q": "",
                "time": f"This step has run {running['mins']} min" if running.get("mins") else "This step just started"}
@@ -2181,7 +2191,7 @@ details.ctx>summary{cursor:pointer;font-weight:600;color:var(--muted);margin-bot
 .dlist{margin:0;padding-left:18px;display:grid;gap:6px;font-size:14px}.dlist .pun,.dlist .pct{color:var(--muted)}
 .dlist .over{font:inherit;font-size:12px;padding:2px 8px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--fg)}
 details.tech{margin-top:6px;font-size:12px;color:var(--muted)}details.tech p{font-size:12px;margin:3px 0;overflow-wrap:anywhere}
-.fw{display:block;color:var(--muted)}.pagent{display:block;color:var(--wait)}.pq.simple .resolve{margin-top:6px}
+.fw{display:block;color:var(--muted)}.pwait{display:block;color:var(--wait)}.pagent{display:block;color:var(--wait)}.pq.simple .resolve{margin-top:6px}
 .pq .qopts button em{font-style:normal;font-size:11px;font-weight:600;color:var(--you);margin-left:6px}.m{color:var(--muted)}
 .qdlg.wide{max-width:1100px;width:92vw}.chead{font-size:17px!important;font-weight:600}
 .ctiles{display:flex;gap:10px;margin:10px 0}.ct{flex:1;border:1px solid var(--line);border-radius:10px;padding:8px 12px;text-align:center}.ct b{display:block;font-size:28px}.ct span{font-size:13px;color:var(--muted)}
@@ -2995,65 +3005,48 @@ def cap(t):
     return t[:1].upper() + t[1:]
 
 
-def subjects(i):
-    """What an item is about, for the dedupe (owner review 2: an item never both asked and decided; one line per subject): the widget
-    packages its evidence names (widgets/<pkg>.mpk, <Pkg>.widget.<Name>), by their base name, and its own decided sentence."""
-    ev = (i.get("tech") or {}).get("evidence") or ""
-    pk = re.findall(r"widgets/([\w.]+?)\.mpk", ev) + re.findall(r"([A-Za-z]\w*)\\?\.widget\b", ev)
-    out = {"pkg:" + x.split(".")[-1].lower() for x in pk if x.lower() not in ("mendix", "com", "custom", "web")}
-    we = (i.get("plain") or {}).get("we_do", "")
-    return out | ({"say:" + we} if we else set())
+subjects, decided_groups, decided_count = cp.subjects, cp.decided_groups, cp.decided_count
 
 
-def decided_groups(model):
-    """The "What we decided for you" lines: ASSUME_* plan items grouped by shared subject (union of widget packages, touched modules,
-    identical sentence), minus those that go with an open question (shown in its card). Returns (visible groups, invisible groups,
-    {question id: [items]}). One source for the lines and for every "decided for you" count (brief, sign-off, terminal)."""
-    its = [i for i in model["items"] if i.get("assume") and not i.get("later")]
-    qs = [i for i in model["items"] if i.get("cls") and not i.get("notq") and not i.get("decided")]
-    goes = {}
-    for i in list(its):
-        q = next((q for q in qs if {x for x in subjects(q) & subjects(i) if x.startswith("pkg:")}), None)
-        if q:
-            goes.setdefault(q["id"], []).append(i)
-            its.remove(i)
-    groups = []
-    for i in its:
-        hit = [g for g in groups if any(subjects(x) & subjects(i) for x in g)]
-        for g in hit:
-            groups.remove(g)
-        groups.append(sum(hit, []) + [i])
-    vis = [g for g in groups if any(x["cls"] == "ASSUME_VISIBLE" for x in g)]
-    inv = [g for g in groups if g not in vis]
-    return vis, inv, goes
+SIGNOFF_WHY = ("What happens next: the upgrade starts with your answers and the decisions listed below; every change is a commit you can review.",
+               'Every line under "What we decided for you" can still be changed after you approve.')
 
 
-def decided_count(model):
-    vis, inv, _g = decided_groups(model)
-    return len(vis) + len(inv) + len(model.get("decided_extra") or [])
-
-
-def h_qcard(i, model, goes):
-    """One open question as a card. A classed item (or a plain run stop): its three parts and action buttons; anything else: its
-    title and the Resolve button of its dialog."""
+def h_qcard(i, model, goes, waits=True):
+    """One open question as a card: the three parts and its action-named buttons (a classed item, a plain run stop, a parked item); the
+    approval with its named button and why; anything else its title and its Resolve button. waits: the run waits for it (the label
+    "The run waits for this" never stands under "None holds the run up")."""
+    lab = "The run waits for this" if waits else "Open"
+    if i["kind"] == "signoff":
+        b = ('<button type="button" disabled data-choice="sign" class="rec" aria-pressed="true"><b>Approve the plan and start</b>'
+             '<em>Recommended</em><em>Preselected</em></button>')
+        return (f'<article class="pq qcard" data-item="signoff"><div class="qk">{lab}</div><h3>Approve the plan?</h3>'
+                + "".join(f"<p>{E(x)}</p>" for x in SIGNOFF_WHY)
+                + f'<div class="qopts">{b}</div><div class="qmsg" data-qmsg aria-live="polite"></div></article>')
     if i.get("plain"):
         ctx, bt, tech = h_plain_q(i)
         also = "".join(f'<li>{E(x["plain"].get("we_do", ""))}</li>' for x in goes.get(i["id"], []))
         also = f'<p class="m"><b>Goes with this answer:</b></p><ul class="dlist">{also}</ul>' if also else ""
-        head = CLS_SAY.get(i.get("cls"), "The run waits for this")
+        head = CLS_SAY.get(i.get("cls"), lab) if waits else (CLS_SAY.get(i.get("cls")) or lab)
         return (f'<article class="pq qcard" data-item="{E(i["id"])}"><div class="qk">{E(head)}</div><h3>{E(question_of(i))}</h3>'
                 f'{ctx}{also}<div class="qopts">{bt}</div><div class="qmsg" data-qmsg aria-live="polite"></div>{tech}</article>')
     allq = open_questions(model)
     btn = f'<button type="button" class="resolve" data-q="q{allq.index(i) + 1}">Resolve →</button>' if i in allq else ""
-    return (f'<article class="pq qcard simple" data-item="{E(i["id"])}"><div class="qk">The run waits for this</div>'
+    return (f'<article class="pq qcard simple" data-item="{E(i["id"])}"><div class="qk">{lab}</div>'
             f'<h3>{E(ask_line(i, 140))}</h3>{btn}<div class="qmsg" data-qmsg aria-live="polite"></div></article>')
 
 
+def short_line(t, n=30):
+    """At most n words, cut at a word (owner review 3: one short line per decision)."""
+    w = str(t or "").split()
+    return " ".join(w[:n]) + ("..." if len(w) > n else "")
+
+
 def h_decide(model, b):
-    """The plain decision page part (owner review 2026-12-11, round 2): the open questions exactly as the brief counts them (b["qids"],
-    one list with "waiting for N answers", "All N questions" and brief.py), each in three parts with its action-named buttons and the
-    old text in a Details fold; answered ones as answered; "What we decided for you" in two lists, one line per subject with its
-    change; "Later, not in this upgrade" (items that contradict the module plan; the warning is in proposal.out); "For a person"."""
+    """The plain decision page part (owner reviews 1 to 3): the open questions exactly as the brief counts them (b["qids"], one list
+    with "waiting for N answers", "All N questions", brief.py and the approve pop-up), each in three parts with action-named buttons
+    and the old text in one Details fold; answered ones as answered; "What we decided for you", one short line per decision with its
+    change; "Later, not in this upgrade"; "For a person in your team", with what waits for each task."""
     its = [i for i in model["items"] if i.get("cls")]
     if not its:
         return ""
@@ -3062,44 +3055,50 @@ def h_decide(model, b):
     n, opn = b.get("n", 0), cp.open_list(model)
     waiting = [byid[x] for x in b.get("qids") or [] if x in byid]
     also = [i for i in opn if i["id"] not in (b.get("qids") or [])]
-    cards = [h_qcard(i, model, goes) for i in (waiting if n else opn)]
+    cards = [h_qcard(i, model, goes, bool(n)) for i in (waiting if n else opn)]
     cards += [f'<article class="pq qcard simple"><div class="qk">The run waits for this</div><h3>{E("Check what the agent chose: " + x)}</h3></article>'
               for x in b.get("asknames") or []]
     if not opn and not n:
         head = '<h2>Open questions: 0</h2><p class="m">Nothing waits for you.</p>'
     elif not n:
-        head = (f'<h2>Open questions: {len(opn)}</h2><p class="m">None holds the run up: the run went on with our recommendation, preselected '
-                'on each. Answer one to change it.</p>')
+        head = (f'<h2>Open questions: {len(opn)}</h2><p class="m">None holds the run up: it went on with our recommendation, '
+                'preselected on each. Answer one to change it.</p>')
     else:
         head = (f'<h2>Open questions: {n}</h2><p class="m">The run waits for {"this answer" if n == 1 else "these answers"}; each has our '
                 'recommendation preselected.</p>')
     more = ""
     if n and also:   # the terminal says "N more are ...": the same items, under their own heading
         more = (f'<h3>Also open, the run does not wait for {"it" if len(also) == 1 else "them"} ({len(also)})</h3><div class="pqs">'
-                + "".join(h_qcard(i, model, goes) for i in also) + "</div>")
-    done = [i for i in its if i.get("decided") and not i.get("notq")]
-    for i in done:
+                + "".join(h_qcard(i, model, goes, False) for i in also) + "</div>")
+    for i in [i for i in its if i.get("decided") and not i.get("notq")]:
         d = i["decided"]
         lab = next((o.get("plain") or plain(o["label"]) for o in i["options"] if o["label"] == d.get("choice") or o["key"] == d.get("choice")), "")
         cards.append(f'<article class="pq answered" data-item="{E(i["id"])}"><div class="qk">Answered</div><h3>{E(question_of(i))}</h3>'
                      f'<p class="pans"><b>Your answer:</b> {E(cap(lab or plain(d.get("choice") or "")))}'
                      + (f' ({E(re.sub(r"[(].*", "", str(d.get("by") or "")).strip())})' if d.get("by") else "") + f'</p>{h_tech(i)}</article>')
 
+    def fold(x, extra=()):
+        """One Details fold per line: what users notice (with the screens), how it is caught, the item as written."""
+        p, t = x.get("plain") or {}, x.get("tech") or {}
+        rows = [f"<p><b>{h}</b> {E(p[k])}</p>" for k, h in (("users_notice", "What your users notice:"), ("catch", "How we catch it:"),
+                                                           ("risk_plain", "The risk:")) if p.get(k)] + list(extra)
+        return (f'<details class="tech"><summary>Details</summary>{"".join(rows)}<p class="m">{E(x["id"])} · {E(t.get("kind", ""))}: {E(t.get("name", ""))}</p>'
+                f'<p><b>Evidence:</b> {E(t.get("evidence", ""))}</p><p><b>Recommendation as written:</b> {E(t.get("recommendation", ""))}</p></details>')
+
     def line(g):
-        sent = list(dict.fromkeys(x["plain"].get("we_do") or question_of(x) for x in g))
-        notes = list(dict.fromkeys(x["plain"][k] for x in g for k in ("users_notice", "catch") if x["plain"].get(k) and x["cls"] == "ASSUME_VISIBLE"))
-        overs = []
-        for x in g:
-            alt = next((o for o in x["options"] if o["key"] != "rec" and o.get("plain")), None)
-            d = x.get("decided")
-            if d:
-                overs.append(f'<span class="m">Changed: {E(next((o.get("plain") or plain(o["label"]) for o in x["options"] if o["label"] == d.get("choice")), plain(d.get("choice") or "")))}</span>')
-            elif alt:
-                overs.append(f'<span class="qcard" data-item="{E(x["id"])}"><button type="button" disabled data-choice="{E(alt["key"])}" class="over">Change: {E(alt["plain"])}</button>'
-                             '<span class="qmsg" data-qmsg aria-live="polite"></span></span>')
-        over = " ".join(overs) or '<span class="m">To change it, tell your agent in chat what you want instead.</span>'
-        return (f'<li class="dline" data-item="{E(g[0]["id"])}"><b>{E(" ".join(sent))}</b>'
-                + "".join(f' <span class="pun">{E(x)}</span>' for x in notes) + f' {over}' + "".join(h_tech(x) for x in g) + "</li>")
+        x = g[0]
+        alt = next((o for o in x["options"] if o["key"] != "rec" and o.get("plain")), None)
+        d = x.get("decided")
+        if d:
+            over = f'<span class="m">Changed: {E(next((o.get("plain") or plain(o["label"]) for o in x["options"] if o["label"] == d.get("choice")), plain(d.get("choice") or "")))}</span>'
+        elif alt:
+            over = (f'<button type="button" disabled data-choice="{E(alt["key"])}" class="over">Change: {E(alt["plain"])}</button>'
+                    '<span class="qmsg" data-qmsg aria-live="polite"></span>')
+        else:
+            over = '<span class="m">To change it, tell your agent in chat.</span>'
+        more_ = [f'<p class="m">Same decision for {E(y["id"])}: {E((y.get("tech") or {}).get("name", ""))}</p>' for y in g[1:]]
+        return (f'<li class="dline qcard" data-item="{E(x["id"])}"><b>{E(short_line(x["plain"].get("we_do") or question_of(x)))}</b> {over}'
+                f'{fold(x, more_)}</li>')
     extra = [f'<li class="dline"><b>{E(x.get("text") or "")}</b></li>' for x in model.get("decided_extra") or []]
     dec = ""
     if vis or inv or extra:
@@ -3107,22 +3106,28 @@ def h_decide(model, b):
                + (f'<h3>Your users will notice ({len(vis)})</h3><ul class="dlist vis">' + "".join(line(g) for g in vis) + "</ul>" if vis else "")
                + (f'<h3>Invisible to users ({len(inv) + len(extra)})</h3><ul class="dlist inv">' + "".join(line(g) for g in inv) + "".join(extra) + "</ul>"
                   if inv or extra else ""))
-    lat = [i for i in its if i.get("later")]
-    lt = ""
-    if lat:
-        lt = ('<h2>Later, not in this upgrade</h2><ul class="dlist later">'
-              + "".join(f'<li><b>{E(i["plain"].get("ask") or question_of(i))}</b>: not in this upgrade ({E(i["later"])}).{h_tech(i)}</li>' for i in lat) + "</ul>")
-    ppl = [{"ask": i["plain"].get("ask", ""), "go": i["plain"].get("going_on", ""), "msg": i["plain"].get("we_do", ""),
-            "agent": next((o.get("plain") or cap(plain(o["label"])) for o in i["options"] if o["key"] == agent_pick(i)), "") if agent_pick(i) else "",
-            "tech": h_tech(i)} for i in its if i.get("cls") == "PERSON" and i.get("notq") and not i.get("decided")]
-    ppl += [{"ask": x["plain"].get("ask", ""), "go": x["plain"].get("going_on", ""), "msg": x["plain"].get("we_do", ""), "agent": "",
+    lat = [f'<li><b>{E(i["plain"].get("ask") or question_of(i))}</b>: not in this upgrade ({E(i["later"])}).{fold(i)}</li>' for i in its if i.get("later")]
+    lat += [f'<li><b>{E(i["plain"]["later_step"])}</b>{fold(i)}</li>' for i in its if (i.get("plain") or {}).get("later_step") and not i.get("later")]
+    lt = '<h2>Later, not in this upgrade</h2><ul class="dlist later">' + "".join(lat) + "</ul>" if lat else ""
+    pu = model.get("plan_updates") or {}
+    ppl = []
+    for i in [i for i in its if i.get("cls") == "PERSON" and not i.get("decided")]:
+        waits = [x["plain"].get("we_do", "") for x in goes.get(i["id"], [])]
+        waits += [f"the update of {pu[m[4:]]}" for m in sorted(subjects(i)) if m.startswith("mod:") and m[4:] in pu]
+        if i.get("holds"):
+            waits.append("the conversion to the new Mendix version")
+        ppl.append({"ask": i["plain"].get("ask", ""), "go": i["plain"].get("going_on", ""), "msg": i["plain"].get("we_do", ""), "waits": waits,
+                    "agent": next((o.get("plain") or cap(plain(o["label"])) for o in i["options"] if o["key"] == agent_pick(i)), "") if agent_pick(i) else "",
+                    "tech": fold(i)})
+    ppl += [{"ask": x["plain"].get("ask", ""), "go": x["plain"].get("going_on", ""), "msg": x["plain"].get("we_do", ""), "agent": "", "waits": [],
              "tech": f'<details class="tech"><summary>Details</summary><p>{E(x["title"])}</p>' + (f'<p>{E(x["detail"])}</p>' if x.get("detail") else "") + "</details>"}
             for x in model.get("people") or []]
     pp = ""
     if ppl:
-        pp = ('<h2>For a person in your team</h2><p class="m">These do not hold the run. Name someone and forward the message to them.</p><ul class="dlist ppl">'
+        pp = ('<h2>For a person in your team</h2><p class="m">Name someone and forward the message to them.</p><ul class="dlist ppl">'
               + "".join(f'<li><b>{E(x["ask"])}</b> {E(x["go"])}'
                         + (f' <span class="pagent">Assumed by the toolkit, please confirm: {E(x["agent"])}.</span>' if x["agent"] else "")
+                        + (f' <span class="pwait">Waits for this: {E("; ".join(x["waits"]))}.</span>' if x["waits"] else "")
                         + f' <span class="fw">Message to forward: {E(x["msg"])}</span>{x["tech"]}</li>' for x in ppl) + "</ul>")
     return (f'<section class="card decide" id="decide" aria-label="Decisions">{head}<div class="pqs">{"".join(cards)}</div>{more}{dec}{lt}{pp}</section>')
 
@@ -3149,7 +3154,7 @@ def h_questions(model, matrix=None, cases_=None, only=None):
         if i.get("plain"):   # a classed plan item: the three parts, the recommendation preselected, the evidence in a Details fold
             ctx, bt, _more = h_plain_q(i)
             dlgs.append(f'<dialog class="qdlg" id="q{n}"><div class="qcard" data-item="{E(i["id"])}"><div class="qk">Question {n} of {len(qs)} · '
-                        f'{E(CLS_SAY.get(i.get("cls"), "The run waits for this"))}</div><h3>{E(question_of(i))}</h3>{ctx}<div class="qopts">{bt}</div>'
+                        f'{E(CLS_SAY.get(i.get("cls")) or ("Open" if only is not None else "The run waits for this"))}</div><h3>{E(question_of(i))}</h3>{ctx}<div class="qopts">{bt}</div>'
                         '<div class="qmsg" data-qmsg aria-live="polite"></div><p class="qhint">The buttons work in the live cockpit. On a copy, answer in chat.</p>'
                         f'{_more}<button type="button" class="qclose">Close</button></div></dialog>')
             continue
@@ -3169,7 +3174,8 @@ def h_questions(model, matrix=None, cases_=None, only=None):
         ctx = "".join(f"<p>{E(t)}</p>" for t in context_of(i) if t)
         ar = i.get("assumed_rows") or []   # the rows the "n choices were assumed" count is made of (same list, DV-13)
         if ar:
-            ctx += ('<div class="qev" id="assumed-list"><b>' + E(f"{len(ar)} {'choice' if len(ar) == 1 else 'choices'} assumed by the agent") + '</b><ul>'
+            ctx += ('<div class="qev" id="assumed-list"><b>' + E(f"{len(ar)} {'decision' if len(ar) == 1 else 'decisions'} made for you" if ar[0].get("plain")
+                                                                else f"{len(ar)} {'choice' if len(ar) == 1 else 'choices'} assumed by the agent") + '</b><ul>'
                     + "".join(f"<li>{E(x['text'])}</li>" if x.get("plain") else f"<li>{E(x['id'])}: {E(x['text'])}</li>" for x in ar[:5])
                     + (f'<li><a href="#matrix">+{len(ar) - 5} more, see the matrix</a></li>' if len(ar) > 5 else "") + "</ul></div>")
         # what exactly is behind it, from the run's own files (cold test WM1: "how can a person ever decide without those details?")
@@ -3189,7 +3195,7 @@ def h_questions(model, matrix=None, cases_=None, only=None):
         if cs:   # a case written by the agent replaces the generic context: the case says what is wrong, shows it, and why
             ctx = h_case(cs)
         dlgs.append(f'<dialog class="qdlg{" wide" if cs else ""}" id="q{n}"><div class="qcard" data-item="{E(i["id"])}"><div class="qk">Question {n} of {len(qs)} · '
-                    f'blocks step {E(i.get("step") or "")}</div><h3>{E(question_of(i))}</h3>{ctx}{rec}<div class="qopts">{btns and "".join(btns)}</div>'
+                    f'{"open" if only is not None else "blocks step " + E(i.get("step") or "")}</div><h3>{E(question_of(i))}</h3>{ctx}{rec}<div class="qopts">{btns and "".join(btns)}</div>'
                     '<div class="qmsg" data-qmsg aria-live="polite"></div><p class="qhint">The buttons work in the live cockpit. On a copy, answer in chat.</p>'
                     '<button type="button" class="qclose">Close</button></div></dialog>')
     lst = "<ol>" + "".join(rows) + "</ol>"
