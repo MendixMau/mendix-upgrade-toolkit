@@ -1446,6 +1446,19 @@ modcase_fix() { # modcase_fix BUILD_LOG
   return 0
 }
 
+javabase_fix() { # javabase_fix BUILD_LOG: field report CR1: javac stopped on three own Java actions still on the removed
+  # com.mendix.webui.CustomJavaAction although the build writes Java actions again onto UserAction (java-api.tsv J16). Rewrite
+  # them the way Studio Pro writes them (the import and the base class only), one repair commit, then the caller builds once more
+  [ "$DRY" != 1 ] || return 1
+  tail -n 2000 "$1" 2> /dev/null | grep -Eq 'com\.mendix\.webui|CustomJavaAction' || return 1
+  local out="$WORK/java-base-class.out" rc=0
+  xo "$out" python3 "$B/repair/java_base_class.py" "$APP" --apply || rc=$?
+  [ "$rc" = 1 ] && grep -q '^REWRITE ' "$out" || return 1
+  commit_app "repair: Java action base class CustomJavaAction -> UserAction ($(grep -c '^REWRITE ' "$out") file(s))" repair repair-java-base-class || return 1
+  note "Java actions on the removed CustomJavaAction rewritten to UserAction: $(grep -c '^REWRITE ' "$out") file(s) ($out), building once more"
+  return 0
+}
+
 # baseline: build old, start on a fresh DB, seed, freeze, endpoint probe, snapshot, controls.
 # Scripts: heavy-lock.sh + mx9/mx10.sh mxbuild, runapp.py, seed_pg.py, snapshot.py, diff.py
 ports_gate() { # ports_gate NAME: GF-14: both host ports (8080+PORT_OFF app, 8090+PORT_OFF admin) free before a build or a start that needs them
@@ -2561,6 +2574,9 @@ Work the list with steps/repair.md (rows 4, 7-10 and own-document fixes; one com
   disk_gate build
   rc=0; xo "$WORK/build-$TARGET.log" heavy build "$TARGET" mxbuild --target=package -o "$(mda_new)" "$MPR" || rc=$?
   if [ "$rc" != 0 ] && modcase_fix "$WORK/build-$TARGET.log"; then   # LDMS: add-on cache folder case on Linux (repair row 34)
+    rc=0; xo "$WORK/build-$TARGET.log" heavy build "$TARGET" mxbuild --target=package -o "$(mda_new)" "$MPR" || rc=$?
+  fi
+  if [ "$rc" != 0 ] && javabase_fix "$WORK/build-$TARGET.log"; then   # CR1: Java actions left on CustomJavaAction (java-api.tsv J16)
     rc=0; xo "$WORK/build-$TARGET.log" heavy build "$TARGET" mxbuild --target=package -o "$(mda_new)" "$MPR" || rc=$?
   fi
   n=0; [ "$DRY" = 1 ] || n=$(grep -c '^ERROR at' "$WORK/build-$TARGET.log" 2> /dev/null || true)
