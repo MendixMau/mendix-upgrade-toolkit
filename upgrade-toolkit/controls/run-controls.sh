@@ -787,6 +787,50 @@ mkdir -p $RI/c; python3 $RI/mk.py $RI/c own
 ctl repoint-images-movedmodule-own-catch 0 '1 reference\(s\) in 1 unit\(s\); written' '^Home: PDS\.Restricted_Images\.Logo ' '^Inner: PDS\.Images\.Logo$' -- bash -c "python3 $B/repair/repoint_images.py $RI/c --log $RI/check.log --apply; python3 $RI/show.py $RI/c/App.mpr"
 ctl repoint-images-noproject-pass 2 'repoint_images: .*expected exactly one \.mpr' -- python3 $B/repair/repoint_images.py $RI --image PDS.Images.Logo
 ctl repoint-images-noinput-pass 2 'give --log' -- python3 $B/repair/repoint_images.py $RI/a
+# enum_conditions.py (repair row 9, LV-8): 11.18 adds AdHocSubProcess to System.WorkflowActivityType; every visibility condition
+# on an attribute of it (Workflow Commons: WorkflowActivityRecord.ActivityType and WorkflowActivityDetails.ActivityType) lacks it,
+# CE0456. Added hidden, before "(empty)"; a condition on another attribute, an expression condition and a list that already has it stay
+EC=$T/ec; mkdir -p $EC/a
+cat > $EC/mk.py <<'EOF2'
+import bson, sqlite3, sys, uuid
+def I(): return uuid.uuid4().bytes
+def cond(v, vis): return {"$ID": I(), "$Type": "Enumerations$Condition", "AttributeValue": v, "EditableVisible": vis}
+def cv(attr, vals, expr=""): return {"$ID": I(), "$Type": "Forms$ConditionalVisibilitySettings", "Attribute": attr,
+    "Conditions": [2] + [cond(v, v == "UserTask") for v in vals], "Expression": expr}
+def box(name, s): return {"$ID": I(), "$Type": "Forms$DivContainer", "Name": name, "ConditionalVisibilitySettings": s}
+def snip(n, *w): return {"$ID": I(), "$Type": "Forms$Snippet", "Name": n, "Widgets": [2] + list(w)}
+def mod(n, store): return {"$ID": I(), "$Type": "Projects$ModuleImpl", "Name": n, "FromAppStore": store}
+con = sqlite3.connect(f"{sys.argv[1]}/App.mpr")
+con.execute("create table Unit (UnitID blob, ContainerID blob, ContainmentName text, TreeConflict long, ContentsHash text, ContentsConflicts text, Contents blob)")
+def put(d, cid=None):
+    u = uuid.uuid4().bytes_le
+    con.execute("insert into Unit (UnitID, ContainerID, Contents) values (?, ?, ?)", (u, cid, bson.encode(d)))
+    return u
+wfc, own = put(mod("WorkflowCommons", True)), put(mod("Shop", False))
+R, D = "System.WorkflowActivityRecord.ActivityType", "System.WorkflowActivityDetails.ActivityType"
+put(snip("Icon", box("c1", cv(R, ["Start", "UserTask", "(empty)"])), box("c2", cv(R, ["Start", "UserTask", "(empty)"]))), wfc)
+put(snip("Details", box("c1", cv(D, ["Start", "UserTask"]))), wfc)
+put(snip("Done", box("c1", cv(R, ["Start", "AdHocSubProcess", "UserTask", "(empty)"]))), wfc)
+put(snip("Order", box("c1", cv("Shop.Order.Status", ["Open", "Closed"])), box("c2", cv("", [], "$currentObject/Paid"))), own)
+con.commit()
+EOF2
+cat > $EC/show.py <<'EOF2'
+import bson, sqlite3, sys
+for (b,) in sqlite3.connect(sys.argv[1]).execute("select Contents from Unit"):
+    d = bson.decode(b)
+    if d.get("$Type") == "Forms$Snippet":
+        for w in d["Widgets"][1:]:
+            s = w["ConditionalVisibilitySettings"]
+            print(d["Name"] + "." + w["Name"] + ": " + " ".join(c["AttributeValue"] + ("+" if c["EditableVisible"] else "-") for c in s["Conditions"][1:]))
+EOF2
+python3 $EC/mk.py $EC/a; cp -R $EC/a $EC/b
+ECP="python3 $B/repair/enum_conditions.py $EC/a --attribute System.WorkflowActivityRecord.ActivityType --attribute System.WorkflowActivityDetails.ActivityType --add AdHocSubProcess"
+ctl enum-conditions-dry-catch 0 '^ADD WorkflowCommons\.Icon: 2 condition\(s\) \+AdHocSubProcess \(hidden\)$' '^ADD WorkflowCommons\.Details: 1 condition' '^MARKETPLACE WorkflowCommons' '3 condition\(s\) in 2 unit\(s\); dry run' '!Done|Order' -- $ECP
+ctl enum-conditions-dry-unchanged-pass 0 '^Icon\.c1: Start- UserTask\+ \(empty\)-$' '!AdHocSubProcess-.*Icon' -- python3 $EC/show.py $EC/a/App.mpr
+ctl enum-conditions-apply-catch 0 '^Icon\.c1: Start- UserTask\+ AdHocSubProcess- \(empty\)-$' '^Icon\.c2: Start- UserTask\+ AdHocSubProcess- \(empty\)-$' '^Details\.c1: Start- UserTask\+ AdHocSubProcess-$' '^Done\.c1: Start- AdHocSubProcess- UserTask\+ \(empty\)-$' '^Order\.c1: Open- Closed-$' '^Order\.c2: $' -- bash -c "$ECP --apply > /dev/null && python3 $EC/show.py $EC/a/App.mpr"
+ctl enum-conditions-rerun-pass 0 '0 condition\(s\) in 0 unit\(s\); nothing to write' '!^ADD' -- $ECP
+ctl enum-conditions-visible-pass 0 '^Icon\.c1: Start- UserTask\+ AdHocSubProcess\+ \(empty\)-$' -- bash -c "python3 $B/repair/enum_conditions.py $EC/b --attribute System.WorkflowActivityRecord.ActivityType --add AdHocSubProcess --visible --apply > /dev/null && python3 $EC/show.py $EC/b/App.mpr"
+ctl enum-conditions-bad-attribute-catch 2 'must be Module\.Entity\.Attribute' -- python3 $B/repair/enum_conditions.py $EC/a --attribute ActivityType --add X
 # cold WM1: an update rerun kept an earlier replay's copy and menu pointer ("11 run, 0 committed", replay skipped as done);
 # step_update stops when this rung's convert is followed by replay commits, names the convert commit to rewind to
 RP=$T/rp; mkdir -p $RP
