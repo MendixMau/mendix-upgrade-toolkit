@@ -2686,16 +2686,52 @@ ctl journeys-preflight-plain-pass 0 '^None$' -- jpre plain
 ctl runapp-runtime-forms-pass 0 '^10.24.16 .*/runtime-10.24.16$' '^10.24.16.96987 .*/runtime-10.24.16$' '^9.24.32.58223 .*/runtime-9.24.32/9.24.32.58223$' -- \
   python3 -c "import sys; sys.path.insert(0,'$B'); import runapp; [print(v, runapp.find_runtime(v, '$R')) for v in ('10.24.16','10.24.16.96987','9.24.32.58223')]"
 ctl runapp-runtime-missing-catch 1 'no runtime 10.12.9.123 under' -- env UPG_DB_PREFIX=fx_ UPG_TOOLS=$R python3 $B/runapp.py start ctl $T/none.mda 10.12.9.123 fx_ctl
-# E7-13: a second save of one name keeps the first log
-mkdir -p $T/fakedock $T/rlog; printf '#!/bin/sh\necho "log $(date +%%s%%N)"\n' > $T/fakedock/docker; chmod +x $T/fakedock/docker
-ctl runapp-log-kept-pass 0 'kept the earlier log as runtime-ctl-1.log' 'files 2' -- env "PATH=$T/fakedock:$PATH" WORKDIR=$T/rlog python3 -c "import sys; sys.path.insert(0,'$B'); import runapp, os; runapp.save_log('ctl'); runapp.save_log('ctl'); print('files', len(os.listdir('$T/rlog/logs')))"
-rm -rf $T/rlog2; mkdir -p $T/rlog2
-ctl runapp-log-single-pass 0 'files 1' '!kept the earlier' -- env "PATH=$T/fakedock:$PATH" WORKDIR=$T/rlog2 python3 -c "import sys; sys.path.insert(0,'$B'); import runapp, os; runapp.save_log('ctl'); print('files', len(os.listdir('$T/rlog2/logs')))"
-# B4N1-16: a start records its database; every save also writes logs/runtime-<name>.<db>.log, one stable file that
-# gate.sh OLD_LOG can name (the numbered copies moved with every save; workers copied the old start log by hand)
-rm -rf $T/rlog3; mkdir -p $T/rlog3/run/old; echo fx_old > $T/rlog3/run/old/runapp-db.txt
-ctl runapp-log-db-named-pass 0 '^runtime-old.fx_old.log$' '^runtime-old.log$' '^runtime-old-1.log$' -- env "PATH=$T/fakedock:$PATH" WORKDIR=$T/rlog3 python3 -c "import sys; sys.path.insert(0,'$B'); import runapp, os; runapp.save_log('old'); runapp.save_log('old'); print(*sorted(os.listdir('$T/rlog3/logs')), sep='\n')"
-ctl runapp-log-db-latest-pass 0 '^same$' -- sh -c "cmp -s $T/rlog3/logs/runtime-old.fx_old.log $T/rlog3/logs/runtime-old.log && echo same"
+# E7-13 / GH-319: every save gets an immutable filename, while the plain name still reads the latest.
+mkdir -p "$T/fakedock"
+cat > "$T/fakedock/docker" <<'EOF'
+#!/bin/sh
+test "$1" = logs && printf '%s\n' "$CTL_LOG"
+EOF
+chmod +x "$T/fakedock/docker"
+runapp_log() { env "PATH=$T/fakedock:$PATH" "WORKDIR=$1" "CTL_LOG=$2" python3 "$B/runapp.py" logs "$3" >/dev/null; }
+runapp_log_stable() {
+  local work=$T/rlog
+  runapp_log "$work" first ctl && runapp_log "$work" second ctl && runapp_log "$work" third ctl || return
+  printf "snapshot 1 "; cat "$work/logs/runtime-ctl@1.log" || return
+  printf "snapshot 2 "; cat "$work/logs/runtime-ctl@2.log" || return
+  printf "snapshot 3 "; cat "$work/logs/runtime-ctl@3.log" || return
+  printf 'latest '; cat "$work/logs/runtime-ctl.log"
+}
+ctl runapp-log-stable-catch 0 '^snapshot 1 first$' '^snapshot 2 second$' '^snapshot 3 third$' '^latest third$' -- runapp_log_stable
+runapp_log_single() {
+  local work=$T/rlog2
+  runapp_log "$work" first ctl || return
+  printf 'snapshot '; cat "$work/logs/runtime-ctl@1.log" || return
+  printf 'latest '; cat "$work/logs/runtime-ctl.log"
+}
+ctl runapp-log-single-pass 0 '^snapshot first$' '^latest first$' -- runapp_log_single
+runapp_log_legacy() {
+  local work=$T/rlog4
+  mkdir -p "$work/logs"
+  printf 'legacy-latest\n' > "$work/logs/runtime-ctl.log"
+  printf 'legacy-archive\n' > "$work/logs/runtime-ctl-1.log"
+  runapp_log "$work" current ctl || return
+  printf "legacy archive "; cat "$work/logs/runtime-ctl-1.log" || return
+  printf "snapshot 1 "; cat "$work/logs/runtime-ctl@1.log" || return
+  printf "snapshot 2 "; cat "$work/logs/runtime-ctl@2.log" || return
+  printf 'latest '; cat "$work/logs/runtime-ctl.log"
+}
+ctl runapp-log-legacy-pass 0 '^legacy archive legacy-archive$' '^snapshot 1 legacy-latest$' '^snapshot 2 current$' '^latest current$' -- runapp_log_legacy
+# B4N1-16: the stable database-specific file keeps the last save for that database, as before.
+runapp_log_db() {
+  local work=$T/rlog3
+  mkdir -p "$work/run/old"
+  echo fx_old > "$work/run/old/runapp-db.txt"
+  runapp_log "$work" first old && runapp_log "$work" second old || return
+  printf 'database '; cat "$work/logs/runtime-old.fx_old.log" || return
+  cmp -s "$work/logs/runtime-old.fx_old.log" "$work/logs/runtime-old.log" && echo same
+}
+ctl runapp-log-db-latest-pass 0 '^database second$' '^same$' -- runapp_log_db
 # B4T2-12: gate.sh's CONST_OVERRIDES key is a PATH (exported to PRE commands); runapp read it as JSON ("Expecting
 # value", every PRE rung rc 1). JSON text and a file path both work; anything else stops before a container is touched
 CO=$T/co; mkdir -p $CO; printf '{"Mod.Url": "http://mock:8080"}\n' > $CO/ov.json; printf '{"Mod.Url": ' > $CO/bad.json; printf '["x"]' > $CO/list.json
