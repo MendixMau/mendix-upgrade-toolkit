@@ -80,7 +80,8 @@
 #   TOOL ERROR (the update command itself is broken: "accepts 1 arg(s), received N", x509 / certificate, "no
 #   credential for profile", "command not found", "proxyconnect tcp" (proxy unreachable), "Cannot connect to the
 #   Docker daemon", an mxcli-container.sh refusal, exit 125/126/127): STOP at once, attended or not, tree reverted, nothing recorded in kept.txt, exit 3.
-#   NETWORK (TLS handshake timeout, i/o timeout, connection reset, HTTP 5xx except the baseline refusal above, HTTP 429):
+#   NETWORK (TLS handshake timeout, i/o timeout, connection reset, HTTP 5xx except the baseline refusal above, HTTP 429,
+#   no network or DNS at all: network is unreachable, no route to host, no such host, Temporary failure in name resolution):
 #   the update is retried 3 times after 5, 15 and 45 s (UPG_RETRY_SLEEP="5 15 45"). Still failing: STOP (exit 2), or
 #   with --unattended the module goes to kept.txt with a NETWORK reason (rerun it, it is not a refusal). The same
 #   network error on two modules in a row is the infrastructure: STOP, exit 3.
@@ -211,7 +212,9 @@ subst() {  # subst TEMPLATE KEY VALUE: every {KEY} (also '{KEY}' and "{KEY}") be
 }
 # TOOL ERROR: the update command cannot work at all; NETWORK: worth a retry. Read from ONE attempt's output.
 TOOL_ERR='accepts [0-9]+ arg\(s\), received [0-9]+|x509: |certificate signed by unknown authority|tls: failed to verify certificate|no credential for profile|command not found|proxyconnect tcp|Cannot connect to the Docker daemon|^mxcli-container\.sh: |^docker: |open package [a-z]+\.mpk: open [^ ]+: no such file or directory'
-TRANSIENT='TLS handshake timeout|i/o timeout|connection reset|HTTP 5[0-9][0-9]|HTTP 429|Too Many Requests'
+# field report CR1: after laptop sleep the VM had no network ("dial tcp ...: connect: network is unreachable"); that matched
+# nothing here, so the module was KEPT as "update failed, exit 1" and came back as a widget-skew question two layers later
+TRANSIENT='TLS handshake timeout|i/o timeout|connection reset|HTTP 5[0-9][0-9]|HTTP 429|Too Many Requests|network is unreachable|no route to host|no such host|Temporary failure in name resolution'
 netfail=""
 runupd() {  # runupd LABEL CMD: the update under the heavy lock, retried on a NETWORK error, STOP on a TOOL ERROR
   local i=0 one="$st/attempt.out" why crashtry=0
