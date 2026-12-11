@@ -51,6 +51,8 @@ g rev-parse --git-dir > /dev/null 2>&1 || die "$app is not a git repository"
 norm() { # the version as the note carries it: major 11 and later plain (three parts), older all parts
   local v=$1 major=${1%%.*}
   case $major in ''|*[!0-9]*) printf '%s' "$v"; return;; esac
+  # LV-4: a pre-release keeps its tag (11.18.0-rc.5, not the 11.18.0-rc a cut on dots gave; what Studio Pro writes for an RC is unproven)
+  case $v in *-rc.*) printf '%s' "$v"; return;; esac
   if [ "$major" -ge 11 ]; then printf '%s' "$v" | cut -d. -f1-3; else printf '%s' "$v"; fi
 }
 json() { # json VERSION: the note body

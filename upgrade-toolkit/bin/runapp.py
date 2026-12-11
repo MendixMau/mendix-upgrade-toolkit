@@ -156,11 +156,17 @@ def save_log(name):
     return out
 
 
+def vshort(v):
+    """major.minor.patch (11.18.0-rc.5 -> 11.18.0; a cut on dots gave 11.18.0-rc, LV-4)."""
+    m = re.match(r"\d+\.\d+\.\d+", v or "")
+    return m.group(0) if m else ".".join((v or "").split(".")[:3])
+
+
 def find_runtime(rtv, tools=None):
     """The folder to mount as /rt (it holds runtime/launcher/runtimelauncher.jar), or None. Accepts 10.24.16 and
     10.24.16.96987, folders runtime-<short> or runtime-<full>, flat or with the tarball's <full version>/ level."""
     tools = Path(tools or TOOLS)
-    short = ".".join(rtv.split(".")[:3])
+    short = vshort(rtv)
     names = [f"runtime-{rtv}", f"runtime-{short}"] + sorted(p.name for p in tools.glob(f"runtime-{short}.*"))
     for n in dict.fromkeys(names):
         d = tools / n
@@ -405,9 +411,9 @@ def start(name, mda, rtv, db, port_off=0, login_override=None, harness=None):
         sys.exit(f"runapp: database name {db!r}: use lower case letters, digits, underscore")
     rt = find_runtime(rtv)
     if rt is None:
-        sys.exit(f"runapp: no runtime {rtv} under {TOOLS} (looked for runtime-{rtv}, runtime-{'.'.join(rtv.split('.')[:3])}, "
+        sys.exit(f"runapp: no runtime {rtv} under {TOOLS} (looked for runtime-{rtv}, runtime-{vshort(rtv)}, "
                  f"flat or with a <full version>/ level; see the docstring: the runtime is a separate download)")
-    rtv = ".".join(rtv.split(".")[:3])
+    rtv = vshort(rtv)
     (WORK / "logs").mkdir(parents=True, exist_ok=True)
     ensure_pg()
     if not sh("docker", "exec", PG, "psql", "-U", "mendix", "-tAc", f"SELECT 1 FROM pg_database WHERE datname='{db}'"):

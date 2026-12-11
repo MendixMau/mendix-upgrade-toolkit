@@ -94,7 +94,7 @@ rung whether the app can be judged, what the customer must supply, and the best 
   at triage (11.12.5 is an example of a patch whose notes say "do not upgrade to this version"); the next LTS, 11.18, is planned for December 2026. Check the source of truth at triage, never memory, and grep the chosen patch's notes for "do not upgrade to this version" (NR2-1) and run `mxversion.py --check <version>` / `--pick` against `playbooks/patch-windows.tsv`:
   https://docs.mendix.com/releasenotes/studio-pro/lts-mts/ and the release notes of that minor. Paths: 9.x to 10.24 to
   11.12; 10.x to 10.24 to 11.12; 11.x below 11.12 one rung to 11.12. An app already on a newer non-LTS 11.x (11.15) is
-  parked until the next LTS, never downgraded. Another target (MTS, non-LTS) only when the user asks for it by name. A
+  parked until the next LTS, never downgraded. Another target (MTS, non-LTS) only when the user asks for it by name. A pre-release (the next LTS as a release candidate, 11.18.0-rc.5) only with `UPG_ALLOW_PRERELEASE=1`, to prepare that rung ([11.12 to 11.18](playbooks/11-to-11.md)); such a run is INVALID for the scorecard and is run again on the GA release. A
   run that picked a non-LTS target on its own is INVALID for the scorecard.
 - Version path: an 11.x source needs no 10.24 rung: one rung straight to the target, see the 11-to-11 playbook (pre-convert
   pass optional, convert, `mx update-widgets`, post-convert pass). 10.x goes to 10.24 first, then to 11. Each rung (10.12 to 10.24, 10.24 to 11.y) is a full pass through

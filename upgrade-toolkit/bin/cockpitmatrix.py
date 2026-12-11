@@ -1297,7 +1297,7 @@ def health(work):
         cls = {}
         for r in heal.get("rows", []):
             cls[r.get("class", "")] = cls.get(r.get("class", ""), 0) + 1
-        out.append({"v": ".".join(route[i + 1].split(".")[:3]) if len(route) > i + 1 else "",
+        out.append({"v": vshort(route[i + 1]) if len(route) > i + 1 else "",
                     "rounds": [{"n": r.get("round"), "fixed": r.get("new_heals", 0), "left": r.get("rows", 0)} for r in heal.get("rounds", [])],
                     "paths": [int(x) for x in jm.groups()] if jm else None,
                     "actions": [int(x) for x in am.groups()] if am else None,
@@ -1627,7 +1627,8 @@ def ask_line(i, n=120):
 
 
 def vshort(v):
-    return ".".join(v.split(".")[:3])
+    m = re.match(r"\d+\.\d+\.\d+", v or "")   # LV-4: 11.18.0-rc.5 -> 11.18.0, not 11.18.0-rc
+    return m.group(0) if m else ".".join((v or "").split(".")[:3])
 
 
 def _steps_done(work):
@@ -2558,7 +2559,7 @@ def h_ladder(L):
     if not L:
         return ""
     cls = {"done": "ok", "now": "wait", "next": "none"}
-    parts = [f'<span class="lv {cls[x["state"]]}"><b>Mendix {E(".".join(x["v"].split(".")[:3]))}</b><small>{E(x["say"])}</small></span>' for x in L]
+    parts = [f'<span class="lv {cls[x["state"]]}"><b>Mendix {E(vshort(x["v"]))}</b><small>{E(x["say"])}</small></span>' for x in L]
     return '<div class="ladder" aria-label="Version route"><div class="lrow">' + '<span class="la">→</span>'.join(parts) + "</div></div>"
 
 

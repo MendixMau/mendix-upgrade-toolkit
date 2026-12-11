@@ -137,7 +137,14 @@ fi
 { [ -z "$APP_ZIP" ] || [ -z "$APP_DIR_ARG" ]; } || usage_die "--app-zip and --app-dir are exclusive"
 [ -z "$APP_ZIP" ] || [ -f "$APP_ZIP" ] || usage_die "no such file: $APP_ZIP"
 [ -z "$APP_DIR_ARG" ] || [ -d "$APP_DIR_ARG" ] || usage_die "no such folder: $APP_DIR_ARG"
+PRERELEASE_NOTE=""
 for v in "$SOURCE" "$TARGET" ${TARGET2:+"$TARGET2"}; do
+  # LV-4: a release candidate (11.18.0-rc.5; the CDN carries mxbuild-<v> and mendix-<v>) only by opt-in, to prepare the next LTS
+  if [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]; then
+    [ "${UPG_ALLOW_PRERELEASE:-}" = 1 ] || usage_die "'$v' is a pre-release, not a release: SKILL.md LTS-1 takes released versions only; set UPG_ALLOW_PRERELEASE=1 to prepare the next LTS on it (the run is then INVALID for the scorecard)"
+    PRERELEASE_NOTE="${PRERELEASE_NOTE:+$PRERELEASE_NOTE | }$v is a pre-release taken by override (UPG_ALLOW_PRERELEASE=1), not a release: this run is INVALID for the scorecard (SKILL.md LTS-1); run it again on the GA release"
+    continue
+  fi
   [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || usage_die "'$v' is not a full version (10.24.26.123458)"
 done
 for s in "$FROM" "$ONLY"; do
@@ -265,7 +272,7 @@ export UPG_EXTRA="${UPG_EXTRA:-}"
 export UPG_MXCLI_STATE="$WORK/state/mxcli-version"   # stepupdate.sh checks it too (bin/mxcli_pin.sh)
 # two versions (--target2): every step of rung 1 belongs to the version of --target; rung 2 gets its own (set below), so one
 # steps.jsonl and one COCKPIT.html cover 9 to 11 and gate 2 never rewrites the tests of gate 1 (steps.py UPG_PHASE)
-[ -z "$TARGET2" ] || export UPG_PHASE=$(echo "$TARGET" | cut -d. -f1-3)
+[ -z "$TARGET2" ] || export UPG_PHASE=$(echo "$TARGET" | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1/')   # LV-4: 11.18.0-rc.5 -> 11.18.0
 export UPG_STEPS_WORK="$WORK"   # steps.py trailer reads <work>/steps.jsonl: commits that fit a step carry Upgrade-Step (changelog.py -> steps.py done)
 # F2 (Purchase Request 10.24, real run): mxrun.sh mounts only the run folder, so an --app-dir outside it was accepted and
 # then failed at baseline with mxbuild's "Project file does not exist". Refuse it here, before any step runs.
@@ -299,6 +306,7 @@ must() { local rc=0; x "$@" || rc=$?; [ "$rc" = 0 ] || die4 "step '$STEP': comma
 note() { [ "$DRY" = 1 ] || printf '%s: %s\n' "$STEP" "$*" >> "$WORK/state/notes.txt"; }
 # BAD-PATCH-NOTE: the override is a decision a reader of the run must be able to see, not only a line on stderr
 if [ -n "$BAD_PATCH_NOTE" ]; then STEP=patch-window; note "$BAD_PATCH_NOTE"; STEP=""; fi
+if [ -n "$PRERELEASE_NOTE" ]; then STEP=prerelease; note "$PRERELEASE_NOTE"; STEP=""; fi   # LV-4
 # END BAD-PATCH-NOTE
 need_tool() { # need_tool CMD  -> exit 3 when missing (dry-run: warn)
   command -v "$1" > /dev/null 2>&1 && return 0
@@ -3370,7 +3378,7 @@ main() {
       done
       rung2_cids "$WORK/plan.txt" "$WORK/rung2/localedits.args"
     fi
-    exec env "RUN=$RUN" "UPG_PHASE=$(echo "$TARGET2" | cut -d. -f1-3)" "UPG_COCKPIT_OUT=$WORK/COCKPIT.html" "${r2[@]}"
+    exec env "RUN=$RUN" "UPG_PHASE=$(echo "$TARGET2" | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1/')" "UPG_COCKPIT_OUT=$WORK/COCKPIT.html" "${r2[@]}"
   fi
   park_finish
   brief_say || true   # the brief is information: it never changes a stop's exit code

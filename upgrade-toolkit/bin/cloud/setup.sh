@@ -57,6 +57,11 @@ check_full() {  # $1 flag name, $2 version
   if [[ "$2" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then return 0; fi
   # T7: Mendix 11 toolsets on the CDN carry no build number (mendix-11.15.0.tar.gz)
   if [[ "$2" =~ ^1[1-9]\.[0-9]+\.[0-9]+$ ]]; then return 0; fi
+  # LV-4: a release candidate (mxbuild-11.18.0-rc.5.tar.gz on the CDN) only by opt-in, as in upgrade-pipeline.sh
+  if [[ "$2" =~ ^1[1-9]\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]; then
+    [ "${UPG_ALLOW_PRERELEASE:-}" = 1 ] && return 0
+    die "$1 '$2' is a pre-release: set UPG_ALLOW_PRERELEASE=1 to prepare the next LTS on it (SKILL.md LTS-1)"
+  fi
   die "$1 '$2' is not a full version (need 4 parts, e.g. 10.24.26.123458); short versions do not match the CDN tarball names"
 }
 check_full --source "$SOURCE_FULL"
