@@ -226,10 +226,11 @@ def write_lines(p, lines):
 
 
 def set_tagged(path, tag, line):
-    """Remove every line carrying tag, then append `line` (None = only remove). Rewrites the file only when it changes."""
+    """Remove every line carrying tag, then append `line`, a line or a list of lines (None = only remove). Rewrites the file only
+    when it changes."""
     old = read_lines(path)
     base = [x for x in (old or []) if tag not in x]
-    new = base + ([line] if line else [])
+    new = base + ([line] if isinstance(line, str) else list(line or []))
     if old is None and not new:
         return False
     if old == new:
@@ -315,14 +316,14 @@ def cmd_apply(a):
         tag = f"[item:{item}]"
         reason = r.get("reason") or opt["label"]
         by = f"by {r['by']} via {r['source']}: {reason}"
-        wrote = set()
+        wrote = {}   # file -> every line this answer writes there: set at once, so a second line does not remove the first
         for wr in opt.get("writes", []):
             if "decisions_md" in wr:
                 changed += apply_decisions_md(w, wr["decisions_md"], by)
             else:
-                path = os.path.join(w, wr["file"])
-                changed += set_tagged(path, tag, f"{wr['line']} # {tag} {by}")
-                wrote.add(wr["file"])
+                wrote.setdefault(wr["file"], []).append(f"{wr['line']} # {tag} {by}")
+        for f, lines in wrote.items():
+            changed += set_tagged(os.path.join(w, f), tag, lines)
         for o in it["options"]:   # a changed answer removes what the earlier answer wrote
             for wr in o.get("writes", []):
                 if "file" in wr and wr["file"] not in wrote:

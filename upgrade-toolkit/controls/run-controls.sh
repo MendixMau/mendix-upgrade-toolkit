@@ -637,6 +637,8 @@ ctl cockpit-chat-line-says-recommended-catch 0 '^    chat: decisions\.py add .* 
 ctl cockpit-dvs-stop-flushed-twice-second-id-pass 0 '^rows: 2$' '^--item stop:update:1\.2$' '!^--item stop:update:1$' '^1$' -- bash $here/cockpit_control.sh dvs-stop-flush
 ctl cockpit-stop-ids-first-stop-plain-pass 0 '^--item stop:update:1$' -- bash $here/cockpit_control.sh stop-ids-first
 ctl cockpit-stop-ids-later-stop-own-id-catch 0 '^--item stop:update:1\.2$' '!^--item stop:update:1$' -- bash $here/cockpit_control.sh stop-ids-later
+# field report CR1: Accept on a data row must reach allow.txt (the data check's file), every row of the group, not only the last
+ctl cockpit-data-accept-writes-allow-catch 0 '^item: regression:module-db$' '^db\.assoc\.WorkflowCommons\.UserTaskView_Assignee # \[item:regression:module-db\] by Ana via chat' '^data check accepts: UserTaskView_Assignee$' '^data check accepts: WorkflowComment_WorkflowView$' '^regression-decisions db lines: 0$' -- bash $here/cockpit_control.sh data-accept
 # the pipeline's own stop site goes through widget_drop_stop; a failing widgetfix falls back to the generic wording (the controls above)
 ctl pipeline-update-widgetdrop-uses-widgetfix-catch 0 'nj_writes "\$\{ws\[@\]\}"' '--json "\$WORK/widgetdrop\.json"' '^  decisions_apply   # resume' -- grep -E 'nj_writes "\$\{ws|--json "\$WORK/widgetdrop.json"|^  decisions_apply   # resume' $B/cloud/upgrade-pipeline.sh
 # widgetrestore.py (repair row 33, cold CMM): an app where update-widgets already dropped the Roles filter's association

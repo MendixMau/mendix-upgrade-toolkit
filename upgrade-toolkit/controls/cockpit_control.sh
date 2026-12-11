@@ -842,5 +842,28 @@ PY
                         st propose --id S-4 --say "22 need a real test system before go-live." >/dev/null
             st approve --id S-4 --state assumed --by agent --source chat >/dev/null
             echo "cell: $(plan_cell S-4)" ;;
+  # field report CR1 (Dec): Accept on two lost WorkflowCommons association rows wrote journey:act-db.assoc.* lines to
+  # regression-decisions.txt; the data check reads allow.txt, so the question came back four times. Two rows, so the second
+  # line must not replace the first (decisions.py apply set one line per answer and file)
+  data-accept) python3 - "$W/heal.json" <<'PY'
+import json, sys
+p = sys.argv[1]; d = json.load(open(p))
+d["rows"] = [r for r in d["rows"] if r.get("class") != "real-regression"] + [
+    {"id": "data:db.assoc.WorkflowCommons.UserTaskView_Assignee", "class": "real-regression", "evidence": "association gone"},
+    {"id": "data:db.assoc.WorkflowCommons.WorkflowComment_WorkflowView", "class": "real-regression", "evidence": "association gone"}]
+json.dump(d, open(p, "w"))
+PY
+            id=$(dec pending | grep -o '^regression:[^ ]*db[^ ]*'); echo "item: $id"
+            dec add --item "$id" --choice accept --by Ana --source chat --reason "removed by the module update" >/dev/null; dec apply >/dev/null
+            echo "allow.txt:"; grep '^db\.' "$W/allow.txt"; echo "regression-decisions db lines: $([ -f "$W/regression-decisions.txt" ] && cnt 'db\.' "$W/regression-decisions.txt" || echo 0)"
+            python3 - "$W/allow.txt" <<'PY'
+import fnmatch, sys   # read the way diff.py reads allow.txt: "<check pattern> [<detail pattern>] # reason"
+for l in open(sys.argv[1]):
+    if l.strip() and not l.startswith("#"):
+        cpat = l.partition("#")[0].strip().partition(" ")[0]
+        if fnmatch.fnmatch("db.assoc.WorkflowCommons.UserTaskView_Assignee", cpat): print("data check accepts: UserTaskView_Assignee")
+        if fnmatch.fnmatch("db.assoc.WorkflowCommons.WorkflowComment_WorkflowView", cpat): print("data check accepts: WorkflowComment_WorkflowView")
+PY
+            ;;
   *) echo "unknown case $case_"; exit 2 ;;
 esac
