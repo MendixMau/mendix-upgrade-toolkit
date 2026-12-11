@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 10.20.0: 'Added sync-java-dependencies command to mx command-line tool for synchronizing managed Java dependencies.'", why: ""}
 ---
 **When**
 - Only for teams experienced with dependency management and GitLab CI. Otherwise the source advises keeping JARs in version control (the default).

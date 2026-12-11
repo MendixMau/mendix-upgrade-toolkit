@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: unverifiable
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "No release row; this is a way-of-working policy (LTS/MTS choice).", why: "Proposed practice; nothing to confirm or contradict."}
 ---
 **Rule**
 - Production apps run on an LTS or MTS release, preferably the latest one.

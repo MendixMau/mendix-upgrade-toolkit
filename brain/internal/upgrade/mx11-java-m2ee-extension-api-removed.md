@@ -11,7 +11,8 @@ sources:
   - {title: "Studio Pro 11.0 release notes", url: "https://docs.mendix.com/releasenotes/studio-pro/11.0/", date: "2026-09-19"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.0.0: 'Removed com.mendix.m2ee-api.jar artifact from runtime bundles; content moved to com.mendix.public-api.jar.'; AdminAction/AdminException/IAppContainer/InternalCoreAction#getMetaInfo rows", why: ""}
 
 ---
 **What changes:** Low-level m2ee runtime-extension API surface was removed. Category: removed in Mendix 11. Severity in the catalog: low.

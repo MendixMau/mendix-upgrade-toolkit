@@ -11,7 +11,8 @@ sources:
   - {title: "Studio Pro 11.12 release notes", url: "https://docs.mendix.com/releasenotes/studio-pro/11.12/", date: "2026-09-15"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.12.3: 'Requests to servlets registered via Core.addDevelopmentServlet now require authentication with M2EE admin password in X-M2EE-Authentication header (Base64-encoded).'", why: ""}
 
 ---
 **What changes:** Development servlets now require authentication. Category: behaviour change. Severity in the catalog: high.

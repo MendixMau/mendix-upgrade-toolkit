@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: unverifiable
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "No sp-changes row on Sass or @import for 10.x/11.x; field source only", why: "A field measurement (168 @import uses gave warnings only on 11.9.1 Dojo); no public source."}
 ---
 **Symptom**
 - Dart Sass deprecation warnings for `@import` after converting to Mx11.

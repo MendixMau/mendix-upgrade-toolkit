@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 10.24.4 (breaking): 'Removed numeric ID parts; added l/p prefixes. Example: 89.PCP.MyApps_Overview.snippetCall4 now p.PCP.MyApps_Overview.snippetCall4.'; 11.2.0: same change.", why: "", duplicate_of: "mx11-client-html-id-prefix"}
 ---
 **Symptom**
 - CSS rules or Playwright/Selenium tests that target IDs like `#mxui_widget_TextBox_1_2` stop matching.

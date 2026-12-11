@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: unverifiable
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "Grepped sp-changes for Sass/LibSass/Dart/compiler/SCSS; fetched docs release notes 9.18, 9.21, 9.24, 10.0, 10.6, 10.12, 10.18, 10.24 and refguide10/upgrading-from-9-to-10: no mention of a LibSass -> Dart Sass switch.", why: "The compiler switch and CE6093 link are not in any public row found."}
 ---
 **Symptom**
 - CE6093 SCSS compilation error after converting to Mx10.

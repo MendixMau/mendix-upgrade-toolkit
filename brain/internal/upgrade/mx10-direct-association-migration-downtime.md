@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 10.21.0: 'Optional direct association storage for one-to-many and one-to-one associations in same table as parent. Opt-in feature with potential data migration time.'; 10.21.0: 'Do not use direct associations in modules designed for import to avoid conflicts with importing apps.'", why: ""}
 ---
 **Symptom**
 - Deployment takes much longer than usual after association storage is changed to direct.
