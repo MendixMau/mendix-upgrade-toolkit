@@ -271,7 +271,7 @@ def derive(work, model):
     done = {s: bool(cp.rd(os.path.join(work, "state", s + ".done"))) for s in cp.STEP_ORDER}
     commits = cp.app_commits(work)
     per = cp.run_minutes(work)
-    vm = re.search(r"(\d+(?:\.\d+)+) → (\d+(?:\.\d+)+)", model.get("sub", ""))
+    vm = ROUTE.search(model.get("sub", ""))
     src, tgt = (vm.group(1), vm.group(2)) if vm else ("", "")
     signed = P["signed"]
     rows = []
@@ -1512,7 +1512,7 @@ def band(model, rows, chips, g, tl, kpi=None):
     """The summary on top: headline, regressions, closed total with chips, open topics. kpi (optional, from cockpit-items.json):
     {"closed": [{"n","label"}], "open": [{"group","text","owner"}], "hide": ["text part", ...]} adds, renames or hides entries."""
     kpi = kpi if isinstance(kpi, dict) else {}
-    vm = re.search(r"(\d+(?:\.\d+)+) → (\d+(?:\.\d+)+)", model.get("sub", ""))
+    vm = ROUTE.search(model.get("sub", ""))
     tgt = vm.group(2) if vm else ""
     b = next((r for r in g["rungs"] if r["rung"] == "build"), None)
     reg = tl.get("reg")
@@ -1585,6 +1585,7 @@ GLOSSARY = [("Regression", "Something that worked on the old app and fails on th
             ("Triage", "The first step: the toolkit reads the app and lists what an upgrade would change."),
             ("Automatic module update", "The toolkit's own way of moving a Marketplace module to a newer version (stepupdate)."),
             ("Stand-in", "A fake copy of an outside system, used so tests can run without calling the real one.")]
+ROUTE = re.compile(r"(\d+(?:\.\d+)+(?:-rc\.\d+)?) → (\d+(?:\.\d+)+(?:-rc\.\d+)?)")   # "11.12.7 → 11.18.0-rc.5" (LV-4: the RC tag stays)
 GATE_PROGRESS = re.compile(r"^Progress: (\d+) of (\d+) checks closed \((\d+)%\)", re.M)
 GATE_COUNTS = re.compile(r"(\d+) with REGRESSIONS to fix, (\d+) need a decision, (\d+) not measured yet")
 GATE_CHANGES = re.compile(r"^Changes: (\d+) \(toolkit (\d+), agent (\d+), person (\d+)(?:, unlabelled (\d+))?\)", re.M)
@@ -1627,7 +1628,7 @@ def ask_line(i, n=120):
 
 
 def vshort(v):
-    m = re.match(r"\d+\.\d+\.\d+", v or "")   # LV-4: 11.18.0-rc.5 -> 11.18.0, not 11.18.0-rc
+    m = re.match(r"\d+\.\d+\.\d+(?:-rc\.\d+)?", v or "")   # LV-4: 11.18.0-rc.5 stays 11.18.0-rc.5 (a cut on dots gave 11.18.0-rc)
     return m.group(0) if m else ".".join((v or "").split(".")[:3])
 
 
@@ -1706,7 +1707,7 @@ def brief(work, model, rows, g, tl):
     gs = cp.rd(os.path.join(work, "gate-summary.md")) or ""
     mp = GATE_PROGRESS.search(gs)
     mc = GATE_COUNTS.search(gs)
-    vm = re.search(r"(\d+(?:\.\d+)+) → (\d+(?:\.\d+)+)", model.get("sub", ""))
+    vm = ROUTE.search(model.get("sub", ""))
     route = f"Upgrade from Mendix {vshort(vm.group(1))} to {vshort(vm.group(2))}" if vm else "Upgrade"
     allq = open_questions(model)
     # a stop whose first instruction is "write <file>" is the agent's task; the other sections of that stop file are its context
