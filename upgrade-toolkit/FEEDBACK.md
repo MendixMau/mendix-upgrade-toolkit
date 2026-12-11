@@ -53,6 +53,8 @@ AGO1 = a field reporter's 9.24.35 to 10.24.29 to 11.12.8 run on a 74-module oper
 
 TS = the testing-scope research of 10 Dec 2026 (`research/testing-scope.md`): processes that span systems, and where the hours of a 10.24 to 11.12 field run on macOS with colima went (the cockpit said 66 h; the machine ran a fraction of it). Rows TS-<n>.
 
+CR1 = a colleague's attended 10.24.25 to 11.12.9 run on a mid-size app (macOS with colima, vz and Rosetta, toolkit a3801df, Dec 2026), sent as one field report: the app built on 11.12.9 with 0 regressions across 329 paths and was delivered; the final gate stayed open on owner review items. Rows CR1-1 to CR1-23. The lesson is CR1-15 and CR1-22: most of the baseline measured the test setup (223 of 329 paths failed on the old app), and nothing asked for the drafted learning, so it never came back.
+
 SUP = a sweep of Mendix Support tickets about app upgrades (2025-06 to 2026-11, 242 app-upgrade tickets, about 104 read for root cause and fix), contributed via #209 as an inbox file that was triaged, not merged; no toolkit run. Rows SUP-1 to SUP-9. Every playbook line from it is UNVERIFIED unless it names a public release note or docs page.
 
 Status words:
@@ -768,6 +770,29 @@ Add new items at the end with status open; the next triage round gives each one 
 | TCU-2 | The mechanically detectable rows of TCU-1 (own Java on `tcconnector.internal`, `rollbackTransAction`, every log4j version across userlib, vendorlib and the run folder, an unmanaged vendorlib jar) are not detected | partly: the attribute, microflow, role and BO mapping rows are now detected by `tcconnector.py` (TCU-4); the Java and jar rows stay backlog 174 | playbooks/teamcenter-connector.md sections 2 and 3 | |
 | TCU-3 | The report does not separate connector patch, Teamcenter server release and Java as causes; the old-side server release is not stated | unproved (answers only the owner of the app can give) | playbooks/teamcenter-connector.md section 1, backlog 175 | |
 | TCU-4 | Teamcenter apps had no check on their connector use: BO mappings, own entities that specialize connector entities and reads of connector attributes, microflows and roles break silently when TcConnector goes 3.5.0 to 2512.x | unproved: `bin/tcconnector.py` (static, no Teamcenter system; wired to triage item 12, the pipeline propose step and section 3 of the proposal) has catch and pass controls and a mutation run, but only on synthetic fixtures: no real TcConnector 3.5.0 or 2512.x package was available, golden input not captured (backlog 176) | bin/tcconnector.py, steps/triage.md item 12, playbooks/teamcenter-connector.md | |
+| CR1-1 | The cockpit's Accept on a data row (`regression:module-db`, two lost WorkflowCommons associations) wrote `journey:act-db.assoc.* accepted` to regression-decisions.txt; the data check reads allow.txt, so the question came back four times (`stop:diff:1` to `1.4`). Also: an answer that writes several lines to one file kept only the last | unproved | bin/cockpitpage.py (data rows write allow.txt), bin/decisions.py apply (all lines kept); PR #309, not merged yet | cockpit-data-accept-writes-allow-catch |
+| CR1-2 | After the allow.txt fix, `--from diff` showed the rows PASS* in diff.md while NEEDS-JUDGMENT still listed them as real-regression from the earlier heal output | unproved | bin/heal.py finalize closes an accepted real-regression data row too; PR #310 | heal-gate-accepted-real-regression-closed-catch |
+| CR1-3 | apidirect reported "REGRESSION to fix" for a REST microflow that returned the same 500 on both apps: only the stack frame in log_error differed (the sub-microflow on the old runtime, its caller and the test wrapper on the new) | unproved | bin/apidirect.py norm_error compares the message, not the frame; PR #308 | apidirect-error-frame-ignored-catch |
+| CR1-4 | The build failed on 3 own Java actions still on `extends CustomJavaAction` (removed in 11) although javaapi listed 1 call and J16 counts on the build writing Java actions again | unproved | bin/repair/java_base_class.py, run by the build step when javac stops on it; PR #311. Why the build left those files is not known (asked of the reporter) | java-base-class-build-hook-catch |
+| CR1-5 | After laptop sleep the VM had no network: `connect: network is unreachable` matched no network pattern, so Atlas_Core was KEPT as "update failed, exit 1" and surfaced as a widget-skew question | unproved | bin/stepupdate.sh TRANSIENT (network is unreachable, no route to host, no such host, name resolution); PR #307, not merged yet | stepupdate-network-unreachable-catch |
+| CR1-6 | After an interrupted session colima's host port forwarding broke; basewalk exited 4 "old app did not start" while the runtime answered inside the VM | backlog 179 | BACKLOG.md 179 | |
+| CR1-7 | After a VM restart (battery died) `docker run` for mx check never returned: no container, no progress, the pipeline waited for ever | backlog 180 | BACKLOG.md 180 | |
+| CR1-8 | Owner decisions have nowhere to go: decisions.py takes only items the pipeline opened, so "keep 3 unlisted modules" and four journey hand-offs were written into DECISIONS.md by hand | backlog 181 | BACKLOG.md 181 | |
+| CR1-9 | "Handed off" is not a state: a create-save that needs an encryption key the owner chose not to set, and a sign-out moved to a manual check, could only be cited as OLD-APP evidence; the final gate kept asking and never ended | backlog 181 | BACKLOG.md 181 | |
+| CR1-10 | CE0463-only module stops recommend differently: DataWidgets (191 CE0463), NativeMobileResources and OQL recommended keep, Atlas_Core (95) accept; update-widgets in the build cleared all 290+ | open | BACKLOG.md "Decisions needed": default to accept when a fixed repair row clears the only new codes? | |
+| CR1-11 | A missing-widget stop (OQL needs Markdown viewer, CE0462) offered keep, accept or hand; missing_deps.py knows the content id, the reporter installed it by hand | backlog 182 | BACKLOG.md 182 | |
+| CR1-12 | Approving one held module (WorkflowCommons removals in approved.txt) forced a rewind of every post-convert update | backlog 183 | BACKLOG.md 183 | |
+| CR1-13 | A kept module on Atlas 3.15 broke the Atlas Core 4 theme: 25 Atlas 3 variables gone, `lighten()` on a `color-mix()` value; both mechanical | backlog 184 | BACKLOG.md 184 | |
+| CR1-14 | No delivery step: the working copy has no remote, 20 commits were cherry-picked by hand, 92 macOS `._` files were dropped, .gitignore changed, container Gradle locks left in deployment/.gradle | backlog 185 | BACKLOG.md 185 | |
+| CR1-15 | 223 of 329 generated paths failed on the OLD app (empty encryption key, pages that need data), above the toolkit's own 30 percent bar, and the gate said so only at the end | backlog 186 | BACKLOG.md 186 (research/testing-scope.md cut 2) | |
+| CR1-16 | The cockpit's "66 h 21 run time" is wall clock since the start, nights and sleep included | unproved | the research thread's TS-1 (machine time, waiting, start to end), PR #303 | |
+| CR1-17 | The cockpit server dies with the session; reopening needs cockpit-up.sh and the port changes | backlog 187 | BACKLOG.md 187 | |
+| CR1-18 | When a rerun is needed the right `--from` step is not obvious (diff or heal, build or update) | backlog 188 | BACKLOG.md 188 | |
+| CR1-19 | mxcli `create or modify view entity` rebuilt the attributes and dropped their OqlViewValue links (CE6770 "View Entity is out of sync"); fixed by changing only the OQL text and restoring the unit | closed | mxcli is upstream of this repo; the workaround is in the report | |
+| CR1-20 | mxcli cannot describe or drop a page template (`Forms$PageTemplate`); deleted through sqlite and the mxunit file | closed | mxcli is upstream of this repo | |
+| CR1-21 | Mac setup: Node 26 breaks Playwright 1.56.1 (recursive rmdir removed); Homebrew Python refuses pip; colima start switches the docker context; laptop sleep breaks port forwarding and container internet | doc | SETUP.md Mac notes (Node 22 first on PATH, a venv as UPG_PYTHON, colima context and restart); bash 5 and PORT_OFF were already there | |
+| CR1-22 | The run drafted a learning and printed "send them back: submit-learnings.sh ... --dry-run"; nobody sent it: the only ask was a chat line at a run end that never came (the gate stayed open), and the agent rightly would not publish without a yes | unproved | cockpit card "Send N learnings back", Send runs the submit, ask at every stop (SKILL.md); PR #302 | cockpit-learnings-card-catch |
+| CR1-23 | The run hit about 20 toolkit gaps, the harvest drafted 1 learning: it did not read toolkit-gaps.md or the workarounds written by hand (allow.txt, DECISIONS.md lines) | unproved | bin/harvest.py drafts toolkit-gaps.md rows and hand-written lines; PR #313 | harvest-workarounds-catch |
 | BRC-1 | All 113 field notes in the shipped brain were `draft-unreviewed` and nothing said how a note leaves that state; a wrong note was shown at stops like any other | fixed: `bin/brainreview.py` marks a note reviewed, wrong, stale or unverifiable with who, kind (person or agent), date and the source checked, never deletes; `check` keeps every status valid (control `brainreview-shipped-brain-pass` on the real brain); brainnotes.py tags a wrong or stale note at every stop. First pass, by an agent, on all 113: 88 reviewed, 3 wrong, 5 stale, 17 unverifiable | bin/brainreview.py, bin/brainnotes.py, brain/internal/upgrade/INDEX.md, research/brain-review-batch1.tsv | |
 | BRC-2 | Nobody could see before a run how much of an app the brain speaks for: release_impact.py says only UNKNOWN for a module with no table, and a table with no rows or one that ends before the target reads as covered | unproved: `bin/braincover.py` (KNOWN, PARTLY with the reason, UNKNOWN as a "Toolkit gaps" list; several `--brain`, the first with a table wins, GH-233) is wired into the pipeline's triage as `$W/brain-coverage.md`; synthetic controls, and a hand run on the FSM, CMPL, COLLAB, DOCGEN and Purchase Request plans (FSM: 3 modules with no table, 3 tables ending before the target, backlog 177), no pipeline run yet | bin/braincover.py, bin/cloud/upgrade-pipeline.sh `brain_coverage`, steps/triage.md item 10 intro | |
 | BRC-3 | SAP apps have no playbook: 13 SAP component tables, no field note, no triage route | backlog #178 (issue draft with the sourced rows in research/brain-coverage.md section 3) | BACKLOG.md item 178 | |
@@ -1811,3 +1836,18 @@ BRC-1 to BRC-3 added after that (brain coverage research: 1 fixed, 1 unproved, 1
 | partly | 4 |
 | new | 1 |
 | total | 855 |
+
+CR1-1 to CR1-23 added after that (field report CR1: 8 unproved (6 merged, #307 and #309 open); 1 doc; 11 backlog, items 179 to 188; 2 closed, mxcli upstream; 1 open, an owner decision). Counted by adding them to the block above: 878 rows, 460 fixed, 107 doc, 16 closed, 7 won't fix, 48 unproved, 193 backlog, 42 open, 4 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 460 |
+| doc (closed by guidance) | 107 |
+| closed | 16 |
+| won't fix | 7 |
+| unproved | 48 |
+| backlog | 193 |
+| open | 42 |
+| partly | 4 |
+| new | 1 |
+| total | 878 |

@@ -43,6 +43,12 @@ installed (a newer `chromium-<rev>` in the Playwright cache), `export PW_EXECUTA
 block: the walks, the journeys and the doctor's probe then launch that one. Playwright only guarantees its pinned build (one field run, AGO1,
 launched 1.56.1 on a newer build); setup never picks a newer cached build by itself (issue #247).
 
+**macOS notes (field report CR1).** Node 26 breaks Playwright 1.56.1 (it removed the recursive `rmdir` Playwright calls): put Node 22
+first on PATH (`brew install node@22`). Homebrew Python refuses `pip install` (an externally managed environment): make a venv with
+pymongo and bcrypt and export `UPG_PYTHON=<venv>/bin/python3`. `colima start` switches the Docker context (see Apple Silicon below).
+After the laptop slept, colima can lose its port forwarding and the containers their internet: `colima stop && colima start` fixes
+both, and the Postgres data stays in its named volume.
+
 <a id="apple-silicon"></a>
 **Apple Silicon.** The Linux mxcli and mxbuild are amd64. Under qemu the Go mxcli crashes at random (all 10 module updates exit 2 in the
 cold test that found it), so `bin/dockerhost.sh` refuses any Docker whose amd64 containers do not run through Rosetta, and setup runs it in
