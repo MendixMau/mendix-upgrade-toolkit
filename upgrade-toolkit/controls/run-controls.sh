@@ -4197,6 +4197,13 @@ rm -rf $S/net-state; newapp d2 '1 1.0 Down\n2 1.0 Down2\n3 1.1 Fine\n'
 UPG_UPDATE_CMD=$NET ctl stepupdate-network-twice-catch 3 'same network error \(TLS handshake timeout\) on Down and Down2 in a row' '!step 3' -- bash $B/stepupdate.sh $S/d2 $S/d2.plan --unattended
 rm -rf $S/net-state; newapp bz '1 1.0 Busy\n'
 UPG_UPDATE_CMD=$NET ctl stepupdate-network-attended-catch 2 'retry 3 of 3' 'STOP: NETWORK error on Busy \(HTTP 503\)' '!KEPT' -- bash $B/stepupdate.sh $S/bz $S/bz.plan
+# field report CR1: no network at all after laptop sleep ("connect: network is unreachable", "no such host") is NETWORK too:
+# retried, then kept as NETWORK (widgetskew_stop reads that as "the network failed", not a refusal); two in a row is the infrastructure
+rm -rf $S/net-state; newapp ur '1 1.0 Unreach\n2 1.1 Fine\n'
+UPG_UPDATE_CMD=$NET ctl stepupdate-network-unreachable-catch 1 'network error on Unreach \(network is unreachable\): retry 1 of 3' 'NETWORK: Unreach not updated' '1 committed, 0 kept, 1 network$' '!update failed' -- bash $B/stepupdate.sh $S/ur $S/ur.plan --unattended
+ctl stepupdate-network-unreachable-kept-reason-pass 0 '^Unreach NETWORK: network is unreachable after 3 retries' -- cat $S/ur/.stepupdate/kept.txt
+rm -rf $S/net-state; newapp ud '1 1.0 NoDns\n2 1.0 NoDns2\n3 1.1 Fine\n'
+UPG_UPDATE_CMD=$NET ctl stepupdate-network-no-dns-twice-catch 3 'same network error \(no such host\) on NoDns and NoDns2 in a row' '!step 3' -- bash $B/stepupdate.sh $S/ud $S/ud.plan --unattended
 # the baseline refusal "expected redirect, got HTTP 500" stays a refusal (no retry), as before
 newapp g5 '1 1.0 Gone\n'
 ctl stepupdate-http500-baseline-pass 0 'Gone cannot serve .*expected redirect' '!network error' -- bash $B/stepupdate.sh $S/g5 $S/g5.plan

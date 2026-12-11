@@ -18,6 +18,8 @@ case "$mod" in
     if [ $n = 1 ]; then echo junk > "$(dirname "$mpr")/nre-junk.txt"; echo "Unhandled exception. System.NullReferenceException: Object reference not set to an instance of an object." >&2; exit 134; fi
     cp "$src/step1-adds/App.mpr" "$mpr";;
   Down*) echo "$TLS"; exit 1;;
+  Unreach*) echo 'Error: download: Get "https://marketplace-api.mendix.com/v1/content/1/versions/1.0/download": dial tcp 52.1.2.3:443: connect: network is unreachable'; exit 1;;
+  NoDns*) echo 'Error: download: Get "https://marketplace-api.mendix.com/v1/content/1": dial tcp: lookup marketplace-api.mendix.com: no such host'; exit 1;;
   Busy*) echo "Error: download version 1.0.0: HTTP 503 Service Unavailable"; exit 1;;
   X509*) echo 'Error: Get "https://marketplace-api.mendix.com/v1/content/1": tls: failed to verify certificate: x509: certificate signed by unknown authority'
          echo junk > "$(dirname "$mpr")/x509-junk.txt"; exit 1;;
