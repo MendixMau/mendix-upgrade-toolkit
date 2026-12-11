@@ -1689,10 +1689,10 @@ oldapp_sample() { # oldapp_sample OLD_MDA ROLES
     3) ;;
     *) note "oldapp_check.py exit $rc: the old-app sample is not judged (see $WORK/oldapp-check.out)"; return 0 ;;
   esac
-  nj_meta person "The unchanged old app already fails too many of its own click paths, so the upgrade cannot get a journeys verdict. What should we do?" "data" \
-    "data|Bring what the old app needs, then rerun from the baseline|The test data, test users per role or guest routes listed below; nothing in the app has changed yet. Rerun with --from baseline after new data, --from basewalk after users or routes." \
-    "go|Go on without a journeys verdict|The run upgrades and checks build, data, screens and the rest; the journeys check stays not measured, so the end result is INVALID at best."
-  nj_writes "go|oldapp-accept.txt|go: the old app fails its own click paths above the bar; journeys not measured"
+  local q="The unchanged old app already fails too many of its own click paths, so the upgrade cannot get a journeys verdict. What should we do?"
+  local od="data|Bring what the old app needs, then rerun from the baseline|The test data, test users per role or guest routes listed below; nothing in the app has changed yet. Rerun with --from baseline after new data, --from basewalk after users or routes."
+  local og="go|Go on without a journeys verdict|The run upgrades and checks build, data, screens and the rest; the journeys check stays not measured, so the end result is INVALID at best."
+  nj_meta person "$q" "data" "$od" "$og"; nj_writes "go|oldapp-accept.txt|go: the old app fails its own click paths above the bar; journeys not measured"
   nj_file 11 "The old app cannot pass its own tests (a sample of its click paths, before any change)" "$WORK/oldapp-check.md" 60
   nj_flush
 }
