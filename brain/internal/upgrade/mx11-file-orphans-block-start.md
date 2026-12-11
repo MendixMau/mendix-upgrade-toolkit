@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.0.0: 'Blocks starting app when file documents exist from before Mendix 5.12'; 10.24.0: 'Log warning if file documents from before Mendix 5.12 exist; migrate before upgrading to Mendix 11.'", why: "", duplicate_of: "mx11-data-legacy-file-docs-blocked"}
 ---
 **Symptom**
 - The app does not start after upgrading to Mx11. Mx10 only warned about this.

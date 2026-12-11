@@ -11,7 +11,8 @@ sources:
   - {title: "Studio Pro 11.9 release notes", url: "https://docs.mendix.com/releasenotes/studio-pro/11.9/", date: "2026-09-19"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.9.0: 'Added support for strict mode in offline apps ... switching strict mode on may break existing apps using retrieve_by_xpath in full synchronization.'", why: ""}
 
 ---
 **What changes:** Strict mode for offline apps can break code still using retrieve_by_xpath. Category: behaviour change. Severity in the catalog: high.

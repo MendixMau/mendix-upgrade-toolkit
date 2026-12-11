@@ -365,6 +365,14 @@ print("ranked:", " | ".join(html.unescape(re.sub(r"<[^>]+>", "", x)) for x in re
 PY
             ;;
   chk-routine-only) chkw journeys; rm -f "$W/edit-routes.json" "$W/localedits.md"; sedi 's/held for a person/waiting/g;s/local edit/own change/g;s/changed in this app/new/g;s/changed by this app/new/g;s/would overwrite/replace/g;s/edits refuse/updates refuse/g' "$W/PROPOSAL.md"; ck >/dev/null && brief_text | sed -n '/^Do this/,$p' ;;
+  clock) chkw; python3 - "$B" "$W" <<'PY'   # field run: "66 h run time" was wall clock; machine, waiting and wall apart, at a fixed now
+import datetime, os, sys; sys.path.insert(0, sys.argv[1]); import cockpitpage as c
+w, now = sys.argv[2], datetime.datetime(2026, 11, 18, 13, 0, 0)
+print("open stop:", c.clock_label(c.run_clock(w, None, ("afterwalk", 12), now=now), False))
+print("running:", c.clock_label(c.run_clock(w, {"since": int(now.replace(tzinfo=datetime.timezone.utc).timestamp()) - 600}, None, now=now), False))
+os.remove(os.path.join(w, "state", "timing.tsv")); print("no timing:", c.run_clock(w, None, None, now=now))
+PY
+  ;;
   chk-header) chkw journeys; ck >/dev/null; grep -o '<div class="ver">[^<]*' "$T/out.html" | head -1; sedi '/^journeys/d' "$W/state/running" 2>/dev/null; rm -f "$W/state/running"
             for s in afterwalk journeys heal diff gate; do echo done > "$W/state/$s.done"; done; printf 'gate\t2026-11-18T11:50:00Z\t2026-11-18T11:51:00Z\t0\n' >> "$W/state/timing.tsv"; printf 'Overall: **PASS** (exit 0): 5 PASS.\n' > "$W/gate-summary.md"; ck >/dev/null; grep -o '<div class="ver">[^<]*' "$T/out.html" | head -1 ;;
   chk-cards) chkw; ck >/dev/null; cards; brief_text | sed -n '/^Do this/,/^Who/p' | head -4

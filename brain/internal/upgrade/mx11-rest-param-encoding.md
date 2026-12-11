@@ -11,7 +11,8 @@ sources:
   - {title: "Upgrading from Mendix Studio Pro 10 to 11", url: "https://docs.mendix.com/refguide/upgrading-from-10-to-11/", date: "2026-09-15"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.0.0: 'Removed option to automatically encode URL parameters in Send REST request activities.'; upgrade guide: 'If you require encoding for parameters, you must add that yourself.'", why: ""}
 
 ---
 **What changes:** Automatic encoding of Send REST request parameters was removed. Category: behaviour change. Severity in the catalog: high.

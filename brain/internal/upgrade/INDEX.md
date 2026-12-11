@@ -1,14 +1,18 @@
 # Upgrade field notes
 
-Short notes from real Mendix upgrades: pitfalls, procedures and version facts. Every note is `draft-unreviewed`;
-check the cited Mendix documentation before acting on one. Grep an error code or keyword: `grep -rli "CE0463" .`
+Short notes from real Mendix upgrades: pitfalls, procedures and version facts. Each note's `status:` says how far to trust
+it: `reviewed` (checked against its cited source), `wrong` or `stale` (kept, marked; its `review:` line says why),
+`unverifiable` (only a field source carries it) or `draft-unreviewed`. Review state and counts:
+`python3 upgrade-toolkit/bin/brainreview.py status --brain brain`; mark a note with `brainreview.py mark`. The first
+pass (2026-12-11) was made by an agent against the release notes in `releasenotes/sp-changes.jsonl`, the module tables
+and the cited pages; a person's review replaces it. Check the cited documentation before acting on any note. Grep an error code or keyword: `grep -rli "CE0463" .`
 
 | kind | note |
 |---|---|
 | decision | [Keep the Dojo client when upgrading to Mx11; switch to React as a separate project](mx11-keep-dojo-client-during-upgrade.md) |
 | decision | [Choosing a starting Studio Pro version and when to upgrade](studio-pro-version-choice.md) |
-| pitfall | [Agents Kit 2 upgrade blocked for OpenAI apps; Agent Editor supports only Mendix Cloud GenAI](agents-kit-2-agent-editor-provider-limit.md) |
-| pitfall | [Community Commons update needs PDFBox 3.x and commons-io 2.12+ JARs in userlib](community-commons-pdfbox3-userlib-mismatch.md) |
+| pitfall | [Agents Kit 2 upgrade blocked for OpenAI apps; Agent Editor supports only Mendix Cloud GenAI](agents-kit-2-agent-editor-provider-limit.md) **(stale: see its review line)** |
+| pitfall | [Community Commons update needs PDFBox 3.x and commons-io 2.12+ JARs in userlib](community-commons-pdfbox3-userlib-mismatch.md) **(stale: see its review line)** |
 | pitfall | [Design property oldNames migration fails on direct 10.24 to 11.12 jump](design-property-oldnames-mx11-path.md) |
 | pitfall | [Docker Buildpack upgrade changes the mendix user UID and breaks NFS permissions](docker-buildpack-uid-change-breaks-nfs.md) |
 | pitfall | [Tracked node_modules and huge change sets crash Studio Pro version-control panels](git-node-modules-and-mass-deletions-crash-studio-pro.md) |
@@ -39,7 +43,7 @@ check the cited Mendix documentation before acting on one. Grep an error code or
 | pitfall | [Mx11: Downgrading a database deployed with a newer Mendix version is disallowed](mx11-db-downgrade-disallowed.md) |
 | pitfall | [Mx11: jdbc:mysql: is no longer accepted as a database protocol](mx11-db-mysql-protocol.md) |
 | pitfall | [Mx11: Support was dropped for MariaDB 10.5, SQL Server 2019 and MySQL 8.0](mx11-db-version-dropped-11-4.md) |
-| pitfall | [Mx11: Support was dropped for PostgreSQL 13 and MariaDB 10.6](mx11-db-version-support-dropped.md) |
+| pitfall | [Mx11: Support was dropped for PostgreSQL 13 and MariaDB 10.6](mx11-db-version-support-dropped.md) **(wrong: see its review line)** |
 | pitfall | [Mx11: Document Templates is deprecated](mx11-docgen-templates-deprecated.md) |
 | pitfall | [Mx11: Extensions can no longer obtain the studioPro object directly](mx11-extension-studiopro-access.md) |
 | pitfall | [Mx11 refuses to start with unmigrated pre-5.12 file documents](mx11-file-orphans-block-start.md) |
@@ -67,10 +71,10 @@ check the cited Mendix documentation before acting on one. Grep an error code or
 | pitfall | [Mx11: The tcpjson log subscriber was removed](mx11-java-tcpjson-subscriber.md) |
 | pitfall | [Mx11: UserAction#context() was removed](mx11-java-useraction-context-removed.md) |
 | pitfall | [Mx11: Java 21 support is deprecated, to be removed in Mendix 12](mx11-java-version-21-deprecated.md) |
-| pitfall | [Mx11: Java 21 is required](mx11-java-version-21.md) |
+| pitfall | [Mx11: Java 21 is required](mx11-java-version-21.md) **(stale: see its review line)** |
 | pitfall | [Mx11: DataSetAccess and DataSet Object parameter constraints were removed](mx11-model-dataset-constraints-removed.md) |
-| pitfall | [Mx11: Entities with AutoNumber or calculated attributes can no longer be instantiated on offline navigation profiles](mx11-model-offline-autonumber-restricted.md) |
-| pitfall | [Mx11: ShowHomePage microflow now enforces entity access](mx11-model-show-home-page.md) |
+| pitfall | [Mx11: Entities with AutoNumber or calculated attributes can no longer be instantiated on offline navigation profiles](mx11-model-offline-autonumber-restricted.md) **(stale: see its review line)** |
+| pitfall | [Mx11: ShowHomePage microflow now enforces entity access](mx11-model-show-home-page.md) **(wrong: see its review line)** |
 | pitfall | [Mx11: Comparing an association to empty or false() is now a consistency error](mx11-model-xpath-assoc-compare.md) |
 | pitfall | [Mx11: Element helper methods were removed from the Model API types](mx11-modelapi-elements-helpers.md) |
 | pitfall | [Mx11: Atlas 3 to Atlas 4 migration is optional but recommended](mx11-module-atlas-4.md) |
@@ -90,7 +94,7 @@ check the cited Mendix documentation before acting on one. Grep an error code or
 | pitfall | [SCSS @import only warns on Mx11 (Dojo); migrate to @use later](mx11-scss-import-deprecation-non-blocking.md) |
 | pitfall | [Mx11: Cookies lose the secure attribute under forwarded-proto/scheme headers](mx11-security-cookie-secure-attr.md) |
 | pitfall | [Mx11: S3 client-side encryption now supports only AES](mx11-storage-s3-encryption-aes-only.md) |
-| pitfall | [Mx11: S3 storage moved to AWS SDK v2 and now requires an explicit region](mx11-storage-s3-sdk-v2.md) |
+| pitfall | [Mx11: S3 storage moved to AWS SDK v2 and now requires an explicit region](mx11-storage-s3-sdk-v2.md) **(stale: see its review line)** |
 | pitfall | [Mx11: String concatenation in expressions changed for empty and null values](mx11-string-concat-null.md) |
 | pitfall | [Mx11: Empty values are no longer converted to empty strings in the client](mx11-string-empty-client.md) |
 | pitfall | [Mx11: Curly braces in placeholder text must be escaped with an extra opening brace](mx11-string-placeholder-brace.md) |
@@ -116,5 +120,5 @@ check the cited Mendix documentation before acting on one. Grep an error code or
 | reference | [CE error codes seen after an Mx9 to Mx10 upgrade and their fixes](mx10-post-upgrade-ce-error-codes.md) |
 | reference | [Upgrade catalog: Dojo widget to React replacement map](mx11-dojo-widget-map-catalog.md) |
 | reference | [Java API rewrites needed to compile on Mx11](mx11-java-api-rewrites.md) |
-| reference | [Upgrade catalog: Marketplace module advisories for Mendix 11](mx11-marketplace-module-advisories.md) |
+| reference | [Upgrade catalog: Marketplace module advisories for Mendix 11](mx11-marketplace-module-advisories.md) **(wrong: see its review line)** |
 | reference | [Measured Mx10.24 to Mx11.12 upgrade — warnings by type and how they were handled](mx11-upgrade-measured-warning-triage.md) |

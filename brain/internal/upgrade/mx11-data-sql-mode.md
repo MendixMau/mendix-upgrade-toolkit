@@ -11,7 +11,8 @@ sources:
   - {title: "Upgrading from Mendix Studio Pro 10 to 11", url: "https://docs.mendix.com/refguide/upgrading-from-10-to-11/", date: "2026-09-15"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.0.0: 'No longer set sql_mode driver parameter for MariaDB/MySQL; database default used unless overridden.'", why: ""}
 
 ---
 **What changes:** The sql_mode driver parameter is no longer set for MySQL and MariaDB. Category: behaviour change. Severity in the catalog: medium.

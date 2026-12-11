@@ -11,7 +11,8 @@ sources:
   - {title: "Upgrading from Mendix Studio Pro 10 to 11", url: "https://docs.mendix.com/refguide/upgrading-from-10-to-11/", date: "2026-09-19"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "upgrade guide: 'Document Templates : deprecated in 10.24'; sp-changes 10.24.0: 'Deprecated Document templates and Generate Document actions.'; 11.0.0 deprecation row also present", why: ""}
 
 ---
 **What changes:** Document Templates is deprecated. Category: deprecation. Severity in the catalog: low.

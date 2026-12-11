@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: stale
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "modules/community-commons.md 11.5.0: 'Upgraded pdfbox to 3.0.6', 'Added the pdfbox-io 3.0.6 dependency', 'Upgraded commons-io to 2.21.0'; 11.5.1: 'Upgraded pdfbox to 3.0.7'; 10.4.2 (Mx9 line): 'Upgraded pdfbox to 2.0.36'; 10.0.2: 'Included a migration file for the Java dependencies for Studio Pro 10 compatibility'.", why: "Core fact (newer CC on PDFBox 3.x, pdfbox-io new, commons-io newer) confirmed, but the pinned JARs (pdfbox/fontbox/pdfbox-io 3.0.3, commons-io 2.16.1) are superseded by CC 11.5.0/11.5.1. Baseline shows no PDFBox 3 row before 11.5.0 and the Mx9-compatible 10.x line stays on PDFBox 2.0.x. Overlaps userlib-cleanup-on-module-update (step 3 cites this note) but not a duplicate."}
 ---
 **Symptom**
 - Compile errors after updating Community Commons:
