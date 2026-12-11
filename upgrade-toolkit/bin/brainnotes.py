@@ -9,6 +9,7 @@ the PDFBox case by hand while the brain already had the note.
 Search, no model: every note's title, frontmatter keywords and body are scored against the query words (idf weighted;
 title x3, keywords x2, body x1), plain-word stems ("layouts" = "layout"). The brain is found by brainpath.py and only read.
 No brain on this machine: prints nothing, exit 0 (the toolkit runs without it).
+A note brainreview.py marked wrong or stale keeps its place in --stop, tagged `[marked wrong: read its review line]`.
 A brain set with UPG_BRAIN that has no baseline/versions/ tables is not a brain to brainpath.py: it gets no notes (and no stop line).
 
   brainnotes.py "query text" [-k 3] [--brain DIR] [--json]    top notes: score, path under the brain, title
@@ -50,7 +51,8 @@ def load(brain):
                 fm, body = t[3:j], t[j + 4:]
             title = (re.search(r"^title:\s*(.+)$", fm, re.M) or [None, ""])[1].strip("'\" ")
             kw = (re.search(r"^keywords:\s*(.+)$", fm, re.M) or [None, ""])[1]
-            notes.append({"path": os.path.relpath(p, os.path.join(brain, "internal"))[:-3], "title": title,
+            st = (re.search(r"^status:\s*(\S+)", fm, re.M) or [None, ""])[1].strip("'\"")
+            notes.append({"path": os.path.relpath(p, os.path.join(brain, "internal"))[:-3], "title": title, "status": st,
                           "f": (set(words(title)), set(words(kw)), words(body))})
     return notes
 
@@ -93,7 +95,10 @@ def stop_lines(query, k=3, brain=None):
         _NOTES[b] = load(b)
     r = search(_NOTES[b], query, k)
     r = [x for x in r if x[0] >= 0.5 * r[0][0]]
-    return ["brain notes:"] + [f"  - internal/{p}.md - {t}" for _, p, t in r] if r else ["brain notes: none matched"]
+    st = {x["path"]: x.get("status") for x in _NOTES[b]}
+    # brainreview.py: a note marked wrong or stale is still listed (its review line says why), never as plain guidance
+    tag = lambda p: f" [marked {st[p]}: read its review line]" if st.get(p) in ("wrong", "stale") else ""
+    return ["brain notes:"] + [f"  - internal/{p}.md - {t}{tag(p)}" for _, p, t in r] if r else ["brain notes: none matched"]
 
 
 def main():

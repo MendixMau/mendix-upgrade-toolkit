@@ -11,7 +11,8 @@ sources:
   - {title: "Upgrading from Mendix Studio Pro 10 to 11", url: "https://docs.mendix.com/refguide/upgrading-from-10-to-11/", date: "2026-09-15"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.0.0: 'No longer accept jdbc:mysql: protocol with MariaDB/MySQL; use jdbc:mariadb: instead.'", why: ""}
 
 ---
 **What changes:** jdbc:mysql: is no longer accepted as a database protocol. Category: platform or configuration change. Severity in the catalog: blocker.

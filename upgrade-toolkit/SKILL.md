@@ -73,7 +73,7 @@ really did: its exit code is 0 with errors and on a refused source), `repair/jar
 also a library hidden inside another jar), `replacement_check.py` (deprecated modules and patterns the app still
 holds, from `playbooks/replacements.tsv`, whatever their version window, and platform behaviour changes such as changedDate read in a microflow expression or an enumeration set by member name in own Java; triage step 10, B6, QJ-1, QJ-3), `dojo_report.py` (Dojo to React client per widget package: ready, delete, can move, can't move; from
 `playbooks/dojo-successors.tsv`; advisory on 11, blocking on 12; triage step 10, B6-4), `brain_mine.py` (toolkit upkeep, not a run step: candidate
-rows for that table mined from the brain's release notes, no LLM, B6-2). Scripts new from the notification-service history study (NS):
+rows for that table mined from the brain's release notes, no LLM, B6-2). Brain upkeep (BRC): `braincover.py` (the coverage card: which plan modules the brain knows, partly knows or has no table for, `$W/brain-coverage.md` at triage, a note, never a stop) and `brainreview.py` (marks a field note reviewed, wrong, stale or unverifiable with who, when and the source; `check` keeps every note's status valid). Scripts new from the notification-service history study (NS):
 `vendorjava.py` (Marketplace Java commented out or emptied by hand since the base, gate item 13), `widgetdiff.py` (the
 widget packages a module step swapped, printed by stepupdate as WIDGETS), `convertnoise.py` (a convert commit holds
 only what mx convert makes).

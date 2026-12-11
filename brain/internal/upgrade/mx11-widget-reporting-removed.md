@@ -11,7 +11,8 @@ sources:
   - {title: "Studio Pro 11.13 release notes", url: "https://docs.mendix.com/releasenotes/studio-pro/11.13/", date: "2026-09-19"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.13.0: 'Removed unusable parts due to previous deprecations: Reporting widgets (deprecated since Mx 10), ...'", why: ""}
 
 ---
 **What changes:** Apps still using the deprecated Reporting widgets will not start. Category: removed in Mendix 11. Severity in the catalog: blocker.

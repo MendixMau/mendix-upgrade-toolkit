@@ -20,6 +20,8 @@ GM = the 10.24.21 to 11.12.7 attended run on a community gamification app (PDS, 
 
 DV = the 10.9.0 to 10.24.29 to 11.12.8 attended run on a small Marketplace starter app with data versioning (stopped at sign-off with PROPOSAL.md and 17 decisions). Rows DV-1 to DV-15 (statuses per row); same-item rows are named in each row.
 
+BRC = the brain coverage research of 2026-12-11 (`research/brain-coverage.md`: the 113 field notes checked against their sources, the 122 module tables with no rows, the real apps' module inventories, SAP; no toolkit run). Rows BRC-1 to BRC-3.
+
 NS = notification-service git history study, <workdir>/notif-history/FINDINGS.md (a team's real 9.24 to 10.24 to 11.12.4
 upgrade read from its commits; no toolkit run).
 
@@ -764,6 +766,9 @@ Add new items at the end with status open; the next triage round gives each one 
 | TCU-2 | The mechanically detectable rows of TCU-1 (own Java on `tcconnector.internal`, `rollbackTransAction`, every log4j version across userlib, vendorlib and the run folder, an unmanaged vendorlib jar) are not detected | partly: the attribute, microflow, role and BO mapping rows are now detected by `tcconnector.py` (TCU-4); the Java and jar rows stay backlog 174 | playbooks/teamcenter-connector.md sections 2 and 3 | |
 | TCU-3 | The report does not separate connector patch, Teamcenter server release and Java as causes; the old-side server release is not stated | unproved (answers only the owner of the app can give) | playbooks/teamcenter-connector.md section 1, backlog 175 | |
 | TCU-4 | Teamcenter apps had no check on their connector use: BO mappings, own entities that specialize connector entities and reads of connector attributes, microflows and roles break silently when TcConnector goes 3.5.0 to 2512.x | unproved: `bin/tcconnector.py` (static, no Teamcenter system; wired to triage item 12, the pipeline propose step and section 3 of the proposal) has catch and pass controls and a mutation run, but only on synthetic fixtures: no real TcConnector 3.5.0 or 2512.x package was available, golden input not captured (backlog 176) | bin/tcconnector.py, steps/triage.md item 12, playbooks/teamcenter-connector.md | |
+| BRC-1 | All 113 field notes in the shipped brain were `draft-unreviewed` and nothing said how a note leaves that state; a wrong note was shown at stops like any other | fixed: `bin/brainreview.py` marks a note reviewed, wrong, stale or unverifiable with who, kind (person or agent), date and the source checked, never deletes; `check` keeps every status valid (control `brainreview-shipped-brain-pass` on the real brain); brainnotes.py tags a wrong or stale note at every stop. First pass, by an agent, on all 113: 88 reviewed, 3 wrong, 5 stale, 17 unverifiable | bin/brainreview.py, bin/brainnotes.py, brain/internal/upgrade/INDEX.md, research/brain-review-batch1.tsv | |
+| BRC-2 | Nobody could see before a run how much of an app the brain speaks for: release_impact.py says only UNKNOWN for a module with no table, and a table with no rows or one that ends before the target reads as covered | unproved: `bin/braincover.py` (KNOWN, PARTLY with the reason, UNKNOWN as a "Toolkit gaps" list; several `--brain`, the first with a table wins, GH-233) is wired into the pipeline's triage as `$W/brain-coverage.md`; synthetic controls, and a hand run on the FSM, CMPL, COLLAB, DOCGEN and Purchase Request plans (FSM: 3 modules with no table, 3 tables ending before the target, backlog 177), no pipeline run yet | bin/braincover.py, bin/cloud/upgrade-pipeline.sh `brain_coverage`, steps/triage.md item 10 intro | |
+| BRC-3 | SAP apps have no playbook: 13 SAP component tables, no field note, no triage route | backlog #178 (issue draft with the sourced rows in research/brain-coverage.md section 3) | BACKLOG.md item 178 | |
 | NMR-1 | `diff.py --emit-allow` wrote one allow line per check id with no detail pattern, so one noise error from the restart run (`log.new_error`) accepted every later new error of that check in the upgrade diff; a NullPointerException came out as PASS* | fixed | bin/diff.py `--emit-allow`: each line is `check detail # why`, the detail of the noise row itself (fnmatch metacharacters escaped, `#` and line breaks as `?`); a row with no detail is not written and the count is printed | diff-emit-allow-detail-pass, diff-emit-allow-detail-line-pass, diff-emit-allow-npe-catch, diff-emit-allow-noise-accepted-pass |
 | NMR-2 | restoreunit.py refuses nearly every page and microflow: module roles and associations are counted as removed documents, only `--force` passes and it also disables the Studio Pro lock check; a removed attribute (`Module.Entity.Attribute`) is not caught | backlog #98 | BACKLOG.md item 81 | |
 | NMR-3 | widgetcover.py gave PASS with exit 0 for an unreadable .mpk (a Git LFS pointer, a truncated file) or when widgets/ was missing although pages use custom widgets; the docstring says exit 2 | fixed | bin/widgetcover.py: any unreadable package, or used custom widgets with no package, prints `verdict: INVALID (could not measure ...)` and exits 2; an app whose pages use no custom widget stays PASS | widgetcover-unreadable-mpk-invalid, widgetcover-no-widgets-folder-invalid, widgetcover-no-widgets-used-pass |
@@ -1787,3 +1792,18 @@ TCU-4 added after that (the static Teamcenter connector use check, unproved: syn
 | partly | 4 |
 | new | 1 |
 | total | 852 |
+
+BRC-1 to BRC-3 added after that (brain coverage research: 1 fixed, 1 unproved, 1 backlog). Counted by adding them to the block above: 855 rows, 460 fixed, 106 doc, 14 closed, 7 won't fix, 40 unproved, 182 backlog, 41 open, 4 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 460 |
+| doc (closed by guidance) | 106 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 40 |
+| backlog | 182 |
+| open | 41 |
+| partly | 4 |
+| new | 1 |
+| total | 855 |

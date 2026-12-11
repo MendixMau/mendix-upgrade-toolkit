@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "modules/saml.md 3.6.25: 'Delete all Java libraries from userlib folder of old SAML module before upgrading to avoid conflicts.'; modules/oidc-sso.md 4.2.0: 'Delete all Java libraries from userlib folder of old OIDC SSO module version before upgrading to avoid conflicting Java libraries'; saml.md 3.3.12/3.3.13: 'Renamed all .Required file names to .RequiredLib in the userlib folder'.", why: ""}
 ---
 **Status:** Field best practice (steps 1–5). Steps 3, 6 and 7 come from a Mx9 → Mx10 triage checklist and one Mx11 upgrade run. The SAML and OIDC SSO release notes require deleting old userlib JARs before upgrading.
 

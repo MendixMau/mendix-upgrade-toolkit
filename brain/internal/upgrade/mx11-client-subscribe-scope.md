@@ -11,7 +11,8 @@ sources:
   - {title: "Studio Pro 11.10 release notes", url: "https://docs.mendix.com/releasenotes/studio-pro/11.10/", date: "2026-09-15"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.10.0: 'Removed scope parameter from subscribe method in mx-api/data; use standard JavaScript context-binding techniques.'", why: ""}
 
 ---
 **What changes:** The scope parameter was removed from subscribe in mx-api/data. Category: removed in Mendix 11. Severity in the catalog: high.

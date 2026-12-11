@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 10.0.0: 'Fields in Java actions now generated as final fields.'; 9.5.0: 'Renamed IContext.rollbackTransAction to rollbackTransaction; deprecated'; 10.0.0: 'Removed deprecated rollbackTransAction() method from public IContext interface. Use rollbackTransaction instead.'", why: ""}
 ---
 **Symptom**
 - After converting to Mx10, Java fails to compile with:
