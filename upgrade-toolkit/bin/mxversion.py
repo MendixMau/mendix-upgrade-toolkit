@@ -84,7 +84,7 @@ def version(p):
                     return v
         # the CDN runtime layout: runtime-9.24.32/9.24.32.58223/runtime/... (runapp.py reads it the same way; E7-10)
         subs = [d for d in glob.glob(os.path.join(p, "*")) if os.path.isdir(d)
-                and re.match(r"^\d+\.\d+\.\d+(\.\d+)?$", os.path.basename(d))]
+                and re.match(r"^\d+\.\d+\.\d+(\.\d+|-rc\.\d+)?$", os.path.basename(d))]  # LV-1: the RC tarball unpacks to 11.18.0-rc.5/
         found = {v for v in (version(d) for d in subs) if v}
         if len(found) == 1:
             return found.pop()

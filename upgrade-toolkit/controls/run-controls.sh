@@ -2748,6 +2748,10 @@ VRC=$T/tools/runtime-rc; mkdir -p $VRC/runtime/launcher
 python3 -c "import zipfile; z=zipfile.ZipFile('$VRC/runtime/launcher/runtimelauncher.jar','w'); z.writestr('META-INF/MANIFEST.MF','Manifest-Version: 1.0\nImplementation-Version: 11.18.0-rc.5\n'); z.close()"
 ctl mxversion-prerelease-catch 0 '^11\.18\.0-rc\.5$' 'pre-release build \(rc\.5\), not a release' -- python3 $B/mxversion.py $VRC
 ctl mxversion-prerelease-short-catch 0 '^11\.18\.0$' '!^11\.18\.0-rc$' -- python3 $B/mxversion.py $VRC --short
+# the RC runtime tarball (mendix-11.18.0-rc.5.tar.gz) unpacks to <dir>/11.18.0-rc.5/runtime: the CDN-layout lookup took only numeric names
+VRT=$T/tools/runtime-11.18.0-rc.5; mkdir -p $VRT/11.18.0-rc.5/runtime/launcher
+python3 -c "import zipfile; z=zipfile.ZipFile('$VRT/11.18.0-rc.5/runtime/launcher/runtimelauncher.jar','w'); z.writestr('META-INF/MANIFEST.MF','Manifest-Version: 1.0\nImplementation-Version: 11.18.0-rc.5\n'); z.close()"
+ctl mxversion-prerelease-cdn-layout-catch 0 '^11\.18\.0-rc\.5$' -- python3 $B/mxversion.py $VRT
 ctl mxversion-prerelease-release-pass 0 '^10\.24\.16\.96987$' '!pre-release' -- python3 $B/mxversion.py $V
 ctl mxversion-prerelease-check-catch 0 '^WARN 11\.18\.0-rc\.5: pre-release build \(rc\.5\), not a release' '!^OK ' -- python3 $B/mxversion.py --check 11.18.0-rc.5
 ctl mxversion-prerelease-check-pass 0 '^OK 11\.18\.0' '!pre-release' -- python3 $B/mxversion.py --check 11.18.0
