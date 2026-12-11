@@ -18,12 +18,16 @@ committed and a clean clone lacked it (FEEDBACK LV-7). So this check reads the m
   NOT COMMITTED   the add-on that provides them exists here but git does not track it: a clean clone, a CI build or a
                   colleague lacks it. Commit modules/<X>.mxmodule.
   PROVIDED        every document has its extension; the add-on and its version are listed.
+  BROKEN          an Agent Editor agent whose JSON lacks what the extension needs: a microflow tool or the context entity
+                  without a document id, or a model without a model version (selectedModel). Studio Pro shows
+                  "Document state could not be determined" or AE018; mx check says 0. Seen on agents written by mxcli
+                  (mendixlabs/mxcli issue 1867).
   NOTE            printed whenever extension documents exist: no headless tool sees an extension's own errors (trust,
                   permissions, a document the new Studio Pro or the extension version cannot read). A person opens the
                   CONVERTED copy once in the target Studio Pro, trusts the module and enables the extension, and reads
                   the Errors pane and the Extensions Overview. Until then the extension documents are "not checked".
 
-Exit 0 = no extension documents, or all provided and committed; 1 = UNPROVIDED or NOT COMMITTED; 2 = unreadable input.
+Exit 0 = no extension documents, or all provided, committed and whole; 1 = UNPROVIDED, NOT COMMITTED or BROKEN; 2 = unreadable input.
 Read-only. No bson module: the few string fields are read straight from the unit bytes (as javaversion.py does).
 """
 import argparse, json, os, sqlite3, struct, subprocess, sys, zipfile
@@ -50,6 +54,27 @@ def bson_str(blob, key):
     return None
 
 
+def agent_gaps(contents):
+    """What an Agent Editor agent's JSON lacks that the extension needs (mxcli issue 1867, LV-7). Studio Pro shows each as an
+    error ("Document state could not be determined", AE018) while mx check says 0; the editor itself always writes them."""
+    try:
+        j = json.loads(contents or "{}")
+    except ValueError:
+        return ["agent JSON unreadable"]
+    if not isinstance(j, dict):
+        return ["agent JSON unreadable"]
+    gaps = []
+    for t in j.get("tools") or []:
+        if isinstance(t, dict) and t.get("toolType") == "Microflow" and not (t.get("document") or {}).get("documentId"):
+            gaps.append(f"tool {t.get('name') or '?'} has no document id")
+    e = j.get("entity")
+    if isinstance(e, dict) and (e.get("qualifiedName") or e.get("documentId") is not None) and not e.get("documentId"):
+        gaps.append(f"context entity {e.get('qualifiedName') or '?'} has no document id")
+    if j.get("model") and not j.get("selectedModel"):
+        gaps.append("model set but no model version (selectedModel; Studio Pro AE018)")
+    return gaps
+
+
 def ext_docs(mpr):
     """[{name, type, extension}] for every extension document in the model (extension = 'agent-editor', '' if unnamed)."""
     out = []
@@ -57,8 +82,10 @@ def ext_docs(mpr):
         if not blob or MARK not in blob[:400]:   # the unit's own $Type comes first; a mention deeper inside is no document
             continue
         made = bson_str(blob, "CreatedByExtension") or ""
-        out.append({"name": bson_str(blob, "Name") or "?", "type": bson_str(blob, "CustomDocumentType") or "?",
-                    "extension": made.split("/", 1)[1] if made.startswith("extension/") else made})
+        typ = bson_str(blob, "CustomDocumentType") or "?"
+        out.append({"name": bson_str(blob, "Name") or "?", "type": typ,
+                    "extension": made.split("/", 1)[1] if made.startswith("extension/") else made,
+                    "gaps": agent_gaps(bson_str(blob, "Contents")) if typ == "agenteditor.agent" else []})
     return sorted(out, key=lambda d: (d["extension"], d["type"], d["name"]))
 
 
@@ -99,7 +126,8 @@ def report(project):
                   "NOT COMMITTED" if all(t is False for _s, _v, t in ps) else "PROVIDED")
         rows.append({"extension": e or "(unnamed)", "documents": len(ds), "types": types, "status": status,
                      "providers": [{"source": s, "built_with": v, "tracked": t} for s, v, t in ps],
-                     "names": [d["name"] for d in ds]})
+                     "names": [d["name"] for d in ds],
+                     "gaps": [{"name": d["name"], "gaps": d["gaps"]} for d in ds if d["gaps"]]})
     return {"project": project, "documents": len(docs), "extensions": rows}
 
 
@@ -117,6 +145,10 @@ def lines(r):
                        f"Commit the add-on before the upgrade")
         else:
             out.append(f"{head}: provided by {src}")
+    for x in r["extensions"]:
+        for g in x["gaps"]:
+            out.append(f"BROKEN {x['extension']} document {g['name']}: {'; '.join(g['gaps'])}. Studio Pro shows an error, mx check "
+                       f"says 0; open the document in the Agent Editor and pick the reference again, or repair the JSON")
     if r["documents"]:
         out.append("NOTE mx check and mxbuild do not load Studio Pro extensions and report 0 errors for these documents. "
                    "After the convert a person opens the converted copy once in the target Studio Pro, trusts the module, "
@@ -140,7 +172,7 @@ def main():
     print("\n".join(lines(r)))
     if a.json:
         json.dump(r, open(a.json, "w"), indent=1)
-    return 1 if any(x["status"] != "PROVIDED" for x in r["extensions"]) else 0
+    return 1 if any(x["status"] != "PROVIDED" or x["gaps"] for x in r["extensions"]) else 0
 
 
 if __name__ == "__main__":

@@ -1996,7 +1996,12 @@ def doc(fields):   # a minimal BSON document of string and sub-document fields (
         else:
             e = v.encode() + b"\x00"; b += b"\x02" + k.encode() + b"\x00" + struct.pack("<i", len(e)) + e
     return struct.pack("<i", len(b) + 5) + b + b"\x00"
-agent = doc([("$ID", "a1"), ("$Type", "CustomBlobDocuments$CustomBlobDocument"), ("Contents", '{"systemPrompt":"x"}'),
+import json
+good = {"systemPrompt": "x", "tools": [{"name": "t1", "toolType": "Microflow", "document": {"qualifiedName": "M.t1", "documentId": "d1"}}],
+        "entity": {"qualifiedName": "M.In", "documentId": "e1"}, "model": {"qualifiedName": "M.Model"}, "selectedModel": {"id": "m"}}
+bad = {"systemPrompt": "x", "tools": [{"name": "t1", "toolType": "Microflow"}, {"name": "t2", "toolType": "Microflow", "document": {"qualifiedName": "M.t2", "documentId": ""}}],
+       "entity": {"qualifiedName": "M.In", "documentId": ""}, "model": {"qualifiedName": "M.Model"}}
+agent = doc([("$ID", "a1"), ("$Type", "CustomBlobDocuments$CustomBlobDocument"), ("Contents", json.dumps(bad if kind == "broken" else good)),
              ("CustomDocumentType", "agenteditor.agent"),
              ("Metadata", [("$Type", "CustomBlobDocuments$CustomBlobDocumentMetadata"), ("CreatedByExtension", "extension/agent-editor"),
                            ("ReadableTypeName", "Agent")]), ("Name", "SummarizationAgent")])
@@ -2007,7 +2012,7 @@ c = sqlite3.connect(os.path.join(out, "App.mpr"))
 c.execute("create table Unit (UnitID blob primary key, ContainerID blob, ContainmentName text, Contents blob)")
 c.execute("create table _MetaData (_ProductVersion text, _BuildVersion text, _SchemaHash text)")
 c.execute("insert into _MetaData values ('11.15.0', '11.15.0', '')")
-for u in ([agent, mf] if kind == "agent" else [mf]):
+for u in ([agent, mf] if kind in ("agent", "broken") else [mf]):
     c.execute("insert into Unit values (?, NULL, 'Documents', ?)", (uuid.uuid4().bytes, u))
 c.commit(); c.close()
 PYEOF
@@ -2021,7 +2026,9 @@ XN=$T/ext-uncommitted; mkextapp $XN agent; mkdir -p $XN/modules; mkextaddon $XN/
 git -C $XN init -q && git -C $XN add App.mpr && git -C $XN -c user.name=c -c user.email=c@c commit -qm base
 ctl extdocs-not-committed-catch 1 '^NOT COMMITTED extension agent-editor: 1 .*modules/AgentEditor\.mxmodule built with 11\.12\.5, NOT tracked by git' -- python3 $B/extdocs.py $XN
 git -C $XN add modules && git -C $XN -c user.name=c -c user.email=c@c commit -qm addon
-ctl extdocs-provided-pass 0 '^PROVIDED extension agent-editor: 1 .*provided by modules/AgentEditor\.mxmodule built with 11\.12\.5$' '^NOTE ' '!UNPROVIDED|NOT COMMITTED' -- python3 $B/extdocs.py $XN
+ctl extdocs-provided-pass 0 '^PROVIDED extension agent-editor: 1 .*provided by modules/AgentEditor\.mxmodule built with 11\.12\.5$' '^NOTE ' '!UNPROVIDED|NOT COMMITTED|BROKEN' -- python3 $B/extdocs.py $XN
+XB=$T/ext-broken; mkextapp $XB broken; mkdir -p $XB/extensions/agent-editor
+ctl extdocs-agent-broken-refs-catch 1 '^PROVIDED extension agent-editor' '^BROKEN agent-editor document SummarizationAgent: tool t1 has no document id; tool t2 has no document id; context entity M\.In has no document id; model set but no model version' -- python3 $B/extdocs.py $XB
 XL=$T/ext-local; mkextapp $XL agent; mkdir -p $XL/extensions/agent-editor
 ctl extdocs-local-extension-folder-pass 0 '^PROVIDED extension agent-editor: .*extensions/agent-editor/, git unknown' -- python3 $B/extdocs.py $XL
 XM=$T/ext-none; mkextapp $XM none
