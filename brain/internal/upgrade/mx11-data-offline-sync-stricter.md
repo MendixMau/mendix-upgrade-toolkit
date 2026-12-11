@@ -11,7 +11,8 @@ sources:
   - {title: "Studio Pro 11.10 release notes", url: "https://docs.mendix.com/releasenotes/studio-pro/11.10/", date: "2026-09-19"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.10.0: 'Stricter requirements on server sync APIs prevent entities with Online/Nothing/Never modes from syncing. Added Compatibility mode checkbox for older offline clients.'", why: ""}
 
 ---
 **What changes:** Offline sync now rejects changes from entities with Online/Nothing/Never sync modes. Category: behaviour change. Severity in the catalog: high.

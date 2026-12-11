@@ -11,7 +11,8 @@ sources:
   - {title: "Studio Pro 11.9 release notes", url: "https://docs.mendix.com/releasenotes/studio-pro/11.9/", date: "2026-09-19"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.9.0: 'DynamicValue types for web file and web image properties deprecated; will remove in Mendix 12.'", why: ""}
 
 ---
 **What changes:** DynamicValue types for web file/image properties are deprecated, removal planned for Mendix 12. Category: deprecation. Severity in the catalog: low.

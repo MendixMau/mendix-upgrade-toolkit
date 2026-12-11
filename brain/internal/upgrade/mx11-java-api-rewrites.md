@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.0.0: 'Removed deprecated Java APIs Core.retrieveXPath...; use ... Core.createXPathQuery'; 'Removed deprecated Core.isSubClassOf methods; use IMetaObject#isSubClassOf'; 'Removed deprecated UserAction#context(); use ICoreAction#getContext()'; 'Removed deprecated RuntimeVersion ...; use Core.getRuntimeVersion()'; 10.19.0: 'Deprecated CustomJavaAction. Use UserAction instead'", why: ""}
 ---
 | Old (Mx10) | Mx11 |
 |---|---|

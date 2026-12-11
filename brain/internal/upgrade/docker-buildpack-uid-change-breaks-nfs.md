@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "GitHub mendix/docker-mendix-buildpack: Dockerfile at v2.3.2 line 26 'useradd -r -g root -d /opt/mendix/build mendix'; at v2.4.0 line 87 'USER 1001'. Release tag list jumps v3.5.3 -> v5.0.0 (no v4).", why: ""}
 ---
 **Symptom**
 - After upgrading the buildpack from 2.x to 5.x, the container loses access to mounted NFS shares.

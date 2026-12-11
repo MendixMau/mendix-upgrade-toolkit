@@ -11,7 +11,8 @@ sources:
   - {title: "Studio Pro 11.7 release notes", url: "https://docs.mendix.com/releasenotes/studio-pro/11.7/", date: "2026-09-19"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.7.0: 'mx.ui.downloadFile, mx.data.getFileUrl, and getFileUrl in mx-api/data module are now asynchronous.'", why: ""}
 
 ---
 **What changes:** mx.ui.downloadFile and mx.data.getFileUrl are now asynchronous. Category: behaviour change. Severity in the catalog: high.

@@ -11,7 +11,8 @@ sources:
   - {title: "Upgrading from Mendix Studio Pro 10 to 11", url: "https://docs.mendix.com/refguide/upgrading-from-10-to-11/", date: "2026-09-15"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.0.0: 'Removed deprecated System context tasks project setting (deprecated since 9.6); queued tasks execute in creation context.'", why: ""}
 
 ---
 **What changes:** The Task Queue System context tasks setting was removed. Category: removed in Mendix 11. Severity in the catalog: medium.

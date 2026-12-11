@@ -11,7 +11,8 @@ sources:
   - {title: "Studio Pro 11.14 release notes", url: "https://docs.mendix.com/releasenotes/studio-pro/11.14/", date: "2026-09-19"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.14.0: 'Deprecated support for Java 21. Support will be removed in Mendix 12. Mendix recommends using Java 25.'", why: ""}
 
 ---
 **What changes:** Java 21 support is deprecated, to be removed in Mendix 12. Category: deprecation. Severity in the catalog: low.

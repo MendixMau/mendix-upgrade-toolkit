@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: unverifiable
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 9.24.0: 'Updated React Native to v0.70.7 and React to v18.2.0. After upgrading to 9.24, must use Native Template v7.0.0'. No row on duplicate symbols or DEAD_CODE_STRIPPING.", why: "Context (RN 0.70.7, NT 7) confirmed; the symptom and the DEAD_CODE_STRIPPING workaround are field-only."}
 ---
 **Symptom**
 - The native iOS build fails with `duplicate symbols for architecture x86_64` / `Linker command failed with exit code 1`.
