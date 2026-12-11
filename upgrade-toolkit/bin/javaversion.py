@@ -6,7 +6,8 @@ because mx9.sh built every Mendix 9 app on JDK 11 and runapp.py started every Me
 picked by the Mendix version; the project's own setting must be able to raise it.
 
 Where the setting lives:
-  .mpr (v1 and v2)  Settings$ModelSettings, BSON string field JavaVersion = "Java11" | "Java17" | "Java21" ...
+  .mpr (v1 and v2)  Settings$ModelSettings, BSON string field JavaVersion = "Java11" | "Java17" | "Java21" ..., or on a
+                    Mendix 11 model JavaMajorVersion = "21" | "25" (LV-3)
                     (read straight from the unit bytes: no bson module, no Studio Pro). A project that never set it has
                     no such field (the Mendix default, Java 11 on 9.x).
   .mda              model/metadata.json "JavaVersion" (a number; the Mendix Cloud buildpack reads the same key).
@@ -16,6 +17,9 @@ exit 2 = not a readable project or package.
 import glob, json, os, re, sqlite3, sys, zipfile
 
 FIELD = re.compile(rb"\x02JavaVersion\x00.{4}Java(\d+)\x00", re.S)
+# LV-3: a Mendix 11 model (after the JavaVersionFileConversion) holds JavaMajorVersion = "21" / "25" instead (seen on 11.12.7
+# and 11.18.0-rc.5 models); without this the Java 25 setting of an 11.x app was never seen
+FIELD11 = re.compile(rb"\x02JavaMajorVersion\x00.{4}(\d+)\x00", re.S)
 
 
 def major(v):
@@ -33,7 +37,7 @@ def from_mpr(mpr):
         root = os.path.join(os.path.dirname(os.path.abspath(mpr)), "mprcontents")
         blobs = (open(f, "rb").read() for f in glob.glob(os.path.join(root, "**", "*.mxunit"), recursive=True))
     for b in blobs:
-        m = FIELD.search(bytes(b))
+        m = FIELD.search(bytes(b)) or FIELD11.search(bytes(b))
         if m:
             return int(m.group(1))
     return None
