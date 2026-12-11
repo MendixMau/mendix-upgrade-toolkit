@@ -2738,22 +2738,36 @@ step_journeys() {
     fi
   fi
   fixtures_start
-  db=$(fresh_name "${X}_smoke_jold"); copy_db "$X_FROZEN" "$db"; fixture_db "$db"
-  app_up oldjp "$old" "$SOURCE" "$db" || die4 "old app did not start for before-picked (log: $LOG)"
-  # PR-F32: each smoke user is its role's only holder, so a workflow that targets "all users with role X" picks it
-  must python3 "$B/smoke_users.py" "$db" $(smoke_entity_args) --roles "$roles" --sole-target --apply
-  fixture_users_db "$db"
   # GF-50: a cap on the journeys: UPG_JOURNEYS_MAX=N and/or UPG_JOURNEYS_BUDGET_MIN=M. The new app is compared to the old run (--compare), and run_journeys.py defers there
   # every journey the old app deferred (parity), so the same journeys are walked on each side
   local cap=()
   [ -z "${UPG_JOURNEYS_MAX:-}" ] || cap+=(--max "$UPG_JOURNEYS_MAX")
   [ -z "${UPG_JOURNEYS_BUDGET_MIN:-}" ] || cap+=(--budget-min "$UPG_JOURNEYS_BUDGET_MIN")
-  local jb=(python3 "$B/run_journeys.py" "$WORK/journeys" --label before-picked --port "$APP_PORT" --psql "$(psql_str "$db")"
-    --admin-port "$ADMIN_PORT" --admin-pass "$M2EE_PASS" --users "$WORK/users.json" --login-path "$(login_path)" --work "$WORK/e2e-before-picked" --pause 50 ${act[@]+"${act[@]}"} ${cap[@]+"${cap[@]}"})
-  rc=0; xo "$WORK/journeys-before-picked.out" "${jb[@]}" || rc=$?
-  local r0=$rc; rc=0; journeys_resume oldjp "$old" "$SOURCE" "$db" "$WORK/journeys-before-picked.out" "$r0" -- "${jb[@]}" || rc=$?
-  app_down oldjp
-  mark_used "$db" journeys; drop_copy_if "$rc" "$db"
+  # backlog 146 (FSM): rung 2's old app is rung 1's new app on a copy of the same frozen database, and rung 1 just walked these
+  # journeys on it (its after-pass, stamped below). Journeys that did not change keep that verdict; only the rest are walked
+  # (exit 1, --resume), none when all match (exit 0: the old app does not start). UPG_REUSE_BASELINE=0 walks them all
+  local ru=3 rs=()
+  if [ "$DRY" != 1 ] && [ -n "$OLD_MDA" ] && [ -n "$SEED_FROM" ] && [ "${UPG_REUSE_BASELINE:-1}" = 1 ]; then
+    ru=0; xo "$WORK/journeys-reuse.out" python3 "$B/reuse_baseline.py" seed "$WORK/../e2e-after" "$WORK/journeys" "$WORK/e2e-before-picked" \
+      --mda "$old" --seed "$SEED_FROM" --standin "${#si[@]}" || ru=$?
+    note "before-picked: $(head -1 "$WORK/journeys-reuse.out") ($WORK/journeys-reuse.out)"
+    [ "$ru" != 1 ] || rs=(--resume)
+  fi
+  if [ "$ru" = 0 ]; then
+    rc=0; cp "$WORK/journeys-reuse.out" "$WORK/journeys-before-picked.out"
+  else
+    db=$(fresh_name "${X}_smoke_jold"); copy_db "$X_FROZEN" "$db"; fixture_db "$db"
+    app_up oldjp "$old" "$SOURCE" "$db" || die4 "old app did not start for before-picked (log: $LOG)"
+    # PR-F32: each smoke user is its role's only holder, so a workflow that targets "all users with role X" picks it
+    must python3 "$B/smoke_users.py" "$db" $(smoke_entity_args) --roles "$roles" --sole-target --apply
+    fixture_users_db "$db"
+    local jb=(python3 "$B/run_journeys.py" "$WORK/journeys" --label before-picked --port "$APP_PORT" --psql "$(psql_str "$db")"
+      --admin-port "$ADMIN_PORT" --admin-pass "$M2EE_PASS" --users "$WORK/users.json" --login-path "$(login_path)" --work "$WORK/e2e-before-picked" --pause 50 ${act[@]+"${act[@]}"} ${cap[@]+"${cap[@]}"})
+    rc=0; xo "$WORK/journeys-before-picked.out" "${jb[@]}" ${rs[@]+"${rs[@]}"} || rc=$?
+    local r0=$rc; rc=0; journeys_resume oldjp "$old" "$SOURCE" "$db" "$WORK/journeys-before-picked.out" "$r0" -- "${jb[@]}" || rc=$?
+    app_down oldjp
+    mark_used "$db" journeys; drop_copy_if "$rc" "$db"
+  fi
   [ "$rc" = 0 ] || note "before-picked journeys on the old app exit $rc (baseline defects are listed apart): $WORK/journeys-before-picked.out"
   db=$(fresh_name "${X}_smoke_jnew"); copy_db "$X_FROZEN" "$db"; fixture_db "$db"
   app_up newjp "$(mda_new)" "$TARGET" "$db" || { nj_meta agent; nj_file 10 "New app did not start for the journeys" "$WORK/logs/runtime-newjp.log" 20 'ERROR|CRITICAL|Exception'; nj_flush; }
@@ -2771,6 +2785,9 @@ step_journeys() {
   rc=0; xo "$WORK/journeys-after.out" "${ja[@]}" || rc=$?
   local r0=$rc; rc=0; journeys_resume newjp "$(mda_new)" "$TARGET" "$db" "$WORK/journeys-after.out" "$r0" -- "${ja[@]}" || rc=$?
   app_down newjp
+  # backlog 146: the .mda and frozen database this after-pass ran on, so rung 2 can reuse it as its baseline (a heal rebuild changes the .mda)
+  [ "$DRY" = 1 ] || x python3 "$B/reuse_baseline.py" stamp "$WORK/e2e-after" --mda "$(mda_new)" --seed "$X_FROZEN" --standin "${#si[@]}" ||
+    note "reuse_baseline stamp failed: rung 2 walks its baseline journeys again"
   mark_used "$db" journeys; drop_copy_if "$rc" "$db"
   [ "${#si[@]}" = 0 ] || heal_standin_stop
   if [ "$rc" != 0 ] && heal_on; then

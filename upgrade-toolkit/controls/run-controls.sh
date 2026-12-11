@@ -4668,6 +4668,19 @@ ctl journeys-compare-screens-orphan-catch 1 '^screens: 1 PASS, 0 PASS\*, 1 REVIE
 ctl journeys-screen-accept-pass 0 '!SCREEN REVIEW' -- python3 $B/run_journeys.py x --label after --work $J/new --compare $J/old/before/summary.json --rejudge --shot-accept $T/shot-accept.txt "${NOACT[@]}"
 # --skip-baseline-fail (WM1 2026-11-17): the new app does not walk a journey that failed on the old app and feeds no later one
 ctl journeys-skip-baseline-fail-pick-pass 0 '^waves skip: use-User=FAIL/User$' '^waves walked: make-User ok-User$' '^no-waves skip: make-User$' -- python3 $here/skip_baseline_control.py $(mkdir -p $T/skc && echo $T/skc)
+# backlog 146 (FSM): rung 2 walked its whole baseline again on rung 1's new app and the same frozen database, which rung 1's
+# after-pass had just walked. Unchanged journeys keep rung 1's verdict, effects and screenshots; the rest are walked (--resume)
+RB=$T/rbl; mkdir -p $RB; RBC=$here/reuse_baseline_control.sh
+ctl reuse-baseline-all-catch 0 '^reuse: 4 journeys .*\(3 screenshots\); walk: 0$' '^exit: 0$' '^reused: a-User=PASS b-User=FAIL c-Admin=PASS d-Admin=PASS$' '^stripped: yes$' '^set: this rung$' '^label: before-picked walk 0$' 'shots-User/a-User-step1\.png' '!x-User' -- bash $RBC $RB all
+ctl reuse-baseline-changed-walks-catch 0 '^walk: b-User \(new or changed journey\)$' '^exit: 1$' '^reused: a-User=PASS c-Admin=PASS d-Admin=PASS$' '!b-User-step1' -- bash $RBC $RB changed
+ctl reuse-baseline-invalid-walks-catch 0 '^walk: c-Admin \(not walked to PASS or FAIL in the prior rung \(INVALID\)\)$' '^exit: 1$' -- bash $RBC $RB invalid
+ctl reuse-baseline-data-journey-none-catch 0 '^reuse: none \(1 journey\(s\) that need data must be walked \(d-Admin\)' '^exit: 3$' '!^reused:' -- bash $RBC $RB data
+ctl reuse-baseline-other-mda-none-catch 0 '^reuse: none \(the old app is not the \.mda' '^exit: 3$' '!^reused:' -- bash $RBC $RB mda
+ctl reuse-baseline-other-seed-none-catch 0 '^reuse: none \(seeded from upg_other_frozen' '^exit: 3$' -- bash $RBC $RB seed
+ctl reuse-baseline-no-stamp-none-pass 0 '^reuse: none \(the prior after-pass has no reuse-stamp\.json\)' '^exit: 3$' -- bash $RBC $RB nostamp
+ctl reuse-baseline-compare-pins-set-catch 0 '^exit: 0$' '^effects: 1 PASS' '!journey set changed since the baseline|no journey-set hash' '^rejudge exit: 3$' -- bash $RBC $RB compare
+# the pipeline: rung 2 seeds before the old app starts and skips it when all are reused; rung 1 stamps its after-pass
+ctl reuse-baseline-pipeline-wired-catch 0 '^seed before old app: yes$' '^stamp after after-pass: yes$' -- bash -c "awk '/^step_journeys\(\)/,/^}/' $B/cloud/upgrade-pipeline.sh > $T/sj.txt; s=\$(grep -n 'reuse_baseline.py\" seed' $T/sj.txt | cut -d: -f1); o=\$(grep -n 'app_up oldjp' $T/sj.txt | head -1 | cut -d: -f1); a=\$(grep -n 'app_down newjp' $T/sj.txt | head -1 | cut -d: -f1); t=\$(grep -n 'reuse_baseline.py\" stamp' $T/sj.txt | cut -d: -f1); [ -n \"\$s\" ] && [ \"\$s\" -lt \"\$o\" ] && echo 'seed before old app: yes'; [ -n \"\$t\" ] && [ \"\$t\" -gt \"\$a\" ] && echo 'stamp after after-pass: yes'"
 # a SKIPPED journey is counted and named in the headline, is no REGRESSION, and its old-app failure stays the baseline rule's
 # (exit 3, which gate.sh journeys_noted turns into a note)
 J4=$T/rj4s; mkdir -p $J4; cp -R $J2/old $J2/new $J4/
