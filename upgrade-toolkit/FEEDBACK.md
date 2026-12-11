@@ -928,6 +928,7 @@ Add new items at the end with status open; the next triage round gives each one 
 | LV-5 | `convertnoise.py` gave the real convert commit of FSM 11.12.7 to 11.18.0-rc.5 REVIEW: mx convert compiles the theme and writes `deployment/sass/main.scss` (59 `@use` lines of the themesource modules), which counted as FOREIGN | fixed | bin/convertnoise.py (`deployment/sass/` is regenerated; any other `deployment/` file stays FOREIGN). Real commit: 1 FOREIGN before, the same paths now give 0 FOREIGN | convertnoise-deployment-sass-pass, convertnoise-deployment-other-catch |
 | LV-9 | FSM gate run 11.12.7 to 11.18.0-rc.5 on a Mac, env.sh written by hand with `MXCLI=` the host (Mach-O) mxcli: the update step stopped with exit 4, "TOOL ERROR in the update of DataWidgets (exit 126)", log: `/opt/upg/mxcli: cannot execute binary file: Exec format error`. `upgrade-pipeline.sh` exports a host-runnable `MXCLI` as `UPG_MXCLI` (line ~270), and `mxcli-container.sh` mounts `UPG_MXCLI` first into the Linux container. `bin/setup-container.sh` leaves the host mxcli alone, so only a hand-made env.sh hits it, but the message blames quoting, proxy or docker | open | Workaround: no `MXCLI` in env.sh; `UPG_MXCLI=` a Linux build of the same release (mendixlabs/mxcli release asset `mxcli-linux-amd64`). Fix to make: hand the containers only a Linux binary (`file`/ELF check) and say so when MXCLI is a host-only build | - |
 | LV-10 | Same run, after the LV-9 workaround: the update step stopped with exit 3, "mxcli version pin", although the Linux build is the same v0.34.0 release triage recorded. Two causes in `bin/mxcli_pin.sh`: a binary that cannot run on the host is identified by `sha256:` of the file, so the same release on another OS never matches the version label recorded from the host binary; and the pipeline turns `UPG_MXCLI` into `MXC_MXCLI` (Linux binary on a Mac), which `mxcli_pin.sh` does not read, so it checked `$UPG_TOOLS/mxcli-linux`, a different binary from the one `mxcli-container.sh` runs. The way out it offers (`--from triage`) redoes baseline, walks and convert | open | Workaround: point `$UPG_TOOLS/mxcli-linux` at the binary the containers run, then `mxcli_pin.sh record` with a reason line in the state file. Fix to make: read `MXC_MXCLI` in the pin (the binary mxcli-container.sh runs), and identify a Linux binary on a Mac by `mxcli --version` in the container | - |
+| LV-11 | FSM gate run 11.12.7 to 11.18.0-rc.5: the build step parked a person question "the run removed model elements no decision names" (changeledger.md: 9 removals by the run). All 9 come from `mx convert` itself (changeledger between the original and the convert commit; the module updates and repairs removed none), and none is visible: 6 `MessageDefinitions$MessageDefinitionCollection` documents became a folder of the same name holding `MessageDefinition2` documents (6 added), and 3 `ActionButton`s (close page) sat in a data view footer with `ShowFooter: False`, whose widgets the convert drops | open | Fix to make: `bin/changeledger.py` reads a collection that became a folder of the same name with MessageDefinition2 documents as RETYPED, and a widget of a hidden data view footer as CONVERT (not shown before), neither as a removal without a decision. Until then: answer the question with these reasons | - |
 
 Recounted from the table on 14 Oct after the APPE and V3D rows (563 rows: the 542 of the night merge, which the earlier count had one closed row short, plus APPE-1 to APPE-10 and V3D-1 to V3D-10, plus HG-1 to HG-3 from the run history PR, 566 in all; counted by the first word of the status column).
 
@@ -1839,3 +1840,18 @@ LV-9 and LV-10 added after that (mxcli on a Mac: a host MXCLI reaches the Linux 
 | partly | 4 |
 | new | 1 |
 | total | 857 |
+
+LV-11 added after that (11.18 convert retypes message definition collections and drops hidden data view footers; changeledger asks a person about them: open). Counted by adding it to the block above: 858 rows, 461 fixed, 106 doc, 14 closed, 7 won't fix, 40 unproved, 181 backlog, 44 open, 4 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 461 |
+| doc (closed by guidance) | 106 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 40 |
+| backlog | 181 |
+| open | 44 |
+| partly | 4 |
+| new | 1 |
+| total | 858 |
