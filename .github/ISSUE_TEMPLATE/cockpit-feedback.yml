@@ -1,0 +1,28 @@
+name: Cockpit or UX feedback
+description: The cockpit page or a report was unclear, hard to use or missing something
+labels: ["cockpit"]
+body:
+  - type: markdown
+    attributes:
+      value: "Leave out customer, host and person names, and anything from your app. A screenshot helps: blank out names first."
+  - type: textarea
+    id: what
+    attributes:
+      label: What was unclear or in the way
+      placeholder: "The sign-off card did not say which modules were held back"
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Where on the page
+      placeholder: "cockpit, card 'Send learnings back'"
+  - type: textarea
+    id: wanted
+    attributes:
+      label: What you expected instead
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: "toolkit abc1234, 10.24.26 -> 11.12.8"

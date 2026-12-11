@@ -92,7 +92,8 @@ toolkit found and did on a real, sizeable app (58 modules, 253 pages) before poi
 | Set up a machine or a cloud container | [upgrade-toolkit/SETUP.md](upgrade-toolkit/SETUP.md), paste-in prompt [SETUP-PROMPT.md](upgrade-toolkit/SETUP-PROMPT.md) |
 | Read a verdict | [upgrade-toolkit/READING-THE-VERDICT.md](upgrade-toolkit/READING-THE-VERDICT.md) |
 | Version-specific playbooks | [upgrade-toolkit/playbooks/](upgrade-toolkit/playbooks/): 9-to-10, 10-to-11, 11-to-11, Dojo-to-React |
-| What's next | [upgrade-toolkit/BACKLOG.md](upgrade-toolkit/BACKLOG.md) |
+| Where it's going | [ROADMAP.md](ROADMAP.md) |
+| What's next | [upgrade-toolkit/BACKLOG.md](upgrade-toolkit/BACKLOG.md) (top 20), [BACKLOG-PARKED.md](upgrade-toolkit/BACKLOG-PARKED.md) (the rest) |
 | Contribute | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
 ## Related

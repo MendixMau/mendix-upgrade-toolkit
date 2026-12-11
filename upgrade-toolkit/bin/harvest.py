@@ -114,7 +114,7 @@ def table_rows(text):
 def toolkit_docs():
     """(label, text) of every toolkit file that can already hold a lesson."""
     docs = []
-    for sub in ("BACKLOG.md", "FEEDBACK.md", "SKILL.md", "READING-THE-VERDICT.md", "steps", "playbooks", "bin"):
+    for sub in ("BACKLOG.md", "BACKLOG-PARKED.md", "FEEDBACK.md", "SKILL.md", "READING-THE-VERDICT.md", "steps", "playbooks", "bin"):
         p = TK / sub
         files = [p] if p.is_file() else walk(p) if p.is_dir() else []
         docs += [(str(f.relative_to(TK)), read(f)) for f in files
@@ -127,7 +127,7 @@ def terms(text):
 
 
 def where_known(ts, docs):
-    """Where the toolkit already holds the fix: 'BACKLOG.md #144', 'playbooks/x.md', or '' when any of its names is
+    """Where the toolkit already holds the fix: 'BACKLOG.md #144', 'BACKLOG-PARKED.md #79', 'playbooks/x.md', or '' when any of its names is
     unknown. Every distinctive name must be known (a common module name alone proves nothing); a CE code is shared by
     many fixes, so it counts only when the fix has no other name. The place shown is the one of its rarest name."""
     names = [t for t in ts if not CE.fullmatch(t)] or ts
@@ -138,11 +138,11 @@ def where_known(ts, docs):
         return ""
     t = min(names, key=lambda n: len(hits[n]))
     label, text = hits[t][0]
-    if label == "BACKLOG.md":
+    if label in ("BACKLOG.md", "BACKLOG-PARKED.md"):
         for line in text.splitlines():
             m = re.match(r"\|\s*(\d+)\s*\|", line)
             if m and t in line:
-                return f"BACKLOG.md #{m.group(1)}"
+                return f"{label} #{m.group(1)}"
     return label
 
 

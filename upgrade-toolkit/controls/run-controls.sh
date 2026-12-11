@@ -11925,6 +11925,9 @@ tri() { : > $TRI/log; printf '%s\n' "${TRI_F:-README.md}" > $TRI/files; env PATH
 ctl triage-issue-title-prefix-catch 0 '^gh issue edit 7 --add-label learning$' '!needs-triage' -- tri KIND=issues 'TITLE=[Learning] a lesson' LABELS=
 ctl triage-issue-template-label-catch 0 '^gh issue edit 7 --add-label bug$' '!needs-triage' -- tri KIND=issues 'TITLE=Run stopped' LABELS=help,Bug
 ctl triage-issue-unknown-needs-triage-pass 0 '^gh issue edit 7 --add-label needs-triage$' '!add-label (bug|learning|feature)' -- tri KIND=issues 'TITLE=hello' LABELS=
+# the cockpit and performance forms carry their own label, so the issue is not marked needs-triage
+ctl triage-issue-form-cockpit-pass 0 '!needs-triage' -- tri KIND=issues 'TITLE=Sign-off card unclear' LABELS=cockpit
+ctl triage-issue-form-performance-pass 0 '!needs-triage' -- tri KIND=issues 'TITLE=Journeys took 3 h' LABELS=performance
 TRI_F=upgrade-toolkit/contrib/inbox/2026-01-02-X-note.md ctl triage-pr-inbox-catch 0 '^gh pr edit 7 --add-label contrib-inbox$' -- tri KIND=pull_request_target 'TITLE=learnings: 1 draft' LABELS=
 ctl triage-pr-other-files-pass 0 '!contrib-inbox' '!needs-triage' -- tri KIND=pull_request_target 'TITLE=fix a thing' LABELS=
 printf 'jobs:\n  x:\n    steps:\n      - uses: actions/checkout@v4\n' > $TRI/bad.yml

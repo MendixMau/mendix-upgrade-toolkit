@@ -1,0 +1,43 @@
+name: Performance or run time
+description: A step took far longer than it should, or the machine ran out of memory or disk
+labels: ["performance"]
+body:
+  - type: markdown
+    attributes:
+      value: "Leave out customer, host and person names, and anything from your app. Step names, times and sizes are enough."
+  - type: input
+    id: step
+    attributes:
+      label: Slow step
+      placeholder: "journeys"
+    validations:
+      required: true
+  - type: input
+    id: took
+    attributes:
+      label: How long it took, and what you expected
+      placeholder: "3 h 10 min, expected under 1 h"
+    validations:
+      required: true
+  - type: input
+    id: size
+    attributes:
+      label: App size
+      description: Rough numbers are fine
+      placeholder: "180 pages, 40 modules, 600 journeys, 2 GB database"
+  - type: input
+    id: machine
+    attributes:
+      label: Machine
+      placeholder: "Mac M2, 16 GB, Docker Desktop with 8 GB; or a cloud container"
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: "toolkit abc1234, 10.24.26 -> 11.12.8"
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Did it hang or just run slowly? Memory or disk errors? Paste the last lines of the step log after reading them for names.
+      render: text

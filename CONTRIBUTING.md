@@ -4,6 +4,34 @@ Contributions are open to everyone, inside or outside the team. Ran the toolkit 
 wrong verdict or a missing step? Send it: an issue, a learnings draft or a pull request are all welcome. One bar for
 everyone: every change is backed by a field run or a control, not a guess.
 
+## How we work
+
+**The loop**
+
+1. Run an upgrade on your app.
+2. Tell us what broke: the Send card in your cockpit, or a GitHub issue.
+3. An agent writes the fix. A person checks it and merges it.
+
+**Who merges:** the maintainers with write access (today MendixMau, exec-astraea and jdiehl). Nobody merges their
+own pull request: someone else always checks it.
+
+**Three ways to take part**
+
+- **Runner:** upgrade your own app once a month and send back what broke.
+- **Contributor:** pick an issue labelled `good first issue` or `help wanted`. A pull request your agent made is
+  welcome; it meets the same bar as any other.
+- **Co-maintainer:** review and merge other people's pull requests.
+
+**The rhythm**
+
+- **Every week:** 30 minutes to triage new issues and merge what is ready. At most 10 pull requests open at a time.
+- **Every month:** a versioned release with its files attached, and the release notes brought up to date.
+- **Every quarter:** a look at the [roadmap](ROADMAP.md).
+
+**Where things live:** the goal and the four themes in [ROADMAP.md](ROADMAP.md); the next 20 items in
+[BACKLOG.md](upgrade-toolkit/BACKLOG.md). A big change starts as a short design page, opened as a draft pull request
+before any code.
+
 ## How to contribute, step by step
 
 1. **Open an issue first** for anything bigger than a small fix: say what broke or what's missing, on which Mendix
