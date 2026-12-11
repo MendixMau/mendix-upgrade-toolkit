@@ -1291,6 +1291,9 @@ Decide, in writing: (a) wrap it in a host app (an app with a home page, a theme 
   fi
   rc=0; xo "$WORK/test-inventory.out" python3 "$B/test_inventory.py" "$APP" --md "$WORK/test-inventory.md" --endpoints "$WORK/endpoints.txt" || rc=$?
   [ "$rc" = 0 ] || note "test_inventory.py exit $rc: no endpoints list (see $WORK/test-inventory.out)"
+  # TS-2: the processes that cross the app's edge, as chains, with the owner's end-to-end test per flow (handoff, readiness)
+  rc=0; xo "$WORK/integrations.out" python3 "$B/integrations.py" "$WORK/original.mpr" --md "$WORK/integrations.md" --json "$WORK/integrations.json" || rc=$?
+  [ "$rc" = 0 ] || note "integrations.py exit $rc: no integrations list for the handoff (see $WORK/integrations.out)"
   rc=0; xo "$WORK/jarclash-before.out" python3 "$B/repair/jarclash.py" "$APP" --md "$WORK/jarclash-before.md" || rc=$?
   # impact map of the old app alone (always-on journey set, steps/journeys.md)
   must python3 "$B/impact_map.py" "$WORK/original.mpr" "$WORK/original.mpr" --out "$WORK/impact-base.json"
@@ -1320,6 +1323,7 @@ Decide, in writing: (a) wrap it in a host app (an app with a home page, a theme 
   [ "$rc" = 0 ] || note "release_impact.py exit $rc (2 = a module is UNKNOWN to the brain: fill its row by hand), see $WORK/release-impact.out"
   dojo_report
   replacement_report
+  brain_coverage
   # judgment: the plan
   if [ "$DRY" != 1 ] && [ ! -f "$WORK/plan.txt" ]; then
     modplan_stop_meta   # nj_meta person when modplan leaves modules NOT PICKED, else nj_meta agent
@@ -1443,6 +1447,19 @@ modcase_fix() { # modcase_fix BUILD_LOG
   xo "$out" python3 "$B/repair/mxmodulecase.py" "$APP" --log "$1" || return 1
   grep -q '^LINK ' "$out" || return 1
   note "add-on cache folder case fixed (repair row 34): $(grep -c '^LINK ' "$out") link(s), building once more"
+  return 0
+}
+
+javabase_fix() { # javabase_fix BUILD_LOG: field report CR1: javac stopped on three own Java actions still on the removed
+  # com.mendix.webui.CustomJavaAction although the build writes Java actions again onto UserAction (java-api.tsv J16). Rewrite
+  # them the way Studio Pro writes them (the import and the base class only), one repair commit, then the caller builds once more
+  [ "$DRY" != 1 ] || return 1
+  tail -n 2000 "$1" 2> /dev/null | grep -Eq 'com\.mendix\.webui|CustomJavaAction' || return 1
+  local out="$WORK/java-base-class.out" rc=0
+  xo "$out" python3 "$B/repair/java_base_class.py" "$APP" --apply || rc=$?
+  [ "$rc" = 1 ] && grep -q '^REWRITE ' "$out" || return 1
+  commit_app "repair: Java action base class CustomJavaAction -> UserAction ($(grep -c '^REWRITE ' "$out") file(s))" repair repair-java-base-class || return 1
+  note "Java actions on the removed CustomJavaAction rewritten to UserAction: $(grep -c '^REWRITE ' "$out") file(s) ($out), building once more"
   return 0
 }
 
@@ -1691,6 +1708,19 @@ dojo_report() {
 # MicroflowTimer 4.0.3 on the mix wizard pages; R38 (mx.logger, removed in 11.0) names it from the .mpk, but only the
 # agent's triage item 10 ran replacement_check.py, so the unattended proposal said "not measured: replacements.md" and
 # the wizard steps never rendered (TypeError reading 'debug').
+# brain coverage card (research/brain-coverage.md, GH-233): which of the plan's modules the brain knows, partly knows or has no
+# table for, before anyone reads release-impact.md; a report, never a stop (exit 1 = some module PARTLY or UNKNOWN)
+brain_coverage() {
+  [ "$DRY" != 1 ] || { say "+ braincover.py --plan $WORK/module-jumps.txt --to $TARGET --md $WORK/brain-coverage.md"; return 0; }
+  [ -f "$WORK/module-jumps.txt" ] || return 0
+  local rc=0 inst=(); [ -f "$WORK/modules-installed.txt" ] && inst=(--installed "$WORK/modules-installed.txt")
+  xo "$WORK/brain-coverage.out" python3 "$B/braincover.py" --plan "$WORK/module-jumps.txt" ${inst[@]+"${inst[@]}"} --to "$TARGET" --md "$WORK/brain-coverage.md" || rc=$?
+  case "$rc" in
+    0|1) note "$(head -1 "$WORK/brain-coverage.out"), see $WORK/brain-coverage.md" ;;
+    *) note "braincover.py exit $rc: no coverage card, see $WORK/brain-coverage.out" ;;
+  esac
+  return 0
+}
 replacement_report() {
   [ "$DRY" != 1 ] || { say "+ replacement_check.py $APP --to ${TARGET2:-$TARGET} --out $WORK/replacements.md"; say "+ javaapi.py $APP --json $WORK/java-api.json --md $WORK/java-api.md"; return 0; }
   [ -d "${APP:-/nonexistent}" ] || return 0
@@ -2561,6 +2591,9 @@ Work the list with steps/repair.md (rows 4, 7-10 and own-document fixes; one com
   disk_gate build
   rc=0; xo "$WORK/build-$TARGET.log" heavy build "$TARGET" mxbuild --target=package -o "$(mda_new)" "$MPR" || rc=$?
   if [ "$rc" != 0 ] && modcase_fix "$WORK/build-$TARGET.log"; then   # LDMS: add-on cache folder case on Linux (repair row 34)
+    rc=0; xo "$WORK/build-$TARGET.log" heavy build "$TARGET" mxbuild --target=package -o "$(mda_new)" "$MPR" || rc=$?
+  fi
+  if [ "$rc" != 0 ] && javabase_fix "$WORK/build-$TARGET.log"; then   # CR1: Java actions left on CustomJavaAction (java-api.tsv J16)
     rc=0; xo "$WORK/build-$TARGET.log" heavy build "$TARGET" mxbuild --target=package -o "$(mda_new)" "$MPR" || rc=$?
   fi
   n=0; [ "$DRY" = 1 ] || n=$(grep -c '^ERROR at' "$WORK/build-$TARGET.log" 2> /dev/null || true)

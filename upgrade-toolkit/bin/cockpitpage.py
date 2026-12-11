@@ -27,6 +27,7 @@ import argparse, datetime, glob, html, json, os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import evidence  # noqa: E402  (what exactly sits behind a plan item)
 import javaapi  # noqa: E402  (owner decision: the Java rewrite needs an explicit answer)
+import runlog  # noqa: E402  (machine time and person wait, one reader of state/timing.tsv)
 
 PHASES = [("find", "Find", ("fetch", "triage")), ("plan", "Plan", ("propose",)),
           ("upgrade", "Upgrade", ("baseline", "convert", "update", "build")),
@@ -398,6 +399,48 @@ def run_minutes(work):
             per[s] = min(mins(prev, t), 360) if mins(prev, t) > 0 else 0
         prev = t
     return per
+
+
+def run_clock(work, run=None, stopped=None, now=None):
+    """Machine, waiting and wall minutes from state/timing.tsv (runlog.timing: machine = the step rows, waiting = the gap after
+    a stop for a person). A field run showed "66 h run time": every attempt plus the gaps between done markers, nights and a
+    sleeping laptop included, while the machine ran a fraction of it. Live additions: the step running now counts as machine
+    time, a stop nobody answered yet counts as waiting until now. None without timing rows (an older run folder)."""
+    tm = runlog.timing(work)
+    if not tm:
+        return None
+    rows = []
+    for ln in (rd(os.path.join(work, "state", "timing.tsv")) or "").splitlines():
+        f = ln.split("\t")
+        if len(f) == 4 and f[0] != "step":
+            try:
+                rows.append((runlog._ts(f[1]), runlog._ts(f[2]), int(f[3])))
+            except ValueError:
+                continue
+    now = now or datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None, microsecond=0)
+    machine, wait = tm["machine"], tm["wait"]
+    end = rows[-1][1]
+    if run and run.get("since"):
+        start = datetime.datetime.fromtimestamp(run["since"], datetime.timezone.utc).replace(tzinfo=None)
+        machine += max(0, int((now - start).total_seconds()))
+        if rows[-1][2] in runlog.STOP_RC:   # the answer that started this step closed the last stop
+            wait += max(0, int((start - rows[-1][1]).total_seconds()))
+        end = now
+    elif stopped and rows[-1][2] in runlog.STOP_RC:
+        wait += max(0, int((now - rows[-1][1]).total_seconds()))
+        end = now
+    wall = max(0, int((end - rows[0][0]).total_seconds()))
+    return {"machine": machine / 60.0, "wait": wait / 60.0, "wall": wall / 60.0}
+
+
+def clock_label(c, finished):
+    """'1 h 01 machine time · 25 min waiting for you · 3 h 10 since start'; the wall part only when it differs from machine time."""
+    parts = [dur(c["machine"]) + (" machine time" if finished else " machine time so far")]
+    if c["wait"] >= 1:
+        parts.append(dur(c["wait"]) + (" waited for you" if finished else " waiting for you"))
+    if c["wall"] - c["machine"] - c["wait"] >= 1:
+        parts.append(dur(c["wall"]) + (" start to end" if finished else " since start"))
+    return " · ".join(parts)
 
 
 # ---- the model ----
@@ -981,7 +1024,9 @@ def build_model(work):
     cost = (rj(os.path.join(work, "run-cost.json")) or {}).get("usd")
     runname = os.path.basename(os.path.dirname(work)) if os.path.basename(work) == "work" else os.path.basename(work)
     # "60 min" alone read as nothing: say what it counts, and that a run still going has more to come
-    tlabel = (dur(total) + (" run time" if gate["overall"] == "PASS" and not run else " run time so far")) if total else ""
+    fin = gate["overall"] == "PASS" and not run
+    clock = run_clock(work, run, stopped)
+    tlabel = clock_label(clock, fin) if clock else ((dur(total) + (" run time" if fin else " run time so far")) if total else "")
     sub = " · ".join(x for x in [versions, runname, tlabel, f"${cost:g}" if cost else ""] if x)
     if stopped:
         sub += f" · stopped at {stopped[0]}"

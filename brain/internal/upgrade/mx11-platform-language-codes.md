@@ -11,7 +11,8 @@ sources:
   - {title: "Studio Pro 11.8 release notes", url: "https://docs.mendix.com/releasenotes/studio-pro/11.8/", date: "2026-09-15"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.8.0: 'Hebrew language code changed from iw_IL (deprecated) to he_IL'; 'Indonesian language code changed from in_ID (deprecated) to id_ID'", why: ""}
 
 ---
 **What changes:** Hebrew and Indonesian language codes were replaced. Category: deprecation. Severity in the catalog: medium.

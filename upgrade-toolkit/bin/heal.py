@@ -556,9 +556,13 @@ def finalize(W):
             x["class"] = "test-setup"
     # a data/log row the gate has since accepted in writing (allow file, PASS* in diff.md) is not an open question any more;
     # without this the stop kept listing it as "may be a real defect" after the person had answered it (TLT 2026-11-18)
-    acc = {r["check"]: r for r in parse_diff_rows(str(W / "diff.md")) if r["verdict"] == "PASS*"}
+    # field report CR1: a real-regression data row (associations lost) the person accepted in allow.txt stayed open too, so after
+    # `--from diff` the stop still listed it while diff.md said PASS*. Both open classes close; a check with any row still open does not
+    drows = parse_diff_rows(str(W / "diff.md"))
+    acc = {r["check"]: r for r in drows if r["verdict"] == "PASS*"}
+    still = {r["check"] for r in drows if r["verdict"] in ("FAIL", "REVIEW", "INVALID", "NEW_ENDPOINT")}
     for x in res["rows"]:
-        if x["id"].startswith(("data:", "log:")) and x["class"] == "likely-real" and x.get("check") in acc:
+        if x["id"].startswith(("data:", "log:")) and x["class"] in OPEN_CLASSES and x.get("check") in acc and x["check"] not in still:
             x["class"], x["result"] = "accepted", "accepted in writing: gate row is PASS* (allow file)"
     gs = (W / "gate-summary.md").read_text(errors="replace") if (W / "gate-summary.md").is_file() else ""
     res["gate_rungs"] = {m.group(1): m.group(2).strip() for m in re.finditer(r"^\| \d+ \| (\w+) \| ([A-Z* ]+?) \|", gs, re.M)}
