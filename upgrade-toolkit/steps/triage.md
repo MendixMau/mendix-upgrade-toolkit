@@ -70,6 +70,13 @@ The brain's practice and pitfall notes are shown for you: every stop in `$W/NEED
    reopened: put "add-on built before 10.21" on the blocker list ([10-to-11](../playbooks/10-to-11.md) row 9) and
    plan a newer vendor build on the 10.24 rung, idcheck, then convert. Write them into `$W/stranded.md` if the vendor
    has no newer build.
+   EXTENSION DOCUMENTS (agents of the Agent Editor, LV-7): `python3 $B/extdocs.py app/` lists the documents a Studio Pro
+   extension made and which add-on provides each extension (package.xml `<extensions>`). Exit 1 = UNPROVIDED (no add-on
+   for them: Studio Pro shows unknown-type errors while mx check and mxbuild say 0) or NOT COMMITTED (the add-on exists
+   but git does not track it, so a clean clone lacks it) or BROKEN (an agent whose JSON lacks a tool or entity
+   document id or a model version, as mxcli wrote them: Studio Pro errors, mx check 0): fix these before the convert. Whenever such
+   documents exist, plan one look in Studio Pro on the CONVERTED copy (trust the module, enable the extension, read the
+   Errors pane and the Extensions Overview); until then the gate says the extension documents are not checked.
    "OWN" modules that are really Marketplace (NS-4): a module without a content id or the FromAppStore flag is not
    always the team's own code. notification-service REST_Responses read as own 1.1.1 at 9.24 (29e084c5), yet
    4d625b84 updated it from the Marketplace to 2.0.0. Before you mark a module own, search the catalog for its name

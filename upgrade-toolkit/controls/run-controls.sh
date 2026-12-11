@@ -1984,6 +1984,60 @@ PYEOF
 ctl test-inventory-addons-report-catch 0 '^\| Add-on modules \(\.mxmodule\) \| 2: MFN_Authentication\.mxmodule built with 9\.24\.4\.58223; NewVendor\.mxmodule built with 10\.24\.26\.123458; BLOCKS MENDIX 11 \(built before 10\.21\): MFN_Authentication\.mxmodule \|' -- python3 $B/test_inventory.py $TI
 rm $TI/modules/MFN_Authentication.mxmodule
 ctl test-inventory-addons-report-pass 0 '^\| Add-on modules \(\.mxmodule\) \| 1: NewVendor\.mxmodule built with 10\.24\.26' '!BLOCKS MENDIX 11' -- python3 $B/test_inventory.py $TI
+# LV-7: documents a Studio Pro extension made (Agent Editor agents) need the add-on that ships the extension; mx check says 0
+mkextapp() { python3 - "$1" "$2" <<'PYEOF'
+import os, sqlite3, struct, sys, uuid
+out, kind = sys.argv[1:3]
+def doc(fields):   # a minimal BSON document of string and sub-document fields (no bson module needed)
+    b = b""
+    for k, v in fields:
+        if isinstance(v, list):
+            sub = doc(v); b += b"\x03" + k.encode() + b"\x00" + sub
+        else:
+            e = v.encode() + b"\x00"; b += b"\x02" + k.encode() + b"\x00" + struct.pack("<i", len(e)) + e
+    return struct.pack("<i", len(b) + 5) + b + b"\x00"
+import json
+good = {"systemPrompt": "x", "tools": [{"name": "t1", "toolType": "Microflow", "document": {"qualifiedName": "M.t1", "documentId": "d1"}}],
+        "entity": {"qualifiedName": "M.In", "documentId": "e1"}, "model": {"qualifiedName": "M.Model"}, "selectedModel": {"id": "m"}}
+bad = {"systemPrompt": "x", "tools": [{"name": "t1", "toolType": "Microflow"}, {"name": "t2", "toolType": "Microflow", "document": {"qualifiedName": "M.t2", "documentId": ""}}],
+       "entity": {"qualifiedName": "M.In", "documentId": ""}, "model": {"qualifiedName": "M.Model"}}
+agent = doc([("$ID", "a1"), ("$Type", "CustomBlobDocuments$CustomBlobDocument"), ("Contents", json.dumps(bad if kind == "broken" else good)),
+             ("CustomDocumentType", "agenteditor.agent"),
+             ("Metadata", [("$Type", "CustomBlobDocuments$CustomBlobDocumentMetadata"), ("CreatedByExtension", "extension/agent-editor"),
+                           ("ReadableTypeName", "Agent")]), ("Name", "SummarizationAgent")])
+# a microflow whose text mentions the document type deep inside is no extension document
+mf = doc([("$ID", "m1"), ("$Type", "Microflows$Microflow"), ("Documentation", "x" * 500 + " CustomBlobDocuments$CustomBlobDocument"), ("Name", "ACT_Agent")])
+os.makedirs(out, exist_ok=True)
+c = sqlite3.connect(os.path.join(out, "App.mpr"))
+c.execute("create table Unit (UnitID blob primary key, ContainerID blob, ContainmentName text, Contents blob)")
+c.execute("create table _MetaData (_ProductVersion text, _BuildVersion text, _SchemaHash text)")
+c.execute("insert into _MetaData values ('11.15.0', '11.15.0', '')")
+for u in ([agent, mf] if kind in ("agent", "broken") else [mf]):
+    c.execute("insert into Unit values (?, NULL, 'Documents', ?)", (uuid.uuid4().bytes, u))
+c.commit(); c.close()
+PYEOF
+}
+mkextaddon() { python3 -c "import zipfile, json, sys; z=zipfile.ZipFile(sys.argv[1],'w'); z.writestr('package.xml', '<package><modelerProject><module name=\"AgentEditor\" />' + ('<extensions><extension name=\"agent-editor\" /></extensions>' if sys.argv[2] == 'ext' else '') + '</modelerProject></package>'); z.writestr('project.mpr', b'\x08\x01not sqlite'); z.writestr('manifest.json', json.dumps({'model-version': '11.12.5'})); z.close()" "$1" "$2"; }
+XU=$T/ext-unprovided; mkextapp $XU agent
+ctl extdocs-unprovided-catch 1 '^UNPROVIDED extension agent-editor: 1 document\(s\) \(agenteditor\.agent\): no add-on' '^NOTE mx check and mxbuild do not load' -- python3 $B/extdocs.py $XU
+XW=$T/ext-wrong-addon; mkextapp $XW agent; mkdir -p $XW/modules; mkextaddon $XW/modules/AgentEditor.mxmodule noext
+ctl extdocs-addon-without-extension-catch 1 '^UNPROVIDED extension agent-editor' -- python3 $B/extdocs.py $XW
+XN=$T/ext-uncommitted; mkextapp $XN agent; mkdir -p $XN/modules; mkextaddon $XN/modules/AgentEditor.mxmodule ext
+git -C $XN init -q && git -C $XN add App.mpr && git -C $XN -c user.name=c -c user.email=c@c commit -qm base
+ctl extdocs-not-committed-catch 1 '^NOT COMMITTED extension agent-editor: 1 .*modules/AgentEditor\.mxmodule built with 11\.12\.5, NOT tracked by git' -- python3 $B/extdocs.py $XN
+git -C $XN add modules && git -C $XN -c user.name=c -c user.email=c@c commit -qm addon
+ctl extdocs-provided-pass 0 '^PROVIDED extension agent-editor: 1 .*provided by modules/AgentEditor\.mxmodule built with 11\.12\.5$' '^NOTE ' '!UNPROVIDED|NOT COMMITTED|BROKEN' -- python3 $B/extdocs.py $XN
+XB=$T/ext-broken; mkextapp $XB broken; mkdir -p $XB/extensions/agent-editor
+ctl extdocs-agent-broken-refs-catch 1 '^PROVIDED extension agent-editor' '^BROKEN agent-editor document SummarizationAgent: tool t1 has no document id; tool t2 has no document id; context entity M\.In has no document id; model set but no model version' -- python3 $B/extdocs.py $XB
+XL=$T/ext-local; mkextapp $XL agent; mkdir -p $XL/extensions/agent-editor
+ctl extdocs-local-extension-folder-pass 0 '^PROVIDED extension agent-editor: .*extensions/agent-editor/, git unknown' -- python3 $B/extdocs.py $XL
+XM=$T/ext-none; mkextapp $XM none
+ctl extdocs-none-pass 0 '^no extension documents$' '!NOTE|UNPROVIDED' -- python3 $B/extdocs.py $XM
+ctl extdocs-unreadable-catch 2 'expected exactly one \.mpr' -- python3 $B/extdocs.py $T/addon-app
+ctl mxversion-addon-extensions-pass 0 "^\['agent-editor'\] \[\] None$" -- python3 -c "import sys; sys.path.insert(0,'$B'); import mxversion as m; print(m.addon_extensions('$XN/modules/AgentEditor.mxmodule'), m.addon_extensions('$XW/modules/AgentEditor.mxmodule'), m.addon_extensions('$AD/modules/Broken.mxmodule'))"
+cp -R $TI/.mxcli $XU/
+ctl test-inventory-extension-docs-catch 0 '^\| Studio Pro extension documents \| 1; UNPROVIDED agent-editor: 1 \(agenteditor\.agent\) \|' -- python3 $B/test_inventory.py $XU
+ctl test-inventory-extension-docs-unknown-pass 0 '^\| Studio Pro extension documents \| UNKNOWN \(' -- python3 $B/test_inventory.py $TI
 # missing_deps: a module only an add-on provides is ADD-ON, not MISSING; the other missing module stays MISSING
 MD=$T/addon-missing; cp -R $M/missing-deps $MD; mkdir -p $MD/modules; mkaddon $MD/modules/UserCommons.mxmodule 9.24.4.58223
 AO=$T/addon-other; cp -R $M/missing-deps $AO; mkdir -p $AO/modules; mkaddon $AO/modules/Unrelated.mxmodule 10.24.26.123458
