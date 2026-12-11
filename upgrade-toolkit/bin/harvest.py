@@ -16,6 +16,8 @@ What it reads in --work (recursively; a flat run folder and an examples/<app>/<r
                     getContext(), a CE code) that a toolkit file already names, is known and still done by hand;
                     the rest are fixes the toolkit does not know
   2. *.log, *.md    error codes (CE + 4 digits) that no file of steps/, playbooks/ or bin/ names
+  2b. toolkit-gaps.md   the rows no toolkit rule explains (heal.py); allow.txt, log-allow.txt, approved.txt, shot-accept.txt
+                    lines and DECISIONS.md rows (not P-n, S-n) written by hand, not by a cockpit or chat answer ([item:...])
   3. grade-notes.tsv, gate-summary.md, AGENT-DECISIONS.md   items owned by the toolkit, WARNING lines, agent decisions
   4. *.py *.sh *.js *.mdl   files the agent wrote in the run that are not a copy of a toolkit file (candidate tools)
 
@@ -191,8 +193,13 @@ def first_comment(p):
     return "(no description line)"
 
 
+GAP_ROW = re.compile(r"^- `(.+)$")   # toolkit-gaps.md (heal.py write_gaps): one row per gap
+HAND_FILES = ("allow.txt", "log-allow.txt", "approved.txt", "shot-accept.txt")   # the person's files; *-effective and heal-* are written by the toolkit
+HAND_DECISION = re.compile(r"^\|?\s*([A-Z][A-Z0-9]*-\d+)\s*\|")
+
+
 def harvest(work, brain):
-    found = {"fixes": [], "codes": {}, "items": [], "scripts": []}
+    found = {"fixes": [], "codes": {}, "items": [], "scripts": [], "gaps": [], "hand": []}
     known_rows = repair_rows()
     docs = toolkit_docs()
     tk_hash = toolkit_hashes(work)
@@ -223,6 +230,23 @@ def harvest(work, brain):
                     if "WARNING:" in line:
                         t = line.split("WARNING:", 1)[1].strip().rstrip("| ").strip()
                         found["items"].append({"src": rel, "text": t[:240]})
+            # field report CR1: the run hit about 20 toolkit gaps and the harvest drafted one learning. What the run worked
+            # around is a lesson too: the rows no toolkit rule explains, and the lines a person wrote by hand to get past a stop
+            if f.name == "toolkit-gaps.md":
+                for line in text.splitlines():
+                    m = GAP_ROW.match(line)
+                    if m:
+                        found["gaps"].append({"src": rel, "text": m.group(1)[:280]})
+            if f.name in HAND_FILES:
+                for line in text.splitlines():
+                    t = line.strip()
+                    if t and not t.startswith("#") and "[item:" not in t:   # [item:...] lines come from a cockpit or chat answer
+                        found["hand"].append({"src": rel, "text": f"{f.name}: {t[:240]}"})
+            if f.name == "DECISIONS.md":
+                for line in text.splitlines():
+                    m = HAND_DECISION.match(line)
+                    if m and not m.group(1).startswith(("P-", "S-")):   # P-n and S-n are the pipeline's own rows
+                        found["hand"].append({"src": rel, "text": f"DECISIONS.md: {line.strip()[:240]}"})
             if f.name == "AGENT-DECISIONS.md":
                 for r in table_rows(text):
                     if "agent" in r.get("#", ""):
@@ -285,6 +309,18 @@ def toolkit_draft(f, code, date):
     if f["items"]:
         out += ["## Open items the run gives the toolkit", "", "Target: BACKLOG.md (with a 'done when').", ""]
         out += [f"- {x['text']} [{x['src']}]" for x in f["items"]]
+        out.append("")
+    if f["gaps"]:
+        out += ["## Rows no toolkit rule explains (toolkit-gaps.md)", "",
+                "Each is a real defect of the app or a rule the toolkit lacks. Target: the rule in its owner script, with a "
+                "control (steps/heal.md, the learning loop).", ""]
+        out += [f"- `{x['text']} [{x['src']}]" for x in f["gaps"]]
+        out.append("")
+    if f["hand"]:
+        out += ["## Workarounds written by hand", "",
+                "Lines a person or the agent wrote to get past a stop, outside the cockpit and the chat answers. Each one is a "
+                "rule or an option the toolkit could offer, so the next run needs no hand line.", ""]
+        out += [f"- {x['text']} [{x['src']}]" for x in f["hand"]]
         out.append("")
     if f["scripts"]:
         out += ["## Scripts and recipes written in the run", "",
@@ -387,9 +423,10 @@ def main():
     f = harvest(work, brain)
     new = sum(g["status"] == "new" for g in f["fixes"])
     print(f"harvest: {len(f['fixes'])} agent fixes ({len(f['fixes']) - new} known to the toolkit, {new} new), "
-          f"{len(f['codes'])} new error codes, {len(f['scripts'])} scripts, {len(f['items'])} toolkit items")
+          f"{len(f['codes'])} new error codes, {len(f['scripts'])} scripts, {len(f['items'])} toolkit items"
+          + (f", {len(f['gaps'])} toolkit gaps, {len(f['hand'])} hand workarounds" if f["gaps"] or f["hand"] else ""))
     rc, wrote = 0, 0
-    if a.to in ("toolkit", "both") and (f["fixes"] or f["codes"] or f["items"] or f["scripts"]):
+    if a.to in ("toolkit", "both") and (f["fixes"] or f["codes"] or f["items"] or f["scripts"] or f["gaps"] or f["hand"]):
         ok = write(Path(a.inbox) / f"{a.date}-{a.code}-harvest.md", scrub(toolkit_draft(f, a.code, a.date), work),
                    deny, "toolkit")
         rc, wrote = (rc, wrote + 1) if ok else (1, wrote)

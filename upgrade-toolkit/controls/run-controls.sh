@@ -11598,6 +11598,15 @@ ctl harvest-old-brain-path-drafts-written-pass 0 '^[1-9]' -- sh -c "ls $HV/bio |
 ctl harvest-toolkit-written-pass 0 'frob_fix\.py' '!e2e-base/engine' '!replay/Mod' '!saved-edits/' -- cat $HV/tk/2026-01-02-HV1-harvest.md
 ctl harvest-brain-lookup-pass 0 '^- CE9987 .*brain has a note' 'decision-frob.*brain has no note' -- cat $HV/tk/2026-01-02-HV1-harvest.md
 ctl harvest-brain-draft-pass 0 'confidentiality: internal' 'status: draft-unreviewed' 'Widget_Fake\.FrobAction\(\)' '!mx\.logger calls crash' '!CE9987' -- cat $HV/bi/2026-01-02-HV1-upgrade.md
+# field report CR1: about 20 gaps in the run, one drafted learning. The rows no rule explains (toolkit-gaps.md) and the lines
+# written by hand to get past a stop are drafted too; lines a cockpit or chat answer wrote ([item:...]) and the pipeline's own rows are not
+HW=$HV/run-wa; mkdir -p $HW
+printf '# Toolkit gaps: 2 row(s)\n\n- `data:db.assoc.Mod.A_B` (unexplained difference): association gone | result: open | rule goes in: bin/diff.py\n- `journey:act-Mod.Page.btn` (test does not run on either app): no click path | result: fails on both apps | rule goes in: bin/gen_journeys.py\n' > $HW/toolkit-gaps.md
+printf '# accepted changes\ndb.assoc.Mod.A_B # removed by the module update, owner said so in chat\ndb.assoc.Mod.C_D # [item:regression:module-db] by Ana via page: x\n' > $HW/allow.txt
+printf 'db.assoc.Mod.X_Y # written by the toolkit\n' > $HW/allow-effective.txt
+printf 'P-1 | Gridmod | module | keep old version | Ana | - | CONFIRMED\nK-1 | keep 3 unlisted modules | module | keep | owner | - | DECIDED\n' > $HW/DECISIONS.md
+ctl harvest-workarounds-catch 0 ', 2 toolkit gaps, 2 hand workarounds$' -- hv --work $HW --inbox $HV/tkw --brain-inbox $HV/biw
+ctl harvest-workarounds-draft-catch 0 '^## Rows no toolkit rule explains' 'data:db\.assoc\.Mod\.A_B` \(unexplained difference\)' '^## Workarounds written by hand' 'allow\.txt: db\.assoc\.Mod\.A_B # removed by the module update' 'DECISIONS\.md: K-1 \| keep 3 unlisted modules' '!item:regression' '!Mod\.X_Y' '!P-1 \| Gridmod' -- cat $HV/tkw/2026-01-02-HV1-harvest.md
 ctl harvest-scrub-pass 0 '!'"$HV" -- cat $HV/tk/2026-01-02-HV1-harvest.md $HV/bi/2026-01-02-HV1-upgrade.md
 ctl harvest-denylist-catch 1 'Acmecorp' '!^harvest: wrote' -- sh -c "python3 -I $B/harvest.py --code HV1 --brain $HV/brain --date 2026-01-02 --work $HV/run-deny --inbox $HV/tk-deny --brain-inbox $HV/bi-deny 2>&1; rc=\$?; ls $HV/tk-deny 2>/dev/null; exit \$rc"
 ctl harvest-denylist-wrote-nothing-pass 0 '^none$' -- sh -c "ls $HV/tk-deny/*.md 2>/dev/null || echo none"
