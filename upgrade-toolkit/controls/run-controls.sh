@@ -7323,6 +7323,17 @@ print("error layout ignored" if A.norm_error(old) == A.norm_error(new) else "LAY
 print("real error difference kept" if A.norm_error(old) != A.norm_error(new.replace("Error calling REST service", "Error parsing JSON")) else "ERROR MASKED")
 print("real value difference kept" if resp([o("1", "h", "x")], []) != resp([o("2", "h", "z")], []) else "VALUE MASKED")
 EOF
+# field report CR1: the same 500 on both sides, only the stack frame differs (the old runtime names the sub-microflow, the new one
+# its caller and the wrapper): compare the message, not the frame; a different message is still a difference
+ctl apidirect-error-frame-ignored-catch 0 '^same error: yes$' '^other message: differs$' -- python3 - $B <<'EOF'
+import sys
+sys.path.insert(0, sys.argv[1]); import apidirect as A
+old = "ERROR - Connector: An error has occurred while handling the request.: Error calling REST service | at Survey.SUB_GetAndCache (CallRest : 'Get') | at Survey.SUB_GetResponse (SubMicroflow : 'Call')"
+new = "ERROR - Connector: An error has occurred while handling the request.: Error calling REST service | at Survey.SUB_GetResponse (CallRest : 'Get') | at ApiDirectTest.T_0040 (SubMicroflow : 'Call')"
+r = lambda m: A.norm_response({"http": 500, "response": {"message": m}, "log_error": m})
+print("same error:", "yes" if A.first_diff(r(old), r(new)) is None else "no: " + str(A.first_diff(r(old), r(new))))
+print("other message:", "differs" if A.first_diff(r(old), r(new.replace("calling REST service", "parsing JSON"))) else "MASKED")
+EOF
 else
   for c in apidirect-compare-pass apidirect-check-pass apidirect-request-diff-catch apidirect-request-diff-check-catch apidirect-response-diff-catch apidirect-response-diff-check-catch apidirect-error-diff-catch apidirect-error-diff-check-catch apidirect-invalid-catch apidirect-invalid-check-catch apidirect-info-pass apidirect-info-check-pass apidirect-volatile-ids-pass apimock-check-classified-info-pass apimock-check-direct-pass apimock-check-direct-fail-catch apimock-check-direct-invalid-catch apidirect-standin-modes-pass apidirect-normalize-pass; do skip $c "no python bson"; done
 fi
