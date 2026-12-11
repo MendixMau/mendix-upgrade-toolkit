@@ -2804,6 +2804,20 @@ mkdir -p $T/tools/runtime-11.0.0/11.0.0/runtime
 ctl mxversion-runtime11-outer-catch 0 '^11\.12\.2\.4711$' -- python3 $B/mxversion.py $V11
 ctl mxversion-runtime11-nojar-pass 2 'no Mendix version found' -- python3 $B/mxversion.py $T/tools/runtime-11.0.0
 ctl mxversion-mpr 0 '^9\.24\.32\.58223$' -- python3 $B/mxversion.py $M/v9/App.mpr
+# a release candidate (the 11.18.0-rc.5 Studio Pro package's jars): printed as it is and named a pre-release; --short is
+# 11.18.0, not the 11.18.0-rc that a split on dots gave; --check warns it is no target; --pick never takes it
+VRC=$T/tools/runtime-rc; mkdir -p $VRC/runtime/launcher
+python3 -c "import zipfile; z=zipfile.ZipFile('$VRC/runtime/launcher/runtimelauncher.jar','w'); z.writestr('META-INF/MANIFEST.MF','Manifest-Version: 1.0\nImplementation-Version: 11.18.0-rc.5\n'); z.close()"
+ctl mxversion-prerelease-catch 0 '^11\.18\.0-rc\.5$' 'pre-release build \(rc\.5\), not a release' -- python3 $B/mxversion.py $VRC
+ctl mxversion-prerelease-short-catch 0 '^11\.18\.0$' '!^11\.18\.0-rc$' -- python3 $B/mxversion.py $VRC --short
+# the RC runtime tarball (mendix-11.18.0-rc.5.tar.gz) unpacks to <dir>/11.18.0-rc.5/runtime: the CDN-layout lookup took only numeric names
+VRT=$T/tools/runtime-11.18.0-rc.5; mkdir -p $VRT/11.18.0-rc.5/runtime/launcher
+python3 -c "import zipfile; z=zipfile.ZipFile('$VRT/11.18.0-rc.5/runtime/launcher/runtimelauncher.jar','w'); z.writestr('META-INF/MANIFEST.MF','Manifest-Version: 1.0\nImplementation-Version: 11.18.0-rc.5\n'); z.close()"
+ctl mxversion-prerelease-cdn-layout-catch 0 '^11\.18\.0-rc\.5$' -- python3 $B/mxversion.py $VRT
+ctl mxversion-prerelease-release-pass 0 '^10\.24\.16\.96987$' '!pre-release' -- python3 $B/mxversion.py $V
+ctl mxversion-prerelease-check-catch 0 '^WARN 11\.18\.0-rc\.5: pre-release build \(rc\.5\), not a release' '!^OK ' -- python3 $B/mxversion.py --check 11.18.0-rc.5
+ctl mxversion-prerelease-check-pass 0 '^OK 11\.18\.0' '!pre-release' -- python3 $B/mxversion.py --check 11.18.0
+ctl mxversion-prerelease-pick-catch 0 '^11\.17\.1$' '!rc' -- python3 $B/mxversion.py --pick 11.17 --available 11.17.0,11.17.1,11.17.2-rc.1
 # playbooks/patch-windows.tsv (public release-note facts): a bad patch is refused or warned with the reason and the fix, and a newest-patch pick skips it
 ctl mxversion-window-retracted-catch 1 '^REFUSE 10\.24\.7: .*Fixed in 10\.24\.8' -- python3 $B/mxversion.py --check 10.24.7
 ctl mxversion-window-retracted-pass 0 '^OK 10\.24\.8' -- python3 $B/mxversion.py --check 10.24.8

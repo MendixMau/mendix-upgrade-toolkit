@@ -17,6 +17,9 @@ cannot be reproduced. Every step records the full string.
   x.mxmodule      add-on module (a zip holding project.mpr): the Studio Pro version that BUILT it (T2-2). Mendix 11
                   refuses one built before 10.21 (CE1893) and a vendor binary cannot be reopened.
 --short prints major.minor.patch. Exit 0, or 2 when no version is found.
+A pre-release build (release candidate: the jars say 11.18.0-rc.5, no build number) prints as it is, with a line on
+stderr that it is not a release; --short still prints 11.18.0. A pre-release is never a release target (SKILL.md LTS-1):
+--check warns on it.
 
   mxversion.py --check <version> [--uses tag,tag]            a patch listed in playbooks/patch-windows.tsv: exit 1 (REFUSE) or WARN
   mxversion.py --pick <major.minor> --available v,v,... [--uses tag,tag]   newest listed patch outside every window
@@ -81,7 +84,7 @@ def version(p):
                     return v
         # the CDN runtime layout: runtime-9.24.32/9.24.32.58223/runtime/... (runapp.py reads it the same way; E7-10)
         subs = [d for d in glob.glob(os.path.join(p, "*")) if os.path.isdir(d)
-                and re.match(r"^\d+\.\d+\.\d+(\.\d+)?$", os.path.basename(d))]
+                and re.match(r"^\d+\.\d+\.\d+(\.\d+|-rc\.\d+)?$", os.path.basename(d))]  # LV-1: the RC tarball unpacks to 11.18.0-rc.5/
         found = {v for v in (version(d) for d in subs) if v}
         if len(found) == 1:
             return found.pop()
@@ -117,6 +120,18 @@ WINDOWS = os.environ.get("UPG_PATCH_WINDOWS") or os.path.join(os.path.dirname(os
 
 def vkey(v):
     return tuple(int(x) for x in re.findall(r"\d+", v or "")[:3])
+
+
+def prerelease(v):
+    """The pre-release tag of a version ('rc.5' for 11.18.0-rc.5), else None. A released version has none."""
+    m = re.match(r"^\d+\.\d+\.\d+-(\S+)$", v or "")
+    return m.group(1) if m else None
+
+
+def short(v):
+    """major.minor.patch of v, also for a pre-release (11.18.0-rc.5 -> 11.18.0)."""
+    m = re.match(r"^\d+\.\d+\.\d+", v or "")
+    return m.group(0) if m else v
 
 
 def windows(path=WINDOWS):
@@ -159,7 +174,7 @@ def hits(v, uses=(), path=WINDOWS):
 
 def pick(minor, available, uses=(), path=WINDOWS):
     """Newest available patch of major.minor outside every window; else the newest not refused; else None."""
-    mine = sorted((v for v in available if v.startswith(minor + ".")), key=vkey, reverse=True)
+    mine = sorted((v for v in available if v.startswith(minor + ".") and not prerelease(v)), key=vkey, reverse=True)
     clean = [v for v in mine if not hits(v, uses, path)]
     ok = [v for v in mine if all(lv != "REFUSE" for lv, _ in hits(v, uses, path))]
     return (clean or ok or [None])[0]
@@ -192,7 +207,10 @@ def cli(a):
             return bad(f"'{a[1]}' has no three-part x.y.z version")
         found = hits(a[1], uses)
         say(a[1], found)
-        if not found:
+        if prerelease(a[1]):
+            print(f"WARN {a[1]}: pre-release build ({prerelease(a[1])}), not a release: never an upgrade target (SKILL.md LTS-1); "
+                  f"its patch windows are those of {short(a[1])}, and its release notes may not exist yet")
+        elif not found:
             print(f"OK {a[1]}: in no window of playbooks/patch-windows.tsv")
         return 1 if any(lv == "REFUSE" for lv, _ in found) else 0
     if a[0] == "--pick":
@@ -217,4 +235,6 @@ if __name__ == "__main__":
     v = version(sys.argv[1])
     if not v:
         print(f"mxversion: no Mendix version found in {sys.argv[1]}", file=sys.stderr); sys.exit(2)
-    print(".".join(v.split(".")[:3]) if "--short" in sys.argv else v)
+    if prerelease(v):
+        print(f"mxversion: {v} is a pre-release build ({prerelease(v)}), not a release", file=sys.stderr)
+    print(short(v) if "--short" in sys.argv else v)
