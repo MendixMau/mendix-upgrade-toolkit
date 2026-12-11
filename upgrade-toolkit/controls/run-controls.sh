@@ -6703,6 +6703,13 @@ if [ -f "$LAB/apps/app-d/work/original.mpr" ]; then
     -- python3 $RD $LAB/apps/app-d/work --app $LAB/apps/app-d/work/original.mpr --md $T/rd-app-d.md --json $T/rd-app-d.json
 else skip field-readiness-app-d-catch "no $LAB/apps/app-d"; fi
 
+# RA-6 (vendor theme edits) matched any item whose EVIDENCE names a themesource/ path: a replacements-row item (R20, 103 Glyphicons
+# on own pages, hits in themesource/<app>/web/*.scss) got the vendor-theme options and the hero-image recommendation (FSM cockpit
+# review). Like RA-16, the match now leaves replacements-row items (name "R<n> ...") alone; a module's themesource edits still match.
+ra6() { python3 -c "import sys; sys.path.insert(0, '$B'); import proposal; e = [x for x in proposal.load_ra('$TK/playbooks/rearchitecture.md') if x['id'] == 'RA-6'][0]; print('RA-6 claims' if e['rx'].search(sys.argv[1]) else 'RA-6 leaves it')" "$1"; }
+ctl proposal-ra6-replacement-row-path-pass 0 '^RA-6 leaves it$' -- ra6 'theme R20 Platform behaviour changes 9 to 10: legacy scheduled events,... replacements.md row R20 HIT: Forms$GlyphIcon: 103 in Asset.View (own); /\bglyphicon/ in themesource/app_specific/web/components/_buttons.scss (5)'
+ctl proposal-ra6-vendor-theme-edit-catch 0 '^RA-6 claims$' -- ra6 'theme BizzomateScheduler themesource edits localedits.json FILES-EDITED rows of BizzomateScheduler in themesource/'
+
 # --- field controls on the E1 / E5 evidence -------------------------------------------------------------------------------
 echo "== field controls ($LAB)"
 E1=$LAB/f1/runs/e1/app; E5=$LAB/e5/run/app; E1W=$LAB/f1/runs/e1/work; E5W=$LAB/e5/run/work
