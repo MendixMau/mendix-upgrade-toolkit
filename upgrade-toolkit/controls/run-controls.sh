@@ -2216,6 +2216,48 @@ ctl javaapi-rewrite-commit-catch 0 '^repair: Java API rewrites \(3 call sites, j
   bash -c "cd $JA && GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@x GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@x python3 $B/javaapi.py app --rewrite --apply --commit > /dev/null; git -C app log -1 --format=%B; python3 $B/javaapi.py app | head -1; git -C app status --short; echo '?? end'"
 ctl javaapi-rewrite-noop-pass 0 '0 mechanical rewrites in 0 files' -- python3 $B/javaapi.py $FX/javaapi/clean --rewrite
 ctl javaapi-commit-needs-apply-catch 2 'needs --apply' -- python3 $B/javaapi.py $FX/javaapi/clean --rewrite --commit
+# field report CR1: three own Java actions kept `extends CustomJavaAction` after the build (J16 counts on the build writing them
+# again); javac stopped. bin/repair/java_base_class.py rewrites the import and the base class only, never comments, strings or user code
+JB=$T/javabase; mkdir -p $JB/app/javasource/mxmetrics/actions $JB/app/javasource/rc/actions $JB/app/javasource/proxies $JB/ok/javasource/m/actions
+cat > $JB/app/javasource/mxmetrics/actions/JA_Entity_AddListener.java <<'JAVA'
+package mxmetrics.actions;
+
+import com.mendix.systemwideinterfaces.core.IContext;
+import com.mendix.webui.CustomJavaAction;
+
+public class JA_Entity_AddListener extends CustomJavaAction<java.lang.Boolean>
+{
+	public JA_Entity_AddListener(IContext context) { super(context); }
+
+	@java.lang.Override
+	public java.lang.Boolean executeAction() throws Exception
+	{
+		// BEGIN USER CODE
+		String note = "extends CustomJavaAction in a string stays"; // a CustomJavaAction comment stays
+		return true;
+		// END USER CODE
+	}
+}
+JAVA
+printf 'package rc.actions;\npublic class JA_Q extends com.mendix.webui.CustomJavaAction<Void> { }\n' > $JB/app/javasource/rc/actions/JA_Q.java
+printf 'package proxies;\npublic class P extends com.mendix.webui.CustomJavaAction<Void> { }\n' > $JB/app/javasource/proxies/P.java
+printf 'package m.actions;\nimport com.mendix.systemwideinterfaces.core.UserAction;\npublic class A extends UserAction<Void> { }\n' > $JB/ok/javasource/m/actions/A.java
+ctl java-base-class-dry-catch 1 '^REWRITE javasource/mxmetrics/actions/JA_Entity_AddListener\.java: CustomJavaAction -> UserAction \(2 place\(s\)\) \(dry run\)$' '^REWRITE javasource/rc/actions/JA_Q\.java' '!proxies' '^java_base_class: 2 file\(s\) to rewrite$' -- python3 $B/repair/java_base_class.py $JB/app
+ctl java-base-class-dry-writes-nothing-pass 0 '^1$' -- grep -c 'import com.mendix.webui.CustomJavaAction;' $JB/app/javasource/mxmetrics/actions/JA_Entity_AddListener.java
+python3 $B/repair/java_base_class.py $JB/app --apply > /dev/null
+ctl java-base-class-apply-catch 0 '^import com\.mendix\.systemwideinterfaces\.core\.UserAction;$' '^public class JA_Entity_AddListener extends UserAction<java\.lang\.Boolean>$' 'String note = "extends CustomJavaAction in a string stays"; // a CustomJavaAction comment stays' '!import com\.mendix\.webui' -- cat $JB/app/javasource/mxmetrics/actions/JA_Entity_AddListener.java
+ctl java-base-class-fq-pass 0 'extends com\.mendix\.systemwideinterfaces\.core\.UserAction<Void>' -- cat $JB/app/javasource/rc/actions/JA_Q.java
+ctl java-base-class-proxies-untouched-pass 0 'com\.mendix\.webui\.CustomJavaAction' -- cat $JB/app/javasource/proxies/P.java
+ctl java-base-class-clean-pass 0 '^java_base_class: 0 file\(s\) to rewrite$' -- python3 $B/repair/java_base_class.py $JB/ok
+# the build step's hook: only on a build log that names the old base class; one repair commit, then the caller builds again
+jbfix() { ( DRY=0; WORK=$JB/w; APP=$1; mkdir -p $WORK; xo() { local o=$1; shift; "$@" > "$o" 2>&1; }
+  commit_app() { echo "commit: $1 ($2 $3)"; }; note() { echo "note: $*"; }
+  eval "$(sed -n '/^javabase_fix() {/,/^}/p' $B/cloud/upgrade-pipeline.sh)"; javabase_fix "$2" && echo "rebuild: yes" || echo "rebuild: no" ); }
+cp -R $JB/ok $JB/ok2; mkdir -p $JB/app2/javasource/x; printf 'public class X extends CustomJavaAction<Void> { }\n' > $JB/app2/javasource/x/X.java
+printf 'ERROR at x.X\nX.java:1: error: cannot find symbol\n  symbol: class CustomJavaAction\n' > $JB/javac.log; printf 'ERROR at x.Y\nY.java:3: error: cannot find symbol\n  symbol: class Foo\n' > $JB/other.log
+ctl java-base-class-build-hook-other-error-pass 0 '^rebuild: no$' '!commit:' -- jbfix $JB/app2 $JB/other.log
+ctl java-base-class-build-hook-catch 0 '^commit: repair: Java action base class CustomJavaAction -> UserAction \(1 file\(s\)\) \(repair repair-java-base-class\)$' '^rebuild: yes$' -- jbfix $JB/app2 $JB/javac.log
+ctl java-base-class-build-hook-nothing-to-fix-pass 0 '^rebuild: no$' '!commit:' -- jbfix $JB/ok2 $JB/javac.log
 # R18 (replacement_check.py) and the R18 rows of java-api.tsv name the same APIs, so R18 never says HIT where javaapi.py says
 # "checked: not used in this app" (#189 and #258 added R18 terms java-api.tsv did not have). Compared on the probes in
 # controls/fixtures/javaapi/r18-probes.tsv; the catches: java-api.tsv without the rows for the #189/#258 terms, and an R18 term with no probe
