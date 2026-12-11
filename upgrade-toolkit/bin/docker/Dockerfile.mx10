@@ -1,2 +1,5 @@
-FROM eclipse-temurin:21-jdk
+# JDK: 21 by default (Mendix 10.10 and up); mx10.sh asks for mig-mx10-j25 (--build-arg JDK=25) when an 11.x project sets Java 25
+# (an app setting since 11.14, the default for new apps; Java 21 is deprecated and removed in Mendix 12)
+ARG JDK=21
+FROM eclipse-temurin:${JDK}-jdk
 RUN apt-get update && apt-get install -y --no-install-recommends libicu-dev libgdiplus git && rm -rf /var/lib/apt/lists/*

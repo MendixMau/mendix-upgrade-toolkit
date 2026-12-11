@@ -921,6 +921,7 @@ Add new items at the end with status open; the next triage round gives each one 
 | LC-7 | The owner opened the delivered LineApp MPK in Studio Pro 11.12.6 and got CE6093 "The theme could not be compiled: Expected whitespace" at `theme/web/styles/_scrollBar.scss:27`, `@media only screen and(min-width: 1295px)`: no space after `and`, a line from the owner's own 10.24 theme. The run never saw it. mx check compiles the theme with Dart Sass under a 30 s limit; in the emulated container the one check that reached the theme printed "Theme compilation took longer than the allowed time of 30000ms" (inside a repair guard's before/after diff, so a pre-existing error), the later checks printed no theme result, and the build stop text said a theme timeout "is not a model error". mxbuild compiled the same line without a word, so build, runtime and every journey passed. A timeout is an unproven theme, never a pass | fixed (`bin/themecheck.py`: the theme compiled with the Dart Sass Studio Pro bundles (Studio Pro app, the mxbuild toolset in the container, or UPG_SASS), no time limit, on the root Studio Pro writes or one built from the model's modules; the build step stops on FAIL and on "no Sass ran"; the timeout waiver in the build stop text is gone) | bin/themecheck.py, bin/cloud/upgrade-pipeline.sh (step_build) | themecheck-ok-pass, themecheck-and-paren-catch, themecheck-made-root-catch, themecheck-md-catch, themecheck-no-sass-error, themecheck-not-an-app-error, themecheck-sass-crash-not-a-fail, themecheck-override-skip-pass, themecheck-no-override-stops-catch, themecheck-failed-build-keeps-block-catch |
 | GH-281 | Issue #281: on a 9.24.2 to 11.12 upgrade (FSM), `bin/repair/orphan_javasource.py` reported `javasource/system/actions/VerifyPassword.java` as ORPHAN ("module system is not in the model") and put it in the proposed `git rm` line. System is the built-in module: never among the MPR's modules, yet its Java actions are real and Studio Pro / mxbuild regenerate them. The other 3 orphans of that run were real | fixed | bin/repair/orphan_javasource.py (`javasource/system/`, any case, is the built-in System module: present, never ORPHAN, no model read needed; header says so; no other built-in module folder found in the script or its fixtures), controls/fixtures/models/orphan-java-system.json | orphan-javasource-system-builtin-catch, orphan-javasource-system-only-pass |
 | GH-294 | Issue #294: on a field run after the plan was signed, the cockpit still showed a plan cell "Needs your OK" on the step "Review the stand-ins for outside calls" (S-1), although nothing waited on it and `cockpitcheck.py` reported `wait-no-ask`. Root cause: the stand-ins step is written `assumed` with source `unattended` (`steps.py` standins, never covered by the plan sign-off), and `cockpitmatrix.step_row` already gave such a step no card and no buttons, but `step_cells` still drew its plan cell as "Needs your OK" (state you). The cockpit only reads the step record; nothing is signed or answered for the owner | fixed | bin/cockpitmatrix.py (`step_cells`: an assumed step with source `unattended` reads "Assumed, not asked", state wait, text says nobody was asked and the run does not wait; an assumed step of any other source keeps "Needs your OK" and its buttons), controls/cockpit_control.sh (check-standins-signed, check-standins-open). Synthetic fixtures; no field rerun | cockpit-check-standins-signed-no-needs-ok-catch, cockpit-check-standins-open-keeps-needs-ok-pass |
+| LV-3 | From Mendix 11.14 an app may set Java 25 in App Settings (the default for new apps; Java 21 is deprecated and removed in Mendix 12, 11.14 release notes). `mx10.sh` built every 10.x and 11.x app in `mig-mx10` (eclipse-temurin 21), so mxbuild of an app set to Java 25 failed in javac ("release version 25 not supported"), the AGO1 failure of a Mendix 9 app on Java 21 one major later. `runapp.py` already started such an app on eclipse-temurin:25-jdk | unproved | bin/mx10.sh (mxbuild of an 11.x project reads `javaversion.py`; above 21 it runs in `mig-mx10-j<N>`, a missing image stops with exit 3 and the build command; UPG_IMAGE10 still wins), bin/docker/Dockerfile.mx10 (`ARG JDK=21`), bin/setup-container.sh and bin/cloud/setup.sh (build mig-mx10-j25 and pull eclipse-temurin:25-jdk when a version of the run is 11.14 or newer). Synthetic controls only: the real build of an app set to Java 25 on the 11.18.0-rc.5 toolset was stopped by a Docker VM restart and is still to run | lv3-mx10-project-java25-image-catch, lv3-mx10-project-java21-keeps-image-pass, lv3-mx10-project-unset-keeps-image-pass, lv3-mx10-project-java25-missing-image-says-how-catch, lv3-mx10-check-ignores-java-pass, lv3-mx10-image-override-wins-pass, lv3-mx10-dockerfile-jdk-arg-pass |
 
 Recounted from the table on 14 Oct after the APPE and V3D rows (563 rows: the 542 of the night merge, which the earlier count had one closed row short, plus APPE-1 to APPE-10 and V3D-1 to V3D-10, plus HG-1 to HG-3 from the run history PR, 566 in all; counted by the first word of the status column).
 
@@ -1773,7 +1774,7 @@ TCU-1 to TCU-3 added after that (Teamcenter connector field report: 1 doc, 1 bac
 | new | 1 |
 | total | 851 |
 
-TCU-4 added after that (the static Teamcenter connector use check, unproved: synthetic fixtures only), and TCU-2 moved from backlog to partly (the attribute, microflow, role and BO mapping rows are covered by it; the Java and jar rows stay backlog 174). Counted from the table rows above: 852 rows, 459 fixed, 106 doc, 14 closed, 7 won't fix, 39 unproved, 181 backlog, 41 open, 4 partly, 1 new.
+TCU-4 added after that (the static Teamcenter connector use check, unproved: synthetic fixtures only), and TCU-2 moved from backlog to partly (the attribute, microflow, role and BO mapping rows are covered by it; the Java and jar rows stay backlog 174). Counted from the table rows above: 852 rows, 459 fixed, 106 doc, 14 closed, 7 won't fix, 40 unproved, 181 backlog, 41 open, 4 partly, 1 new.
 
 | status | count |
 |---|---|
@@ -1787,3 +1788,18 @@ TCU-4 added after that (the static Teamcenter connector use check, unproved: syn
 | partly | 4 |
 | new | 1 |
 | total | 852 |
+
+LV-3 added after that (an 11.x app set to Java 25 builds on JDK 25; unproved, no real build yet). Counted from the table rows as above: 853 rows, 459 fixed, 106 doc, 14 closed, 7 won't fix, 40 unproved, 181 backlog, 41 open, 4 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 459 |
+| doc (closed by guidance) | 106 |
+| closed | 14 |
+| won't fix | 7 |
+| unproved | 40 |
+| backlog | 181 |
+| open | 41 |
+| partly | 4 |
+| new | 1 |
+| total | 853 |

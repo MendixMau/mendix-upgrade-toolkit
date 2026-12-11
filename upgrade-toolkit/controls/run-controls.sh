@@ -10544,6 +10544,7 @@ def v1(name, fields):
     c.execute("insert into Unit values (x'01', x'00', 'Settings', ?)", (doc(fields),)); c.commit()
 ms = [("$Type", "Settings$ModelSettings"), ("HashAlgorithm", "SSHA256")]
 v1("j21", ms + [("JavaVersion", "Java21"), ("RoundingMode", "HalfUp")])
+v1("j25", ms + [("JavaVersion", "Java25"), ("RoundingMode", "HalfUp")])  # LV-3: an 11.14+ project on Java 25
 v1("none", ms + [("RoundingMode", "HalfUp")])
 os.makedirs(f"{out}/v2/mprcontents/ab/cd", exist_ok=True); c = sqlite3.connect(f"{out}/v2/App.mpr")
 c.execute("create table Unit (UnitID blob, ContainerID blob, ContainmentName text, ContentsHash text)"); c.commit()
@@ -10563,6 +10564,15 @@ ctl ago1-mx9-project-unset-keeps-image-pass 0 'e5-mx9 /.*mxbuild-9\.24\.32\.1/mo
 ctl ago1-mx9-project-java21-missing-image-says-how-catch 3 'needs the image e5-mx9-j21: docker build --network host --build-arg JDK=21 -t e5-mx9-j21 -f .*Dockerfile\.mx9 ' '!^docker run' -- env "PATH=$T/noimgdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$M1/native zsh $B/mx9.sh 9.24.32.1 mxbuild --target=package $JV/j21/App.mpr
 ctl ago1-mx9-image-override-wins-pass 0 'myimage /' '!e5-mx9' -- env "PATH=$T/fakedocker:$PATH" UPG_IMAGE9=myimage UPG_ROOT=$T UPG_TOOLS=$M1/native zsh $B/mx9.sh 9.24.32.1 mxbuild --target=package $JV/j21/App.mpr
 ctl ago1-mx9-dockerfile-jdk-arg-pass 0 '^ARG JDK=11$' '^FROM eclipse-temurin:\$\{JDK\}-jdk$' -- grep -E '^ARG|^FROM' $B/docker/Dockerfile.mx9
+# LV-3: Java 25 is an app setting from 11.14 (the default for new apps; Java 21 is deprecated). mx10.sh built every 11.x app on
+# mig-mx10 (JDK 21), so an app set to Java 25 failed in javac ("release version 25 not supported"). It now reads the setting like mx9.sh.
+ctl lv3-mx10-project-java25-image-catch 0 'the project sets Java 25: mxbuild image mig-mx10-j25' 'mig-mx10-j25 .*mxbuild-11\.12\.2/modeler/mxbuild' -- env "PATH=$T/fakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok zsh $B/mx10.sh 11.12.2 mxbuild --target=package $JV/j25/App.mpr
+ctl lv3-mx10-project-java21-keeps-image-pass 0 '^mx10\.sh: mxbuild image mig-mx10$' '!sets Java' '!mig-mx10-j' -- env "PATH=$T/fakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok zsh $B/mx10.sh 11.12.2 mxbuild --target=package $JV/j21/App.mpr
+ctl lv3-mx10-project-unset-keeps-image-pass 0 '^mx10\.sh: mxbuild image mig-mx10$' '!sets Java' -- env "PATH=$T/fakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok zsh $B/mx10.sh 11.12.2 mxbuild --target=package $JV/none/App.mpr
+ctl lv3-mx10-project-java25-missing-image-says-how-catch 3 'needs the image mig-mx10-j25: docker build --network host --build-arg JDK=25 -t mig-mx10-j25 -f .*Dockerfile\.mx10 ' '!^docker run' -- env "PATH=$T/noimgdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok zsh $B/mx10.sh 11.12.2 mxbuild --target=package $JV/j25/App.mpr
+ctl lv3-mx10-check-ignores-java-pass 0 '^docker run .* mig-mx10 .*mxbuild-11\.12\.2/modeler/mx check' '!mig-mx10-j25' -- env "PATH=$T/fakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok zsh $B/mx10.sh 11.12.2 mx check $JV/j25/App.mpr
+ctl lv3-mx10-image-override-wins-pass 0 'myimage .*mxbuild-11\.12\.2' '!mig-mx10-j25' -- env "PATH=$T/fakedocker:$PATH" UPG_IMAGE10=myimage UPG_ROOT=$T UPG_TOOLS=$TS/ok zsh $B/mx10.sh 11.12.2 mxbuild --target=package $JV/j25/App.mpr
+ctl lv3-mx10-dockerfile-jdk-arg-pass 0 '^ARG JDK=21$' '^FROM eclipse-temurin:\$\{JDK\}-jdk$' -- grep -E '^ARG|^FROM' $B/docker/Dockerfile.mx10
 ctl ago1-runapp-image-9-project-java21-catch 0 '^eclipse-temurin:21-jdk$' -- python3 -c "import sys; sys.path.insert(0,'$B'); import runapp; print(runapp.image_for('9.24.35.1', 21))"
 ctl ago1-runapp-image-9-project-java21-string-pass 0 '^eclipse-temurin:21-jdk$' -- python3 -c "import sys; sys.path.insert(0,'$B'); import runapp; print(runapp.image_for('9.24.35.1', 'Java21'))"
 ctl ago1-runapp-image-9-project-unset-pass 0 '^eclipse-temurin:11-jdk$' -- python3 -c "import sys; sys.path.insert(0,'$B'); import runapp; print(runapp.image_for('9.24.35.1', None))"

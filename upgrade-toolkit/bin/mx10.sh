@@ -6,6 +6,8 @@
 #   "Unsupported class file major version 65", and the 10.6 runtime itself refuses anything but Java 11 ("Java 11 is required"),
 #   so the OLD app of a 10.6 source never built or started, CHK-1; any other 10.x whose toolset bundles Gradle 7.x, e.g. 10.9, gets the
 #   same image, DVS; 10.7 to 10.23 otherwise unchanged).
+#   LV-3: an 11.x project set to Java 25 (app setting from 11.14, the default for new apps) builds in mig-mx10-j25 (Dockerfile.mx10
+#   with JDK=25); without the image it stops (exit 3) with the docker build command. mx check and convert are not affected.
 #   mxbuild: says `mx10.sh: mxbuild image <img>` on stderr first (the pipeline's build stop prints it);
 #   refused on an incomplete toolset (toolcheck.sh); --java-home/--java-exe-path and HOME=/tmp are added.
 #   11.x on an arm64 host (Docker emulating amd64): the tool is started through a small sh that sets LD_PRELOAD to those of
@@ -41,6 +43,18 @@ if [[ -z ${UPG_IMAGE10:-} && $v == 10.* ]]; then  # CHK-1: mxbuild 10.6 (Gradle 
   m=${v#10.}; m=${m%%.*}
   [[ $m -le 6 ]] && img=mig-mx10-j11
   [[ -n $(print -l $tb/modeler/tools/gradle/lib/gradle-wrapper-shared-7.*(N)) ]] && img=mig-mx10-j11  # DVS: 10.9 bundles Gradle 7.6.3 too (dies on JDK 21)
+fi
+if [[ $tool == mxbuild && -z ${UPG_IMAGE10:-} && $img == mig-mx10 ]]; then  # LV-3: an 11.x project set to Java 25 builds on JDK 25 (javac 21: "release version 25 not supported")
+  for a in "$@"; do [[ $a == *.mpr ]] || continue
+    jv=$(python3 ${0:A:h}/javaversion.py "$a" 2> /dev/null)
+    if [[ $jv == <-> && $jv -gt 21 ]]; then
+      img=mig-mx10-j$jv; echo "mx10.sh: the project sets Java $jv: mxbuild image $img" >&2
+      if [[ -z ${UPG_DRYRUN:-} ]] && ! docker image inspect $img > /dev/null 2>&1; then
+        echo "mx10.sh: the project sets Java $jv and needs the image $img: docker build --network host --build-arg JDK=$jv -t $img -f ${0:A:h}/docker/Dockerfile.mx10 ${0:A:h}/docker" >&2; exit 3
+      fi
+    fi
+    break
+  done
 fi
 [[ $tool == mxbuild ]] && echo "mx10.sh: mxbuild image $img" >&2  # issue 33: a build stop names the image next to its first error line (an inherited UPG_IMAGE10 once built 10.24 on JDK 11)
 exec ${0:A:h}/mxrun.sh -v "$tb":"$tb":ro -- $img $run "$@"
