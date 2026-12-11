@@ -1845,6 +1845,11 @@ ctl mxversion-mxmodule-pass 0 '^9\.24\.4\.58223$' -- python3 $B/mxversion.py $AD
 ctl mxversion-mxmodule-short-pass 0 '^10\.24\.26$' -- python3 $B/mxversion.py $AD/modules/NewVendor.mxmodule --short
 echo notazip > $AD/modules/Broken.mxmodule
 ctl mxversion-mxmodule-unreadable-catch 2 'no Mendix version found' -- python3 $B/mxversion.py $AD/modules/Broken.mxmodule
+# LV-6: a Mendix 11 add-on (AgentEditor 2.6.0 seen) holds a project.mpr that is no SQLite file and a manifest.json with model-version
+python3 -c "import zipfile, json; z=zipfile.ZipFile('$AD/modules/AgentLike.mxmodule','w'); z.writestr('project.mpr', b'\x08\x01not sqlite'); z.writestr('manifest.json', json.dumps({'manifest-version': '1.1.0', 'package': {'name': 'AgentLike', 'version': '2.6.0', 'type': 'Module'}, 'model-version': '11.12.0'})); z.close()"
+python3 -c "import zipfile; z=zipfile.ZipFile('$T/nomanifest.mxmodule','w'); z.writestr('project.mpr', b'\x08\x01not sqlite'); z.close()"
+ctl mxversion-mxmodule-manifest-catch 0 '^11\.12\.0$' -- python3 $B/mxversion.py $AD/modules/AgentLike.mxmodule
+ctl mxversion-mxmodule-no-manifest-pass 2 'no Mendix version found' -- python3 $B/mxversion.py $T/nomanifest.mxmodule
 # RM-3: stepcheck-run finds a toolset unpacked under its full name (mxbuild-10.24.0.73019); the short name is still tried first
 SC=$T/sc; mkdir -p $SC/bin $SC/tools/mxbuild-10.24.0.73019/modeler $SC/tools/mxbuild-10.24.9/modeler $SC/tools/mxbuild-10.24.5 $SC/tools/mxbuild-10.24.5.81000/modeler $SC/app
 for d in mxbuild-10.24.0.73019 mxbuild-10.24.9 mxbuild-10.24.5.81000; do printf '#!/bin/sh\n' > $SC/tools/$d/modeler/mx; chmod +x $SC/tools/$d/modeler/mx; done
