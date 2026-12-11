@@ -11,7 +11,8 @@ sources:
   - {title: "Studio Pro 11.7 release notes", url: "https://docs.mendix.com/releasenotes/studio-pro/11.7/", date: "2026-09-19"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: stale
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.7.0: 'No longer allowed to instantiate entities with AutoNumber or calculated attributes ... offline-based navigation profiles'; later 11.12.2 / 11.13.0: 'Changed consistency check for offline Create/Change actions with AutoNumber or Calculated attributes from hard error to warning. AutoNumber defaults to 0; Calculated attributes not evaluated offline.'", why: "Right for 11.7 to 11.12.1. From 11.12.2 and 11.13.0 the check is only a warning, no longer a blocking error."}
 
 ---
 **What changes:** Entities with AutoNumber or calculated attributes can no longer be instantiated on offline navigation profiles. Category: model semantics change. Severity in the catalog: high.

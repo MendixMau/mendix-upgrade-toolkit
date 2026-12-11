@@ -11,7 +11,8 @@ sources:
   - {title: "Studio Pro 11.7 release notes", url: "https://docs.mendix.com/releasenotes/studio-pro/11.7/", date: "2026-09-19"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.7.0: 'Studio Pro now requires .NET 10 instead of .NET 8 as a prerequisite for running the application.'", why: ""}
 
 ---
 **What changes:** Studio Pro itself now requires .NET 10. Category: platform or configuration change. Severity in the catalog: blocker.

@@ -11,7 +11,8 @@ sources:
   - {title: "Mendix React Client", url: "https://docs.mendix.com/refguide/mendix-client/react/", date: "2026-09-15"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "docs.mendix.com/refguide/mendix-client/react/: 'The data grid widget is not supported in the React client. To leverage React, replace it with the Data Grid 2 widget.'; 'template grid widget is not supported in the React client. It should be replaced with the Gallery widget'", why: ""}
 
 ---
 **What changes:** Built-in widget is not supported in the React client. Category: breaks only in the React client. Severity in the catalog: blocker.

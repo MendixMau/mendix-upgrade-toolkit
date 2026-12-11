@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: unverifiable
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "Grepped sp-changes for nested data view / top-level data view / rendering wait: only unrelated rows (9.18.0 footers, 9.23.0 MXP011).", why: "Behaviour change Mx8->Mx9 not documented in the Mx9 release rows found."}
 ---
 **Symptom**
 - After upgrading to Mx9, pages appear with empty nested data views that fill in one by one.

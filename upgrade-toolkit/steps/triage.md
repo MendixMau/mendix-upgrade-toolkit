@@ -8,7 +8,7 @@ Paths: `B=$TK/bin` (`TK` = the folder that holds SKILL.md, see there),
 with version tables, else the brain this repo ships (`brain`); the scripts find it the same way).
 Run `python3 $B/brainpath.py --describe` once and quote its one line (`brain: <path> (from ...)` or
 `brain: none found (looked: ...)`) in your first triage message and in `$W/brain.txt` (DV-3; the pipeline writes it there).
-The brain's practice and pitfall notes are shown for you: every stop in `$W/NEEDS-JUDGMENT.md` (triage, repair, heal, gate) starts with `brain notes:` (top 3, `internal/<path>.md - <title>`) or `brain notes: none matched`, and `release-impact.md` has a "Brain notes for the open rows" section; nothing is printed when no brain with an `internal/` folder is found. Read a listed note before you decide that item; `python3 $B/brainnotes.py --stop "<words>"` asks by hand.
+The brain's practice and pitfall notes are shown for you: every stop in `$W/NEEDS-JUDGMENT.md` (triage, repair, heal, gate) starts with `brain notes:` (top 3, `internal/<path>.md - <title>`) or `brain notes: none matched`, and `release-impact.md` has a "Brain notes for the open rows" section; nothing is printed when no brain with an `internal/` folder is found. Read a listed note before you decide that item; `python3 $B/brainnotes.py --stop "<words>"` asks by hand. A note marked wrong or stale (`brainreview.py`) is listed with `[marked wrong: read its review line]`: read why before you use it. After the release impact the pipeline writes `$W/brain-coverage.md` (`braincover.py --plan $W/module-jumps.txt`, add `--installed` with a `<Module> <version> <cid>` list for the kept modules and the content ids): per module KNOWN, PARTLY (no release-note rows, or the table ends before the target) or UNKNOWN (no table: a toolkit gap, read that module's Marketplace release notes by hand). It is a report, never a stop; quote its summary line in your first triage message.
 
 1. Full versions of the project and of every toolset you will use:
    `python3 $B/mxversion.py app/` and `python3 $B/mxversion.py tools/mxbuild-<ver>` (and `tools/runtime-<ver>`).
@@ -159,6 +159,11 @@ The brain's practice and pitfall notes are shown for you: every stop in `$W/NEED
    It flags published operations whose name suggests a side effect: take those out of endpoints.txt. It does not yet
    read the published base path or check that a listed service answers at runtime (E5b-3): probe each endpoint once
    on the old app (on a copy, recorded in the ledger) and drop the 404s.
+   Then `python3 $B/integrations.py $W/original.mpr --md $W/integrations.md --json $W/integrations.json` (the pipeline runs
+   it, TS-2): every process that crosses the app's edge as a chain (a published service, an enabled scheduled event, a
+   page action that calls out; its outside calls, the entities it writes, the pages and roles that show them), what the
+   toolkit covers of it, and one end-to-end test line per flow for the owner. Those lines go into the handoff's
+   real-system closure tests; add a flow the model cannot see (a file drop, a mail box) by hand.
    Then `python3 $B/repair/jarclash.py app/ --md $W/jarclash-before.md`: class clashes BEFORE the upgrade (also a
    library hidden inside another jar, which no file-name check sees). The upgrade does not own these, but a module
    update that brings a newer copy of the same library turns them into compile errors (AC-6).

@@ -109,3 +109,56 @@ Cause column: M Mendix, C connector, S Teamcenter server, J Java. "Detect" says 
 Not proved: the version split between connector patches, and which row belongs to the server rather than the
 connector (several fixes came from the vendor's support, not from release notes). Detection code for the rows
 marked "grep" is [BACKLOG](../BACKLOG.md) item 174; the version split is item 175.
+
+## 4. A Teamcenter baseline when the customer gives no test system (field run, 2026-12-10)
+
+Without the customer's tenant, prove the connector at the OLD version against any Teamcenter you may read, before the
+upgrade, and run the same actions after it. The Marketplace "Teamcenter Connector Sample Application" (content 111688)
+is the test app: 3.6.0 is its last Mendix 9 release (min 9.18.2), 2406.0.0 and later need Mendix 10. Its version
+constants say 3.5.0 in the 3.6.0 package: record both.
+
+The route, all headless, no Studio Pro (Studio Pro 9 is Windows-only; this ran on a Mac):
+
+1. Probe the server with fake credentials (a login POST to `/tc/JsonRestServices/Core-2011-06-Session/login`): code
+   515143 with an empty `ssoServerURL` means password login works; a 302 to a non-Teamcenter host means the egress IP
+   is not allowlisted (VPN or Zscaler first).
+2. `mxcli marketplace download 111688 --version 3.6.0`, unzip into an empty folder, then
+   `mx9.sh <ver> mx convert --in-place <app>` (0 errors, 680 warnings 9.18.2 to 9.24.2.6130),
+   `mx9.sh <ver> mxbuild --target=package` (about 2 min), `runapp.py start` (Java 11, Postgres).
+3. As MxAdmin: Teamcenter Configurations > New: host `https://<host>/tc`, SSO No, Active Yes. FMS URL only if a
+   download is tested. Then switch to `demo_user` (the User role) for the actions; credentials go from a local env file
+   into the login form, never into the model, a constant or a file.
+4. Six actions, one at a time, each matched to its service calls in the runtime log (`Service Request` lines):
+
+| Action | Service calls (connector 3.x) |
+|---|---|
+| Login | `Core-2011-06-Session/login`, `Core-2006-03-Session/getAvailableServices` |
+| Saved query (Advanced Search > "Item Revision...") | `findSavedQueries`, `describeSavedQueryDefinitions3`, `executeSavedQueries`, `loadObjects` |
+| Open item, properties | `Core-2006-03-DataManagement/getProperties` |
+| BOM, one level | revision rule popup (`getRevisionRules`, `getVariantRules`), `createBOMWindows2`, `expandPSOneLevel` per "+", `closeBOMWindows` |
+| Attachments, download | `expandGRMRelationsForPrimary`; the download needs a dataset with a file (a UGMASTER showed 0 files: no FMS call) |
+| Logout | `Core-2006-03-Session/logout` |
+
+5. After the upgrade, run the same actions: the same calls without ERROR lines is the Teamcenter part of the verdict for
+   these flows. It proves the connector against that server, not the customer's server release or SSO setup.
+
+What the run taught:
+
+- **BOM is a write.** Show Structure opens a BOM window (a create call, even though it is temporary). Run it only where
+  the server rules allow it, and always press Close BOM Window. Start Edit (checkout), Initiate Workflow and Create
+  Item write too.
+- **Search types.** "General" and "Item Simple" call `performSearch` and need Active Workspace on the server;
+  "Item Revision..." is a saved query and does not. On one server `executeSavedQueries` worked under 3.x and failed
+  with a JSON parsing error under 2606: a connector difference worth a journey after the upgrade.
+- **A Windows path in 3.x.** The first login after each runtime start warns `TeamcenterCommon\DefaultPropertyPolicy.json ... (No such file or
+  directory)`: the backslash breaks it on a Linux runtime, so the server's Default.xml policy is used. Expect it on
+  any Linux or cloud deployment of a 3.x app; check whether the target connector still warns.
+- **Slow login.** The login response can take tens of seconds. A browser closed before it arrives leaves a Teamcenter
+  session open on the server (one TcServer process) with no logout: wait for the home page, always log out.
+- **Driving the sample headless.** Its tiles and buttons ignore Playwright's synthetic mouse and keyboard events;
+  `element.click()` in the page works. Keep one Chrome open on a CDP port so the Mendix and Teamcenter sessions live
+  across steps.
+- **Teamcenter X is not covered.** This run used a self-hosted server with password login. A TcX tenant needs SSO
+  client IDs from Siemens CApS. The connector skill pack notes that connector 3.7.0 on Mendix 9 does not support
+  Teamcenter SSO against self-hosted Teamcenter 2506 or later; whether TcX SSO on 3.x has the same limit is not
+  proved. If it fails, take the Mendix 10 sample (2412.0.0) as the baseline.
