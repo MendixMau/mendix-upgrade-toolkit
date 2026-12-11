@@ -71,6 +71,20 @@ def mxmodule_version(path):
         return None
 
 
+def addon_extensions(path):
+    """Studio Pro extension names an add-on module ships (package.xml <extensions><extension name="agent-editor"/>; LV-7).
+    [] when it lists none, None when the package is unreadable."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            if "package.xml" not in z.namelist():
+                return []
+            xml = z.read("package.xml").decode("utf-8", "replace")
+    except (OSError, zipfile.BadZipFile):
+        return None
+    m = re.search(r"<extensions\b[^>]*>(.*?)</extensions>", xml, re.S)
+    return re.findall(r'<extension\b[^>]*\bname="([^"]+)"', m.group(1)) if m else []
+
+
 def addons(project):
     """[(file name, version or None)] for <project dir>/modules/*.mxmodule, sorted. Shared by triage and missing_deps."""
     return [(os.path.basename(f), mxmodule_version(f))
