@@ -10927,6 +10927,19 @@ sed -i.bak 's/^- FAIL Shop.Customer.name: 2 rows differ$/- PASS* Shop.Customer.n
 python3 $B/heal.py finalize --work $HL/h7 > /dev/null 2>&1
 ctl heal-gate-accepted-row-closed-catch 0 '!Shop\.Customer\.name' -- python3 $B/heal.py nj --work $HL/h7
 ctl heal-gate-accepted-keeps-others-open-pass 0 'Shop\.Order\.total' -- python3 $B/heal.py nj --work $HL/h7
+# field report CR1: a REAL-REGRESSION data row (rows lost) the person accepted in allow.txt (PASS* in diff.md after --from diff)
+# stayed in the stop; it closes now, while a check that still has an open row stays
+python3 $here/lib/mkheal.py $HL/h7r > /dev/null 2>&1
+python3 $B/heal.py plan --work $HL/h7r --round 1 > /dev/null 2>&1
+sed -i.bak 's/^- FAIL Shop.Order.total: 5 -> 4 rows$/- PASS* Shop.Order.total: 5 -> 4 rows (accepted: removed by the module update)/' $HL/h7r/diff.md
+python3 $B/heal.py finalize --work $HL/h7r > /dev/null 2>&1
+ctl heal-gate-accepted-real-regression-closed-catch 0 '!Shop\.Order\.total' 'Shop\.Customer\.name' -- python3 $B/heal.py nj --work $HL/h7r
+python3 $here/lib/mkheal.py $HL/h7s > /dev/null 2>&1
+python3 $B/heal.py plan --work $HL/h7s --round 1 > /dev/null 2>&1
+sed -i.bak 's/^- FAIL Shop.Order.total: 5 -> 4 rows$/- PASS* Shop.Order.total: 5 -> 4 rows (accepted: x)/' $HL/h7s/diff.md; printf -- '- FAIL Shop.Order.total: values changed
+' >> $HL/h7s/diff.md
+python3 $B/heal.py finalize --work $HL/h7s > /dev/null 2>&1
+ctl heal-gate-accepted-check-still-open-pass 0 'Shop\.Order\.total' -- python3 $B/heal.py nj --work $HL/h7s
 # seedname (a seeded value used as an entity or member name): the classifier, the plan, the owner note, and bin/seedname_fix.py itself
 python3 $here/lib/mkheal.py $HL/h4 > /dev/null 2>&1
 python3 -I - $HL/h4 <<'PY'
