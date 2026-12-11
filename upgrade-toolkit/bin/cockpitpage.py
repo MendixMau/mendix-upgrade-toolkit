@@ -147,7 +147,7 @@ def parse_proposal(text):
 
 # cockpit plain decisions (owner review 2026-12-11): the class and owner sub-lines proposal.py writes before an item's evidence
 QUESTION_CLASSES = ("FACT", "ASK", "PERSON")     # asked, in this order on the page
-PLAIN_KEYS = ("ask", "going_on", "we_do", "users_notice", "risk_plain", "catch", "plain")
+PLAIN_KEYS = ("ask", "act", "going_on", "we_do", "users_notice", "risk_plain", "catch", "later", "plain")
 
 
 def plain_of(sub):
@@ -164,18 +164,49 @@ def plain_of(sub):
     return out
 
 
+AGENTISH = re.compile(r"^(?:agent|toolkit|claude|ai)\b", re.I)
+
+
 def by_person(row):
     """A DECISIONS.md line a person answered (proposal.answers_handoff, by_hand): CONFIRMED, APPROVED or DECIDED, by a signer that is a
-    name (not empty, -, agent or toolkit). Owner review C: FSM P-27 was answered (DECIDED) and still listed as an open question."""
+    name (not empty, -, agent or toolkit, nor "agent (...)"). Owner review C: FSM P-27 was answered (DECIDED) and still listed as open."""
     return bool(row) and len(row) > 5 and row[5].strip().upper() in ("CONFIRMED", "APPROVED", "DECIDED") \
-        and row[4].strip().lower() not in ("", "-", "agent", "toolkit")
+        and row[4].strip().lower() not in ("", "-", "agent", "toolkit") and not AGENTISH.match(row[4].strip())
+
+
+def by_agent(row):
+    """A DECIDED or CONFIRMED line an agent wrote ("agent (lab run ...)"): the toolkit's assumption, never "your answer" (owner review 2)."""
+    return bool(row) and len(row) > 5 and row[5].strip().upper() in ("CONFIRMED", "APPROVED", "DECIDED") and bool(AGENTISH.match(row[4].strip()))
+
+
+# the stepcheck stop (stepcheck.py --fields: "Updating M to V breaks the model: n new error(s) (CE.. xn) ..."), in the owner's words; the
+# raw question, codes and file names stay in its Details fold (owner review 2: "CE6087", "breaks the model")
+STEPCHECK_Q = re.compile(r"^Updating (\S+?)(?: to (\S+))? breaks the model: (\d+) new error")
+
+
+def stepcheck_plain(i):
+    m = STEPCHECK_Q.match(i.get("title") or "")
+    if not m:
+        return None
+    mod, ver, n = m.group(1), m.group(2) or "its new version", int(m.group(3))
+    return {"ask": f"Update {mod} now, or keep it for later?",
+            "going_on": f"The new version of {mod} ({ver}) does not fit your app as it is: {n} part{'s' if n != 1 else ''} of the app "
+                        f"would need a repair before the app builds again. Nothing has changed yet: the update was undone.",
+            "we_do": f"Keep {mod} at the version you have now; the upgrade goes on without this update, and we report what needs the newer {mod}.",
+            "users_notice": f"Nothing now. Keeping {mod} keeps today's look; updating it later may change the look slightly.",
+            "act": f"Keep {mod} as it is", "means": [],
+            "labels": {"keep": f"Keep {mod} as it is", "accept": f"Update {mod} and repair the app in the build",
+                       "hand": "Stop, a developer looks first"},
+            "says": {"keep": "The upgrade goes on with the version you have.", "accept": "The repair is part of the build step.",
+                     "hand": "The run stays stopped; nothing else changes."}}
 
 
 def open_list(model, answered=()):
     """The questions still open: the one list the page (Open questions), the chat (`decisions.py pending`) and the terminal brief
-    (brief.py) all count (DV-13). answered: ids the ledger holds. An ASSUME_* plan item is decided for the owner, never in it."""
+    (brief.py) all count (DV-13). answered: ids the ledger holds. A classed plan item that is no question (notq: decided, later, a
+    person task that holds nothing) is never in it."""
     return [i for i in model["items"] if i["id"] not in answered and not i.get("decided") and i["kind"] != "confirmgroup"
-            and not i.get("assume")]   # the group row is only a page heading; its changes are the items
+            and not i.get("notq")]   # the group row is only a page heading; its changes are the items
 
 
 def parse_decisions_md(text):
@@ -723,6 +754,13 @@ def build_model(work):
                      "meta": f"The run stopped at {stopped[0]} (exit {code}) and waits for you",
                      "problem": short(mt["body"], 400), "rec": mt["rec"], "rec_text": mt["rec_text"], "norec_why": mt["why"],
                      "options": [dict({"key": o[0], "label": o[1], "causes": o[2]}, **({"writes": [{"file": w[1], "line": w[2]} for w in mt["writes"] if w[0] == o[0]]} if any(w[0] == o[0] for w in mt["writes"]) else {})) for o in mt["options"]]})
+                sp = stepcheck_plain(items[-1])
+                if sp:   # the owner's words on the card and its buttons; the item itself (ids, writes) is unchanged
+                    it_ = items[-1]
+                    for o in it_["options"]:
+                        o["plain"], o["causes"] = sp["labels"].get(o["key"], o["label"]), sp["says"].get(o["key"], o["causes"])
+                    it_.update(plain=sp, tech={"evidence": it_["title"] + " " + mt["body"], "options": " | ".join(o["label"] for o in it_["options"]),
+                                               "recommendation": mt["rec"], "kind": "run stop", "name": title})
                 continue
             if step_has_items:
                 continue   # a plain section: the step's items in decisions-open.json already ask it (WM1)
@@ -781,7 +819,8 @@ def build_model(work):
             # the owner's words on the buttons; the label stays the option text DECISIONS.md records (the hand-off hold and
             # javaapi read it). An option the recommendation already covers (deduplicated above) takes the rec key.
             keys = {o["key"] for o in opts}
-            opts[0]["plain"], opts[0]["causes"] = "What we recommend", plo.get("we_do", "")
+            opts[0]["plain"] = plo.get("act") or re.split(r"[;,.]", plo.get("we_do") or "")[0].strip() or "Take the recommendation"
+            opts[0]["causes"] = plo.get("we_do", "")
             for n, (k, lab, say) in enumerate(plo["means"], 1):
                 o = next((x for x in opts if x["key"] == (k if k in keys else "rec")), None) if k != "new" else None
                 if o is None:
@@ -802,6 +841,9 @@ def build_model(work):
             last[pid] = {"item": pid, "choice": row[2], "by": row[4], "via": "sign-off"}
         if plo and not jopen and not last.get(pid) and by_person(row):
             last[pid] = {"item": pid, "choice": row[2], "by": row[4], "via": "DECISIONS.md"}
+        agent_ans = row[2] if plo and not last.get(pid) and by_agent(row) else None
+        if plo and last.get(pid) and AGENTISH.match(str(last[pid].get("by") or "")):
+            agent_ans = last.pop(pid).get("choice")   # an agent's answer in the ledger: assumed by the toolkit, for the owner to confirm
         if is_assumed and not last.get(pid):
             assumed.append(pid)
         need = ""
@@ -818,7 +860,12 @@ def build_model(work):
         if plo:
             # a classed item: ASK, FACT and PERSON are questions even in an unattended run (the unattended answer is the preselect, and
             # the convert holds on a hand-off anyway); ASSUME_* is decided for the owner, listed, never a question (one count, DV-13)
-            items[-1].update(cls=cls, plain=plo, assume=cls.startswith("ASSUME"), unattended=False,
+            # not a question (notq): decided (ASSUME), later (contradicts the module plan), or a person task that holds nothing (no
+            # hand-off waits, or an agent already answered it: it is listed for confirmation)
+            holds = bool(re.search(r"hand to a named person", rec_txt, re.I)) and not agent_ans
+            notq = cls.startswith("ASSUME") or bool(plo.get("later")) or (cls == "PERSON" and not holds)
+            items[-1].update(cls=cls, plain=plo, assume=cls.startswith("ASSUME") and not plo.get("later"), notq=notq, later=plo.get("later") or "",
+                             agent_answer=agent_ans, unattended=False,
                              tech={"evidence": it["sub"].get("evidence", ""), "options": it["sub"].get("options", ""),
                                    "recommendation": rec_txt, "kind": it["kind"], "name": it["name"]})
     model_people = [{"title": x.get("text", ""), "plain": plain_of(x["sub"]), "detail": x["sub"].get("note", "")}
@@ -832,14 +879,18 @@ def build_model(work):
             arows = [{"id": k, "text": short(" ".join(x for x in (d["title"], d["choice"]) if x), 140)} for k, d in AD.items()]
             for pid in assumed:
                 it_ = by_id.get(pid) or {}
+                if it_.get("plain") and not it_.get("assume"):
+                    continue   # asked, later or a person task: not "assumed by the agent"
                 if it_.get("plain"):   # a classed item in the owner's words, without its id and row labels (rule 3)
                     arows.append({"id": pid, "plain": True, "text": short(it_["plain"].get("we_do") or it_["plain"].get("ask") or pid, 140)})
                     continue
                 arows.append({"id": pid, "text": short(" ".join(x for x in ((it_.get("title") or pid) + ":", (it_.get("options") or [{}])[0].get("label")) if x), 140)})
         else:
             arows = [{"id": r["id"], "text": short(r.get("title") or r["id"], 140)} if not (by_id.get(r.get("alias")) or {}).get("plain") else
-                     {"id": r["id"], "plain": True, "text": short(by_id[r["alias"]]["plain"].get("we_do") or by_id[r["alias"]]["plain"].get("ask") or r["id"], 140)}
-                     for r in recs if (r.get("approval") or {}).get("state") == "assumed"]   # a classed plan item's step in the owner's words (rule 3)
+                     {"id": r["id"], "plain": True, "alias": r["alias"], "text": short(by_id[r["alias"]]["plain"].get("we_do") or by_id[r["alias"]]["plain"].get("ask") or r["id"], 140)}
+                     for r in recs if (r.get("approval") or {}).get("state") == "assumed"
+                     and ((by_id.get(r.get("alias")) or {}).get("assume") or not (by_id.get(r.get("alias")) or {}).get("plain"))
+                     and not (P["sec3"] and any(x.get("sub", {}).get("class") for x in P["sec3"]) and (r.get("topic") or "").startswith("person:"))]   # a classed plan item's step in the owner's words (rule 3); only the decided ones
         n = len(arows)
         add({"id": "signoff", "kind": "signoff", "dot": "warn", "title": "Sign the plan",
              "meta": f"{pl(n, 'choice')} {'was' if n == 1 else 'were'} assumed by the agent" if n else "Nothing changes in the app before you approve",
@@ -1051,7 +1102,10 @@ def build_model(work):
     return {"title": f"{app_name(work)} upgrade", "sub": sub, "state": {"dot": state[0], "text": state[1]}, "planHash": P["hash"],
             "signed": list(signed) if signed else None, "phases": phases, "items": items, "running": run,
             "stopped": stopinfo, "failed": {"step": failed[0], "code": failed[1], "cmd": failed[2], "log": failed[3]} if failed else None,
-            "people": model_people}
+            "people": model_people,
+            # what was decided for the owner beyond the classed plan items (routine steps the agent took): listed with them, one count
+            "decided_extra": [r for r in ((next((i for i in items if i["kind"] == "signoff"), {}) or {}).get("assumed_rows") or [])
+                              if not r.get("plain") and not str(r.get("id", "")).startswith("P-")] if any(i.get("cls") for i in items) else []}
 
 
 # --live: poll the server's status (the "Running now" bar, in place) and stamp, reload on change and keep the scroll place; an open drawer holds the reload until it closes

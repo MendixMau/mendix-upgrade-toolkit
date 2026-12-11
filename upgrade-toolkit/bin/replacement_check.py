@@ -94,7 +94,7 @@ COLS = ["id", "pattern", "deprecated_in", "removed_in", "replacement", "detect",
         "unchecked", "source", "verified"]
 # owner-facing wording per row, read by bin/proposal.py only (load_rep_plain): the class override and the plain fields of the cockpit's
 # question (proposal.py OWNER_FIELDS; "-" or empty = none, the item falls back to today's text, marked so). Not used by this check.
-OWNER_COLS = ["class", "ask", "going_on", "we_do", "means", "users_notice", "risk_plain", "catch", "plan_check"]
+OWNER_COLS = ["class", "ask", "act", "going_on", "we_do", "means", "users_notice", "risk_plain", "catch", "plan_check"]
 NOT_USED_HOSTS = ("Forms$BuildingBlock", "Forms$PageTemplate")
 WIDGET_HOSTS = ("Forms$Page", "Forms$Snippet", "Forms$Layout")
 EXPR_HOSTS = ("Microflows$Microflow", "Microflows$Nanoflow", "Microflows$Rule")

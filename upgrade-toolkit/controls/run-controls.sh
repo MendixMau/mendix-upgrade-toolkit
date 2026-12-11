@@ -9084,11 +9084,15 @@ x = {"fact": it("data", "created on 5.12 or later | I cannot read it: hand to a 
      "override-unsafe": it("module", "fix it (replacements.tsv row R14)", "follow row R14: fix it", "HIGH data risk: a wrong key makes stored secrets unreadab", cls="ASSUME_INVISIBLE"),
      "rebuild": it("widget", "rebuild as pluggable / native", "rebuild as pluggable / native"),
      "norec": it("module", "a | b", "", plain={"ask": "Which one?", "we_do": ""}, cls="ASK"),
+     "worded2": it("module", "update and carry the edits over | update, move the edits to X_Ext | replace | hand to a named person", "update and carry the edits over",
+                   plain={"ask": "How do we carry over your X changes?", "we_do": "Update the module and carry your changes over."}),
+     "worded-ask": it("page", "page URLs (replacements.tsv row R4)", "follow replacements.tsv row R4: page URLs", cls="ASK",
+                      plain={"ask": "Keep links in emails and bookmarks working?", "we_do": "Replace Deep Link with built-in page links."}),
      "longrisk": it("module", "x (replacements.tsv row R21)", "follow replacements.tsv row R21: x", ("SILENT behaviour risk: empty strings no longer concatenate as null, REST paramet"),
                     risk_full="SILENT behaviour risk: empty strings no longer concatenate as null, REST parameters no longer encoded; run journeys")}[case]
 c = p.classify(x, w)
 print("class:", c); print("plain:", x["plain"].get("plain", "own")); print("ask:", x["plain"].get("ask")); print("risk_plain:", x["plain"].get("risk_plain"))
-print("users_notice:", x["plain"].get("users_notice", "")); [print(m) for m in w]
+print("users_notice:", x["plain"].get("users_notice", "")); print("catch:", x["plain"].get("catch", "")); [print(m) for m in w]
 PY
 cls() { python3 $PR/cls.py $B "$1"; }
 ctl proposal-class-fact-catch 0 '^class: FACT$' -- cls fact
@@ -9101,18 +9105,22 @@ ctl proposal-class-assume-visible-catch 0 '^class: ASSUME_VISIBLE$' '^users_noti
 ctl proposal-class-assume-invisible-catch 0 '^class: ASSUME_INVISIBLE$' '^ask: SSL|^ask: App Settings|^ask: x' '!R34' '!replacements' -- cls invisible
 ctl proposal-class-assume-visible-pass 0 '!ASSUME_VISIBLE' -- cls invisible   # a module item users do not see is not on the users-notice list
 ctl proposal-class-assume-invisible-pass 0 '!ASSUME_INVISIBLE' -- cls visible
-ctl proposal-class-silent-never-assumed-catch 0 '^class: ASK$' -- cls silent
+# round 2 (owner: "if it is the logical option, just assume it"): a risk alone is no reason to ask; the item names how the run catches it
+ctl proposal-class-silent-decided-with-catch-catch 0 '^class: ASSUME_VISIBLE$' '^catch: The page walk clicks through every page' -- cls silent
 ctl proposal-class-silent-with-catch-pass 0 '^class: ASSUME_VISIBLE$' -- cls silent-catch
-ctl proposal-class-unsafe-override-catch 0 '^class: ASK$' 'WARNING .*class ASSUME_INVISIBLE kept out' -- cls override-unsafe
-ctl proposal-class-open-rebuild-catch 0 '^class: ASK$' -- cls rebuild
+ctl proposal-class-risky-override-gets-catch-catch 0 '^class: ASSUME_INVISIBLE$' '^catch: The user journeys run on the old and the new app, and their data is compared' '!WARNING' -- cls override-unsafe
+ctl proposal-class-open-rebuild-decided-catch 0 '^class: ASSUME_VISIBLE$' '^catch: ' -- cls rebuild
+ctl proposal-class-worded-two-options-decided-catch 0 '^class: ASSUME_INVISIBLE$' -- cls worded2
+ctl proposal-class-worded-ask-pass 0 '^class: ASK$' -- cls worded-ask
+ctl proposal-plain-plurals-catch 0 '^2 links or tables; 1 call; 3 places$' -- python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import proposal as p; print(p.plural_fix('2 link(s) or table(s); 1 call(s); 3 place(s)'))" $B
 ctl proposal-plain-no-recommendation-catch 0 '^class: PERSON$' 'WARNING .*a question with no recommendation' -- cls norec
 ctl proposal-plain-risk-whole-pass 0 '^risk_plain: SILENT behaviour risk: .*REST parameters no longer encoded; run journeys$' -- cls longrisk
 # the real producers on the fixture work folders: class and owner sub-lines before the evidence, the options and recommendation unchanged
-ctl proposal-plain-fields-catch 0 '^  - class: FACT$' '^  - ask: Could your databases hold very old files\?$' '^  - going_on: Mendix 11 does not start' '^  - we_do: ' \
+ctl proposal-plain-fields-catch 0 '^  - class: PERSON$' '^  - ask: Who can check your databases for old files\?$' '^  - act: Forward to the person who can read your databases$' '^  - going_on: Mendix 11 does not start' '^  - we_do: Please run one short read-only count' \
   '^  - means: \[o1\] Data began on 5\.12 or later = go ahead \| \[o2\] ' '^  - users_notice: ' '^  - risk_plain: The app does not start' \
   'recommendation: I cannot read an environment.s database: hand to a named person' -- sh -c "sed -n '/data: BLOCKER/,/answer:/p' $PR/fd/PROPOSAL.md"
 ctl proposal-plain-fields-before-evidence-pass 0 '^ok$' -- sh -c "sed -n '/data: BLOCKER/,/answer:/p' $PR/fd/PROPOSAL.md | awk '/^  - (class|ask|going_on|we_do|means|users_notice|risk_plain):/{if(e)bad=1} /^  - evidence:/{e=1} END{print bad?\"plain after evidence\":\"ok\"}'"
-ctl proposal-plain-kept-classes-catch 0 '^PERSON module: PDFReader$' '^ASK module: Administration$' '^ASK module: DataWidgets$' -- sh -c "awk '/^- \\[P-/{h=\$0; sub(/^- \\[P-[0-9]+\\] /, \"\", h)} /^  - class:/{print \$3\" \"h}' $PR/kept/PROPOSAL.md"
+ctl proposal-plain-kept-classes-catch 0 '^PERSON module: PDFReader$' '^ASSUME_VISIBLE module: Administration$' '^ASSUME_VISIBLE module: DataWidgets$' '^ASK widget: Stuck\.mpk' -- sh -c "awk '/^- \\[P-/{h=\$0; sub(/^- \\[P-[0-9]+\\] /, \"\", h)} /^  - class:/{print \$3\" \"h}' $PR/kept/PROPOSAL.md"
 ctl proposal-plain-titles-8-words-pass 0 '^ok$' -- sh -c "grep -h '^  - ask: ' $PR/kept/PROPOSAL.md $PR/fd/PROPOSAL.md | awk '{if (NF - 2 > 8) {print \"long: \" \$0; bad = 1}} END {if (!bad) print \"ok\"}'"
 ctl proposal-plain-fallback-marked-catch 0 '^  - plain: fallback$' -- sh -c "sed -n '/widget: Stuck.mpk/,/answer:/p' $PR/kept/PROPOSAL.md"
 ctl proposal-plain-section4-person-pass 0 '^  - class: PERSON$' '^  - ask: Who plans the go-live\?$' '^  - ask: Who confirms how people use the app\?$' -- bash $PR/sec.sh $PR/kept 4
@@ -9144,10 +9152,10 @@ t = html.unescape(re.sub(r"<[^>]+>", "\n", v))
 print("\n".join(x for x in (re.sub(r"[ \t\r]+", " ", y).strip() for y in t.split("\n")) if x))
 PY
 }
-ctl proposal-plain-cockpit-decided-lists-catch 0 'Your users will notice \(1\)' 'Invisible to users \(1\)' 'We move them to Data Widgets 3' 'Ticket_Overview \(Tickets\)' 'data-choice="p1" class="over">Change: Stay on Data Widgets 2' -- cat $CPF/COCKPIT.html
-ctl proposal-plain-cockpit-assume-not-asked-pass 0 '!<article class="pq qcard" data-item="P-4"' '!<article class="pq qcard" data-item="P-5"' '<article class="pq qcard" data-item="P-1"' -- cat $CPF/COCKPIT.html
+ctl proposal-plain-cockpit-decided-lists-catch 0 'Your users will notice \(2\)' 'Invisible to users \(1\)' 'We move them to Data Widgets 3' 'Ticket_Overview \(Tickets\)' 'data-choice="p1" class="over">Change: Stay on Data Widgets 2' -- cat $CPF/COCKPIT.html
+ctl proposal-plain-cockpit-assume-not-asked-pass 0 '!<article class="pq qcard[^"]*" data-item="P-(4|5|7|8|9|10)"' '<article class="pq qcard" data-item="P-1"' -- cat $CPF/COCKPIT.html
 ctl proposal-plain-cockpit-order-fact-ask-person-catch 0 '^P-1 P-2 P-3 $' -- sh -c "grep -o '<article class=\"pq qcard\" data-item=\"P-[0-9]*\"' $CPF/COCKPIT.html | grep -o 'P-[0-9]*' | tr '\n' ' '"
-ctl proposal-plain-cockpit-three-parts-catch 0 '<b>What is going on\.</b> Your app uses the Deep Link module' '<b>What we would do, and why\.</b> Replace Deep Link' '<b>Keep the Deep Link module for now</b>' 'links work as today' 'Recommended, preselected' '<b>What your users notice\.</b> Links people already have' -- cat $CPF/COCKPIT.html
+ctl proposal-plain-cockpit-three-parts-catch 0 '<b>What is going on\.</b> Your app uses the Deep Link module' '<b>What we would do, and why\.</b> Replace Deep Link' '<b>Keep the Deep Link module for now</b>' 'links work as today' '<b>Replace with built-in page links</b><em>Recommended</em><em>Preselected</em>' '<b>What your users notice\.</b> Links people already have' -- cat $CPF/COCKPIT.html
 ctl proposal-plain-cockpit-count-one-source-catch 0 '^Open questions: 4$' 'Waiting for 4 answers from you' '!Open questions: [56]' -- cpf_vis $CPF/COCKPIT.html
 ctl proposal-plain-cockpit-count-terminal-pass 0 '^Open questions: 4\. ' -- python3 $B/brief.py --work $CPF
 ctl proposal-plain-cockpit-no-labels-catch 0 '!\bR[0-9]{1,2}\b' '!RA-[0-9]' '!replacements\.tsv' '!AGO1' '!mxcli' '!\bP-[0-9]' -- cpf_vis $CPF/COCKPIT.html
@@ -9160,10 +9168,45 @@ ctl proposal-plain-cockpit-answered-pass 0 '<article class="pq qcard" data-item=
 cpf_pre() { python3 - "$1" <<'PY'
 import re, sys
 a = re.findall(r'(?s)<article class="pq qcard".*?</article>', open(sys.argv[1], encoding="utf-8").read())
+a = [x for x in a if "Needs a person in your team" not in x]   # a person task carries the message, not a recommendation button
 print(f"cards {len(a)}, preselected {sum(1 for x in a if 'aria-pressed=\"true\"' in x)}")
 PY
 }
-ctl proposal-plain-cockpit-every-question-preselected-pass 0 '^cards 4, preselected 4$' -- cpf_pre $CPU/COCKPIT.html
+ctl proposal-plain-cockpit-every-question-preselected-pass 0 '^cards 3, preselected 3$' -- cpf_pre $CPU/COCKPIT.html
+# round 2: one count everywhere (brief, "All N questions", Open questions, brief.py, "We decided N" = the lines shown); buttons named
+# by their action; later items apart; one line per subject; a person task that holds nothing listed for a person; an agent's answer
+# is the toolkit's assumption, never "Your answer"; the stepcheck stop in plain words
+ctl proposal-plain-cockpit-one-count-catch 0 'Waiting for 4 answers from you' '^Open questions: 4$' 'We decided 3 things for you without asking' -- cpf_vis $CPF/COCKPIT.html
+ctl proposal-plain-cockpit-all-n-questions-pass 0 'All 4 questions waiting for you</summary>' -- cat $CPF/COCKPIT.html
+ctl proposal-plain-cockpit-lines-match-count-pass 0 '^lines 3$' -- sh -c "echo lines \$(grep -o '<li class=\"dline\"' $CPF/COCKPIT.html | wc -l | tr -d ' ')"
+ctl proposal-plain-cockpit-no-what-we-recommend-catch 0 '!What we recommend' -- cat $CPF/COCKPIT.html
+ctl proposal-plain-cockpit-later-apart-catch 0 '<h2>Later, not in this upgrade</h2>' 'needs Atlas_Core 4\.0\.0 or newer; this upgrade installs Atlas_Core 3\.22\.1' '!data-item="P-7"><b>We move the theme' -- cat $CPF/COCKPIT.html
+ctl proposal-plain-cockpit-one-line-per-subject-catch 0 'We swap the timer for the Events widget\. For each logging widget that is not replaced anyway' -- cpf_vis $CPF/COCKPIT.html
+ctl proposal-plain-cockpit-person-listed-pass 0 'Who manages the encryption keys of your environments\?' 'Message to forward: Please set the current encryption key' '!<article class="pq qcard[^"]*" data-item="P-10"' -- cat $CPF/COCKPIT.html
+CPA=$PR/cockpit-plain-agent; rm -rf $CPA; cp -R $CPF $CPA
+printf 'P-1 | BLOCKER | data | the app\047s data was first created on Mendix 5.12 or later: the convert goes ahead | by agent (lab run) via chat | agent (lab run, no database) | DECIDED | closes by: x\n' > $CPA/DECISIONS.md
+python3 $B/cockpitpage.py --work $CPA --out $CPA/COCKPIT.html > /dev/null
+ctl proposal-plain-cockpit-agent-answer-confirm-catch 0 'Assumed by the toolkit, please confirm:</b> Data began on 5\.12 or later' '<article class="pq qcard" data-item="P-1"' '!<article class="pq answered" data-item="P-1"' -- cat $CPA/COCKPIT.html
+ctl proposal-plain-cockpit-person-answer-pass 0 '<article class="pq answered" data-item="P-6">' -- cat $CPF/COCKPIT.html
+CPS=$PR/cockpit-plain-stop; rm -rf $CPS; cp -R $CPF $CPS
+cat > $CPS/NEEDS-JUDGMENT.md <<'NJ'
+# NEEDS JUDGMENT: step update, exit 13
+
+## Decision (exit 13)
+
+owner: person
+question: Updating Atlas_Core to 3.22.1 breaks the model: 1 new error(s) (CE6087 x1) that the app did not have before this update. The app would not build until they are repaired. What should we do?
+recommended: keep
+option: keep|Keep Atlas_Core at the installed version|The update is undone and Atlas_Core stays as it is
+option: accept|Carry on with the update and repair these errors in the build step|The update stays (steps/repair.md)
+option: hand|Stop here and look at the errors first|The update is undone and the run stays stopped
+writes: keep|step-keep.txt|Atlas_Core
+
+The step was undone before anything was committed.
+NJ
+python3 $B/cockpitpage.py --work $CPS --out $CPS/COCKPIT.html > /dev/null
+ctl proposal-plain-cockpit-stepcheck-plain-catch 0 '^Update Atlas_Core now, or keep it for later\?$' '^Keep Atlas_Core as it is$' '^Update Atlas_Core and repair the app in the build$' '!CE6087' '!breaks the model' '!steps/repair\.md' '!step-keep\.txt' -- cpf_vis $CPS/COCKPIT.html
+ctl proposal-plain-cockpit-stepcheck-raw-in-details-pass 0 '<details class="tech"><summary>Details</summary>.*CE6087' -- cat $CPS/COCKPIT.html
 # re-architecture catalogue (playbooks/rearchitecture.md): a section-3 item that fits RA-1's match gets the RA options and cites the id; a non-matching item does not
 mkw ra kept; python3 - "$PR/ra/dojo-react.md" <<'PY'
 import re, sys

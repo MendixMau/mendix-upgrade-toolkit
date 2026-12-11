@@ -27,6 +27,7 @@
 - [P-2] page: R4 Deep Link module
   - class: ASK
   - ask: Keep links in emails and bookmarks working?
+  - act: Replace with built-in page links
   - going_on: Your app uses the Deep Link module for links into the app.
   - we_do: Replace Deep Link with built-in page links. Medium effort.
   - means: [new] Keep the Deep Link module for now = links work as today
@@ -73,6 +74,43 @@
   - evidence: replacements.md row R3 HIT: module MendixSSO 4.1.0 (Marketplace)
   - options: keep the module (S, until it leaves the Marketplace) | OIDC SSO with the IdP (M-L)
   - recommendation: OIDC with the IdP once the IdP decision is made; keep until then. [RA-16, idea, playbooks/rearchitecture.md]; effort L; risk: user-data migration
+  - answer: not yet
+
+- [P-7] theme: R7 Atlas 3 theme (SASS variables) to Atlas Core 4 (CSS variables)
+  - class: ASSUME_VISIBLE
+  - ask: Move the app's look to Atlas 4
+  - we_do: We move the theme to Atlas 4 and compare every walked screen with the old app.
+  - later: needs Atlas_Core 4.0.0 or newer; this upgrade installs Atlas_Core 3.22.1
+  - evidence: replacements.md row R7 HIT: module Atlas_Core 3.8.1 (Marketplace) is <4.0.0
+  - options: Atlas Core 4.x with CSS variables (replacements.tsv row R7)
+  - recommendation: follow replacements.tsv row R7: Atlas Core 4.x with CSS variables; effort M; risk: look, not data
+  - answer: not yet
+- [P-8] widget: R26 Deprecated Dojo-era Mendix web widgets: Microflow Timer
+  - class: ASSUME_VISIBLE
+  - ask: Replace old-engine standard widgets
+  - we_do: We swap the timer for the Events widget.
+  - means: [new] Keep it for now = it stops working with Mendix 12
+  - users_notice: The timer is rebuilt on Home (Shop).
+  - evidence: replacements.md row R26 HIT: widget /(MicroflowTimer\.widget\.MicroflowTimer)/ on Shop.Home (own)
+  - options: Microflow Timer: Events widget (replacements.tsv row R26)
+  - recommendation: follow replacements.tsv row R26: Microflow Timer: Events widget; effort M; risk: a Dojo widget dies with Dojo in 12
+  - answer: not yet
+- [P-9] widget: R38 A widget package that calls mx.logger and is used on a page
+  - class: ASSUME_VISIBLE
+  - ask: Fix widgets that call the removed logger?
+  - we_do: For each logging widget that is not replaced anyway: take a newer version.
+  - catch: The page walk clicks through every page of the new app and compares it with the old app before go-live.
+  - evidence: replacements.md row R38 HIT: widgets/MicroflowTimer.mpk 4.0.3 runs /mx.logger/ in its JavaScript and widget MicroflowTimer.widget.MicroflowTimer is used 1 time(s) on Shop.Home (own)
+  - options: newer widget version without mx.logger (S) | local shim (S) | stay on 10.24 (S)
+  - recommendation: newer version if R38 clears it; else the shim. [RA-11, proven, playbooks/rearchitecture.md]; effort S; risk: breaks at runtime only
+  - answer: not yet
+- [P-10] module: R14 Encryption module key, prefix and cipher changes
+  - class: PERSON
+  - ask: Who manages the encryption keys of your environments?
+  - we_do: Please set the current encryption key as the legacy key and a new key in every environment, and tell us when it is done.
+  - evidence: replacements.md row R14 HIT: module Encryption 9.0.1 (Marketplace)
+  - options: same module, newer major; LegacyEncryptionKey for old values (replacements.tsv row R14)
+  - recommendation: follow replacements.tsv row R14: same module, newer major; effort S; risk: HIGH data risk
   - answer: not yet
 
 ## 4. Needs a person anyway

@@ -25,10 +25,10 @@ Relation to the other files (this file builds on them, it does not replace them)
 - status: proven | tried once | idea
 - cards: <remedies.tsv keys, or none>
 - class: <optional: FACT | ASK | PERSON | ASSUME_VISIBLE | ASSUME_INVISIBLE; else bin/proposal.py classify() decides>
-- ask / going_on / we_do / means / users_notice / risk_plain / catch: <optional owner wording of the cockpit question, one line each>
+- ask / act / going_on / we_do / means / users_notice / risk_plain / catch: <optional owner wording of the cockpit question, one line each>
 ```
 The owner fields (cockpit plain decisions; bin/proposal.py OWNER_FIELDS) say the prefilled item in the app owner's words: `ask` a title of
-at most 8 words, `going_on` what is going on, `we_do` the recommendation and why, `means` one `[o<n>] Label = what it means for you` per
+at most 8 words, `act` the action name of the recommendation (its button), `going_on` what is going on, `we_do` the recommendation and why, `means` one `[o<n>] Label = what it means for you` per
 other option (o<n> is the n-th option above) joined by " | ", `users_notice` what users see (`{screens}` is filled with the screens the
 evidence names), `risk_plain` the risk in plain words, `catch` how the run catches it before go-live. `{name}` and `{module}` are filled
 from the item. An entry without them shows today's text on the page, marked fallback. No row ids, RA ids or tool names in these fields.
@@ -134,7 +134,7 @@ design properties; no compat stylesheet, no Atlas 3 pin on Mendix 11 (decision 1
 - going_on: Your team edited styling files inside the standard {module} module. Copying those edits onto the new version can break the look (it did before: a hidden image).
 - we_do: Drop the copied edits and get the same look with the widget's own style settings.
 - means: [o1] Copy the edits as they are = small work; it may repeat the break | [o2] Move them to your own theme file = small work
-- users_notice: The look of the screens styled by {module} should stay the same; which screens is not known yet.
+- users_notice: The look of the screens styled by {module} should stay the same; the screens are not named yet.
 - risk_plain: Look only; no data or logic is touched.
 
 ### RA-7 Renamed or dropped Atlas helper classes on own pages
@@ -208,7 +208,7 @@ ready / delete / can move / can't move / not researched. Clear what blocks on 11
 - cards: widget-mxlogger
 - ask: Fix widgets that call the removed logger?
 - going_on: Some widgets on {screens} write to a log in a way Mendix 11 removed; they stop the screen from loading.
-- we_do: Take a newer version of each widget; else a small stand-in in the app's own theme, with an owner and an end date.
+- we_do: For each logging widget that is not replaced anyway: take a newer version; else a small stand-in in the app's own theme, with an owner and an end date.
 - means: [o3] Rebuild that part with standard widgets = medium work, no stand-in left behind | [o5] Stay on Mendix 10.24 = no work now, and no Mendix 11
 - users_notice: Nothing if fixed; a missed one shows an endless loading indicator on {screens}.
 - risk_plain: A missed widget fails only when a user opens the screen; the build looks fine.
@@ -282,10 +282,12 @@ symptom (CE1613, CE6779); the redesign is in what carries the data.
 - evidence: R3 research only; MendixSSO seen in fsm, kanban, app-b (kept); AM-T4/AM-T9 are harness items on an SSO app. No migration run.
 - status: idea
 - cards: none
+- class: ASK
 - ask: How should people sign in, long term?
+- act: Keep today's sign-in for now
 - going_on: Your app signs people in with the Mendix SSO module, which Mendix is phasing out. The successor depends on your company's sign-in service, which IT decides.
-- we_do: Keep today's sign-in for this upgrade; move to your company's sign-in service (OIDC) once IT has chosen it. Large effort, later.
-- means: [o3] SAML, LDAP or local passwords = medium work, if IT runs one | [o1] Keep the module, no move planned = small work; it leaves the Marketplace one day
+- we_do: Keep today's sign-in for this upgrade; move to your company's own sign-in service once IT has chosen it. Large effort, later.
+- means: [o3] Another sign-in system your IT already runs = medium work | [o1] Keep the module, no move planned = small work; it leaves the Marketplace one day
 - users_notice: Nothing now; the sign-in screen changes when you move.
 - risk_plain: When the move happens, the user accounts tied to the old module have to move too.
 

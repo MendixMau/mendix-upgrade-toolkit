@@ -110,7 +110,7 @@ def load_ra(path=None):
 # a replacements.tsv row and an RA entry carry them as owner columns / fields (the same names), an item with none falls back to
 # today's text, marked `plain: fallback`.
 CLASSES = ("FACT", "ASK", "PERSON", "ASSUME_VISIBLE", "ASSUME_INVISIBLE")
-OWNER_FIELDS = ("class", "ask", "going_on", "we_do", "means", "users_notice", "risk_plain", "catch", "plan_check")
+OWNER_FIELDS = ("class", "ask", "act", "going_on", "we_do", "means", "users_notice", "risk_plain", "catch", "plan_check")
 # options that are always there and so are no choice (v1 rule 1): a hand-off, a pause, staying where the app is
 ALWAYS = re.compile(r"^(?:hand (?:to|off)|pause|keep\b|hold\b|stay on|accept the risk|accept, no change)", re.I)
 # never decided for the owner (v2 rule 3): data loss or corruption, a silent failure (green build, breaks when a user opens it),
@@ -156,7 +156,7 @@ def notice(ev, what):
     """users_notice: the named screens and what changes there, or the plain fact that the screens are not known yet."""
     got, n = screens_of(ev)
     if not got:
-        return f"{what}; which screens is not known yet (the screen check after the build shows each changed one)."
+        return f"{what}; the screens are not named yet (the screen check after the build shows each changed one)."
     return f"{what} on {', '.join(got[:6])}" + (f" and {n - min(len(got), 6)} more" if n > min(len(got), 6) else "") + "."
 
 
@@ -175,7 +175,7 @@ def plain_fill(it, p, keys=None):
     """Fill an item's plain fields from p (a dict of OWNER_FIELDS), with {name} and {module} filled in, and its class override."""
     nm = re.sub(r"^R\d+\s+", "", it["name"])
     got, n = screens_of(it["evidence"])
-    scr = (", ".join(got[:6]) + (f" and {n - min(len(got), 6)} more" if n > min(len(got), 6) else "")) if got else "the screens that use it (which ones is not known yet)"
+    scr = (", ".join(got[:6]) + (f" and {n - min(len(got), 6)} more" if n > min(len(got), 6) else "")) if got else "the screens that use it (not named yet)"
     for k in keys or OWNER_FIELDS:
         v = (p or {}).get(k)
         if v and v != "-":
@@ -405,10 +405,10 @@ class Facts:
                       "go on without it: a named person reads the Mendix release notes for every version on the route before go-live | "
                       "pause the upgrade",
                       "run the check first: give the run the company brain (its version tables), then rerun triage", "S", "a change in the new Mendix versions is only found at the build or the test, or after go-live",
-                      cls="ASK", plain={
+                      plain={
                           "ask": "Check what the new Mendix versions change first?",
                           "going_on": "The check of what each new Mendix version changes for your app did not run here.",
-                          "we_do": "Run it first, once your company's upgrade knowledge base is on this machine: a small delay.",
+                          "we_do": "We run the check of what the new Mendix versions change first, once your company's upgrade knowledge base is on this machine.",
                           "means": means_line([("o2", "Go on without it", "a person in your team reads the Mendix release notes for every "
                                                 "version on the route before go-live"),
                                                ("o3", "Pause the upgrade", "nothing changes until you resume")]),
@@ -594,7 +594,7 @@ class Facts:
                              "going_on": f"{len(xs)} piece(s) of {'your own styling' if isown else 'styling in a module kept at its version'} use something the new {pkg} no longer has.",
                              "we_do": f"Rewrite those pieces with what {pkg} {ver} offers, so the theme still builds.",
                              "means": means_line([("o2", f"Keep {pkg} at its current version", "no styling work now; no update of it either")]),
-                             "users_notice": "The look of the screens that use these styles may shift slightly; which screens is not known yet (the screen check after the build shows each changed one).",
+                             "users_notice": "The look of the screens that use these styles may shift slightly; the screens are not named yet (the screen check after the build shows each changed one).",
                              "risk_plain": "Until fixed, the theme does not build; the build shows it before anything reaches users."})
             self.items3[-1]["fixed"] = True
             if not isown:
@@ -633,7 +633,7 @@ class Facts:
                       plain={"ask": f"Check {m} styling after the update?",
                              "going_on": f"Styling kept from {m} targets {len(xs)} standard screen element(s) whose inner structure can change in the new version.",
                              "we_do": f"Look at a screen with each of these elements after the update and restyle what broke.",
-                             "users_notice": "The layout of screens with these elements may shift; which screens is not known yet.",
+                             "users_notice": "The layout of screens with these elements may shift; the screens are not named yet.",
                              "risk_plain": "A broken layout shows no build error; only a look at the screen finds it.",
                              "catch": "The screen check after the build compares every walked screen with the old app and names this styling as the cause."})
             self.items3[-1]["own"] = True   # late (after the sign-off); fixed options: the evidence names themesource paths, which RA-6 (vendor theme edits) would claim
@@ -789,7 +789,7 @@ class Facts:
                    "signing the proposal alone does not approve the rewrite")
             opts = ("let the toolkit rewrite the mechanical calls and port the rest by hand (as listed) | update the module that holds the code "
                     "when a newer version exists | hand to a named person")
-            pl = {"ask": f"May we rewrite {len(mech)} Java calls automatically?",
+            pl = {"ask": f"May we rewrite {len(mech)} Java calls automatically?", "act": "Let the toolkit rewrite them",
                   "going_on": f"{n} Java calls in your app no longer exist in the new Mendix; {len(mech)} have a one-for-one replacement.",
                   "we_do": "Let the toolkit rewrite those as one reviewable change and port the others by hand; signing the plan alone does not approve this.",
                   "means": means_line([("o2", "Update the module that holds the code", "only where a newer version exists")]),
@@ -821,7 +821,7 @@ class Facts:
             return {"ask": f"Who replaces the {m} module?",
                     "going_on": f"No version of {m} fits the new Mendix. It has to be ported, replaced or removed, which a developer works out.",
                     "we_do": "Hand it to a developer you name; the conversion waits for their answer.",
-                    "users_notice": f"Whatever uses {m} changes or goes; which screens is not known yet.",
+                    "users_notice": f"Whatever uses {m} changes or goes; the screens are not named yet.",
                     "risk_plain": "Until someone decides, the upgrade cannot pass this module."}
         if kind == "Java":
             return {"ask": f"Keep your Java changes in {m}?",
@@ -851,7 +851,7 @@ class Facts:
                 "we_do": ("Keep the installed version: it is already the newest, so there is nothing to update to." if newest else
                           "Update the module and carry your changes over, so the data stays."),
                 "means": means_line(opts),
-                "users_notice": "Nothing if the changes carry over; which screens use them is not known yet.",
+                "users_notice": "Nothing if the changes carry over; the screens are not named yet.",
                 "risk_plain": ("Our check already found that the update may remove stored data; nothing is updated until that is settled."
                                if loss else "Stored data is lost if your additions are dropped instead of carried over."
                                if m in self.red else "What your changes did is lost if the module is replaced without them.")}
@@ -901,13 +901,13 @@ class Facts:
                               "keep old package, accept the risk | swap to a successor (dojo-successors.tsv) | rebuild as pluggable / native | hand to a named person",
                               "rebuild as pluggable / native (no React path found; keep the old package only for this rung, Mendix 12 blocks it)", "L" if st == "can't move" else "M",
                               "does not run on the React client; Mendix 12 removes the Dojo client",
-                              plain={"ask": f"Rebuild the {pkg.rsplit('.', 1)[0]} widget?",
+                              cls="ASK", plain={"ask": f"Rebuild the {pkg.rsplit('.', 1)[0]} widget?", "act": "Rebuild the widget",
                                      "going_on": f"The {pkg.rsplit('.', 1)[0]} widget only runs on the old page engine (Dojo), and no newer version "
                                                  "for the new one was found. It keeps working on this upgrade; Mendix 12 removes the old engine.",
                                      "we_do": "Rebuild it with standard widgets or as a new widget; keep the old one only for this step.",
                                      "means": means_line([("o2", "Swap it for a known successor", "less work where one fits"),
                                                           ("o1", "Keep the old widget", "no work now; it stops working on Mendix 12")]),
-                                     "users_notice": "The screens with this widget change once it is rebuilt; which screens is not known yet.",
+                                     "users_notice": "The screens with this widget change once it is rebuilt; the screens are not named yet.",
                                      "risk_plain": "It does not run on the new page engine; Mendix 12 removes the old one."})
                     self.items3[-1]["dojopkg"] = pkg
                 elif st in ("can move", "delete"):
@@ -1050,11 +1050,13 @@ class Facts:
                   "I cannot read an environment's database: hand to a named person; the convert waits for their answer | pause the upgrade",
                   "I cannot read an environment's database: hand to a named person; the convert waits for their answer",
                   "M", "the app does not start on Mendix 11 in an environment whose database still holds an old file document",
-                  cls="FACT", plain={
-                      "ask": "Could your databases hold very old files?",
+                  cls="PERSON", plain={
+                      "ask": "Who can check your databases for old files?",
+                      "act": "Forward to the person who can read your databases",
                       "going_on": f"Mendix 11 does not start while a database holds a file stored the old way (before Mendix 5.12, about 2015). "
                                   f"Your app stores files in {len(self.filedocs)} places.",
-                      "we_do": "Someone who can read your databases runs one short read-only count; the conversion waits.",
+                      "we_do": "Please run one short read-only count on each environment's database (test, acceptance, production) and tell us "
+                               "whether any file is stored the pre-5.12 way; the conversion to Mendix 11 waits for this answer.",
                       "means": means_line([("o1", "Data began on 5.12 or later", "go ahead"),
                                            ("o2", "Checked, none found", "go ahead"),
                                            ("o3", "Some found", "stay on Mendix 10 until moved"),
@@ -1101,7 +1103,7 @@ class Facts:
                                  "means": means_line([("o1", "Install the new module", "medium work; references and data move by hand")]
                                                      if self.renamed[m]["kind"] != "RENAMED" else
                                                      [("o2", "Keep the installed module", "no work now; it may not run on the new version")]),
-                                 "users_notice": "Nothing if the move is complete; which screens use it is not known yet.",
+                                 "users_notice": "Nothing if the move is complete; the screens are not named yet.",
                                  "risk_plain": "References and stored data of the old module move by hand; a missed one is lost."
                                  if self.renamed[m]["kind"] == "RENAMED" else "The installed version may not run on the new Mendix."})
                 continue
@@ -1144,7 +1146,7 @@ class Facts:
                                  "going_on": f"Your team edited styling files inside the standard {m} module; an update replaces those files.",
                                  "we_do": "Put your edits back after the update; the pipeline replays look-only edits itself.",
                                  "means": means_line([("o2", f"Take the new {m} styling", "your edits are dropped; the look follows the new version")]),
-                                 "users_notice": f"The look of the screens styled by {m} could shift if an edit no longer fits; which screens is not known yet.",
+                                 "users_notice": f"The look of the screens styled by {m} could shift if an edit no longer fits; the screens are not named yet.",
                                  "risk_plain": "Look only; no data or logic is touched."})
         for mod, fr, to, when in self.plan:
             if mod in held:
@@ -1243,10 +1245,12 @@ class Facts:
                 r = re.match(r"^replaces:(\w+)$", chk)
                 if m and m.group(1).lower() in last and vt(last[m.group(1).lower()][1]) < vt(m.group(2)):
                     mod, to = last[m.group(1).lower()]
+                    it.setdefault("plain", {})["later"] = f"needs {mod} {m.group(2)} or newer; this upgrade installs {mod} {to}"
                     self.warn.append(f"proposal: WARNING {it['kind']}: {it['name']}: needs {mod} {m.group(2)} or newer, "
                                      f"but the module plan installs {mod} {to}; fix the plan or the item (the cockpit does not show this conflict)")
                 elif r and r.group(1).lower() in last:
                     mod, to = last[r.group(1).lower()]
+                    it.setdefault("plain", {})["later"] = f"this upgrade updates {mod} to {to} instead"
                     self.warn.append(f"proposal: WARNING {it['kind']}: {it['name']}: replaces {mod}, "
                                      f"but the module plan updates {mod} to {to}; fix the plan or the item (the cockpit does not show this conflict)")
 
@@ -1271,31 +1275,59 @@ def api_names(path):
     return [f"{n} ({k} call{'s' if k != 1 else ''})" for n, k in sorted(by.items(), key=lambda x: -x[1])]
 
 
+# how the run catches a risk before go-live, by what the pipeline really runs after the build (cockpitpage.STEP_TEXT): the line an
+# assumed risky item shows instead of a question (owner, round 2: risk alone is no reason to ask)
+CATCHES = [
+    (re.compile(r"does not start|refuses? to start|stops the runtime", re.I),
+     "The new app is started on a copy of the old data before go-live; if it does not start, the run stops there."),
+    (re.compile(r"https|certificate|rest\b|web service|outgoing|calls? to an outside", re.I),
+     "The calls to outside services are replayed on the old and the new app and compared before go-live."),
+    (re.compile(r"render|widget|runtime only|at run ?time|screen|page|layout|look|green build|build stays green", re.I),
+     "The page walk clicks through every page of the new app and compares it with the old app before go-live."),
+    (re.compile(r"data|silent|empty strings?|value|read", re.I),
+     "The user journeys run on the old and the new app, and their data is compared, before go-live."),
+    (re.compile(r"build|CE\d{4}|compile", re.I), "The build of the new app stops on it, before anything reaches users."),
+]
+
+
+def catch_for(text):
+    return next((say for rx, say in CATCHES if rx.search(text or "")), "The checks after the build (page walk, user journeys, data "
+                "comparison) compare the new app with the old one before go-live.")
+
+
+def plural_fix(t):
+    """'2 link(s) or table(s)' -> '2 links or tables', '1 call(s)' -> '1 call' (owner review 2: no "(s)")."""
+    out, n = [], None
+    for tok in re.split(r"(\s+)", t or ""):
+        m = re.match(r"^\(?(\d+)\b", tok)
+        if m:
+            n = int(m.group(1))
+        out.append(re.sub(r"(\w)\(s\)", lambda x: x.group(1) + ("" if n == 1 else "s"), tok))
+    return "".join(out)
+
+
 def classify(it, warn):
-    """The class of one section-3 item (CLASSES; cockpit-sim RULES.md v2), after every writer of options and recommendation.
-    An explicit class (producer, replacements.tsv `class`, RA `class:`) wins, except that ASSUME is never kept for an item that can
-    lose data, fails silently or has an open-ended rebuild cost unless the item names how the run catches it (`catch`). Else: a
-    hand-off recommendation is FACT for data (only the customer knows) and PERSON otherwise; one real option besides hand-off,
-    pause, keep or stay on is ASSUME (VISIBLE when users see the change: a widget, theme or page item, or a users_notice that names
-    something), two or more is ASK. Fills the owner fields an item lacks with today's text, marked `plain: fallback`."""
+    """The class of one section-3 item (CLASSES), after every writer of options and recommendation. Owner rule (round 2): one
+    sensible answer is decided, never asked; a risk alone is no reason to ask, the item then names how the run catches it before
+    go-live (catch, CATCHES when it has none). Asked are only: an item whose wording says ASK (two or more answers a sensible owner
+    could pick differently: cost, look, timing) or FACT (the toolkit cannot know, a wrong guess loses data), an item with two or more
+    real options and no owner wording (nothing to explain it with), and a hand-off (FACT for data, else PERSON: a task for a named person)."""
     p = it.setdefault("plain", {})
     real = [o for o in it["options"].split(" | ") if o.strip() and not ALWAYS.match(o.strip())]
     risky = NEVER_ASSUME.search(" ".join([it.get("risk") or "", it.get("risk_full") or "", p.get("risk_plain") or ""])) \
         or UNCAPPED.search(re.sub(r"\[RA-\d+[^\]]*\]", "", it["rec"]))
     c = it.get("cls") if it.get("cls") in CLASSES else None
-    if c and c.startswith("ASSUME") and risky and not p.get("catch"):
-        warn.append(f"proposal: WARNING {it['kind']}: {it['name']}: class {c} kept out: the item can lose data, fail silently or has no cost "
-                    "ceiling and names no catch; it is asked (ASK)")
-        c = "ASK"
     if not c:
         if HANDOFF.search(it["rec"]):
             c = "FACT" if it["kind"] == "data" else "PERSON"
-        elif len(real) >= 2 or (risky and not p.get("catch")):
+        elif len(real) >= 2 and not (p.get("ask") and p.get("we_do")):
             c = "ASK"
         else:
-            seen = it["kind"] in ("widget", "theme", "page") or (p.get("users_notice") and not p["users_notice"].startswith("Nothing"))
+            seen = risky or it["kind"] in ("widget", "theme", "page") or (p.get("users_notice") and not p["users_notice"].startswith("Nothing"))
             c = "ASSUME_VISIBLE" if seen else "ASSUME_INVISIBLE"
     it["cls"] = c
+    if c.startswith("ASSUME") and risky and not p.get("catch"):
+        p["catch"] = catch_for(" ".join([it.get("risk_full") or it.get("risk") or "", p.get("risk_plain") or ""]))
     if not p.get("ask") or not p.get("we_do"):
         # no owner wording for this item yet: today's text without its labels, marked so (a reviewer sees which rows still need words)
         p.setdefault("ask", words(delabel(it["name"]), 8))
@@ -1307,9 +1339,12 @@ def classify(it, warn):
         warn.append(f"proposal: WARNING {it['kind']}: {it['name']}: a question with no recommendation; handed to a person (PERSON)")
         it["cls"] = "PERSON"
     p.setdefault("risk_plain", delabel(it.get("risk_full") or it.get("risk") or ""))
+    for k in list(p):
+        if isinstance(p[k], str):
+            p[k] = plural_fix(p[k])
     long = sum(len(str(p.get(k) or "").split()) for k in ("going_on", "we_do")) + sum(
         len(x.split()) for x in re.findall(r"\] (.*?)(?= \| \[|$)", p.get("means") or ""))
-    if long > 80 and c in ("ASK", "FACT"):   # rule 2: parts 1 to 3 together at most 80 words
+    if long > 80 and it["cls"] in ("ASK", "FACT"):   # rule 2: parts 1 to 3 together at most 80 words
         warn.append(f"proposal: WARNING {it['kind']}: {it['name']}: the three parts are {long} words (at most 80); shorten its owner text")
     if len((p.get("ask") or "").split()) > 8:
         warn.append(f"proposal: WARNING {it['kind']}: {it['name']}: question title over 8 words, cut: {p['ask']}")
@@ -1321,8 +1356,8 @@ def plain_lines(it):
     """The class and owner sub-lines of one item, before its evidence (cockpitpage.parse_proposal reads every `key: value`)."""
     p = it.get("plain") or {}
     out = [f"  - class: {it['cls']}"] if it.get("cls") else []
-    for k in ("ask", "going_on", "we_do", "means", "users_notice", "risk_plain", "catch", "plain"):
-        v = " ".join(str(p.get(k) or "").split())
+    for k in ("ask", "act", "going_on", "we_do", "means", "users_notice", "risk_plain", "catch", "later", "plain"):
+        v = plural_fix(" ".join(str(p.get(k) or "").split()))
         if v:
             out.append(f"  - {k}: {v}")
     return out
