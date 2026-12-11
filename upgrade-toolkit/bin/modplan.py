@@ -56,14 +56,17 @@ import argparse, io, json, os, re, shutil, sys, zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-VER = re.compile(r"^\d+(?:\.\d+){1,3}$")
+VER = re.compile(r"^\d+(?:\.\d+){1,3}(?:-rc\.\d+)?$")   # LV-4: a release candidate target (11.18.0-rc.5) too
 NONE_MARK = "# mxcli listed no versions"   # first line of a kept table whose listing was empty (delisted, or not public)
 NONE_WHY = "mxcli listed no versions (delisted or not public)"
 
 
 def tup(s):
-    t = tuple(int(x) for x in s.split("."))
-    return t + (0,) * (4 - len(t))  # 4.5 == 4.5.0
+    base, _, pre = s.partition("-")
+    t = tuple(int(x) for x in base.split("."))
+    t = t + (0,) * (4 - len(t))  # 4.5 == 4.5.0
+    # LV-4: 11.18.0-rc.5 sorts below 11.18.0, so a module that needs 11.18.0 does not fit the release candidate
+    return t[:3] + (-1,) if pre else t
 
 
 def parse_versions(text):
