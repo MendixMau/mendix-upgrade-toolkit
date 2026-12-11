@@ -15,7 +15,8 @@ the convert takes the rest with it, and a diff of the convert reads as one wall 
   noise        widgets/*.mpk whose only change is the removed "appstore.id" entry (contents otherwise byte equal),
                widgets/widgets-appstore-metadata.json (the convert writes it)
   regenerated  javasource/**, javascriptsource/** (action stubs and JSDoc the convert rewrites), userlib/**,
-               vendorlib/** (jars the convert moves), theme-cache/** and **/_generated-exclusion-variables.scss
+               vendorlib/** (jars the convert moves), theme-cache/**, deployment/sass/** (the theme entry, LV-5) and
+               **/_generated-exclusion-variables.scss
                (the convert regenerates both; MC-4: called FOREIGN on the 10.24 convert of a Mendix 10.12 app)
   WIDGET       a widgets/*.mpk whose contents changed beyond appstore.id: a widget version step, not the convert
   FOREIGN      anything else (tool files, docs, tests, .gitignore): not made by mx convert
@@ -59,7 +60,8 @@ def classify(path, old, new):
             if o == n:
                 return "noise"
         return "WIDGET"
-    if path.startswith(REGEN) or path.startswith("theme-cache/") or os.path.basename(path) == GENERATED_THEME:
+    # LV-5: deployment/sass/main.scss is the theme entry mx convert writes when it compiles the theme (11.18.0-rc.5)
+    if path.startswith(REGEN) or path.startswith(("theme-cache/", "deployment/sass/")) or os.path.basename(path) == GENERATED_THEME:
         return "regenerated"
     return "FOREIGN"
 

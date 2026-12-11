@@ -1543,6 +1543,18 @@ sed -n '/^# BAD-PATCH-NOTE/,/^# END BAD-PATCH-NOTE/p' ${PIPE:-$B/cloud/upgrade-p
 ctl pipeline-patch-window-override-note-catch 0 '^patch-window: target 10\.24\.7\.1 is in a patch window and was taken by override \(UPG_ALLOW_BAD_PATCH=1\)' '^lines: 1$' -- bash -c "DRY=0 WORK=$BP/w STEP=''; note() { [ \"\$DRY\" = 1 ] || printf '%s: %s\n' \"\$STEP\" \"\$*\" >> \"\$WORK/state/notes.txt\"; }; BAD_PATCH_NOTE='target 10.24.7.1 is in a patch window and was taken by override (UPG_ALLOW_BAD_PATCH=1): REFUSE'; . $BP/block.sh; cat \$WORK/state/notes.txt; echo lines: \$(wc -l < \$WORK/state/notes.txt | tr -d ' ')"
 ctl pipeline-patch-window-override-note-source-catch 0 'BAD_PATCH_NOTE=.*UPG_ALLOW_BAD_PATCH=1' -- grep -n 'BAD_PATCH_NOTE=' ${PIPE:-$B/cloud/upgrade-pipeline.sh}
 ctl pipeline-patch-window-notsv-pass 0 'patch-window check not run for 10\.24\.7\.1 \(exit 2\)' -- env UPG_PATCH_WINDOWS=$FR/no-such.tsv bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir $FR/app --source 10.24.1.1 --target 10.24.7.1 --work $FR/w5 --dry-run
+# LV-4: a release candidate target (11.18.0-rc.5, toolsets on the CDN) is refused without UPG_ALLOW_PRERELEASE=1 and taken with it
+ctl pipeline-prerelease-refused-catch 2 "'11\.18\.0-rc\.5' is a pre-release, not a release" 'UPG_ALLOW_PRERELEASE=1' '!not a full version' -- bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir $FR/app --source 11.12.7 --target 11.18.0-rc.5 --work $FR/wrc1 --dry-run
+ctl pipeline-prerelease-optin-pass 0 '!is a pre-release, not a release' '!not a full version' -- env UPG_ALLOW_PRERELEASE=1 bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir $FR/app --source 11.12.7 --target 11.18.0-rc.5 --work $FR/wrc2 --dry-run
+ctl pipeline-prerelease-other-tag-catch 2 'not a full version' -- env UPG_ALLOW_PRERELEASE=1 bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir $FR/app --source 11.12.7 --target 11.18.0-beta1 --work $FR/wrc3 --dry-run
+ctl pipeline-prerelease-note-source-catch 0 'PRERELEASE_NOTE=.*INVALID for the scorecard' 'STEP=prerelease; note' -- grep -nE 'PRERELEASE_NOTE=|STEP=prerelease' ${PIPE:-$B/cloud/upgrade-pipeline.sh}
+ctl cloud-setup-prerelease-refused-catch 2 "is a pre-release: set UPG_ALLOW_PRERELEASE=1" -- bash -c "source <(sed -n '/^die()/,/^}/p;/^check_full()/,/^}/p' $B/cloud/setup.sh); check_full --target 11.18.0-rc.5"
+ctl cloud-setup-prerelease-optin-pass 0 '^ok$' -- bash -c "source <(sed -n '/^die()/,/^}/p;/^check_full()/,/^}/p' $B/cloud/setup.sh); UPG_ALLOW_PRERELEASE=1 check_full --target 11.18.0-rc.5 && echo ok"
+# LV-4: a cut on dots turned 11.18.0-rc.5 into 11.18.0-rc (runapp's runtime name, the cockpit's version labels, the pipeline's UPG_PHASE)
+ctl runapp-vshort-prerelease-catch 0 '^11\.18\.0 11\.18\.0$' -- python3 -c "import sys; sys.path.insert(0,'$B'); import runapp, cockpitmatrix; print(runapp.vshort('11.18.0-rc.5'), cockpitmatrix.vshort('11.18.0-rc.5'))"
+ctl runapp-vshort-release-pass 0 '^10\.24\.16 11\.12\.7$' -- python3 -c "import sys; sys.path.insert(0,'$B'); import runapp, cockpitmatrix; print(runapp.vshort('10.24.16.96987'), cockpitmatrix.vshort('11.12.7'))"
+ctl pipeline-phase-prerelease-catch 0 '^11\.18\.0$' -- bash -c "echo 11.18.0-rc.5 | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1/'"
+ctl pipeline-phase-no-dot-cut-pass 1 -- grep -nE 'UPG_PHASE=.*cut -d\. -f1-3' ${PIPE:-$B/cloud/upgrade-pipeline.sh}
 ctl pipeline-from-skips-optional-undone-pass 0 '^from +--from diff skips heal \(not done, optional\)$' '!refused' '!^heal +running' '!^fetch +running' '!^journeys +running' '^diff +running' -- bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir $FR/app --source 10.24.26.1 --target 11.15.0.1 --work $FR/w2 --from diff --dry-run
 # GH-282: a relaunch from a fresh shell reuses the run's DOCKER_HOST and UPG_PYTHON from <work>/state/env (one line each), a
 # shell value wins with a line naming the difference, and UPG_INTERVIEW_MODE=auto is never restored (a line says how to keep it).
@@ -3391,6 +3403,13 @@ rm -rf $S/cnt; mkdir -p $S/cnt/theme-cache/web $S/cnt/themesource/atlas_core/web
   git add -A && git -c user.email=c@c -c user.name=ctl commit -qm "original 10.12" && echo v2 > App.mpr && echo b > theme-cache/web/a.css && echo b > theme-cache/web/new.css && echo b > themesource/atlas_core/web/_generated-exclusion-variables.scss
   git add -A && git -c user.email=c@c -c user.name=ctl commit -qm "convert to 10.24.27")
 ctl convertnoise-theme-generated-pass 0 '4 changed paths: 1 model, 0 noise, 3 regenerated, 0 WIDGET, 0 FOREIGN' 'verdict: PASS' -- python3 $B/convertnoise.py $S/cnt
+# LV-5: mx convert 11.18.0-rc.5 compiles the theme and writes deployment/sass/main.scss: regenerated, not FOREIGN; other deployment/ files stay FOREIGN
+rm -rf $S/cns; mkdir -p $S/cns; (cd $S/cns && git init -q && echo v1 > App.mpr && git add -A && git -c user.email=c@c -c user.name=ctl commit -qm "original 11.12.7" && \
+  mkdir -p deployment/sass && echo '@use "../../themesource/atlas_core/web/main.scss" as module0;' > deployment/sass/main.scss && echo v2 > App.mpr && \
+  git add -A && git -c user.email=c@c -c user.name=ctl commit -qm "convert to 11.18.0-rc.5")
+ctl convertnoise-deployment-sass-pass 0 '2 changed paths: 1 model, 0 noise, 1 regenerated, 0 WIDGET, 0 FOREIGN' 'verdict: PASS' -- python3 $B/convertnoise.py $S/cns
+rm -rf $S/cnd; cp -r $S/cns $S/cnd; (cd $S/cnd && echo x > deployment/build.gradle && git add -A && git -c user.email=c@c -c user.name=ctl commit -q --amend -m "convert to 11.18.0-rc.5")
+ctl convertnoise-deployment-other-catch 1 'FOREIGN deployment/ \(1 path\)' 'verdict: REVIEW' -- python3 $B/convertnoise.py $S/cnd
 (cd $S/cnt && echo c > themesource/atlas_core/web/_custom.scss && git add -A && git -c user.email=c@c -c user.name=ctl commit -qm "convert 2")
 ctl convertnoise-theme-own-scss-catch 1 'FOREIGN themesource/ \(1 path\)' 'verdict: REVIEW' -- python3 $B/convertnoise.py $S/cnt
 ctl convertnoise-root-commit-catch 2 'no parent' -- python3 $B/convertnoise.py $S/cnok --rev HEAD~1
