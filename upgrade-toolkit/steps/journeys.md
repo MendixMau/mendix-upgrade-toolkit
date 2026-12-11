@@ -246,6 +246,19 @@ too, not run on the new one"), counted in the headline, never a FAIL. A first-pa
 create the rows a later one needs. `UPG_JOURNEYS_ALL=1` walks every journey. The cockpit's Test tab lists every journey
 with its old and its new verdict.
 
+### Rung 2 reuses rung 1's after-pass as its baseline (backlog 146)
+
+On a two-version run, rung 2's old app is rung 1's new app, started on a copy of the same frozen database, and rung 1
+just walked its journeys on it. Walking them again took about half of a 5 to 6 hour journeys step (FSM). After its
+after-pass rung 1 writes `e2e-after/reuse-stamp.json` (`bin/reuse_baseline.py stamp`: the .mda's sha256, the frozen
+database, the stand-in flag, the journey runner's sha256). Rung 2's `reuse_baseline.py seed` checks the stamp and
+writes `e2e-before-picked/before-picked/summary.json` with every journey whose file is byte for byte the one rung 1
+walked to a PASS or FAIL: its verdict, effects and screenshots, and this rung's journey set, so the new app's
+`--compare` pins it as before. The rest is walked on the old app with `--resume` (`journeys-reuse.out` lists each with
+why); with nothing left the old app does not start. Nothing is reused when the stamp differs (a heal rebuild changed
+the .mda, another seed, another runner) or when a journey that needs data on the way must be walked: its rows come from
+the first pass on the same database. `UPG_REUSE_BASELINE=0` walks every journey.
+
 ### A broken entry step is probed once, not walked 400 times (SW-15)
 
 On a field run 424 of 495 journeys failed at the same first step on the old app (a card container that never rendered) and
