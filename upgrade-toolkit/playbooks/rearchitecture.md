@@ -107,7 +107,7 @@ design properties; no compat stylesheet, no Atlas 3 pin on Mendix 11 (decision 1
 
 ### RA-6 Vendor theme file edited locally, replayed onto the new package
 - topic: atlas
-- match: themesource|vendor theme|replay.{0,20}patch|hero|navbar|min-height
+- match: ^(?!\S+ R\d+\b).*?(?:themesource|vendor theme|replay.{0,20}patch|hero|navbar|min-height)
 - trigger: localedits.json FILES-EDITED rows in `themesource/atlas_*`; the replay patch (`replay/<Module>.patch`) selectors.
 - why: the edit was tuned to the old package's CSS (`min-height:500%` on `.region-topbar .mx-navbar`; hero image `top:-200%`); the new package or a widget update (Image 1.5.0 `.mx-image-viewer{height:100%}`) changes the parent, so the same edit now hides the element.
 - options: replay as is (S, repeats the break) | restore the package file and move wanted styling to the app's `theme/web/main.scss` (S) | express it with design properties of the widget (M, best) | hand off
