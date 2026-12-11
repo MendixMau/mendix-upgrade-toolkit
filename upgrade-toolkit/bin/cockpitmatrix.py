@@ -491,6 +491,8 @@ def derive(work, model):
         if closed_by_gate:
             c = cell("ok", "Fixed, passes on the latest gate", ["The latest gate reports no open regression, so the earlier question is closed."],
                      list(it.get("tech") or []))
+        elif isopen and it.get("optional"):   # asked, never blocking (the learnings card): not a "needs you" cell
+            c = cell("wait", "Optional, your call", [it["problem"]], list(it.get("tech") or []), dec=it["id"])
         elif isopen:
             c = cell("you", "Needs your decision", [it["problem"]], list(it.get("tech") or []), dec=it["id"])
         else:
@@ -1710,7 +1712,7 @@ def brief(work, model, rows, g, tl):
     allq = open_questions(model)
     # a stop whose first instruction is "write <file>" is the agent's task; the other sections of that stop file are its context
     agent_task = [i for i in allq if i["id"].startswith("stop:") and AGENT_TASK.search(i["title"])]
-    qs = [i for i in allq if not (agent_task and i["id"].startswith("stop:"))]
+    qs = [i for i in allq if not (agent_task and i["id"].startswith("stop:")) and not i.get("optional")]   # an optional card (send learnings) keeps its card, never "waiting for you"
     asks = own_asks([r for r in (rows or []) if r.get("fromSteps") and r.get("ask") and r["cells"]["plan"]["s"] == "you"], qs)
     stopped, running = model.get("stopped"), model.get("running")
     # a stop that is the agent's own task comes first, and after the conversion no run waits for the plan: the unsigned plan of an unattended run is no ask above

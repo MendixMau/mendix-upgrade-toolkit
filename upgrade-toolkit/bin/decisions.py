@@ -15,7 +15,8 @@ apply turns the ledger into what the pipeline already reads, every line ending i
 [item:ID] so a rerun replaces it instead of adding it again (idempotent):
   - an option's "writes": {file, line} lines into approved.txt, allow.txt, log-allow.txt, shot-accept.txt, regression-decisions.txt,
     rejected-changes.txt, ... in W;  {decisions_md: ...} replaces the P-n line of DECISIONS.md (the module plan answers);
-  - the sign-off: PROPOSAL.md section 6 gets `Signed-off: NAME date`.
+  - the sign-off: PROPOSAL.md section 6 gets `Signed-off: NAME date`;
+  - a "send" answer on the learnings card (learnings:<hash>) runs submit-learnings.sh on <work>/learnings once (send_learnings).
 
 SIGN-OFF RULE. Nobody but the person writes the Signed-off line. `add --item signoff` always refuses (exit 2: "sign the plan with
 the page button"). Only `import` carries a sign-off, from the page's signoffs collection, and apply writes the line only from a
@@ -29,13 +30,14 @@ A sign-off is never a step approval here: proposal.py approves the steps that no
 
 Exit: 0 ok, 2 usage or refused input.
 """
-import argparse, datetime, json, os, re, sys
+import argparse, datetime, json, os, re, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cockpitpage  # noqa: E402
 import steps  # noqa: E402  step records: a ledger row for a step writes that step's approval
 
 LEDGER = "decisions.json"
+BIN = os.path.dirname(os.path.abspath(__file__))
 
 
 def die(msg, code=2):
@@ -213,6 +215,45 @@ def cmd_import(a):
 
 
 # ---- apply ----
+def send_learnings(w, rows, items):
+    """A "send" answer on the current learnings card (cockpitpage.learnings_card) sends the drafts with submit-learnings.sh, once:
+    sent drafts leave learnings/, so the card goes. A failed send marks the answer consumed and writes learnings/.send-failed.txt,
+    so the card asks again and says why. Every try is appended to learnings/.send.log. UPG_LEARNINGS_SUBMIT replaces the script
+    (controls)."""
+    lid = next((i for i in items if i.startswith("learnings:")), None)
+    if not lid or (lastmap(rows).get(lid) or {}).get("choice") != "send":
+        return None
+    learn = os.path.join(w, "learnings")
+    drafts = cockpitpage.learnings_drafts(w)
+    script = os.environ.get("UPG_LEARNINGS_SUBMIT") or os.path.join(BIN, "submit-learnings.sh")
+    log, bad = [], []
+    for mode, inbox in (("toolkit", learn), ("brain", os.path.join(learn, "brain"))):
+        if not drafts[mode]:
+            continue
+        try:
+            r = subprocess.run(["bash", script, mode, "--inbox", inbox], capture_output=True, text=True, timeout=600)
+            said, rc = (r.stdout + r.stderr).strip(), r.returncode
+        except subprocess.TimeoutExpired:
+            said, rc = "no answer after 10 minutes", 124
+        log.append(f"[{now()}] submit-learnings.sh {mode} --inbox {inbox}: exit {rc}\n{said}\n")
+        if rc != 0:
+            bad.append(f"{mode}: exit {rc}, {(said.splitlines() or [''])[-1][:160]}")
+    with open(os.path.join(learn, ".send.log"), "a", encoding="utf-8") as f:
+        f.write("".join(log))
+    failed = os.path.join(learn, ".send-failed.txt")
+    if bad:
+        with open(failed, "w", encoding="utf-8") as f:
+            f.write("; ".join(bad) + " (learnings/.send.log)\n")
+        for r in rows:
+            if r.get("item") == lid:
+                r["consumed"] = True
+        save(w, rows)
+        return f"{lid}: send failed ({'; '.join(bad)}); the card asks again"
+    if os.path.exists(failed):
+        os.remove(failed)
+    return f"{lid}: sent (learnings/.send.log)"
+
+
 def read_lines(p):
     try:
         return open(p, encoding="utf-8").read().splitlines()
@@ -338,6 +379,9 @@ def cmd_apply(a):
             if r.get("item") in done and not r.get("consumed"):
                 r["consumed"] = True
         save(w, rows)
+    sent = send_learnings(w, rows, items)
+    if sent:
+        notes.append(sent)
     s = apply_signoff(w, rows, model)
     if s != "no sign-off row":
         notes.append(f"sign-off: {s}")
