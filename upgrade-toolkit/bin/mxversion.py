@@ -15,7 +15,8 @@ cannot be reproduced. Every step records the full string.
   x.mpk           a Marketplace module package (zip holding project.mpr): the Studio Pro version that built it (GM-17;
                   planbuild.py drops a plan line whose package was built before 10.21 on a target of 11)
   x.mxmodule      add-on module (a zip holding project.mpr): the Studio Pro version that BUILT it (T2-2). Mendix 11
-                  refuses one built before 10.21 (CE1893) and a vendor binary cannot be reopened.
+                  refuses one built before 10.21 (CE1893) and a vendor binary cannot be reopened. A Mendix 11 add-on whose
+                  project.mpr is no SQLite file: manifest.json "model-version" (LV-6).
 --short prints major.minor.patch. Exit 0, or 2 when no version is found.
 
   mxversion.py --check <version> [--uses tag,tag]            a patch listed in playbooks/patch-windows.tsv: exit 1 (REFUSE) or WARN
@@ -45,14 +46,27 @@ def mxmodule_version(path):
     try:
         with zipfile.ZipFile(path) as z:
             mprs = [n for n in z.namelist() if n.lower().endswith(".mpr")]
-            if not mprs:
-                return None
-            mprs.sort(key=lambda n: (os.path.basename(n).lower() != "project.mpr", n.count("/"), n))
-            with tempfile.TemporaryDirectory() as d:
-                out = os.path.join(d, "inner.mpr")
-                with open(out, "wb") as f:
-                    f.write(z.read(mprs[0]))
-                return version(out)
+            found = None
+            if mprs:
+                mprs.sort(key=lambda n: (os.path.basename(n).lower() != "project.mpr", n.count("/"), n))
+                with tempfile.TemporaryDirectory() as d:
+                    out = os.path.join(d, "inner.mpr")
+                    with open(out, "wb") as f:
+                        f.write(z.read(mprs[0]))
+                    try:
+                        found = version(out)
+                    except sqlite3.Error:
+                        found = None
+            # LV-6: a Mendix 11 add-on (AgentEditor 2.6.0) carries a project.mpr that is no SQLite file; its manifest.json
+            # names the model version ("model-version": "11.12.0"), so the plan step could not see any such add-on's version
+            if not found and "manifest.json" in z.namelist():
+                try:
+                    mv = json.loads(z.read("manifest.json")).get("model-version")
+                except ValueError:
+                    mv = None
+                if isinstance(mv, str) and re.match(r"^\d+\.\d+\.\d+", mv):
+                    found = mv
+            return found
     except (OSError, zipfile.BadZipFile, sqlite3.Error):
         return None
 
