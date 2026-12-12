@@ -56,6 +56,7 @@ Cause column: M Mendix, C connector, S Teamcenter server, J Java. "Detect" says 
 | A jar the old build had is missing (`jsr305`) | the jar lived in the old userlib and the update did not carry it | Copy the jar from the old userlib | javac "package does not exist" |
 | `BOMInputStream.builder()` not found in a community module | an old `commons-io` (2.8) in userlib shadows the newer one the module needs (2.12 or later) | Put the newer jar in userlib, update `.classpath`, then `jardedupe.py` and `jarclash.py` | `jardedupe.py` lists two versions |
 | Warnings: `new Integer(int)`, `new Double(double)`, `finalize()` deprecated for removal | J 21 | Not blocking; own Java only | javac |
+| javac `cannot find symbol` on `tcconnector.proxies.microflows.Microflows.retrieveConfigNameFromSingleActiveConfiguration` or `retrieveTeamcenterConifgurationByName` (in `Viewer3D_TC` and own Java) | C 2606 excluded those microflows, so no proxy is generated; `mx check` is clean, only the build shows it | Call the copies in the own module (`tcconnector_ext.proxies.microflows.Microflows...`), or pass an empty configuration name to the Java action as the 2606 notes say | grep own `javasource` for the deprecated names before the build |
 
 ### Runtime and integration
 
