@@ -9188,7 +9188,7 @@ t.insert(i + 1, t[i].replace("Stuck.mpk", "com.mendix.widget.custom.mxtreetable.
 open(p, "w").write("\n".join(t) + "\n")
 PY
 bash $PR/prop.sh $PR/ra > /dev/null
-ctl proposal-ra1-match-prefills-catch 0 '^- \[P-[0-9]+\] widget: com\.mendix\.widget\.custom\.mxtreetable' 'nested Data grid 2.*\[RA-1, idea, playbooks/rearchitecture\.md\]' 'replace by Data grid 2 with a parent-child expand' -- bash $PR/sec.sh $PR/ra 3
+ctl proposal-ra1-match-prefills-catch 0 '^- \[P-[0-9]+\] widget: com\.mendix\.widget\.custom\.mxtreetable' 'nested Tree Node.*\[RA-1, tried once, playbooks/rearchitecture\.md\]' 'replace by Data grid 2 with a parent-child expand' -- bash $PR/sec.sh $PR/ra 3
 ctl proposal-ra1-nonmatch-untouched-pass 0 '^- \[P-[0-9]+\] widget: Stuck\.mpk' '\[RA-10, ' '!RA-1,' -- sh -c "sed -n '/widget: Stuck.mpk/,/answer:/p' $PR/ra/PROPOSAL.md"
 # RA-22: the none-found widget's decision item names the custom-widget route on its "rebuild as pluggable" option
 ctl proposal-ra22-none-found-cites-catch 0 'rebuild as a pluggable widget \(L, RA-22: upgrade the source if the owner has it, else write a new one\)' -- sh -c "sed -n '/widget: Stuck.mpk/,/answer:/p' $PR/ra/PROPOSAL.md"
