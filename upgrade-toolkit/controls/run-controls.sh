@@ -5472,7 +5472,7 @@ ctl setup-tcx-plain-python-no-venv-pass 0 '!PEP 668' '!venv' -- tcx c UPG_PYTHON
 ctl setup-tcx-plain-python-kept-pass 0 "^export UPG_PYTHON=$TCX/py-plain\$" -- sh -c "cat $TCX/run-c/env.sh; test ! -e $TCX/run-c/venv"
 ctl setup-tcx-stub-exit0-not-managed-pass 0 '!PEP 668' -- tcx d UPG_PYTHON=$T/py-ok UPG_SETUP_STEPS=host
 # (b) a Chromium download that fails after the toolsets: exit non-zero as before, but env.sh is there
-ctl setup-tcx-late-fail-exit-pass 7 'the Chromium download failed \(exit 7\)' -- macsetup tcx-late PATH=$T/pwfail:$MAC:$NM UPG_SETUP_STEPS=playwright,env
+ctl setup-tcx-late-fail-exit-pass 7 'the Chromium download failed \(exit 7\)' -- macsetup tcx-late PATH=$T/pwfail:$MAC:$NM UPG_PW_ZIP_FALLBACK=0 UPG_SETUP_STEPS=playwright,env
 ctl setup-tcx-late-fail-env-written-catch 0 '^export UPG_ROOT=.*/run-tcx-late UPG_TOOLS=' -- cat $SC/run-tcx-late/env.sh
 # GF-6, GF-7: dockerhost.sh on Apple Silicon (stub uname and docker): Docker Desktop passes when an amd64 container shows Rosetta;
 # otherwise it stops with both ways out, the VM size, and the command that puts the docker context back; setup stops there too
