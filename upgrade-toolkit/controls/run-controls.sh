@@ -8647,6 +8647,42 @@ else
   for c in $AM_NAMES; do skip access-matrix-$c "no python bson"; done
 fi
 
+# --- vendor access after a vendor update (TC2-20/22/27/32): bin/repair/vendor_access.py over fixtures/models/va-*.json --------
+# va-base.json: a vendor TcConnector (ModelObject <- Workspace, non-persistable) and an own Shop.Item that specialises Workspace,
+# its rule complete; Shop.Order_Workspace is owner Default. va-missing: the vendor update adds ModelObject.fnd0Status to the
+# vendor rules, the own rule lacks it (CE0066, `update security` said up to date). va-missing-none: the same with a None
+# default on the non-persistable own entity (ReadOnly, CE0073). va-owner-both: the association went owner Both and a
+# reconcile wrote ReadWrite for two vendor roles inside TcConnector. va-owner-both-ro: the kept form (ReadOnly, one role).
+VA_NAMES="clean-pass missing-catch missing-none-catch owner-both-catch owner-both-ro-pass changed-vendor-catch changed-own-pass
+          unreadable-catch usage-catch"
+VA=$T/va; mkdir -p $VA
+if python3 -c 'import bson' 2>/dev/null; then
+  for v in va-base va-missing va-missing-none va-owner-both va-owner-both-ro va-own-edit; do
+    python3 "$here/lib/mkmodel.py" "$FX/models/$v.json" "$VA/$v" > /dev/null || { echo "mkmodel $v failed"; exit 2; }
+  done
+  mkdir -p $VA/garbage; printf 'this is not a database\n' > $VA/garbage/App.mpr
+  VAC="python3 $B/repair/vendor_access.py"
+  ctl vendor-access-clean-pass 0 '^vendor access: 0 missing inherited member\(s\), 0 vendor edit\(s\), 0 replay line\(s\) over 1 vendor module\(s\)$' \
+    '!^(MISSING|VENDOR-EDIT|REPLAY)' -- $VAC check $VA/va-base
+  ctl vendor-access-missing-catch 1 '^MISSING Shop\.Item rule 1 \(Shop\.User\): TcConnector\.ModelObject\.fnd0Status, granted by the nearest vendor ancestor TcConnector\.Workspace; add it with ReadWrite$' \
+    '^vendor access: 1 missing' -- $VAC check $VA/va-missing
+  ctl vendor-access-missing-none-catch 1 'fnd0Status, .*add it with ReadOnly \(None is CE0073 on a non-persistable entity\)$' \
+    -- $VAC check $VA/va-missing-none
+  ctl vendor-access-owner-both-catch 1 '^VENDOR-EDIT TcConnector\.Workspace rule 1 \(TcConnector\.User, TcConnector\.Administrator\): ReadWrite on own association Shop\.Order_Workspace: .*owner Default' \
+    '^MISSING Shop\.Item rule 1 \(Shop\.User\): Shop\.Order_Workspace, ' '^note: OWNER-BOTH Shop\.Order_Workspace: owner Both into vendor entity TcConnector\.Workspace' \
+    -- $VAC check $VA/va-owner-both
+  ctl vendor-access-owner-both-ro-pass 0 '^REPLAY TcConnector\.Workspace rule 1 \(TcConnector\.User\): ReadOnly on own association Shop\.Order_Workspace: .*replay it after every update of TcConnector$' \
+    '!^(MISSING|VENDOR-EDIT)' -- $VAC check $VA/va-owner-both-ro
+  ctl vendor-access-changed-vendor-catch 1 '^CHANGED TcConnector \(1 units\): a vendor module changed' '^own Shop \(1 units\)$' \
+    -- $VAC changed $VA/va-base $VA/va-owner-both
+  ctl vendor-access-changed-own-pass 0 '^own Shop \(1 units\)$' '^vendor modules changed: 0; own modules changed: 1$' '!^CHANGED' \
+    -- $VAC changed $VA/va-base $VA/va-own-edit
+  ctl vendor-access-unreadable-catch 3 '^vendor_access: cannot read: .*/garbage: DatabaseError' -- $VAC check $VA/garbage
+  ctl vendor-access-usage-catch 2 'the following arguments are required: after' -- $VAC changed $VA/va-base
+else
+  for c in $VA_NAMES; do skip vendor-access-$c "no python bson"; done
+fi
+
 # --- D2 effect values (quality-judgement-plan.md item 5): bin/effect_values.py compares the VALUES a journey wrote -------
 # compare controls read fixtures/effect-values/ (no database); snap controls run on the sqlite stand-in with the synthetic
 # shop fixture (no Postgres needed). Planted defects: Qty 42 -> 0 (the zero), a changed association target, a dropped
