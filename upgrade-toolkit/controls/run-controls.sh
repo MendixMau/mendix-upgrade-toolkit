@@ -4660,6 +4660,20 @@ for pair in "old/before:anonymous" "new/after:anonymous (guest home, no sign-in 
 ctl journeys-anonymous-home-changed-note-pass 0 '^  NOTE anonymous role anonymous-Guest: the visitor.s home changed, before "anonymous", now "anonymous \(guest home, no sign-in form\)"' -- python3 $B/run_journeys.py x --label after --work $JL/new --compare $JL/old --rejudge "${NOACT[@]}"
 python3 -c "import json,sys; f=sys.argv[1]; d=json.load(open(f)); d['roles']['anonymous-Guest']['login_detail']='anonymous'; json.dump(d, open(f, 'w'))" $JL/new/after/summary.json
 ctl journeys-anonymous-home-same-no-note-pass 0 '!NOTE anonymous role' -- python3 $B/run_journeys.py x --label after --work $JL/new --compare $JL/old --rejudge "${NOACT[@]}"
+# TCDX (P-30): a journey that PASSed on the old app and FAILs because a decision took its page out is REMOVED (PASS*),
+# never a REGRESSION, but only when a reasoned approved.txt line names that page; another page, or no reason, stays a REGRESSION
+JRM=$T/rjrm; cp -R $J2 $JRM
+for side in old/before:PASS new/after:FAIL; do python3 -c "import json,sys; f=sys.argv[1]+'/summary.json'; d=json.load(open(f)); d['journeys']={j: {'role': 'Administrator', 'verdict': sys.argv[2], 'effects': [{'n': 1, 'changed': {}}]} for j in ('act-Shop.Settings_Overview.actionButton1', 'act-Shop.Orders_Overview.actionButton1')}; json.dump(d, open(f, 'w'))" "$JRM/${side%%:*}" "${side#*:}"; done
+printf 'Shop.Settings_* # D-1: the settings pages retired, the module was replaced\n' > $JRM/approved.txt
+printf 'Shop.Settings_*\n' > $JRM/approved-noreason.txt
+printf 'act-Shop.* REMOVED approved.txt # control\n' > $JRM/ev.txt; printf 'act-Shop.* REMOVED approved-noreason.txt # control\n' > $JRM/ev-noreason.txt
+RJRM="python3 $B/run_journeys.py x --label after --work $JRM/new --compare $JRM/old --rejudge ${NOACT[*]@Q}"
+ctl journeys-removed-pass 1 '^  REMOVED act-Shop\.Settings_Overview\.actionButton1 .*\[REMOVED: Shop\.Settings_Overview removed on purpose, approved\.txt:1: D-1: the settings pages retired' \
+  '^  FAIL +act-Shop\.Orders_Overview\.actionButton1 .*\[REGRESSION\] .*has no line for Shop\.Orders_Overview' '^journeys: 0 PASS, 1 FAIL, 0 INVALID, 1 PASS\* \(page removed on purpose, approved list checked\)$' \
+  -- sh -c "$RJRM --baseline-evidence $JRM/ev.txt"
+ctl journeys-removed-no-reason-catch 1 '^  FAIL +act-Shop\.Settings_Overview\.actionButton1 .*\[REGRESSION\] .*approved-noreason\.txt:1 names Shop\.Settings_Overview without a reason' '!PASS\* \(page removed' \
+  -- sh -c "$RJRM --baseline-evidence $JRM/ev-noreason.txt"
+ctl journeys-removed-no-evidence-catch 1 '^  FAIL +act-Shop\.Settings_Overview\.actionButton1 .*\[REGRESSION\]' '!REMOVED' -- sh -c "$RJRM"
 # an open pair that no journey owns still keeps the run red (it used to vanish from the verdict)
 J3=$T/rj3; mkdir -p $J3/old/before $J3/new/after
 cp -R $SH/old/shots-Administrator $J3/old/before/; cp -R $SH/empty/shots-Administrator $J3/new/after/
