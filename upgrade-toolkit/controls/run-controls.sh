@@ -787,6 +787,49 @@ mkdir -p $RI/c; python3 $RI/mk.py $RI/c own
 ctl repoint-images-movedmodule-own-catch 0 '1 reference\(s\) in 1 unit\(s\); written' '^Home: PDS\.Restricted_Images\.Logo ' '^Inner: PDS\.Images\.Logo$' -- bash -c "python3 $B/repair/repoint_images.py $RI/c --log $RI/check.log --apply; python3 $RI/show.py $RI/c/App.mpr"
 ctl repoint-images-noproject-pass 2 'repoint_images: .*expected exactly one \.mpr' -- python3 $B/repair/repoint_images.py $RI --image PDS.Images.Logo
 ctl repoint-images-noinput-pass 2 'give --log' -- python3 $B/repair/repoint_images.py $RI/a
+# repoint_names.py (TCB-19): own associations recreated in an own module Ext, out of the Marketplace module Conn. Own units
+# still name Conn.Own_Assoc as a reference, inside an expression and inside XPath: all three are repointed. Conn.Own_Assoc_2
+# (a longer name) and Other.Conn.Own_Assoc are not; the Marketplace module's own unit is never edited. A unit that does not
+# re-encode byte for byte (a BSON 'undefined' value) refuses the whole run before anything is written.
+RN=$T/rn; mkdir -p $RN/a $RN/odd
+cat > $RN/mk.py <<'EOF2'
+import bson, sqlite3, sys, uuid
+def I(): return uuid.uuid4().bytes
+def mod(n, store): return {"$ID": I(), "$Type": "Projects$ModuleImpl", "Name": n, "FromAppStore": store}
+def mf(n, *s): return {"$ID": I(), "$Type": "Microflows$Microflow", "Name": n, "Objects": [2] + [{"$ID": I(), "$Type": "Microflows$X", "S": x} for x in s]}
+con = sqlite3.connect(f"{sys.argv[1]}/App.mpr")
+con.execute("create table Unit (UnitID blob, ContainerID blob, ContainmentName text, TreeConflict long, ContentsHash text, ContentsConflicts text, Contents blob)")
+def put(d, cid=None, raw=None):
+    u = uuid.uuid4().bytes_le
+    con.execute("insert into Unit (UnitID, ContainerID, Contents) values (?, ?, ?)", (u, cid, raw or bson.encode(d)))
+    return u
+shop, conn, ext = put(mod("Shop", False)), put(mod("Conn", True)), put(mod("Ext", False))
+put(mf("ACT_Do", "Conn.Own_Assoc", "$x/Conn.Own_Assoc/Conn.Item/Name != empty", "[Conn.Own_Assoc/Conn.Item/Id = 1]",
+       "Conn.Own_Assoc_2", "Other.Conn.Own_Assoc", "Conn.Item"), shop)
+put(mf("ACT_Clean", "Conn.Item"), shop)
+put(mf("Vendor", "Conn.Own_Assoc"), conn)
+if len(sys.argv) > 2:   # a unit whose BSON does not re-encode byte for byte: an 'undefined' (0x06) value decodes as None
+    b = bytearray(bson.encode(mf("ACT_Odd", "Conn.Own_Assoc") | {"U": None}))
+    i = b.index(b"\x0aU\x00"); b[i] = 0x06
+    put(None, shop, bytes(b))
+con.commit()
+EOF2
+cat > $RN/show.py <<'EOF2'
+import bson, sqlite3, sys
+for (b,) in sqlite3.connect(sys.argv[1]).execute("select Contents from Unit"):
+    d = bson.decode(b)
+    if d.get("$Type") == "Microflows$Microflow":
+        print(d["Name"] + ": " + " | ".join(o["S"] for o in d["Objects"][1:]))
+EOF2
+python3 $RN/mk.py $RN/a; python3 $RN/mk.py $RN/odd odd
+RNP="python3 $B/repair/repoint_names.py"
+ctl repoint-names-dry-catch 0 '^REPOINT Shop\.ACT_Do: 3 x Conn\.Own_Assoc -> Ext\.Own_Assoc$' '^LEFT Conn\.Unused: no own unit uses it$' '3 reference\(s\) in 1 unit\(s\); dry run' '!REPOINT Conn\.' '!REPOINT Shop\.ACT_Clean' '^ACT_Do: Conn\.Own_Assoc \| ' -- bash -c "$RNP $RN/a Conn.Own_Assoc=Ext.Own_Assoc Conn.Unused=Ext.Unused; python3 $RN/show.py $RN/a/App.mpr"
+cp -r $RN/a $RN/b
+ctl repoint-names-apply-catch 0 '3 reference\(s\) in 1 unit\(s\); written' '^again: repoint_names: 0 reference\(s\) in 0 unit\(s\); nothing to write$' '^ACT_Do: Ext\.Own_Assoc \| \$x/Ext\.Own_Assoc/Conn\.Item/Name != empty \| \[Ext\.Own_Assoc/Conn\.Item/Id = 1\] \| Conn\.Own_Assoc_2 \| Other\.Conn\.Own_Assoc \| Conn\.Item$' '^Vendor: Conn\.Own_Assoc$' '^ACT_Clean: Conn\.Item$' -- bash -c "$RNP $RN/b Conn.Own_Assoc=Ext.Own_Assoc --apply; echo again: \$($RNP $RN/b Conn.Own_Assoc=Ext.Own_Assoc | tail -1); python3 $RN/show.py $RN/b/App.mpr"
+ctl repoint-names-reencode-refused-catch 2 '^REFUSED Shop\.ACT_Odd: its unit does not re-encode byte for byte; nothing was written' '^ACT_Do: Conn\.Own_Assoc \| ' '!; written$' '^ACT_Odd: Conn\.Own_Assoc$' -- bash -c "$RNP $RN/odd Conn.Own_Assoc=Ext.Own_Assoc --apply; rc=\$?; python3 $RN/show.py $RN/odd/App.mpr; exit \$rc"
+ctl repoint-names-badpair-pass 2 "is not OLD=NEW with two different qualified names" -- $RNP $RN/a Conn.Own_Assoc
+ctl repoint-names-chain-pass 2 'overlaps another pair' -- $RNP $RN/a A.B=C.D C.D=E.F
+ctl repoint-names-noproject-pass 2 'repoint_names: .*expected exactly one \.mpr' -- $RNP $RN Conn.Own_Assoc=Ext.Own_Assoc
 # cold WM1: an update rerun kept an earlier replay's copy and menu pointer ("11 run, 0 committed", replay skipped as done);
 # step_update stops when this rung's convert is followed by replay commits, names the convert commit to rewind to
 RP=$T/rp; mkdir -p $RP
