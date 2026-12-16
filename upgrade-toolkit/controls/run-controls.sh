@@ -5375,10 +5375,27 @@ ctl setup-gh247-linux-cache-catch 0 'already in .*/gh247-lin/\.cache/ms-playwrig
 ctl setup-gh247-mac-path-not-on-linux-pass 0 'installing Chromium 1194 into .*/gh247-linmac/\.cache/ms-playwright' '!Library' -- macsetup gh247-linmac XDG_CACHE_HOME= FAKE_UNAME=Linux UPG_SETUP_STEPS=playwright
 ctl setup-gh247-other-dir-nextstep-catch 0 'NEXT-STEP: Chromium 1194 .* is in .*/gh247-other/Library/Caches/ms-playwright, not where Playwright looks \(.*/gh247-other/pwp\): export PLAYWRIGHT_BROWSERS_PATH=' '!installing Chromium' -- macsetup gh247-other PLAYWRIGHT_BROWSERS_PATH=$SC/gh247-other/pwp UPG_SETUP_STEPS=playwright
 ctl setup-gh247-other-dir-no-npx-pass 1 -- test -e $SC/gh247-other/npx.log
-ctl setup-gh247-stall-bounded-catch 124 'did not finish in 2 s' 'export HTTPS_PROXY' '__dirlock is left by an interrupted install' 'export PW_EXECUTABLE=' -- macsetup gh247-stall PATH=$PWS:$MAC:$NM UPG_PW_INSTALL_TIMEOUT=2 UPG_SETUP_STEPS=playwright
-ctl setup-gh247-failed-download-exit-pass 7 'the Chromium download failed \(exit 7\)' 'HTTPS_PROXY' '!__dirlock' -- macsetup gh247-fail PATH=$T/pwfail:$MAC:$NM UPG_SETUP_STEPS=playwright
+ctl setup-gh247-stall-bounded-catch 124 'did not finish in 2 s' 'export HTTPS_PROXY' '__dirlock is left by an interrupted install' 'export PW_EXECUTABLE=' -- macsetup gh247-stall PATH=$PWS:$MAC:$NM UPG_PW_INSTALL_TIMEOUT=2 UPG_PW_ZIP_FALLBACK=0 UPG_SETUP_STEPS=playwright
+ctl setup-gh247-failed-download-exit-pass 7 'the Chromium download failed \(exit 7\)' 'HTTPS_PROXY' '!__dirlock' -- macsetup gh247-fail PATH=$T/pwfail:$MAC:$NM UPG_PW_ZIP_FALLBACK=0 UPG_SETUP_STEPS=playwright
 ctl setup-gh247-plan-pinned-no-chromium-line-pass 0 '!Chromium.* in the Playwright browser cache' -- env HOME=$SC/gh247-mac PATH=$MAC:$NM UPG_PW_OPT=$SC/nopw PLAYWRIGHT_BROWSERS_PATH= PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD= UPG_SETUP_STEPS=playwright bash $B/setup-container.sh --plan $SC/run-gh247-p 11.6.3
 ctl setup-gh247-plan-unpinned-chromium-line-pass 0 'Chromium 1194 in the Playwright browser cache \(.*/gh247-newer/Library/Caches/ms-playwright' -- env HOME=$SC/gh247-newer PATH=$MAC:$NM UPG_PW_OPT=$SC/nopw PLAYWRIGHT_BROWSERS_PATH= PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD= UPG_SETUP_STEPS=playwright bash $B/setup-container.sh --plan $SC/run-gh247-p 11.6.3
+# TCX (field run TCX, macOS arm64): npx playwright install downloaded Chromium 1194 and hung in the unpack. On macOS a failed or
+# stalled install now falls back to the pinned zips from the Playwright CDN, unpacked with ditto, plus Playwright's marker files.
+# Stand-in curl, unzip and ditto (no network; CI is Linux, ditto is macOS only); npx fails (exit 7) as the hung install did.
+ZF=$T/pwzip; mkdir -p $ZF
+printf '#!/bin/sh\nout=; p=; for a; do [ "$p" = -o ] && out=$a; p=$a; done\necho "$*" >> "$HOME/curl.log"\n[ -z "${FAKE_ZIP_CURL:-}" ] || { echo "curl: (22) The requested URL returned error: 404" >&2; exit 22; }\nprintf "PK fake zip" > "$out"\n' > $ZF/curl
+printf '#!/bin/sh\nexit 0\n' > $ZF/unzip
+printf '#!/bin/sh\necho "ditto $*" >> "$HOME/ditto.log"\nmkdir -p "$4/chrome-mac"\n' > $ZF/ditto
+chmod +x $ZF/*
+PWC=Library/Caches/ms-playwright
+ctl setup-tcx-pw-zip-fallback-catch 0 'npx playwright install did not finish \(exit 7\): fallback' 'fallback: chromium-1194 unpacked from chromium-mac-arm64\.zip with ditto' 'fallback: chromium_headless_shell-1194 unpacked from chromium-headless-shell-mac-arm64\.zip with ditto' 'Chromium 1194 .* placed in .*/tcx-zip/Library/Caches/ms-playwright by the fallback' '!the Chromium download failed' -- macsetup tcx-zip PATH=$ZF:$T/pwfail:$MAC:$NM UPG_SETUP_STEPS=playwright
+ctl setup-tcx-pw-zip-markers-pass 0 '^marked$' -- sh -c "for k in chromium chromium_headless_shell; do test -f $SC/tcx-zip/$PWC/\$k-1194/INSTALLATION_COMPLETE && test -f $SC/tcx-zip/$PWC/\$k-1194/DEPENDENCIES_VALIDATED || exit 1; done; test -d $SC/tcx-zip/$PWC/chromium-1194/chrome-mac && ! ls $SC/tcx-zip/$PWC/*.part 2>/dev/null && echo marked"
+ctl setup-tcx-pw-zip-cdn-url-pass 0 'https://cdn\.playwright\.dev/dbazure/download/playwright/builds/chromium/1194/chromium-mac-arm64\.zip$' 'builds/chromium/1194/chromium-headless-shell-mac-arm64\.zip$' -- cat $SC/tcx-zip/curl.log
+ctl setup-tcx-pw-zip-rerun-no-download-pass 0 'already in .*/tcx-zip/Library/Caches/ms-playwright: no download' '!fallback' -- macsetup tcx-zip PATH=$ZF:$T/pwfail:$MAC:$NM UPG_SETUP_STEPS=playwright
+ctl setup-tcx-pw-zip-cdn-fails-catch 7 'fallback: .*chromium-mac-arm64\.zip did not download whole \(curl exit 22\)' 'the Chromium download failed \(exit 7\)' 'export PW_EXECUTABLE=' '!placed in' -- macsetup tcx-zipfail PATH=$ZF:$T/pwfail:$MAC:$NM FAKE_ZIP_CURL=1 UPG_SETUP_STEPS=playwright
+ctl setup-tcx-pw-zip-cdn-fails-nothing-marked-pass 1 -- test -e $SC/tcx-zipfail/$PWC/chromium-1194/INSTALLATION_COMPLETE
+ctl setup-tcx-pw-zip-linux-no-fallback-pass 7 '!fallback' 'the Chromium download failed \(exit 7\)' -- macsetup tcx-ziplin PATH=$ZF:$T/pwfail:$MAC:$NM FAKE_UNAME=Linux UPG_SETUP_STEPS=playwright
+ctl setup-tcx-pw-zip-off-pass 7 '!fallback' -- macsetup tcx-zipoff PATH=$ZF:$T/pwfail:$MAC:$NM UPG_PW_ZIP_FALLBACK=0 UPG_SETUP_STEPS=playwright
 # AGO1-SETUP-1 (field run AGO1, macOS bash 3.2): the bash >= 4.4 refusal came at step 11, after the images, the mxcli build and the
 # toolset downloads. Step 2 now refuses first (nothing after it runs: no docker call) and --plan lists it; 4.4 passes.
 ctl setup-ago1-bash32-step2-refused-catch 1 'REFUSED, bash 3\.2 on PATH is too old' 'Nothing long has run yet' 'brew install bash' -- macsetup ago1-b32 UPG_ASSUME_BASH=3.2 UPG_SETUP_STEPS=zsh,images
