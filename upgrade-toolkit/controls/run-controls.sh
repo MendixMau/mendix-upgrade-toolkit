@@ -2007,6 +2007,13 @@ AB=$T/addon-blocked; cp -R $M/base $AB; mkdir -p $AB/modules; mkaddon $AB/module
 ctl missing-deps-addon-below-1021-catch 1 'ADD-ON MFN_Authentication.mxmodule built with 9\.24\.4\.58223: BLOCKS Mendix 11\.15\.0' '!NewVendor.mxmodule built with 10.*BLOCKS' -- python3 $B/repair/missing_deps.py --target 11.15.0 $AB
 ctl missing-deps-addon-below-1021-target10-pass 0 '!BLOCKS' 'nothing missing' -- python3 $B/repair/missing_deps.py --target 10.24.26 $AB
 ctl missing-deps-addon-other-catch 1 '^MISSING module UserCommons' '!ADD-ON' -- python3 $B/repair/missing_deps.py --catalog $FX/catalog/catalog.json $AO
+# an add-on's inner project.mpr need not be SQLite: reading it raised SystemExit through units() and the whole run
+# ended INVALID (exit 2). The add-on is still matched by its file name; a module it does not provide stays MISSING.
+mkaddon_nosql() { python3 -c "import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], 'w'); z.writestr('project.mpr', b'not an sqlite file' * 64); z.close()" "$1"; }
+NS=$T/addon-nosqlite; cp -R $M/missing-deps $NS; mkdir -p $NS/modules; mkaddon_nosql $NS/modules/UserCommons.mxmodule
+ctl missing-deps-addon-inner-not-sqlite-catch 1 'ADD-ON \(\.mxmodule, built with .*\) UserCommons\.mxmodule: module UserCommons' '!MISSING module UserCommons' '!Traceback' -- python3 $B/repair/missing_deps.py --catalog $FX/catalog/catalog.json $NS
+NO=$T/addon-nosqlite-other; cp -R $M/missing-deps $NO; mkdir -p $NO/modules; mkaddon_nosql $NO/modules/Unrelated.mxmodule
+ctl missing-deps-addon-inner-not-sqlite-other-pass 1 '^MISSING module UserCommons' '!ADD-ON' '!Traceback' -- python3 $B/repair/missing_deps.py --catalog $FX/catalog/catalog.json $NO
 # AC-6 (App C 10.18 to 11.15): an old library copy hidden INSIDE another jar breaks the build; file names show nothing
 python3 $here/lib/mkjars.py $T/jarclash clash; python3 $here/lib/mkjars.py $T/jarclean clean
 ctl jarclash-hidden-catch 1 'hidden copy: userlib/markdown-all-0\.50\.jar!lib/pdfbox-2\.0\.24\.jar' 'pdfbox 2\.0\.24' 'pdfbox 3\.0\.3' -- python3 $B/repair/jarclash.py $T/jarclash
