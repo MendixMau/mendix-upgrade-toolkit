@@ -2121,7 +2121,10 @@ step_update() {
     reps=$([ -z "$conv" ] || git_app log --format='%h %s' "$conv..HEAD" 2> /dev/null | grep -E '^[0-9a-f]+ replay: ' | head -5 | tr '\n' ';' || true)
     if [ -n "$reps" ]; then
       nj_meta info; nj_add 12 "Update rerun on an app that holds replay commits" "Since convert $conv: $reps an update rerun keeps their documents and menu changes and does not route again."
-      nj_meta person "The update rerun finds replay commits already in the app. What should we do?" "" "rewind|Rewind the app to the convert commit|Tag a backup, rewind, rerun from update." "keep|Keep the replays|Create replay-keep.txt; the rerun keeps their documents and menu changes."; nj_add 12 "Decision" "Tag a backup, then rewind the app to $conv (git -C $APP tag backup/<name>; git -C $APP reset --hard $conv) and rerun --from update; to keep the replays, create $WORK/replay-keep.txt."
+      nj_meta person "The update rerun finds replay commits already in the app. What should we do?" "" "rewind|Rewind the app to the convert commit|Tag a backup, rewind, rerun from update." "keep|Keep the replays|The answer writes replay-keep.txt; the rerun keeps their documents and menu changes."
+      # TCR-17 (a Teamcenter app, 9.24 -> 10.24 -> 11.12): an answer of keep in chat (decisions.py add) recorded the choice but wrote no file, so the rerun asked again under a new id;
+      # nj_writes makes the answer and the file one action (decisions.py apply, which every rerun runs first)
+      nj_writes "keep|replay-keep.txt|replay commits kept since convert $conv"; nj_add 12 "Decision" "Tag a backup, then rewind the app to $conv (git -C $APP tag backup/<name>; git -C $APP reset --hard $conv) and rerun --from update; to keep the replays, answer keep (that writes $WORK/replay-keep.txt) and rerun."
       nj_flush
     fi
   fi

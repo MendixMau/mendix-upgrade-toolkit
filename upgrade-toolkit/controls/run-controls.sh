@@ -802,6 +802,16 @@ ctl pipeline-update-replay-rerun-catch 0 '^NJ 12 Update rerun on an app that hol
 ctl pipeline-update-replay-none-pass 0 '!^NJ' '!FLUSH' '^done$' -- bash -c ". $RP/stub.sh; WORK=$RP/w APP=$RP/none; f; echo done"
 ctl pipeline-update-replay-earlier-rung-pass 0 '!^NJ' '!FLUSH' '^done$' -- bash -c ". $RP/stub.sh; WORK=$RP/w APP=$RP/old; f; echo done"
 ctl pipeline-update-replay-keep-pass 0 '!^NJ' '!FLUSH' '^done$' -- bash -c ". $RP/stub.sh; WORK=$RP/wack APP=$RP/ack; f; echo done"
+# TCR-17 (a Teamcenter app, 9.24 -> 10.24 -> 11.12): keep answered in chat (decisions.py add) recorded the choice but wrote no
+# replay-keep.txt, so the rerun asked the same question again under a new id. The keep option now carries a writes: line.
+RK=$T/rp-keep; rm -rf $RK; mkdir -p $RK/w
+for fn in nj_meta nj_add; do awk -v n="$fn" '$0 ~ "^"n"\\(\\) \\{"{p=1} p{print} p&&/^}/{exit}' $B/cloud/upgrade-pipeline.sh; done > $RK/fns.sh
+grep -E '^nj_writes\(\) \{' $B/cloud/upgrade-pipeline.sh >> $RK/fns.sh
+printf '%s\n' 'NJ_CODE=0; NJ_TMP='"$RK"'/nj.tmp; DRY=0; TARGET=11.12.7' 'git_app() { git -C "$APP" "$@"; }' \
+  'nj_flush() { { printf "# NEEDS JUDGMENT: step update, exit 12\n\nrerun:\n\n    ./x --from update\n"; cat $NJ_TMP; } > $WORK/NEEDS-JUDGMENT.md; }' > $RK/stub.sh
+bash -c ". $RK/stub.sh; . $RK/fns.sh; : > \$NJ_TMP; WORK=$RK/w APP=$RP/rep; . $RP/nj.sh" > /dev/null 2>&1 || true
+ctl pipeline-update-replay-keep-answer-writes-file-catch 0 '^file=yes$' '^replay commits kept since convert [0-9a-f]+ # \[item:stop:update:[0-9.]+\] by Owner via chat' -- sh -c "python3 $B/decisions.py add --work $RK/w --item \$(python3 $B/decisions.py pending --work $RK/w | awk '/^stop:update/{print \$1; exit}') --choice keep --by Owner --source chat > /dev/null && python3 $B/decisions.py apply --work $RK/w > /dev/null; [ -f $RK/w/replay-keep.txt ] && echo file=yes; cat $RK/w/replay-keep.txt"
+ctl pipeline-update-replay-rewind-answer-writes-no-file-pass 0 '^file=no$' '^decisions: apply done' -- sh -c "rm -f $RK/w/decisions.json $RK/w/replay-keep.txt; python3 $B/decisions.py add --work $RK/w --item \$(python3 $B/decisions.py pending --work $RK/w | awk '/^stop:update/{print \$1; exit}') --choice rewind --by Owner --source chat > /dev/null && python3 $B/decisions.py apply --work $RK/w; [ -f $RK/w/replay-keep.txt ] && echo file=yes || echo file=no"
 # step_build commits the regenerated stubs before a build stop (cold rfq rung 2: a javac stop left them uncommitted, the rerun
 # from update died in stepupdate's clean-tree check)
 ctl pipeline-build-stubs-before-stop-catch 0 '^stubs stop$' -- bash -c "awk '/^step_build\\(\\) \\{/{p=1} p&&/commit_app \"build: regenerated stubs\"/{printf \"stubs \"} p&&/nj_add 10 \"mxbuild failed/{print \"stop\"} p&&/^}/{exit}' $B/cloud/upgrade-pipeline.sh"
