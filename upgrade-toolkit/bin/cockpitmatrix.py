@@ -2834,6 +2834,16 @@ def _shot_paths(work):
     return got
 
 
+def gone_pages(work, pages):
+    """The pages (Module.Page) the NEW model no longer has, read from heal-new-docs.json (heal.py docs). [] when that file is
+    missing: without the new model's names nothing is claimed gone."""
+    nd = _json(work, "heal-new-docs.json")
+    if not isinstance(nd, dict) or not isinstance(nd.get("docs"), list):
+        return []
+    have = set(nd["docs"])
+    return [p for p in pages if "." in p and p not in have]
+
+
 def auto_case(work, item):
     """The case of a regression nobody wrote one for, from the run's own files: how many actions broke, the first old and new
     screenshot of the same step, the module edits the update carried over (the first place to look), and the evidence lines."""
@@ -2865,9 +2875,23 @@ def auto_case(work, item):
     reason = next((r.group(1) for ln in lines for r in [re.search(r"FAIL (.+?)(?: \u2014| \||$)", ln)] if r), "")
     why = [f"{n} action{'s' if n != 1 else ''} on {len(pages)} page{'s' if len(pages) != 1 else ''} pass on the old app and fail on the new one"
            + (f": {reason}." if reason else ".")]
+    # TC2 rung 2: the pages of a removed module were explained as "carried screen edits in Atlas_Core". A page the new model no longer
+    # has (heal-new-docs.json, heal.py docs) is the first explanation; screen edits are only named for pages that still exist
+    gone = gone_pages(work, pages)
+    if gone:
+        have = set((_json(work, "heal-new-docs.json") or {}).get("modules") or [])
+        mods = sorted({p.split(".", 1)[0] for p in gone} - have)
+        why.append(f"{len(gone)} of the {len(pages)} page{'s' if len(pages) != 1 else ''} no longer exist in the new model: "
+                   f"{', '.join(gone[:4])}{', ...' if len(gone) > 4 else ''}"
+                   + (f" (module{'s' if len(mods) != 1 else ''} {', '.join(mods)} removed)" if mods else "")
+                   + ". Restore them, or accept the removal in writing (approved.txt 'Module.*' with the reason).")
+        if len(gone) == len(pages):
+            carried = []
     if carried:
         why.append(f"The update carried over the app's own screen edits in {', '.join(carried)}. A carried screen edit is the first place to look.")
     tiles = [[n, "pass on the old app, fail on the new", "bad"], [len(pages), "page" + ("s" if len(pages) != 1 else ""), "wait"]]
+    if gone:
+        tiles.append([len(gone), "no longer in the new model", "bad"])
     if carried:
         tiles.append([len(carried), "modules with screen edits carried over", "wait"])
     return {"headline": f"{n} action{'s' if n != 1 else ''} that work on the old app fail on the new one ({', '.join(pages[:3])}{', ...' if len(pages) > 3 else ''}).",

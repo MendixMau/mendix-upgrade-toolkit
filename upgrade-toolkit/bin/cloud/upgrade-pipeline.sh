@@ -2953,6 +2953,9 @@ step_heal() {
   local rnd n ids base seeds sdb al=() la=() e
   [ -f "$WORK/e2e-after/after/summary.pre-heal.json" ] || rm -f "$WORK/heal.json" "$WORK/heal-plan.json" "$WORK/heal-done.json"   # nothing merged yet: a fresh start
   must python3 "$B/heal.py" grids --model "$WORK/original.mpr" --out "$WORK/heal-grids.json"
+  # the new model's modules and documents: a journey on a module removed on purpose (approved.txt "Mod.*") closes only when the
+  # module is gone, and the cockpit names a page the new model no longer has (heal.py removed class). Not fatal: without it the approval alone closes
+  rm -f "$WORK/heal-new-docs.json"; x python3 "$B/heal.py" docs --model "$MPR" --out "$WORK/heal-new-docs.json" || note "heal docs: the new model was not read (log: $LOG); removed rows go by approved.txt alone"
   [ ! -f "$WORK/allow.txt" ] || al=(--allow "$WORK/allow.txt")
   [ ! -f "$WORK/log-allow.txt" ] || la=(--log-allow "$WORK/log-allow.txt")
   local jm=(); [ -f "$WORK/module-jumps.txt" ] && jm=(--module-jumps "$WORK/module-jumps.txt")

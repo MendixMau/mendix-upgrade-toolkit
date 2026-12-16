@@ -10968,6 +10968,44 @@ sed -i.bak 's/^- FAIL Shop.Order.total: 5 -> 4 rows$/- PASS* Shop.Order.total: 5
 ' >> $HL/h7s/diff.md
 python3 $B/heal.py finalize --work $HL/h7s > /dev/null 2>&1
 ctl heal-gate-accepted-check-still-open-pass 0 'Shop\.Order\.total' -- python3 $B/heal.py nj --work $HL/h7s
+# TC2 rung 2: the owner removed a whole module on purpose (approved.txt "Mod.* # reason", idcheck closed its data), yet the
+# journeys on its pages stayed real-regression (7 actions on 4 pages) and the cockpit asked "Fix the <module> pages".
+# One approved removal now closes those journey rows as "removed", with the decision's reason; other modules stay open.
+mkrm() { python3 $here/lib/mkheal.py $1 > /dev/null 2>&1; python3 -I - $1 <<'PY'
+import json, sys
+w = sys.argv[1]
+for side, rows in (("e2e-after/after", {"act-Gone.Config.btnSave": {"verdict": "FAIL", "not_pass": ["FAIL open Gone.Config: the title changed"]},
+                                         "act-Gone.List.btnNew": {"verdict": "INVALID", "why": "not run: the old app did not run it either"},
+                                         "page:Gone.Home": {"verdict": "FAIL", "not_pass": ["FAIL open Gone.Home: not found"]},
+                                         "act-Kept.Edit.btnSave": {"verdict": "FAIL", "not_pass": ["FAIL open Kept.Edit: the title changed"]}}),
+                   ("e2e-before-picked/before-picked", {"act-Gone.Config.btnSave": {"verdict": "PASS"}, "page:Gone.Home": {"verdict": "PASS"},
+                                                        "act-Kept.Edit.btnSave": {"verdict": "PASS"}})):
+    p = f"{w}/{side}/summary.json"; d = json.load(open(p)); d["journeys"].update(rows); json.dump(d, open(p, "w"))
+PY
+}
+hclsr() { python3 -I -c "
+import json,sys
+for r in json.load(open(sys.argv[1]+'/heal.json'))['rows']:
+    if r['id']==sys.argv[2]: print(r['id'], '=>', r['class'], '/', r['result'], '/', r['evidence'])" "$1" "$2"; }
+mkrm $HL/rm1; printf '# accepted\nGone.* # P-7 owner decision: module Gone removed, its links are microflow URLs now\nKept.Edit # a page-level line is not a module removal\n' > $HL/rm1/approved.txt
+python3 $B/heal.py plan --work $HL/rm1 --round 1 > $HL/planrm1.out 2>&1
+ctl heal-removed-module-closes-journey-catch 0 "journey:act-Gone\.Config\.btnSave => removed / accepted: removed on purpose: P-7 owner decision: module Gone removed" "belongs to the module Gone, removed on purpose \(approved\.txt 'Gone\.\*'\)" '!real-regression' -- hclsr $HL/rm1 journey:act-Gone.Config.btnSave
+ctl heal-removed-module-invalid-and-page-ids-pass 0 'journey:act-Gone\.List\.btnNew => removed /' 'journey:page:Gone\.Home => removed /' -- sh -c "$(declare -f hclsr); hclsr $HL/rm1 journey:act-Gone.List.btnNew; hclsr $HL/rm1 journey:page:Gone.Home"
+ctl heal-removed-other-module-stays-open-pass 0 'journey:act-Kept\.Edit\.btnSave => real-regression' -- hclsr $HL/rm1 journey:act-Kept.Edit.btnSave
+ctl heal-removed-not-in-stop-catch 0 'Kept\.Edit' '!Gone\.' -- python3 $B/heal.py nj --work $HL/rm1
+ctl heal-removed-class-line-pass 0 'removed 3' -- cat $HL/planrm1.out
+# the new model still has the module (heal-new-docs.json): the approval does not explain the failure, the row is classified as before
+mkrm $HL/rm2; printf 'Gone.* # P-7 removed\n' > $HL/rm2/approved.txt; echo '{"modules": ["Gone", "Kept"], "docs": ["Gone.Config"]}' > $HL/rm2/heal-new-docs.json
+python3 $B/heal.py plan --work $HL/rm2 --round 1 > /dev/null 2>&1
+ctl heal-removed-module-still-in-new-model-pass 0 'journey:act-Gone\.Config\.btnSave => real-regression' '!removed' -- hclsr $HL/rm2 journey:act-Gone.Config.btnSave
+mkrm $HL/rm3; printf 'Gone.* # P-7 removed\n' > $HL/rm3/approved.txt; echo '{"modules": ["Kept"], "docs": ["Kept.Edit"]}' > $HL/rm3/heal-new-docs.json
+python3 $B/heal.py plan --work $HL/rm3 --round 1 > /dev/null 2>&1
+ctl heal-removed-module-gone-from-new-model-pass 0 'journey:act-Gone\.Config\.btnSave => removed / .*the new model has no module Gone' -- hclsr $HL/rm3 journey:act-Gone.Config.btnSave
+# heal.py docs: the new model's modules and documents (a synthetic model, mkmodel.py)
+mkdir -p $HL/docs; printf '{"modules": [{"name": "Kept", "pages": [{"name": "Edit"}]}, {"name": "Other", "docs": [{"type": "Microflows$Microflow", "name": "ACT_Go", "data": {}}]}]}\n' > $HL/docs/spec.json
+python3 $here/lib/mkmodel.py $HL/docs/spec.json $HL/docs/new > /dev/null 2>&1
+ctl heal-docs-new-model-names-pass 0 '"Kept"' '"Kept\.Edit"' '"Other\.ACT_Go"' -- sh -c "python3 $B/heal.py docs --model $HL/docs/new/App.mpr --out $HL/docs/out.json > /dev/null && cat $HL/docs/out.json"
+ctl heal-docs-wired-in-pipeline-pass 0 'heal\.py" docs --model "\$MPR" --out "\$WORK/heal-new-docs\.json"' -- sed -n '/^step_heal() {/,/^}/p' $B/cloud/upgrade-pipeline.sh
 # seedname (a seeded value used as an entity or member name): the classifier, the plan, the owner note, and bin/seedname_fix.py itself
 python3 $here/lib/mkheal.py $HL/h4 > /dev/null 2>&1
 python3 -I - $HL/h4 <<'PY'
@@ -11145,6 +11183,10 @@ ctl cockpit-case-file-pass 0 "^case files: \['regression_module-X\.json'\]$" '^o
 # a regression without a case file gets one from the run's own files (no manual case writing): count, old and new shot of the failing
 # step, the carried screen edits as the first place to look; a written case file wins
 ctl cockpit-auto-case-pass 0 '^auto: 2 actions that work on the old app fail on the new one \(M\.P, M\.Q\)\. \| tiles: \[2, 2, 1\] \| shots: True True \| carried: .*screen edits in Theme\. .*options: \[.accept., .fix., .old-wrong.\]$' '^written case kept: Seven break$' -- python3 $here/found_means_control.py $T/fmc2 cases
+# TC2 rung 2: the pages of a module the new model no longer has were explained as "the update carried over the app's own screen
+# edits in Atlas_Core". With heal-new-docs.json the case says the pages are gone first; the screen-edit line goes when every page is gone
+ctl cockpit-auto-case-gone-pages-catch 0 "^gone why: .* \|\| 2 of the 2 pages no longer exist in the new model: M\.P, M\.Q \(module M removed\)\. Restore them, or accept the removal in writing" '^gone why: .*\| tiles: \[2, 2, 2\]$' '!^gone why: .*carried over' -- python3 $here/found_means_control.py $T/fmc3 cases gone
+ctl cockpit-auto-case-some-gone-keeps-edits-pass 0 '^part why: .* \|\| 1 of the 2 pages no longer exist in the new model: M\.P\. .* \|\| The update carried over the app.s own screen edits in Theme\.' -- python3 $here/found_means_control.py $T/fmc4 cases gone
 ctl cockpit-render-time-from-timing-pass 0 'Shop|App upgrade' '1 h 40|1 h 30' -- $CK render
 # cockpit clarity (10-second test, runs TLT / pr6 / fixture): the page opens with one plain sentence, what is broken apart from what is not measured,
 # ONE action with its recommended choice, who changed what; the rest is folded. Stop files are real captures with paths replaced (fixtures/cockpit/stops).
