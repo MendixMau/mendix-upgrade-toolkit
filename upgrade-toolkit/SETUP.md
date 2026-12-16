@@ -44,8 +44,9 @@ block: the walks, the journeys and the doctor's probe then launch that one. Play
 launched 1.56.1 on a newer build); setup never picks a newer cached build by itself (issue #247).
 
 **macOS notes (field report CR1).** Node 26 breaks Playwright 1.56.1 (it removed the recursive `rmdir` Playwright calls): put Node 22
-first on PATH (`brew install node@22`). Homebrew Python refuses `pip install` (an externally managed environment): make a venv with
-pymongo and bcrypt and export `UPG_PYTHON=<venv>/bin/python3`. `colima start` switches the Docker context (see Apple Silicon below).
+first on PATH (`brew install node@22`). Homebrew Python refuses `pip install` (an externally managed environment, PEP 668): setup sees that and
+makes `<run>/venv` from it, installs into the venv and writes `UPG_PYTHON=<run>/venv/bin/python` into `env.sh` (field run TCX). Setup
+writes `env.sh` right after the toolsets, so a later step that fails (pip, Chromium, auth) leaves a run folder you can still source. `colima start` switches the Docker context (see Apple Silicon below).
 After the laptop slept, colima can lose its port forwarding and the containers their internet: `colima stop && colima start` fixes
 both, and the Postgres data stays in its named volume.
 

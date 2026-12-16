@@ -5438,6 +5438,42 @@ mkdir -p $SC/run-gf5d; printf '# >>> setup-container.sh (x) >>>\nexport UPG_EXTR
 ctl cloudsetup-gf5-envsh-cloud-extra-wins-catch 0 '^extra=--network host .*https_proxy=.*NO_PROXY=localhost' '!from-block' -- sh -c "env HOME=$CS/home PATH=$CS/bin:\$PATH bash $B/cloud/setup.sh --run-dir $SC/run-gf5d --source 9.24.10.18073 --target 10.24.28.129343 --only envsh > /dev/null; sh -c '. $SC/run-gf5d/env.sh; echo extra=\$UPG_EXTRA'"
 mkdir -p $SC/run-gf5e; printf 'export UPG_EXTRA="from-cloud"\n' > $SC/run-gf5e/env.sh
 ctl setup-gf5-block-before-cloud-lines-catch 0 '^block-first$' -- sh -c "env HOME=$SC/home-env UPG_SETUP_STEPS=env bash $B/setup-container.sh $SC/run-gf5e 11.6.3 > /dev/null; awk '/^# >>> setup-container.sh/{b=NR} /from-cloud/{c=NR} END{print (b && c && b<c) ? \"block-first\" : \"wrong-order\"}' $SC/run-gf5e/env.sh"
+# TCX (field run TCX, macOS, Homebrew python 3.15): (a) PEP 668: the python refuses `pip install` (externally-managed-environment),
+# so setup now makes <run>/venv from it, pips into the venv and env.sh exports UPG_PYTHON=<run>/venv/bin/python; a venv that
+# cannot be made is REFUSED with the manual route; a python that is not externally managed gets no venv. (b) env.sh is written as
+# soon as the toolsets are placed: a late step that fails (pip, Chromium, auth) no longer leaves a run folder without env.sh.
+TCX=$T/tcx; mkdir -p $TCX
+cat > $TCX/py-venv <<'PYV'
+#!/bin/sh
+case "$*" in
+  *EXTERNALLY-MANAGED*) echo pip-ok;;
+  *"-m pip install"*) echo "venv $*" >> "$HOME/pip.log";;
+  *) exit 1;;
+esac
+PYV
+cat > $TCX/py-managed <<PYM
+#!/bin/sh
+case "\$*" in
+  *EXTERNALLY-MANAGED*) echo pep668-managed;;
+  "-m venv "*) [ -z "\${FAKE_VENV_FAIL:-}" ] || { echo "Error: ensurepip is not available" >&2; exit 1; }; mkdir -p "\$3/bin"; cp $TCX/py-venv "\$3/bin/python";;
+  *"-m pip install"*) echo "managed \$*" >> "\$HOME/pip.log"; echo "error: externally-managed-environment" >&2; exit 1;;
+  *) exit 1;;
+esac
+PYM
+cp $TCX/py-venv $TCX/py-plain; chmod +x $TCX/py-*
+tcx() { local h=$1; shift; mkdir -p $TCX/$h; env HOME=$TCX/$h "$@" bash $B/setup-container.sh $TCX/run-$h 11.6.3; }
+ctl setup-tcx-pep668-venv-made-catch 0 'externally managed \(PEP 668: pip install refused\): making a venv at .*/run-a/venv' 'python: .*/run-a/venv/bin/python \(venv' -- tcx a UPG_PYTHON=$TCX/py-managed UPG_SETUP_STEPS=host,env
+ctl setup-tcx-pep668-pip-into-venv-catch 0 '^venv -m pip install -q pymongo$' '!^managed ' -- cat $TCX/a/pip.log
+ctl setup-tcx-pep668-env-python-catch 0 "^export UPG_PYTHON=$TCX/run-a/venv/bin/python\$" -- cat $TCX/run-a/env.sh
+ctl setup-tcx-venv-reused-env-only-pass 0 "^export UPG_PYTHON=$TCX/run-a/venv/bin/python\$" -- sh -c "env HOME=$TCX/a UPG_SETUP_STEPS=env bash $B/setup-container.sh $TCX/run-a 11.6.3 > /dev/null && cat $TCX/run-a/env.sh"
+ctl setup-tcx-venv-fails-refused-catch 1 'REFUSED, .*py-managed is externally managed \(PEP 668\) and .*-m venv .*failed' 'python3 -m venv ~/upg-venv, then export UPG_PYTHON=' -- tcx b UPG_PYTHON=$TCX/py-managed FAKE_VENV_FAIL=1 UPG_SETUP_STEPS=host,env
+ctl setup-tcx-venv-fails-no-half-venv-pass 1 -- test -e $TCX/run-b/venv
+ctl setup-tcx-plain-python-no-venv-pass 0 '!PEP 668' '!venv' -- tcx c UPG_PYTHON=$TCX/py-plain UPG_SETUP_STEPS=host,env
+ctl setup-tcx-plain-python-kept-pass 0 "^export UPG_PYTHON=$TCX/py-plain\$" -- sh -c "cat $TCX/run-c/env.sh; test ! -e $TCX/run-c/venv"
+ctl setup-tcx-stub-exit0-not-managed-pass 0 '!PEP 668' -- tcx d UPG_PYTHON=$T/py-ok UPG_SETUP_STEPS=host
+# (b) a Chromium download that fails after the toolsets: exit non-zero as before, but env.sh is there
+ctl setup-tcx-late-fail-exit-pass 7 'the Chromium download failed \(exit 7\)' -- macsetup tcx-late PATH=$T/pwfail:$MAC:$NM UPG_SETUP_STEPS=playwright,env
+ctl setup-tcx-late-fail-env-written-catch 0 '^export UPG_ROOT=.*/run-tcx-late UPG_TOOLS=' -- cat $SC/run-tcx-late/env.sh
 # GF-6, GF-7: dockerhost.sh on Apple Silicon (stub uname and docker): Docker Desktop passes when an amd64 container shows Rosetta;
 # otherwise it stops with both ways out, the VM size, and the command that puts the docker context back; setup stops there too
 DHB=$T/dhb; mkdir -p $DHB $SC/dhhome
