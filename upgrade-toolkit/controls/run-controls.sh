@@ -2383,6 +2383,11 @@ SPM() { bash -c 'WORK=$1; MPR=$2; B=/b; X=app; must() { echo "MUST $*"; }; psql_
   eval "$(sed -n "/^seed_synthetic() {/,/^}/p" "$3")"; eval "$(grep -m1 "seed_demo || " "$3")"' _ "$1" "$2" ${PIPE:-$B/cloud/upgrade-pipeline.sh}; }
 ctl pipeline-seed-mpr-catch 0 "^MUST python3 /b/seed_pg\.py --psql app --per-entity 5 --mpr $SPM/w/original\.mpr$" -- SPM $SPM/w ''
 ctl pipeline-seed-no-model-noted-pass 0 '^NOTE: seed_pg\.py without --mpr: no model file found' '^MUST python3 /b/seed_pg\.py --psql app --per-entity 5$' -- SPM $SPM/none ''
+# TCL-7: seeder options reach the pipeline's synthetic seed through UPG_SEED_ARGS (word-split, noted); unset adds nothing
+SPMA() { UPG_SEED_ARGS="$1" SPM "$2" ''; }
+ctl pipeline-seed-args-catch 0 "^MUST python3 /b/seed_pg\.py --psql app --per-entity 5 --mpr $SPM/w/original\.mpr --skip-module DatabaseConnector --seed-module SAML20$" \
+    '^NOTE: seed_pg\.py with UPG_SEED_ARGS: --skip-module DatabaseConnector --seed-module SAML20$' -- SPMA '--skip-module DatabaseConnector --seed-module SAML20' $SPM/w
+ctl pipeline-seed-args-unset-pass 0 "^MUST python3 /b/seed_pg\.py --psql app --per-entity 5 --mpr $SPM/w/original\.mpr$" '!UPG_SEED_ARGS' -- SPMA '' $SPM/w
 ctl seed-mpr-missing-catch 1 'no such file' -- python3 $B/seed_pg.py --psql "$FPE" --dry-run --mpr $T/nope.mpr
 # N3-7, T7-9, T7R-3, T6-3: System objects are never seeded (also with --skip-module), nor singletons (1 row); override wins
 FS="python3 $here/lib/fakepsql.py $FX/seed/system-and-singleton.json"
@@ -2418,6 +2423,11 @@ ctl seed-unique-enum-catch 0 "\"kind\"\) VALUES \('[0-9]+', 'Masters\.Category',
     -- python3 $B/seed_pg.py --psql "$FPU" --dry-run --per-entity 2 --mpr $SU/App.mpr
 ctl seed-unique-enum-cap-pass 0 'Masters\.Category 3 of 5 .*; Masters\.SubCategory 0 of 5' '!masters\$subcategory' -- python3 $B/seed_pg.py --psql "$FPU" --dry-run --per-entity 5 --mpr $SU/App.mpr
 ctl seed-enum-cycle-pass 0 "\"status\"\) VALUES \('[0-9]+', 'Open'\)" "\"status\"\) VALUES \('[0-9]+', 'Closed'\)" -- python3 $B/seed_pg.py --psql "$FPU" --dry-run --per-entity 2 --mpr $SU/App.mpr
+# TCL-7: synthetic rows in an SSO configuration module stopped the old app's start (SAML20 after-startup migration hit a seeded
+# row with a NULL boolean). SAML20 and OIDC are skipped and named; --seed-module lifts one; other modules are seeded as before
+FPC="python3 $here/lib/fakepsql.py $FX/seed/config-modules.json"
+ctl seed-config-modules-skipped-catch 0 '^configuration modules NOT seeded .*: OIDC, SAML20$' '!INSERT INTO "saml20\$' '!INSERT INTO "oidc\$' 'INSERT INTO "shop\$order"' -- python3 $B/seed_pg.py --psql "$FPC" --dry-run
+ctl seed-config-modules-optin-pass 0 '^configuration modules NOT seeded .*: OIDC$' 'INSERT INTO "saml20\$ssoconfiguration"' '!INSERT INTO "oidc\$' -- python3 $B/seed_pg.py --psql "$FPC" --dry-run --seed-module SAML20
 
 # --- seed: the publisher's demo data (data-snapshot.zip, HSQLDB) into Postgres (T5-10, T3-11) -------------------------------
 # fixtures/snapshot is FORMAT-DERIVED (HSQLDB 2.x script lines as the three worker loaders parse them), not a capture: no

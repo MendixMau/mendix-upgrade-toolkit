@@ -30,7 +30,7 @@ on stderr. Autonumber and other Long columns keep their unique values. Singleton
 Run it with the app STOPPED (the runtime caches id sequences), then start the app again.
 
   seed_pg.py --psql "docker exec -i mig-pg psql -U mendix -d mydb" [--mpr app/App.mpr] [--per-entity 3] [--skip-module M]
-             [--per-entity-override Module.Entity=N] [--seed-singletons] [--seed-system] [--with-filedocuments] [--dry-run]
+             [--seed-module M] [--per-entity-override Module.Entity=N] [--seed-singletons] [--seed-system] [--with-filedocuments] [--dry-run]
 
 Never seeded unless asked (N3-7, T7-9, T7R-3, T6-3: junk rows broke the baseline start or the old app's admin login):
  - System module objects and associations (Language, UserRole, Session, ChangeHash, TaskQueueToken ...: the runtime
@@ -39,6 +39,10 @@ Never seeded unless asked (N3-7, T7-9, T7R-3, T6-3: junk rows broke the baseline
    as a configuration object read with "retrieve first"; seeding more made the admin login fail with "multiple
    instances". Listed on stderr as "singleton: ...". Specializations of System entities (Account, images) are never
    singletons: a fresh app holds exactly one admin Account. --seed-singletons lifts it.
+ - SSO configuration modules (CONFIG_MODULES: SAML20, OIDC): their after-startup flows read and migrate their own config
+   rows, and a synthetic row with a NULL boolean stopped the old app's start (TCL-7: SAML20 3.6.5
+   MigrateIDPEncrptionSetting, "No connecting flow found ... gateway value: null"). Listed on stderr; --seed-module M
+   (repeatable) seeds one anyway.
  --per-entity-override Module.Entity=N (repeatable) sets the count for one entity and wins over both rules.
 
 Mendix object id = (short_id << 48) | sequence; object_sequence is the NEXT id the runtime hands out (inclusive: BT-5, TOUR 9.4: ids 2..6 seeded and object_sequence 6 made the first create collide on id 6), so it is set one past the last seeded id.
@@ -104,6 +108,10 @@ def parsed_attrs(mpr):
     return {mt.group(1) for d in m.all_docs for t in mprmodel.strings(d.data) if "parse" in t for mt in PARSED.finditer(t)}
 
 
+# TCL-7: Marketplace configuration modules whose after-startup flows read their own rows; synthetic ones stop the start
+CONFIG_MODULES = {"SAML20", "OIDC"}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--psql", required=True)
@@ -112,12 +120,14 @@ def main():
     ap.add_argument("--per-entity-override", action="append", default=[], metavar="Module.Entity=N", help="objects for one entity (wins over the skip rules)")
     ap.add_argument("--seed-singletons", action="store_true", help="also seed entities that hold exactly 1 row")
     ap.add_argument("--seed-system", action="store_true", help="also seed System module objects and associations")
+    ap.add_argument("--seed-module", action="append", default=[], help=f"seed this configuration module anyway (default skipped: {', '.join(sorted(CONFIG_MODULES))})")
     ap.add_argument("--keep-system-user", action="store_true", default=True)
     ap.add_argument("--mpr", help="the app's .mpr: enum columns get the enumeration's values in turn (else NULL, reported)")
     ap.add_argument("--with-filedocuments", action="store_true", help="also seed FileDocument specializations (rows without files)")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
-    skip = set(a.skip_module) | (set() if a.seed_system else {"System"})
+    cfg_skip = CONFIG_MODULES - set(a.seed_module)
+    skip = set(a.skip_module) | cfg_skip | (set() if a.seed_system else {"System"})
     psql, n = a.psql, a.per_entity
     override = {}
     for o in a.per_entity_override:
@@ -268,6 +278,9 @@ def main():
     if ucapped: print(f"unique enum columns, one row per enumeration value (fewer than --per-entity): {'; '.join(ucapped)}", file=sys.stderr)
     if hinted: print(f"integer columns in a range their name implies: {len(hinted)} ({', '.join(sorted(hinted))})", file=sys.stderr)
     if numstr: print(f"string columns the model parses as numbers, given digits: {len(numstr)} ({', '.join(sorted(numstr))})", file=sys.stderr)
+    cfg_seen = sorted({e["name"].split(".")[0] for e in ents.values() if e["name"].split(".")[0] in cfg_skip and e["name"] not in override})
+    if cfg_seen:
+        print(f"configuration modules NOT seeded (their after-startup reads their own rows; --seed-module M to seed one): {', '.join(cfg_seen)}", file=sys.stderr)
     if fd_skipped:
         print(f"FileDocument entities NOT seeded (no file in the file store; --with-filedocuments to seed rows anyway): "
               f"{len(fd_skipped)} ({', '.join(sorted(fd_skipped))}); file storage not exercised by this data", file=sys.stderr)
