@@ -3840,6 +3840,45 @@ mkdir -p $NJ/w13; printf '1 1.0 Administration\n' > $NJ/w13/plan.txt
 ctl pipeline-no-plan-pre-catch 0 'needs judgment \(exit 13\)' '--pre-target <source> --pre-out' 'plan-pre.txt missing on a 10.x to 11 run' '!mx convert exit' -- bash -c "MXCLI= bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/w13 --from convert --only convert; cat $NJ/w13/NEEDS-JUDGMENT.md"
 mkdir -p $NJ/w13b; printf '1 1.0 Administration\n' > $NJ/w13b/plan.txt; printf '# nothing before the convert\n' > $NJ/w13b/plan-pre.txt
 ctl pipeline-plan-pre-stated-pass 0 '!plan-pre.txt missing' 'convert' -- bash -c "MXCLI= bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/w13b --from convert --only convert; cat $NJ/w13b/NEEDS-JUDGMENT.md 2>/dev/null; true"
+# TCB-30: a unit whose $ID is BSON binary subtype 3 (a hand tool's Binary(uuid, 3)) passes mx check on 10.24 but mx convert
+# to 11 fails with "Expected '$ID' as the first property of a storage object". idsubtype.py lists them and sets them to
+# subtype 0 in place; the convert step stops before mx convert while one is left; mxrun.sh does not retry it as a race.
+IS=$T/idsub; mkdir -p $IS/bad $IS/good
+cat > $IS/mk.py <<'EOF2'
+import bson, sqlite3, sys, uuid
+from bson.binary import Binary
+st = int(sys.argv[2])
+def I(): return Binary(uuid.uuid4().bytes, st) if st else uuid.uuid4().bytes
+con = sqlite3.connect(f"{sys.argv[1]}/App.mpr")
+con.execute("create table Unit (UnitID blob, ContainerID blob, ContainmentName text, TreeConflict long, ContentsHash text, ContentsConflicts text, Contents blob)")
+def put(d, cid=None):
+    u = uuid.uuid4().bytes_le
+    con.execute("insert into Unit (UnitID, ContainerID, Contents) values (?, ?, ?)", (u, cid, bson.encode(d)))
+    return u
+shop = put({"$ID": uuid.uuid4().bytes, "$Type": "Projects$ModuleImpl", "Name": "Shop", "FromAppStore": False})
+put({"$ID": I(), "$Type": "Microflows$Microflow", "Name": "ACT_Copied", "Ptr": uuid.uuid4().bytes,
+     "Objects": [2, {"$ID": I(), "$Type": "Microflows$ActionActivity", "Caption": "$ID text stays"}]}, shop)
+put({"$ID": uuid.uuid4().bytes, "$Type": "Microflows$Microflow", "Name": "ACT_Own"}, shop)
+con.commit()
+EOF2
+cat > $IS/show.py <<'EOF2'
+import bson, sqlite3, sys
+for (b,) in sqlite3.connect(sys.argv[1]).execute("select Contents from Unit"):
+    d = bson.decode(b)
+    if d.get("Name") == "ACT_Copied":
+        print("len", len(b), "ids", type(d["$ID"]).__name__, type(d["Objects"][1]["$ID"]).__name__, "caption", d["Objects"][1]["Caption"])
+EOF2
+python3 $IS/mk.py $IS/bad 3; python3 $IS/mk.py $IS/good 0
+ctl idsubtype-found-catch 1 '^ID-SUBTYPE Shop\.ACT_Copied: 2 \$ID value\(s\) stored as BSON binary subtype 3$' '!ACT_Own' 'not subtype 0; mx convert to 11 fails on them' -- python3 $B/repair/idsubtype.py $IS/bad
+cp -r $IS/bad $IS/fix; python3 $IS/show.py $IS/bad/App.mpr > $IS/before.txt
+ctl idsubtype-apply-catch 0 '2 \$ID value\(s\) in 1 unit\(s\) set to subtype 0; written' '^again: idsubtype: every \$ID is subtype 0 \(3 unit\(s\)\)$' "^len $(cut -d' ' -f2 $IS/before.txt) ids bytes bytes caption \\\$ID text stays$" -- bash -c "python3 $B/repair/idsubtype.py $IS/fix --apply; echo again: \$(python3 $B/repair/idsubtype.py $IS/fix); python3 $IS/show.py $IS/fix/App.mpr"
+ctl idsubtype-clean-pass 0 '^idsubtype: every \$ID is subtype 0 \(3 unit\(s\)\)$' '!ID-SUBTYPE' -- python3 $B/repair/idsubtype.py $IS/good
+ctl idsubtype-noproject-pass 2 'idsubtype: INVALID, .*expected exactly one \.mpr' -- python3 $B/repair/idsubtype.py $IS
+# the convert step: found = held before mx convert (exit 4); the dry run shows the check ahead of the convert
+IP=$V/idsubrun; mkdir -p $IP/w $IP/tools; cp -R $NJ/tools/. $IP/tools/; cp -R $NJ/app $IP/app; cp $IS/bad/App.mpr $IP/app/App.mpr
+printf '1 1.0 Administration\n' > $IP/w/plan.txt; printf '# nothing before the convert\n' > $IP/w/plan-pre.txt
+ctl pipeline-convert-idsubtype-held-catch 4 'convert held: model units store \$ID as a BSON binary subtype other than 0' 'idsubtype\.py .*--apply' '!mx convert exit' -- bash -c "MXCLI= UPG_TOOLS=$IP/tools bash $B/cloud/upgrade-pipeline.sh --app-dir $IP/app --source 10.24.26.1 --target 11.15.0.1 --work $IP/w --from convert --only convert"
+ctl pipeline-dry-convert-idsubtype-pass 0 'repair/idsubtype\.py .* > .*/idsubtype\.out' 'mx convert --in-place' -- bash $B/cloud/upgrade-pipeline.sh --app-dir $IP/app --source 10.24.26.1 --target 11.15.0.1 --work $IP/dry --only convert --dry-run
 # GH-217: the plan-pre.txt modplan writes when nothing installs before the convert is a stated plan: the convert does not stop with exit 13
 ctl pipeline-modplan-empty-plan-pre-pass 0 '!plan-pre.txt missing' 'convert' -- bash -c "mkdir -p $NJ/w13c; python3 -I $B/modplan.py $MP/le.json --target 11.12.2 --versions-dir $MF --no-fetch --pre-target 10.6.0 --pre-out $NJ/w13c/plan-pre.txt > /dev/null; printf '1 1.0 Administration\n' > $NJ/w13c/plan.txt; MXCLI= bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/w13c --from convert --only convert; cat $NJ/w13c/NEEDS-JUDGMENT.md 2>/dev/null; true"
 # WK-6 (WKS, ERRH): on a ladder the plan of each rung holds picks that fit THAT rung (11 picks at 10.24 / 10.24 picks at 10.21 kept every module)
@@ -5786,6 +5825,8 @@ rm -f $T/crash9.n; ctl mx10-real-failure-not-retried-no-crash-note-catch 1 '!ret
 # inside Parallel.ForEach, on an unchanged model that built fine in between: a non-zero rc naming BsonUnitBuilder is retried as a crash
 rm -f $T/race1.n; ctl ago1-reader-race-retried-catch 0 'suspected \.NET thread race under emulation, retry 1 of 2, waiting 0 s' 'mx check done' -- env "PATH=$T/crashdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH_SLEEP=0 UPG_HOST_ARCH=arm64 CRASH_COUNT=$T/race1.n CRASH_FIRST=1 CRASH_RC=1 CRASH_MSG='System.EntryPointNotFoundException: Entry point was not found. at Mendix.Modeler.Storage.BsonUnitBuilder.Build() at System.Threading.Tasks.Parallel.ForEach' zsh $B/mx10.sh 11.12.2 mxbuild --target=package x.mpr
 rm -f $T/race2.n; ctl ago1-reader-race-gives-up-catch 1 'retry 2 of 2' '!mx check done' -- env "PATH=$T/crashdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH_SLEEP=0 UPG_HOST_ARCH=arm64 CRASH_COUNT=$T/race2.n CRASH_FIRST=9 CRASH_RC=1 CRASH_MSG='System.NullReferenceException at Mendix.Modeler.Storage.BsonUnitBuilder.Build()' zsh $B/mx10.sh 11.12.2 mxbuild --target=package x.mpr
+# mxrun.sh: the $ID message names BsonUnitBuilder too, but it is the model: one try, no race retry, the message names idsubtype.py
+rm -f $T/idsub.n; ctl mxrun-idsubtype-not-a-race-catch 1 'not BSON binary subtype 0, not a \.NET race: not retried' 'repair/idsubtype\.py' '!retry 1 of' '!suspected \.NET thread race' '!call 2$' -- env "PATH=$T/crashdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH_SLEEP=0 UPG_HOST_ARCH=arm64 CRASH_COUNT=$T/idsub.n CRASH_FIRST=9 CRASH_RC=1 CRASH_MSG="System.InvalidOperationException: Expected '\$ID' as the first property of a storage object, but got '\$ID' at Mendix.Modeler.Storage.BsonUnitBuilder.Build()" zsh $B/mx10.sh 11.12.2 mx convert --in-place /x
 rm -f $T/race3.n; ctl ago1-model-error-not-a-race-pass 1 '!retry' '!race' -- env "PATH=$T/crashdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH_SLEEP=0 UPG_HOST_ARCH=arm64 CRASH_COUNT=$T/race3.n CRASH_FIRST=9 CRASH_RC=1 CRASH_MSG='Error CE1613: the selected attribute no longer exists' zsh $B/mx10.sh 11.12.2 mxbuild --target=package x.mpr
 # GH-220: a direct runapp start without UPG_SESSION_TIMEOUT runs with the pipeline's 30000 and says so; 0 keeps the runtime default
 ctl runapp-session-timeout-default-source-pass 0 'int\(os.environ.get\("UPG_SESSION_TIMEOUT"\) or 30000\)' 'session timeout \{st\} ms' -- cat $B/runapp.py
