@@ -247,14 +247,17 @@ def _qns(x):
 def _sign_out_flow(m, action, depth=3):
     """The flow (or JavaScript/Java action) named like sign-out / log-out that the action calls, directly or through
     up to depth levels of called flows, else None. B4T2-4: a sign-out item that calls a logout flow (an add-on OIDC
-    logout, NanoflowCommons.SignOut) instead of the platform SignOut action was invisible to the action-type test."""
+    logout, NanoflowCommons.SignOut) instead of the platform SignOut action was invisible to the action-type test.
+    TC2-10: only a flow's calls are followed. An item that OPENS a page is no sign-out, even when a button on that
+    page calls a logout flow (a connector's ExecuteLogout): the old walk followed the page's refs, labelled a settings
+    menu item "Sign out", and the journey FAILed on the old app."""
     frontier, seen = _qns(action), set()
     for _ in range(depth + 1):
         for q in frontier:
             if SIGN_OUT_NAME.search(q.rsplit(".", 1)[-1]):
                 return q
         seen |= set(frontier)
-        frontier = [r for q in frontier if q in m.docs for r in sorted(m.refs(q))
+        frontier = [r for q in frontier if q in m.docs and m.docs[q].type in FLOW_TYPES for r in sorted(m.refs(q))
                     if r not in seen and m.docs.get(r) and m.docs[r].type in FLOW_TYPES]
     return None
 

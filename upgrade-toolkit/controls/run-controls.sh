@@ -5864,6 +5864,15 @@ ctl gen-journeys-signout-deep-catch 0 '^nav Account Leave$' '^by inferred from t
 ctl gen-journeys-signout-action-wins-pass 0 '^by None$' '^nav None Sign out$' '!Log out' -- SO5 Both
 ctl gen-journeys-signout-why-catch 0 'Shop.Layout_D.menuBar2 \(menu MFN_Addon.User_Menu\): menu document not in the model' "Shop.Layout_E.menuBar2 \(menu Shop.User_Menu_None\): 3 items, none signs out: 'Help' FormAction" '!^sign-out\.journey\.json$' -- sh -c "ls $G5/Addon,None/journeys/*/ ; python3 -c \"import json; [print(t['id'], t['why']) for t in json.load(open('$G5/Addon,None/plan.json'))['todo'] if t['id']=='sign-out']\""
 ctl gen-journeys-signout-probe-pass 0 "^Shop.Home_A flow \['menuBar2-0', 'menuBar2-0-1'\]$" '^Shop.Home_B caption ' '^Shop.Home_C flow ' '^Shop.Home_D None$' '^Shop.Home_E None$' '^Shop.Home_F action ' -- python3 -c "import sys; sys.path.insert(0,'$B'); import impact_map as I, mprmodel; m=mprmodel.Model.load('$M/guard5'); [print(q, *((r['by'], r.get('clicks')) if (r:=I.layout_sign_out(m, q)) else (None,))) for q in ['Shop.Home_'+c for c in 'ABCDEF']]"
+# TC2-10: a layout menu item that OPENS a page is no sign-out, even when a button on that page calls a logout flow (a
+# connector's ExecuteLogout). The old flow walk followed the page's refs: an app with no sign-out item got a sign-out
+# journey to a settings item, labelled "Sign out", that FAILed on the old app. Now: a todo; a real logout item still wins.
+model signout-page > /dev/null
+cp $FX/journeys/impact-signout-page.json $T/impact-signout-page.json
+GSP=$T/gen-signout-page; for r in Info Real; do (cd / && python3 $B/gen_journeys.py $T/impact-signout-page.json --out-dir $GSP/$r --roles-with-users $r > $GSP-$r.out 2>&1); done
+ctl gen-journeys-signout-page-item-catch 0 '^Shop.Home_G None$' "^Shop.Home_H flow \['Setting', 'Leave'\] MicroflowAction reaches Shop.ACT_Logout$" -- python3 -c "import sys; sys.path.insert(0,'$B'); import impact_map as I, mprmodel; m=mprmodel.Model.load('$M/signout-page'); [print(q, *((r['by'], r.get('path'), r['detail']) if (r:=I.layout_sign_out(m, q)) else (None,))) for q in ('Shop.Home_G', 'Shop.Home_H')]"
+ctl gen-journeys-signout-page-item-todo-catch 0 '^sign-out no tested role has a sign-out item' "Shop.Layout_G.menuBar2 \(menu Shop.Setting_Menu\)" '!sign-out\.journey\.json' "'Setting > Connection info' FormAction" -- sh -c "ls $GSP/Info/journeys/*/ ; python3 -c \"import json; [print(t['id'], t['why']) for t in json.load(open('$GSP/Info/plan.json'))['todo'] if t['id']=='sign-out']\""
+ctl gen-journeys-signout-real-item-beside-page-pass 0 '^nav Setting Leave$' '!Connection info' -- python3 -c "import json; j=json.load(open('$GSP/Real/journeys/Real/sign-out.journey.json')); [print(a['do'], a.get('group'), a.get('item')) for a in j['steps'][0]['actions']]"
 # T6R-3: a data view on a microflow/nanoflow/association/association-path source renders only with data: no guard, nor
 # anything inside it; a widget around one is the last resort; a page-parameter data view stays a guard; nothing left: todo
 model guard3 > /dev/null
