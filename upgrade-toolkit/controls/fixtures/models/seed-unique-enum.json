@@ -1,0 +1,8 @@
+{"version": "10.24.16.96987",
+ "modules": [{"name": "Masters",
+              "entities": [{"name": "Category", "validation": [["Kind", "Unique"]],
+                            "attributes": [{"name": "Kind", "type": "Enumeration", "enum": "Masters.ENUM_Kind"}]},
+                           {"name": "SubCategory", "generalization": "Masters.Category"},
+                           {"name": "Order", "attributes": [{"name": "Status", "type": "Enumeration", "enum": "Masters.ENUM_Status"}]}],
+              "docs": [{"type": "Enumerations$Enumeration", "name": "ENUM_Kind", "data": {"Values": [{"Name": "Alpha"}, {"Name": "Beta"}, {"Name": "Gamma"}, {"Name": "Delta"}]}},
+                       {"type": "Enumerations$Enumeration", "name": "ENUM_Status", "data": {"Values": [{"Name": "Open"}, {"Name": "Closed"}]}}]}]}
