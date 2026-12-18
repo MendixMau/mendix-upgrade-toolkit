@@ -110,7 +110,8 @@
 # Model check per step (GM-23, A-1): when UPG_STEPCHECK_CMD is set (the pipeline sets it to bin/stepcheck-run.sh), `mx check` runs on
 #   the app before the first step and after every step, BEFORE the commit; bin/stepcheck.py compares the two. An error the step
 #   added (a line the check before did not have) undoes the step, writes .stepupdate/stepcheck-stop.txt (the question, the options
-#   and what each writes, in the shape bin/widgetfix.py prints) and exits 4: nothing is committed. --unattended does not keep the
+#   and what each writes, in the shape bin/widgetfix.py prints) and .stepupdate/stepcheck-stop-new.txt (every new error, TCR-14)
+#   and exits 4: nothing is committed. --unattended does not keep the
 #   module for this; a person answers (keep the module, or accept the errors for it: --check-accepted FILE, lines `<Module> <CODE,..>`).
 #   A check that cannot finish (mx died, no toolset) is NOT RUN, never "0 errors": said in the output and in the summary, exit 1.
 # Batch end (GM-24): with --baseline, idcheck ORIGINAL -> NOW runs when the batch ends, over --approved-total FILE (default
@@ -749,11 +750,12 @@ PY
   # GM-23 / A-1: read the model check before the commit, never after it (a chained "update && git commit" committed 31 CE1613)
   if [ -n "$stepchk" ]; then
     stepcheck_run "$st/step$n-$mod.check"
-    python3 "$bin/stepcheck.py" "$st/check-prev.log" "$st/step$n-$mod.check" --module "$mod" --version "$ver" ${chkacc:+--accepted "$chkacc"} ${forceui:+--force-ui "$forceui"} --fields > "$st/step$n-$mod.stepcheck" 2>&1; crc=$?
+    python3 "$bin/stepcheck.py" "$st/check-prev.log" "$st/step$n-$mod.check" --module "$mod" --version "$ver" ${chkacc:+--accepted "$chkacc"} ${forceui:+--force-ui "$forceui"} --all "$st/step$n-$mod.new" --fields > "$st/step$n-$mod.stepcheck" 2>&1; crc=$?
     grep -E '^(NEW|stepcheck:)' "$st/step$n-$mod.stepcheck" | sed 's/^/   /'
     case $crc in
       0) cp "$st/step$n-$mod.check" "$st/check-prev.log.next";;
       1) grep -E '^[QROWB]	' "$st/step$n-$mod.stepcheck" > "$st/stepcheck-stop.txt"
+         cp "$st/step$n-$mod.new" "$st/stepcheck-stop-new.txt" 2> /dev/null || rm -f "$st/stepcheck-stop-new.txt"   # TCR-14: every new error, next to the stop
          revert; rm -f "$st/check-prev.log.next"
          echo "STOP: $mod $ver adds model errors (see .stepupdate/step$n-$mod.stepcheck). Step undone, nothing committed; a person decides (.stepupdate/stepcheck-stop.txt)."; exit 4;;
       *) echo "   STEPCHECK NOT RUN: the model check after $mod did not finish ($(head -1 "$st/step$n-$mod.stepcheck" | cut -c1-160)); the step is committed on the data check alone"
@@ -766,7 +768,7 @@ PY
   if [ $grc = 1 ]; then
     revert; rm -f "$st/check-prev.log.next"
     # an old stepcheck-stop.txt (an earlier model-check stop) would be shown as THIS stop's question: cleared, the STOP line below is the reason
-    rm -f "$st/stepcheck-stop.txt"
+    rm -f "$st/stepcheck-stop.txt" "$st/stepcheck-stop-new.txt"
     echo "STOP: $mod $ver: $smsg Step undone, nothing committed."; exit 4
   fi
   git -C "$app" add -A . || { echo "STOP: git add failed"; exit 2; }

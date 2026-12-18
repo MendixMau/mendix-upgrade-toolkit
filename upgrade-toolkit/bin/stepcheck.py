@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """stepcheck.py: did one module update add model errors? The question after each step, before the step is committed.
 
-  stepcheck.py BEFORE.log AFTER.log --module M --version V [--accepted FILE] [--fields] [--max N]
+  stepcheck.py BEFORE.log AFTER.log --module M --version V [--accepted FILE] [--fields] [--max N] [--all FILE]
 
 BEFORE.log and AFTER.log are `mx check` outputs of the app as it was before the update and as it is with the update applied.
 Why (GM-23 / A-1, a community gamification app, 314 entities): stepupdate accepted a step on the data check alone, mx check ran
@@ -13,7 +13,9 @@ update that fixes 3 errors and adds 3 others is still a finding. Lines that BEFO
 --accepted FILE holds earlier answers, one per line: `<Module> <CODE>[,<CODE>...]  # who and why`; errors of those codes are
 left out for that module only.
 
-Prints `NEW <code> <line>` rows, then a summary line. With --fields, for upgrade-pipeline.sh to turn into the stop
+Prints `NEW <code> <line>` rows (the first --max, default 8), then a summary line. --all FILE writes every new error, one
+`<code> <line>` per line, and the "more" line names that file (TCR-14: a module step printed 9 of its 115 new CE1613 and named
+only the whole AFTER log, old errors and all, so "where are these errors" could not be answered from the stop). With --fields, for upgrade-pipeline.sh to turn into the stop
 (nj_meta person ...), one field per line, tab separated, the shape bin/widgetfix.py uses:
   Q question   R recommended key   O key|label|what the reader notices   W key|file|line   B one line of the body
 Exit: 0 = no new error, 1 = new errors, 2 = unreadable input, 3 = the AFTER check did not finish (a crash is no verdict).
@@ -69,6 +71,7 @@ def main():
     ap.add_argument("--module", required=True); ap.add_argument("--version", default="")
     ap.add_argument("--accepted"); ap.add_argument("--force-ui", default="", help="the run's --force-ui list (comma separated): a module on it is meant to be updated, so the recommendation is accept")
     ap.add_argument("--fields", action="store_true"); ap.add_argument("--max", type=int, default=8)
+    ap.add_argument("--all", help="write every new error to this file (written empty when there is none)")
     a = ap.parse_args()
     (before, bdied), (after, adied) = read(a.before), read(a.after)
     if adied:
@@ -78,6 +81,9 @@ def main():
         print(f"stepcheck: the check before {a.module} did not finish (see {a.before}): no baseline to compare with", file=sys.stderr)
         return 3
     new = new_errors(before, after, accepted_for(a.accepted, a.module))
+    if a.all:
+        with open(a.all, "w", encoding="utf-8") as f:
+            f.writelines(f"{c} {m}\n" for c, m in new)
     if not new:
         print(f"stepcheck: {a.module} {a.version}: no new error ({len(before)} before, {len(after)} after)")
         return 0
@@ -86,7 +92,8 @@ def main():
     for c, m in new[:a.max]:
         print(f"NEW {c} {m}")
     if len(new) > a.max:
-        print(f"NEW ... {len(new) - a.max} more (the full list: {a.after})")
+        print(f"NEW ... {len(new) - a.max} more (all {len(new)} new errors: {a.all})" if a.all else
+              f"NEW ... {len(new) - a.max} more (the full check log, old errors too: {a.after})")
     print(f"stepcheck: {a.module} {a.version}: {len(new)} new error(s) ({codes}); {len(before)} before, {len(after)} after")
     if not a.fields:
         return 1
@@ -107,6 +114,8 @@ def main():
     print(f"B\tThe step was undone before anything was committed. The errors the update added:")
     for c, m in new[:a.max]:
         print(f"B\t  {c} {m}")
+    if len(new) > a.max:
+        print(f"B\t  ... and {len(new) - a.max} more" + (f"; all {len(new)}, one per line: {a.all}" if a.all else f"; the full check log: {a.after}"))
     return 1
 
 

@@ -473,6 +473,11 @@ stepcheck_stop() {
   done < "$f"
   [ -n "$q" ] && [ "${#opts[@]}" -gt 0 ] || return 1
   nj_meta info; nj_file 13 "A module update added model errors; the step was undone before it was committed (steps/upgrade.md, steps/repair.md)" "$WORK/stepupdate-$1.out" 14 '^(   NEW|STOP|   stepcheck)'
+  # TCR-14: the stop quotes the first 8 new errors; the full list (115 CE1613 in the field) is kept in the work folder and named
+  if [ -s "$APP/.stepupdate/stepcheck-stop-new.txt" ]; then
+    cp "$APP/.stepupdate/stepcheck-stop-new.txt" "$WORK/stepcheck-stop-new.txt"
+    body="${body}All $(grep -c . "$WORK/stepcheck-stop-new.txt") new error(s) of this step, one per line: $WORK/stepcheck-stop-new.txt"$'\n'
+  fi
   nj_meta person "$q" "$r" "${opts[@]}"; nj_writes "${ws[@]}"
   nj_add 13 "Decision" "${body%$'\n'}"
   # FR-7: auto mode parks a stop nothing later depends on; this one is not parked, and the person asks why it differs

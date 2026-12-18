@@ -260,12 +260,22 @@ printf '[error] [MXCHECK] mx check ended without a result: boom\n' > $T/sc-died.
 ctl stepcheck-died-not-zero-catch 3 'did not finish' -- python3 $B/stepcheck.py $SC/before.log $T/sc-died.log --module ModX
 # the keep option says what --skip does: only ModX stays; modules whose update needs the newer ModX are reported before the build
 ctl stepcheck-keep-wording-catch 1 '^O.*keep\|.*modules whose update needs the newer ModX are reported before the build' '!listed as kept' '!as clean as before' -- python3 $B/stepcheck.py $SC/before.log $SC/after-worse.log --module ModX --version 2.0.0 --fields
+# TCR-14 (a Teamcenter app, 9.24 -> 10.24 -> 11.12): a module step printed 9 of its 115 new CE1613 and named only the whole
+# check log (old errors too). --all FILE writes every new error, one per line, and the "more" lines name that file.
+ctl stepcheck-all-file-lists-every-new-error-catch 1 '^NEW \.\.\. 134 more \(all 142 new errors: .*/sc-all\.txt\)$' '^B	  \.\.\. and 134 more; all 142, one per line: .*/sc-all\.txt$' '^lines=142$' '^first=CE6085 ' -- sh -c "python3 $B/stepcheck.py $SC/before.log $SC/after-worse.log --module ModX --version 2.0.0 --fields --all $T/sc-all.txt; rc=\$?; echo lines=\$(wc -l < $T/sc-all.txt | tr -d ' '); echo first=\$(head -1 $T/sc-all.txt); exit \$rc"
+ctl stepcheck-all-file-empty-when-clean-pass 0 'no new error' '^size=0$' -- sh -c "python3 $B/stepcheck.py $SC/before.log $SC/after-better.log --module ModX --all $T/sc-all-clean.txt; rc=\$?; echo size=\$(wc -c < $T/sc-all-clean.txt | tr -d ' '); exit \$rc"
+ctl stepcheck-without-all-names-check-log-pass 1 '^NEW \.\.\. 134 more \(the full check log, old errors too: .*after-worse\.log\)$' -- python3 $B/stepcheck.py $SC/before.log $SC/after-worse.log --module ModX
 # GM-23: stepcheck_stop turns the stop file into a NEEDS-JUDGMENT section (the real function, cut out of the pipeline with awk)
 SK=$T/sck; mkdir -p $SK/app/.stepupdate $SK/work
 python3 $B/stepcheck.py $SC/before.log $SC/after-worse.log --module ModX --version 2.0.0 --fields | grep -E '^(Q|R|O|W|B)	' > $SK/app/.stepupdate/stepcheck-stop.txt
 for fn in nj_meta nj_add nj_writes interview_auto stepcheck_stop; do awk -v n="$fn" '$0 ~ "^"n"\\(\\) \\{"{p=1} p{print} p&&/^}/{exit} p&&/^'"$fn"'\(\) \{.*\}$/{exit}' $B/cloud/upgrade-pipeline.sh; done > $SK/fns.sh
 printf '%s\n' 'nj_file() { echo "FILE $1"; }' 'nj_flush() { cat "$NJ_TMP"; exit 13; }' 'NJ_CODE=0; NJ_TMP='"$SK"'/nj.tmp; : > $NJ_TMP' > $SK/stub.sh
 ctl pipeline-stepcheck-stop-render-catch 13 '^FILE 13$' '^question: Updating ModX to 2\.0\.0 breaks the model' '^recommended: keep$' '^option: keep\|' '^option: accept\|' '^option: hand\|' '^writes: keep\|step-keep\.txt\|ModX$' '^writes: accept\|stepcheck-accepted\.txt\|ModX CE6085' '^owner: person' -- bash -c ". $SK/stub.sh; . $SK/fns.sh; APP=$SK/app WORK=$SK/work; stepcheck_stop x"
+# TCR-14: the stop keeps every new error in the work folder and names that file; without the list it says nothing of one
+SK2=$T/sck-all; mkdir -p $SK2/app/.stepupdate $SK2/work; cp $SK/app/.stepupdate/stepcheck-stop.txt $SK2/app/.stepupdate/
+python3 $B/stepcheck.py $SC/before.log $SC/after-worse.log --module ModX --all $SK2/app/.stepupdate/stepcheck-stop-new.txt > /dev/null 2>&1
+ctl pipeline-stepcheck-stop-names-full-list-catch 13 'All 142 new error\(s\) of this step, one per line: .*/sck-all/work/stepcheck-stop-new\.txt' '^copied=142$' -- bash -c ". $SK/stub.sh; . $SK/fns.sh; APP=$SK2/app WORK=$SK2/work; (stepcheck_stop x); rc=\$?; echo copied=\$(wc -l < $SK2/work/stepcheck-stop-new.txt | tr -d ' '); exit \$rc"
+ctl pipeline-stepcheck-stop-no-list-pass 13 '^question: Updating ModX' '!new error\(s\) of this step, one per line' -- bash -c ". $SK/stub.sh; . $SK/fns.sh; APP=$SK/app WORK=$SK/work; stepcheck_stop x"
 
 # FR-7: auto mode parks only stops nothing later depends on; a module update that added errors is not one of them, and the stop says so
 ctl fr7-auto-stop-says-why-catch 13 '^title: Why the run stopped here in auto mode|Why the run stopped here in auto mode' 'Interview mode auto parks only stops that no later step builds on' 'answer it, then rerun' -- bash -c ". $SK/stub.sh; . $SK/fns.sh; APP=$SK/app WORK=$SK/work UPG_INTERVIEW_MODE=auto; stepcheck_stop x"
@@ -3317,6 +3327,7 @@ ctl stepupdate-stepcheck-catch 4 'STOP: step1-adds 1\.6\.0 adds model errors' 'N
 ctl stepupdate-stepcheck-nothing-committed 0 'base' '!step: step1-adds' -- git -C $S5/app log --format=%s
 ctl stepupdate-stepcheck-tree-undone 0 '!.' -- git -C $S5/app status --porcelain --untracked-files=no
 ctl stepupdate-stepcheck-stop-file 0 '^Q.*breaks the model' '^R.*keep$' '^W.*keep\|step-keep\.txt\|step1-adds' -- cat $S5/app/.stepupdate/stepcheck-stop.txt
+ctl stepupdate-stepcheck-stop-new-file-catch 0 '^lines=142$' '^CE6085 ' -- sh -c "echo lines=\$(wc -l < $S5/app/.stepupdate/stepcheck-stop-new.txt | tr -d ' '); head -1 $S5/app/.stepupdate/stepcheck-stop-new.txt"
 S5f=$T/step-chk-forceui; mkdir -p $S5f/app $S5f/edits; cp $M/base/App.mpr $S5f/app/App.mpr; cp $S5/plan.txt $S5f/
 (cd $S5f/app && git init -q && git add App.mpr && git -c user.email=c@c -c user.name=ctl commit -qm base)
 printf '#!/bin/sh\ncp "$1" "$2"\n' > $S5f/upd.sh
