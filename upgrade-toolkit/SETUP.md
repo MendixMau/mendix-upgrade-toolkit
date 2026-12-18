@@ -12,7 +12,7 @@ opening the finished app afterward to look at it.
 | need | why | where it comes from |
 |---|---|---|
 | this repo, cloned anywhere | every path in SKILL.md starts at `TK`, the folder that holds SKILL.md | `git clone`; no fixed location (setup-container.sh still makes an old-style link `~/Mendix/mendix-upgrade-toolkit` for run folders from before, and warns when that path is another checkout; it never touches the folder of the separate build toolkit's own clone under `~/Mendix`; `setup-container.sh --plan` lists it) |
-| `MENDIX_PAT` (a Mendix personal access token, Marketplace scope) | module updates and template downloads | Mendix Portal, user settings. Keep it in the environment, never in a file or a command line in a log |
+| `MENDIX_PAT` (a Mendix personal access token, Marketplace scope) | module updates and template downloads | Mendix Portal, user settings. Keep it in the environment, never in a file or a command line in a log. mxcli prefers it over `~/.mxcli/auth.json`, so a stale one gives 401 "credential for profile default was rejected" even with a valid auth.json: unset it (`bin/doctor.sh` WARNs `login` when both are there) |
 | Docker, or Podman with a working `docker` command (podman-docker shim or alias) | mxbuild, mx check, app start, Postgres run in containers (Apple Silicon: amd64 must run through Rosetta, see below; Windows: WSL2, see "Windows (WSL2)") | images: eclipse-temurin 11/21, postgres:16 (pulled), mig-mx10/e5-mx9 (built from `bin/docker/`; e5-mx9-mono for Mendix 9 below 9.20, see below). The pipeline scripts call `docker`, so under Podman install `podman-docker` or alias docker to podman; `bin/doctor.sh` FAILs until `docker info` answers. `UPG_CONTAINER_RUNTIME=podman` makes only the doctor probe podman first; the pipeline does not read it |
 | mxcli | Marketplace updates, model reads, diffs | public repo `mendixlabs/mxcli`, built from source at `MXCLI_REF` (default the commit `78bdfa5`; see "The mxcli version" below), or a release binary at `tools/mxcli-linux` |
 | mxbuild + runtime per Mendix version on the path | build and run old and new app | `cdn.mendix.com/runtime/` (public) |
@@ -60,7 +60,8 @@ same probe in an amd64 image already there), or a colima VM with Rosetta:
 `colima start -p upgrade --vm-type vz --vz-rosetta --cpu 6 --memory 12 --disk 60` (mxbuild and the runtime of two Mendix versions plus
 Postgres). `colima start` switches the machine's docker context to `colima-upgrade`; run `docker context use <the previous one>` right
 after, and give the pipeline the VM through `export DOCKER_HOST=unix://$HOME/.colima/upgrade/docker.sock` so other Docker users on the
-laptop are not moved. The java for the ANTLR step must be a host JDK: setup smoke-tests the jar with `java -cp <jar> org.antlr.v4.Tool`
+laptop are not moved. colima mounts only `$HOME` into its VM (`mounts: []`): keep the run folder under `$HOME`, never under `/tmp`;
+a `docker -v` of a folder outside it mounts an empty folder with no error (`bin/doctor.sh` WARNs `mounts`). The java for the ANTLR step must be a host JDK: setup smoke-tests the jar with `java -cp <jar> org.antlr.v4.Tool`
 and, when that java is a wrapper that runs Java elsewhere, stops and says to put a host JDK's bin folder first on PATH or set `JAVA_HOME`. antlr4-tools starts the java found on PATH and ignores `JAVA_HOME`, so setup puts a working `$JAVA_HOME/bin` first on PATH itself and tests that java.
 
 Re-runnable. Versions are full CDN names (`10.24.26.123458`; Mendix 11 may be three-part, `11.15.0`). It handles the
