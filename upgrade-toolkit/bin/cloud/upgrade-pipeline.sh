@@ -1909,6 +1909,14 @@ The convert has not run and the app is unchanged. Answering means the named pers
     run_stepupdate "$WORK/plan-pre.txt" "pre-convert"
     replay_edits pre
   fi
+  # TCB-30: a unit whose $ID is BSON binary subtype 3 (a hand tool's Binary(uuid, 3)) passes mx check on 10.24 but makes
+  # mx convert to 11 fail with "Expected '$ID' as the first property of a storage object". Found = stop before the convert;
+  # unreadable (exit 2) = said, the convert goes on (convertcheck still decides).
+  rc=0; xo "$WORK/idsubtype.out" python3 "$B/repair/idsubtype.py" "$APP" || rc=$?
+  if [ "$DRY" != 1 ]; then
+    [ "$rc" = 1 ] && die4 "convert held: model units store \$ID as a BSON binary subtype other than 0, and mx convert fails on them (see $WORK/idsubtype.out). Commit the app, run python3 $B/repair/idsubtype.py $APP --apply, mx check, commit, then rerun: $(rerun_cmd)"
+    [ "$rc" = 0 ] || note "idsubtype.py exit $rc: \$ID subtypes not checked before the convert (see $WORK/idsubtype.out)"
+  fi
   disk_gate convert
   rc=0
   xo "$WORK/convert-$TARGET.log" env "UPG_ROOT=$RUN" "$B/heavy-lock.sh" convert "$B/mx10.sh" "$TARGET" mx convert --in-place "$APP" || rc=$?

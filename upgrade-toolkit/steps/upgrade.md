@@ -136,6 +136,10 @@ Goal: reach the target version with every step proven not to change a runtime id
    mapping, say) between the last `step:` or `original` commit and the convert: convertmade.sh then proves no module
    CONVERT-MADE, because an MPR v1 project keeps every module in one .mpr. Rule: no model change between the last
    step commit and the convert; role mappings (rolecheck NEW-ROLES) go after the post-convert pass.
+   Then `python3 $B/repair/idsubtype.py app/` (TCB-30; the pipeline runs it and holds the convert on a finding, exit 4):
+   a unit whose `$ID` is BSON binary subtype 3 (a hand tool's `Binary(uuid, 3)`) passes mx check on 10.24, but mx convert
+   to 11 fails with "Expected '$ID' as the first property of a storage object, but got '$ID'". That is not the
+   BsonUnitBuilder race (mxrun.sh does not retry it). `--apply` sets only those subtype bytes to 0; commit, mx check.
    Convert, in place, with the TARGET toolset: `UPG_ROOT=<run> $B/heavy-lock.sh convert $B/mx10.sh <target ver> mx convert --in-place <abs path to app dir>`
    A 9.x source converts with the 10.x target toolset too (mx10.sh); a 9.24 mx cannot convert to 10.24 (E7-11). 11.x
    target (also from an 11.x source, N1-14): the local mxbuild. `mx convert app/` alone answers "No input or output
