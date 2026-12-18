@@ -397,7 +397,7 @@ for m in tc-app tc-clean tc-stale-map tc-new; do model $m > /dev/null; done
 mkdir -p $T/cache-tc $T/cache-tc-none
 (cd $M/tc-new && python3 -c "import zipfile; z=zipfile.ZipFile('$T/cache-tc/9001-2512.0.0.mpk','w'); z.write('App.mpr'); z.close()")
 echo '9001 2512.0.0 TcConnector' > $T/tc-plan.txt; echo '9001 3.5.0 TcConnector' > $T/tc-plan-same.txt; echo '# nothing' > $T/tc-plan-empty.txt
-TC="python3 $B/tcconnector.py"
+TC="env UPG_MXCLI=$T/no-such-mxcli python3 $B/tcconnector.py"   # no real Marketplace download from a control (TCX: a missing target package is fetched)
 ctl tcu2-removed-attribute-catch 1 '^REMOVED attribute TcConnector\.TcSession\.SSOEnabled \(used by Plm\.ACT_Sso\)' '^REMOVED attribute TcConnector\.ItemRevision\.imanfileUID \(used by Plm\.ACT_File\)' -- $TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc
 ctl tcu2-removed-role-catch 1 '^REMOVED module role TcConnector\.Administrator \(used by project security\)' '!TcConnector\.User ' -- $TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc
 ctl tcu2-removed-enum-value-catch 1 '^REMOVED enumeration value TcConnector\.ENUM_Auth\.SSO \(used by Plm\.ACT_Auth\)' '!ENUM_Auth\.Basic' -- $TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc
@@ -436,6 +436,16 @@ ctl tcu2-no-connector-pass 0 'no module TcConnector in the model' -- $TC $M/base
 ctl tcu2-missing-plan-invalid 2 'tcconnector:' -- $TC $M/tc-app --plan-file $T/tc-no-such-plan.txt
 ctl tcu2-json-catch 0 '"compared": true' '"kind": "REMOVED"' '"server_check"' -- sh -c "$TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc --json $T/tc.json > /dev/null; cat $T/tc.json"
 ctl tcu2-md-written-catch 0 '^# Teamcenter connector use: TcConnector 3\.5\.0 -> 2512\.0\.0' '^REMOVED attribute' -- sh -c "$TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc --md $T/tc.md > /dev/null; cat $T/tc.md"
+# TCX (field run TCX): the target connector package was never downloaded, and NOT COMPARED did not say how to get it. Now a missing
+# target package is fetched with `mxcli marketplace download` (a stand-in mxcli here, copying the fixture package), and when the
+# download is off (--no-download) or fails, the line names the exact command
+mkdir -p $T/tcx-mx $T/cache-tcx-dl $T/cache-tcx-fail
+printf '#!/bin/sh\necho "$*" >> %s/tcx-mx/mxcli.log\n[ -z "${FAKE_MX_FAIL:-}" ] || { echo "Error: credential for profile default was rejected (401)" >&2; exit 1; }\nout=; p=; for a; do [ "$p" = -o ] && out=$a; p=$a; done\ncp %s/cache-tc/9001-2512.0.0.mpk "$out"\n' $T $T > $T/tcx-mx/mxcli; chmod +x $T/tcx-mx/mxcli
+ctl tcx-tcconnector-downloads-target-catch 1 'downloaded 9001-2512\.0\.0\.mpk' '^REMOVED attribute TcConnector\.TcSession\.SSOEnabled' '!NOT COMPARED' -- env UPG_MXCLI=$T/tcx-mx/mxcli python3 $B/tcconnector.py $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tcx-dl
+ctl tcx-tcconnector-download-command-pass 0 '^marketplace download 9001 --version 2512\.0\.0 -o .*/cache-tcx-dl/9001-2512\.0\.0\.mpk$' -- cat $T/tcx-mx/mxcli.log
+ctl tcx-tcconnector-no-download-hint-catch 3 "^NOT COMPARED: the package 9001-2512\\.0\\.0\\.mpk is not in the cache .* \\(--no-download\\); get it with: mxcli marketplace download 9001 --version 2512\\.0\\.0 -o $T/cache-tc-none/9001-2512\\.0\\.0\\.mpk, then rerun" -- env UPG_MXCLI=$T/tcx-mx/mxcli python3 $B/tcconnector.py $M/tc-clean --plan-file $T/tc-plan.txt --cache $T/cache-tc-none --no-download
+ctl tcx-tcconnector-download-fails-hint-catch 3 'NOT COMPARED: .*\(download failed: Error: credential for profile default was rejected \(401\)\); get it with: mxcli marketplace download 9001' -- env UPG_MXCLI=$T/tcx-mx/mxcli FAKE_MX_FAIL=1 python3 $B/tcconnector.py $M/tc-clean --plan-file $T/tc-plan.txt --cache $T/cache-tcx-fail
+ctl tcx-tcconnector-cached-no-download-pass 1 '!downloaded' -- sh -c "rm -f $T/tcx-mx/mxcli.log; env UPG_MXCLI=$T/tcx-mx/mxcli python3 $B/tcconnector.py $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc; r=\$?; test ! -e $T/tcx-mx/mxcli.log || echo downloaded-anyway; exit \$r"
 # TS-2: integrations.py, the chains that cross the app's edge (research/testing-scope.md part 1). SYNTHETIC fixture: a published
 # REST service whose handler creates Order, an enabled scheduled event that calls the ERP and fills Order through an import
 # mapping, a page that shows Order to Clerk, an admin page action that calls the ERP; a disabled event, a clean-up event with no
@@ -9386,7 +9396,7 @@ ctl gf39-pipeline-plan-pre-comment-only-catch 0 '^NOTE: crosscalls --own: own mo
 # is "not measured" in section 5; no file, no item. The proposal states findings and never decides.
 mkw tcu2; mkw tcu2-unchecked; mkw tcu2-clean
 python3 $B/tcconnector.py $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc --json $PR/tcu2/tcconnector.json > /dev/null || true
-python3 $B/tcconnector.py $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc-none --json $PR/tcu2-unchecked/tcconnector.json > /dev/null || true
+env UPG_MXCLI=$T/no-such-mxcli python3 $B/tcconnector.py $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc-none --json $PR/tcu2-unchecked/tcconnector.json > /dev/null || true
 python3 $B/tcconnector.py $M/tc-clean --plan-file $T/tc-plan.txt --cache $T/cache-tc --json $PR/tcu2-clean/tcconnector.json > /dev/null || true
 bash $PR/prop.sh $PR/tcu2 > /dev/null; bash $PR/prop.sh $PR/tcu2-unchecked > /dev/null; bash $PR/prop.sh $PR/tcu2-clean > /dev/null
 ctl tcu2-proposal-removed-item-catch 0 '^- \[P-[0-9]+\] module: TcConnector 2512\.0\.0: 4 own use\(s\) removed' 'attribute TcConnector\.TcSession\.SSOEnabled used by Plm\.ACT_Sso' 'module role TcConnector\.Administrator used by project security' -- bash $PR/sec.sh $PR/tcu2 3
