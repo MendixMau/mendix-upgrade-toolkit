@@ -100,6 +100,10 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "$WORK" ] || usage_die "--work is required"
+# TCL-29: a relative --old-mda reached runapp.py, which reads a relative .mda from the run folder (WORKDIR), so a hand-started
+# rung 2 looked for <work>/<path> ("not found", exit 4 at baseline). Taken from the folder the pipeline was started in, as
+# every other path option is; the rung-2 self-call already passes an absolute one.
+case "$OLD_MDA" in ""|/*) ;; *) OLD_MDA="$PWD/$OLD_MDA" ;; esac
 if [ "${BRIEF:-0}" = 1 ]; then   # step-free: the brief of the cockpit's top, in the terminal
   [ -d "$WORK" ] || usage_die "no such folder: $WORK"
   exec python3 "$TK/bin/brief.py" --work "$(cd "$WORK" && pwd)"
