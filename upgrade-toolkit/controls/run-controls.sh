@@ -2403,6 +2403,17 @@ ctl seed-parsed-string-digits-catch 0 'string columns the model parses as number
     "INSERT INTO \"freight\\\$shipment\" \(\"id\", \"tonnage\", \"weight\", \"reference\"\) VALUES \('[0-9]+', '[0-9]+', '[0-9]+', 's31x[0-9]+'\);" \
     "!'s31x[0-9]+', 's31x[0-9]+', 's31x" -- python3 $B/seed_pg.py --psql "$FPR" --dry-run --per-entity 5 --mpr $SR/App.mpr
 ctl seed-parsed-string-no-model-pass 0 '!string columns the model parses' "VALUES \('[0-9]+', 's31x8', 's31x8', 's31x8'\);" -- python3 $B/seed_pg.py --psql "$FPR" --dry-run --per-entity 5
+# TCL-6: an enum attribute with a unique validation (a master table, one row per value) got the FIRST value on every row:
+# "duplicate key value violates unique constraint", the baseline stopped. Each value once across the entity and its
+# specializations (they share the table), never the value a row of the app's first start holds (Beta), capped at the values
+# left; a plain enum column cycles its values. The old code wrote Alpha four times.
+FPU="python3 $here/lib/fakepsql.py $FX/seed/unique-enum.json"; SU=$(model seed-unique-enum)
+ctl seed-unique-enum-catch 0 "\"kind\"\) VALUES \('[0-9]+', 'Masters\.Category', 'Alpha'\)" "\"kind\"\) VALUES \('[0-9]+', 'Masters\.Category', 'Gamma'\)" \
+    "\"kind\"\) VALUES \('[0-9]+', 'Masters\.SubCategory', 'Delta'\)" "!'Beta'" \
+    '^unique enum columns, one row per enumeration value \(fewer than --per-entity\): Masters\.SubCategory 1 of 2 \(Masters\.Category\.Kind\)$' \
+    -- python3 $B/seed_pg.py --psql "$FPU" --dry-run --per-entity 2 --mpr $SU/App.mpr
+ctl seed-unique-enum-cap-pass 0 'Masters\.Category 3 of 5 .*; Masters\.SubCategory 0 of 5' '!masters\$subcategory' -- python3 $B/seed_pg.py --psql "$FPU" --dry-run --per-entity 5 --mpr $SU/App.mpr
+ctl seed-enum-cycle-pass 0 "\"status\"\) VALUES \('[0-9]+', 'Open'\)" "\"status\"\) VALUES \('[0-9]+', 'Closed'\)" -- python3 $B/seed_pg.py --psql "$FPU" --dry-run --per-entity 2 --mpr $SU/App.mpr
 
 # --- seed: the publisher's demo data (data-snapshot.zip, HSQLDB) into Postgres (T5-10, T3-11) -------------------------------
 # fixtures/snapshot is FORMAT-DERIVED (HSQLDB 2.x script lines as the three worker loaders parse them), not a capture: no

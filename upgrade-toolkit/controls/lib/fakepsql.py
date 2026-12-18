@@ -7,7 +7,8 @@ fixture: {"entities": [[id, name, table, super_id|null], ...], "identifiers": [[
           "attributes": [[entity_id, name, column, type, length], ...], "columns": [[table, column], ...],
           "associations": [[name, table, parent_id, child_id, parent_col, child_col], ...],
           "usercounts": [[submetaobjectname, n], ...],   (smoke_users.py: rows of system$user per entity)
-          "rowcounts": [[entity_id, rows], ...]}   answers the "-- rowcounts" singleton query (default: none)
+          "rowcounts": [[entity_id, rows], ...],   answers the "-- rowcounts" singleton query (default: none)
+          "enumvalues": [[Module.Entity, attribute, value], ...]}   answers seed_pg's "-- enumvalues" query (default: none)
 """
 import json, sys
 
@@ -16,7 +17,7 @@ sql = sys.stdin.read()
 if "group by" in sql and 'system$user"' in sql:   # smoke_users.py: users per entity
     for r in fx.get("usercounts", []): print("\t".join(str(v) for v in r))
     sys.exit(0)
-for key, marker in (("rowcounts", "-- rowcounts"), ("entities", "mendixsystem$entity\""), ("identifiers", "mendixsystem$entityidentifier"),
+for key, marker in (("enumvalues", "-- enumvalues"), ("rowcounts", "-- rowcounts"), ("entities", "mendixsystem$entity\""), ("identifiers", "mendixsystem$entityidentifier"),
                     ("attributes", "mendixsystem$attribute"), ("columns", "information_schema.columns"),
                     ("associations", "mendixsystem$association")):
     if marker in sql and not (key == "entities" and "entityidentifier" in sql):
