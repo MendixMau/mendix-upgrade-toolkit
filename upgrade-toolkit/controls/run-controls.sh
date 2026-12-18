@@ -10400,6 +10400,21 @@ fr6frozen() { local s=$FR6/pg; rm -rf $s; mkdir -p $s/upg_a_frozen
 ctl fr6-frozen-stamp-quote-in-run-path-catch 0 '^rc=0$' "^comment: upgrade-toolkit run /runs/it's\$" '!syntax error' -- bash -c "$(declare -f fr6frozen); FR6=$FR6; fr6frozen \"/runs/it's\""
 ctl fr6-frozen-stamp-plain-run-path-pass 0 '^rc=0$' '^comment: upgrade-toolkit run /runs/a$' -- bash -c "$(declare -f fr6frozen); FR6=$FR6; fr6frozen /runs/a"
 ctl fr6-baseline-wired-pass 0 '^[0-9]+:    if \[ -n "\$SEED_FROM" \]; then seed_copy "\$SEED_FROM" "\$X"; fi$' '!copy_db "\$SEED_FROM"' -- grep -n 'SEED_FROM" "\$X"' $B/cloud/upgrade-pipeline.sh
+# TCL-8: --from baseline after a failed seed reused the half-seeded working database X. A baseline that is not frozen yet
+# starts on a fresh X: this run's stamped X is dropped and made again (stamped); an unstamped X is kept, reused and said;
+# another run's X is refused. The real run_db_fresh on the FR-6 fake docker (databases as folders, a file marks old rows).
+for f in db_exists db_stamp run_db_fresh; do awk -v n="$f" '$0 ~ "^"n"\\(\\) \\{"{p=1} p{print} p&&/^}/{exit} p&&/^'"$f"'\(\) \{.*\}$/{exit}' $B/cloud/upgrade-pipeline.sh; done > $FR6/fresh.sh
+tcl8() { local s=$FR6/pg8; rm -rf $s; mkdir -p $s; eval "$1"
+  ( export PATH=$FR6/bin:$PATH FAKE_PG=$s; PGC=mig-pg; DRY=0; STEP=baseline; RUNP=/runs/a; X=upg_a
+    note() { echo "note: $*"; }; die4() { echo "upgrade-pipeline.sh: $*" >&2; exit 4; }; x() { "$@"; }; must() { "$@" || die4 "command failed: $*"; }
+    . $FR6/fresh.sh; run_db_fresh; echo "rc=$?"; echo "dbs: $(ls $s | tr '\n' ' ')"; echo "rows: $(ls $s/upg_a 2> /dev/null | grep -v comment | tr '\n' ' ')"; echo "comment: $(cat $s/upg_a/comment 2> /dev/null)" ); }
+ctl tcl8-baseline-own-half-seeded-dropped-catch 0 '^note: dropping upg_a: the working database of an earlier baseline attempt of this run' '^rc=0$' '^rows: $' '^comment: upgrade-toolkit run /runs/a$' \
+    -- bash -c "$(declare -f tcl8); FR6=$FR6; tcl8 'mkdir \$s/upg_a; echo \"upgrade-toolkit run /runs/a\" > \$s/upg_a/comment; touch \$s/upg_a/seeded-rows'"
+ctl tcl8-baseline-fresh-stamped-pass 0 '^rc=0$' '^dbs: upg_a $' '^comment: upgrade-toolkit run /runs/a$' '!dropping' '!reusing' -- bash -c "$(declare -f tcl8); FR6=$FR6; tcl8 ':'"
+ctl tcl8-baseline-unstamped-reused-said-pass 0 '^note: reusing upg_a: it exists without this run.s stamp' "reusing database upg_a \(not stamped by this run, not dropped\); for a clean baseline: docker exec mig-pg dropdb -U mendix upg_a" '^rows: keep-me $' \
+    -- bash -c "$(declare -f tcl8); FR6=$FR6; tcl8 'mkdir \$s/upg_a; touch \$s/upg_a/keep-me'"
+ctl tcl8-baseline-other-run-refused-pass 4 'database upg_a already exists and belongs to another run \(upgrade-toolkit run /runs/b' '!^rc=' -- bash -c "$(declare -f tcl8); FR6=$FR6; tcl8 'mkdir \$s/upg_a; echo \"upgrade-toolkit run /runs/b\" > \$s/upg_a/comment'"
+ctl tcl8-baseline-wired-pass 0 '^[0-9]+:    \[ -n "\$SEED_FROM" \] \|\| run_db_fresh$' -- grep -n 'run_db_fresh$' $B/cloud/upgrade-pipeline.sh
 # GH-250 (AGO1): about 20 copies in one run filled the Postgres container's VM disk. A copy a step has finished with is dropped
 # (drop_copy, logged in db-copies.txt); X, X_frozen and the snapshot copies X_base / X_after stay; UPG_KEEP_DB_COPIES=1 keeps all.
 # The real functions on the FR-6 fake docker (databases as folders).

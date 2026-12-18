@@ -648,6 +648,28 @@ seed_copy() { # seed_copy SRC DST
   fi
   copy_db "$1" "$2"; db_stamp "$2"
 }
+# TCL-8: a baseline that has not frozen yet starts on a FRESH working database X. A rerun after a failed seed or start
+# (--from baseline) reused the half-seeded X: rows of the earlier seed stayed, so a changed seed setting (UPG_SEED_ARGS) had
+# no effect until the database was dropped by hand. X is a throwaway by design: one this run stamped is dropped (--force: a
+# leftover container of this run may still hold it) and made again, stamped. One without the stamp may be the person's or
+# predate the stamp: kept and reused, said in the notes and on stderr with the drop command. Another run's X is refused.
+run_db_fresh() {
+  local owner
+  if db_exists "$X"; then
+    owner=$(docker exec "$PGC" psql -U mendix -tAc "SELECT shobj_description(oid,'pg_database') FROM pg_database WHERE datname='$X'" 2> /dev/null || true)
+    if [ "$owner" = "upgrade-toolkit run $RUNP" ]; then
+      note "dropping $X: the working database of an earlier baseline attempt of this run (never frozen); the seed starts again on a fresh one"
+      must docker exec "$PGC" dropdb -U mendix --force "$X"
+    elif [ -z "$owner" ]; then
+      note "reusing $X: it exists without this run's stamp, so it is not dropped; rows of an earlier attempt stay and a changed seed setting does not reach them. For a clean baseline: docker exec $PGC dropdb -U mendix $X, then rerun"
+      echo "upgrade-pipeline.sh: step '$STEP': reusing database $X (not stamped by this run, not dropped); for a clean baseline: docker exec $PGC dropdb -U mendix $X" >&2
+      return 0
+    else
+      die4 "database $X already exists and belongs to another run ($owner; this run: $RUNP). Give this run its own name with --db upg_<name>, or drop that database if it is a leftover: docker exec $PGC dropdb -U mendix $X"
+    fi
+  fi
+  must docker exec "$PGC" createdb -U mendix "$X"; db_stamp "$X"
+}
 mark_used() { must python3 "$B/snapshot.py" --ledger "$WORK/db-ledger.txt" --mark-used "$1" --use "$2"; }
 psql_str() { echo "docker exec -i $PGC psql -U mendix -d $1"; }
 
@@ -1500,6 +1522,7 @@ step_baseline() {
     frozen_owner
     note "reusing existing frozen database $X_FROZEN"
   else
+    [ -n "$SEED_FROM" ] || run_db_fresh
     if [ -n "$SEED_FROM" ]; then seed_copy "$SEED_FROM" "$X"; fi
     app_up old "$old" "$SOURCE" "$X" || die4 "old app did not start on $X (log: $LOG, $WORK/logs/runtime-old.log)"
     app_down old
