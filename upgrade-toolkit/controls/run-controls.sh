@@ -3385,6 +3385,9 @@ printf '{"decisions":[{"item":"%s","choice":"accept","by":"Owner"}]}' "$LAI" > $
 printf '{"decisions":[{"item":"%s","choice":"keep","by":"Owner"}]}' "$LAI" > $LA/other.json
 printf '{"decisions":[{"item":"stop:update:99","choice":"keep","by":"Owner"}]}' > $LA/never.json
 ctl decisions-late-same-answer-confirms-catch 0 "already answered by Agent via chat \(accept, .*\) and that stop is closed; your answer is the same and is kept as a confirmation" 'imported 1 row' '^confirms=1 consumed=1$' '!unknown item' -- sh -c "python3 $B/decisions.py import --work $LA/w --json $LA/same.json 2>&1; rc=\$?; python3 -c \"import json; r=json.load(open('$LA/w/decisions.json'))[-1]; print('confirms=%d consumed=%d' % (r.get('confirms', 0), r.get('consumed', 0)))\"; exit \$rc"
+# review of #362: import reads the whole exported page database again each time; the late path ran before the dedupe and
+# stamped a fresh time, so every re-import added another confirmation row
+ctl decisions-late-same-answer-reimport-no-dup-catch 0 'kept as a confirmation' 'imported 0 row' '^confirms=1$' -- sh -c "python3 $B/decisions.py import --work $LA/w --json $LA/same.json 2>&1; rc=\$?; python3 -c \"import json; print('confirms=%d' % sum(1 for r in json.load(open('$LA/w/decisions.json')) if r.get('confirms')))\"; exit \$rc"
 ctl decisions-late-same-answer-opens-nothing-pass 0 '^open items \(0\)' -- python3 $B/decisions.py pending --work $LA/w
 ctl decisions-late-other-answer-refused-pass 0 "not saved: .*already answered by Agent via chat \(accept, .*\) and that stop is closed; your answer 'keep' differs, ask the agent to change it" 'imported 0 row' -- sh -c "python3 $B/decisions.py import --work $LA/w --json $LA/other.json 2>&1"
 ctl decisions-late-chat-same-answer-confirms-catch 0 'kept as a confirmation' -- python3 $B/decisions.py add --work $LA/w --item "$LAI" --choice accept --by Owner --source chat

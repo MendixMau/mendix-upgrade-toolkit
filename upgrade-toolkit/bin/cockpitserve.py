@@ -55,7 +55,8 @@ def decide(d, work, body):
     finally:
         os.unlink(f.name)
     said = (imp.stdout + imp.stderr).strip()
-    if imp.returncode != 0 or "imported 0 row" in said:
+    conf = next((ln for ln in said.splitlines() if ln.endswith("kept as a confirmation")), "")
+    if imp.returncode != 0 or ("imported 0 row" in said and not conf):   # the same late answer again: already kept, still saved
         return 422, said or "not saved"
     subprocess.run([sys.executable, os.path.join(BIN, "decisions.py"), "apply", "--work", work], capture_output=True)
     new = os.path.join(d, ".COCKPIT-view.new")
@@ -64,7 +65,6 @@ def decide(d, work, body):
         os.replace(new, os.path.join(d, VIEW))
     with open(os.path.join(d, ".cockpit-decided"), "a") as f:
         f.write(json.dumps({"item": item, "choice": body.get("choice") or "sign", "by": by, "at": time.time()}) + "\n")
-    conf = next((ln for ln in said.splitlines() if ln.endswith("kept as a confirmation")), "")
     return 200, (conf.replace("decisions: ", "Saved: ", 1) if conf else f"Saved: {item} by {by}")
 
 
