@@ -113,11 +113,12 @@ def main():
     if bdied:
         print(f"stepcheck: the check before {a.module} did not finish (see {a.before}): no baseline to compare with", file=sys.stderr)
         return 3
-    new = new_errors(before, after, accepted_for(a.accepted, a.module))
+    acc = accepted_for(a.accepted, a.module)
+    new = new_errors(before, after, acc)
     later = {m for m in a.later.split(",") if m and m != a.module}
     carried = read_deferred(a.deferred)
     still = collections.Counter(after)
-    due = [(c, m) for o, c, m in carried if o == a.module and still[(c, m)] > 0]   # this step was to clear them and did not
+    due = [(c, m) for o, c, m in carried if o == a.module and still[(c, m)] > 0 and c not in acc]   # this step was to clear them and did not; an accept of the code here holds
     waits = [(later_owner(c, m, later), c, m) for c, m in new]
     deferred = [w for w in waits if w[0]]
     new = due + [(c, m) for o, c, m in waits if not o]

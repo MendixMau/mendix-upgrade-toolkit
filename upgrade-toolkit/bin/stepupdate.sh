@@ -304,7 +304,12 @@ planmods=$(awk '$1 !~ /^#/ && NF >= 3 { print $3 }' "$plan" | paste -sd, -)
 later_than() {  # later_than N: the plan's modules after line N, without the ones --skip keeps (their step never comes)
   printf '%s' "$planmods" | tr ',' '\n' | tail -n "+$(($1 + 1))" | awk -v s="$skipm" 'index(s, "," $0 ",") == 0' | paste -sd, -
 }
-[ -n "$from" ] || rm -f "$st/stepcheck-deferred.txt"
+# The deferred list survives a rerun: only a truly fresh pass (no --from, none of this plan's steps committed yet) starts it
+# empty. The pipeline reruns after a stop without --from; a rerun that wiped it let the deferred errors sit in the later
+# step's BEFORE log and pass unjudged.
+if [ -z "$from" ] && ! git -C "$app" log --format=%s 2> /dev/null | grep -qF -f <(awk '$1 !~ /^#/ && NF >= 3 { printf "step: %s %s (stepupdate\n", $3, $2 }' "$plan"); then
+  rm -f "$st/stepcheck-deferred.txt"
+fi
 BASELINE_GONE='range from 9.18.0 to 9.24.99|range from 10.21.0 to 10.24.99|expected redirect|re-run with --no-baseline|HTTP 500'
 n=0; started=0
 [ -z "$from" ] && started=1
