@@ -5,11 +5,10 @@ r"""runapp.py: start a built Mendix app (.mda) on Postgres in Docker through the
                                                           unpack, start runtime container, run DDL, start; exit 0 = started
   runapp.py quick <name> <mda> <runtime-version> <db> [--login-override ...] [--harness-file ...]
                                                           start, save the log, stop: the mandatory quick start of the new app
-  runapp.py logs  <name>                                  save the container log to logs/runtime-<name>.log (an earlier
-                                                          log of that name is kept as runtime-<name>-<n>.log) AND to
-                                                          logs/runtime-<name>.<db>.log, named by the start's database
-                                                          (B4N1-16: gate.sh OLD_LOG=logs/runtime-old.<baseline db>.log is
-                                                          one stable file; the numbered copies moved with every save)
+  runapp.py logs  <name>                                  save an immutable logs/runtime-<name>@<n>.log snapshot and
+                                                          point logs/runtime-<name>.log at the latest snapshot. Also
+                                                          refresh logs/runtime-<name>.<db>.log for the start's database
+                                                          (B4N1-16: gate.sh OLD_LOG can name that database's own log).
   runapp.py ports <name>                                  GF-14: exit 3 (an INFRA line naming the port) when the app port 8080+PORT_OFF or the admin
                                                           port 8090+PORT_OFF is held by anything but <prefix>-<name>; exit 0 when both are free
   runapp.py stop  <name>                                  save the log, remove the runtime container, prune run/<name>/ (BT-9: the
@@ -79,7 +78,7 @@ Docker Desktop restart no longer deletes every database (E1 8). Restore after a 
 `docker exec -i mig-pg psql -U mendix -c 'create database <db>'` and `docker exec -i mig-pg pg_restore -U mendix -d <db>
 < <db>.dump` (take dumps with `docker exec mig-pg pg_dump -U mendix -Fc <db> > <db>.dump`).
 """
-import base64, gzip, json, os, re, shutil, subprocess, sys, time, urllib.request, zipfile
+import base64, gzip, json, os, re, shutil, subprocess, sys, tempfile, time, urllib.request, zipfile
 from pathlib import Path
 
 WORK = Path(os.environ.get("WORKDIR", ".")).resolve()
@@ -139,20 +138,41 @@ def admin(port, action, params=None):
 
 
 def save_log(name):
-    (WORK / "logs").mkdir(parents=True, exist_ok=True)
+    logs = WORK / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
     p = subprocess.run(["docker", "logs", f"{PREFIX}-{name}"], capture_output=True, text=True)
+    contents = p.stdout + p.stderr
     dbf = WORK / "run" / name / "runapp-db.txt"
-    if dbf.is_file():  # B4N1-16: one file per start, named by its database (the container log is cumulative: the last save wins)
-        (WORK / "logs" / f"runtime-{name}.{dbf.read_text().strip()}.log").write_text(p.stdout + p.stderr)
-    out = WORK / "logs" / f"runtime-{name}.log"
-    if out.exists():
-        # keep the earlier log: a quick start, a false-build start and the final stop of one name each write it (E7-13)
-        n = 1
-        while (WORK / "logs" / f"runtime-{name}-{n}.log").exists():
+    if dbf.is_file():  # B4N1-16: the last save for each database still wins
+        (logs / f"runtime-{name}.{dbf.read_text().strip()}.log").write_text(contents)
+
+    # @ cannot occur in a Docker container name, so snapshots do not overlap other apps' latest logs.
+    stem = f"runtime-{name}"
+    out = logs / f"{stem}.log"
+    n = 1
+
+    def snapshot_log(data):
+        nonlocal n
+        while True:
+            snapshot = logs / f"{stem}@{n}.log"
             n += 1
-        out.rename(WORK / "logs" / f"runtime-{name}-{n}.log")
-        print(f"runapp: kept the earlier log as runtime-{name}-{n}.log")
-    out.write_text(p.stdout + p.stderr)
+            try:
+                with snapshot.open("xb") as f:
+                    f.write(data)
+                return snapshot
+            except FileExistsError:
+                continue
+
+    if out.is_file() and not out.is_symlink():
+        # Upgrade an existing plain log without losing it; leave numbered legacy archives alone.
+        snapshot_log(out.read_bytes())
+    snapshot = snapshot_log(contents.encode())
+
+    # Replace the latest alias only after the complete snapshot exists.
+    with tempfile.TemporaryDirectory(dir=logs) as tmp:
+        link = Path(tmp) / out.name
+        link.symlink_to(snapshot.name)
+        link.replace(out)
     return out
 
 
