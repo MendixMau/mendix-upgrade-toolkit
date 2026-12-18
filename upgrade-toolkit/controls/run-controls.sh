@@ -2424,10 +2424,12 @@ ctl seed-unique-enum-catch 0 "\"kind\"\) VALUES \('[0-9]+', 'Masters\.Category',
 ctl seed-unique-enum-cap-pass 0 'Masters\.Category 3 of 5 .*; Masters\.SubCategory 0 of 5' '!masters\$subcategory' -- python3 $B/seed_pg.py --psql "$FPU" --dry-run --per-entity 5 --mpr $SU/App.mpr
 ctl seed-enum-cycle-pass 0 "\"status\"\) VALUES \('[0-9]+', 'Open'\)" "\"status\"\) VALUES \('[0-9]+', 'Closed'\)" -- python3 $B/seed_pg.py --psql "$FPU" --dry-run --per-entity 2 --mpr $SU/App.mpr
 # TCL-7: synthetic rows in an SSO configuration module stopped the old app's start (SAML20 after-startup migration hit a seeded
-# row with a NULL boolean). SAML20 and OIDC are skipped and named; --seed-module lifts one; other modules are seeded as before
+# row with a NULL boolean). SAML20 and OIDC are skipped and named; --seed-module lifts one, --per-entity-override still
+# wins for one entity; other modules are seeded as before
 FPC="python3 $here/lib/fakepsql.py $FX/seed/config-modules.json"
 ctl seed-config-modules-skipped-catch 0 '^configuration modules NOT seeded .*: OIDC, SAML20$' '!INSERT INTO "saml20\$' '!INSERT INTO "oidc\$' 'INSERT INTO "shop\$order"' -- python3 $B/seed_pg.py --psql "$FPC" --dry-run
 ctl seed-config-modules-optin-pass 0 '^configuration modules NOT seeded .*: OIDC$' 'INSERT INTO "saml20\$ssoconfiguration"' '!INSERT INTO "oidc\$' -- python3 $B/seed_pg.py --psql "$FPC" --dry-run --seed-module SAML20
+ctl seed-config-modules-override-wins-pass 0 '^configuration modules NOT seeded .*: OIDC$' "^INSERT INTO \"saml20\\\$ssoconfiguration\" .*'14073748835532802'" "!'14073748835532803'" '!INSERT INTO "oidc\$' -- python3 $B/seed_pg.py --psql "$FPC" --dry-run --per-entity-override SAML20.SSOConfiguration=2
 
 # --- seed: the publisher's demo data (data-snapshot.zip, HSQLDB) into Postgres (T5-10, T3-11) -------------------------------
 # fixtures/snapshot is FORMAT-DERIVED (HSQLDB 2.x script lines as the three worker loaders parse them), not a capture: no
