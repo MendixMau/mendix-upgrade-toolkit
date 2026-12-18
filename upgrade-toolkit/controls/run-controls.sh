@@ -2691,6 +2691,18 @@ ctl runapp-stop-refused-nothing-removed-pass 0 '^0$' -- sh -c "test -f $T/stop.l
 ctl runapp-stop-with-name-pass 0 'stopping container fm-new' 'stopped fm-new' -- env UPG_NAME=fm "PATH=$T/stopdocker:$PATH" WORKDIR=$T/stopwork STOP_LOG=$T/stop.log STOP_NAMES='mig-new fm-new mig-pg' python3 $B/runapp.py stop new
 ctl runapp-stop-only-default-pass 0 'stopping container mig-new' -- env -u UPG_NAME "PATH=$T/stopdocker:$PATH" WORKDIR=$T/stopwork STOP_LOG=$T/stop.log STOP_NAMES='mig-new mig-pg' python3 $B/runapp.py stop new
 ctl runapp-stop-allow-default-pass 0 'stopping container mig-new' -- env -u UPG_NAME UPG_ALLOW_DEFAULT_PREFIX=1 "PATH=$T/stopdocker:$PATH" WORKDIR=$T/stopwork STOP_LOG=$T/stop.log STOP_NAMES='mig-new fm-new' python3 $B/runapp.py stop new
+# TCL-9: a failed start ("NOT started", or no admin API) left the runtime container running and holding the run database open,
+# so the next --from baseline could not recreate the database. A failed start now saves the log and removes its container
+# (UPG_KEEP_FAILED=1 keeps it); a started app keeps it; a later stop of the removed container keeps the failed start's log
+RF=$T/failstart; FS1() { rm -f $RF.rm; env UPG_NAME=mig "PATH=$T/stopdocker:$PATH" STOP_LOG=$RF.rm STOP_NAMES= "$@"; echo "DOCKER rm calls: $(cat $RF.rm 2> /dev/null | grep -c '^rm -f mig-old$')"; }   # 1 = the clean-up before docker run
+ctl runapp-failed-start-frees-db-catch 0 '^runapp: NOT started; .*runtime-old\.log; container mig-old removed, database fx_run is free' '^rc 1$' '^DOCKER rm calls: 2$' \
+    -- FS1 python3 $here/lib/runapp_failstart.py $B $RF/a notstarted
+ctl runapp-no-admin-frees-db-catch 0 '^runapp: admin API did not come up; .*container mig-old removed' '^rc 1$' '^DOCKER rm calls: 2$' -- FS1 python3 $here/lib/runapp_failstart.py $B $RF/b noadmin
+ctl runapp-start-raises-frees-db-catch 0 '^runapp: start broke off; .*container mig-old removed' '^raised$' '^DOCKER rm calls: 2$' -- FS1 python3 $here/lib/runapp_failstart.py $B $RF/c raise
+ctl runapp-failed-start-keep-pass 0 'container mig-old kept \(UPG_KEEP_FAILED=1\)' '^DOCKER rm calls: 1$' -- FS1 env UPG_KEEP_FAILED=1 python3 $here/lib/runapp_failstart.py $B $RF/d notstarted
+ctl runapp-started-keeps-container-pass 0 '^rc 0$' '^DOCKER rm calls: 1$' '!removed' -- FS1 python3 $here/lib/runapp_failstart.py $B $RF/e started
+ctl runapp-stop-gone-keeps-log-pass 0 '^runapp: no container mig-old .*its log stays' '^log of mig-old$' '!DOCKER' -- \
+    sh -c "env UPG_NAME=mig PATH=$T/stopdocker:\$PATH WORKDIR=$RF/a STOP_LOG=$RF.rm2 STOP_NAMES='mig-pg' python3 $B/runapp.py stop old; cat $RF/a/logs/runtime-old.log; test -f $RF.rm2 && sed 's/^/DOCKER /' $RF.rm2; true"
 # cold WM1 next to cold CMM: the pipeline used ${UPG_NAME:-mig} without exporting it; runapp stop of mig-oldjp was REFUSED
 # (cmm-oldjp exists) and newjp found port 8080 taken. With the pipeline's own UPG_NAME line the stop goes through.
 awk '/^export UPG_NAME=/' $B/cloud/upgrade-pipeline.sh > $T/upgname.sh
