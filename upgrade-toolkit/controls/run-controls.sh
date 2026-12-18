@@ -265,6 +265,12 @@ ctl stepcheck-keep-wording-catch 1 '^O.*keep\|.*modules whose update needs the n
 ctl stepcheck-all-file-lists-every-new-error-catch 1 '^NEW \.\.\. 134 more \(all 142 new errors: .*/sc-all\.txt\)$' '^B	  \.\.\. and 134 more; all 142, one per line: .*/sc-all\.txt$' '^lines=142$' '^first=CE6085 ' -- sh -c "python3 $B/stepcheck.py $SC/before.log $SC/after-worse.log --module ModX --version 2.0.0 --fields --all $T/sc-all.txt; rc=\$?; echo lines=\$(wc -l < $T/sc-all.txt | tr -d ' '); echo first=\$(head -1 $T/sc-all.txt); exit \$rc"
 ctl stepcheck-all-file-empty-when-clean-pass 0 'no new error' '^size=0$' -- sh -c "python3 $B/stepcheck.py $SC/before.log $SC/after-better.log --module ModX --all $T/sc-all-clean.txt; rc=\$?; echo size=\$(wc -c < $T/sc-all-clean.txt | tr -d ' '); exit \$rc"
 ctl stepcheck-without-all-names-check-log-pass 1 '^NEW \.\.\. 134 more \(the full check log, old errors too: .*after-worse\.log\)$' -- python3 $B/stepcheck.py $SC/before.log $SC/after-worse.log --module ModX
+# TCB-21: mx check reports one layer at a time; new CE1613 hide errors of other classes, so the count is a floor (said in
+# the summary, the question and the body); a step without CE1613 says nothing of the kind
+sed 's/CE6085/CE1613/' $SC/after-worse.log > $T/sc-after-1613.log
+ctl stepcheck-ce1613-floor-catch 1 '^FLOOR the [0-9]+ is a lower bound' '^Q.*more can show once these are repaired' '^B.*This count is a floor' -- python3 $B/stepcheck.py $SC/before.log $T/sc-after-1613.log --module ModX --version 2.0.0 --fields
+ctl stepcheck-floor-with-all-file-pass 1 '^NEW \.\.\. [0-9]+ more \(all [0-9]+ new errors: .*/sc-all-1613\.txt\)$' '^FLOOR the [0-9]+ is a lower bound' '^B	  \.\.\. and [0-9]+ more; all [0-9]+, one per line: .*/sc-all-1613\.txt$' '^B.*This count is a floor' -- python3 $B/stepcheck.py $SC/before.log $T/sc-after-1613.log --module ModX --version 2.0.0 --fields --all $T/sc-all-1613.txt
+ctl stepcheck-no-ce1613-no-floor-pass 1 '!FLOOR' '!more can show' '!count is a floor' '^NEW CE6085' -- python3 $B/stepcheck.py $SC/before.log $SC/after-worse.log --module ModX --version 2.0.0 --fields
 # GM-23: stepcheck_stop turns the stop file into a NEEDS-JUDGMENT section (the real function, cut out of the pipeline with awk)
 SK=$T/sck; mkdir -p $SK/app/.stepupdate $SK/work
 python3 $B/stepcheck.py $SC/before.log $SC/after-worse.log --module ModX --version 2.0.0 --fields | grep -E '^(Q|R|O|W|B)	' > $SK/app/.stepupdate/stepcheck-stop.txt

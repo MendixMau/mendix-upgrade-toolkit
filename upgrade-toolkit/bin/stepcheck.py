@@ -15,7 +15,9 @@ left out for that module only.
 
 Prints `NEW <code> <line>` rows (the first --max, default 8), then a summary line. --all FILE writes every new error, one
 `<code> <line>` per line, and the "more" line names that file (TCR-14: a module step printed 9 of its 115 new CE1613 and named
-only the whole AFTER log, old errors and all, so "where are these errors" could not be answered from the stop). With --fields, for upgrade-pipeline.sh to turn into the stop
+only the whole AFTER log, old errors and all, so "where are these errors" could not be answered from the stop). After the
+summary a FLOOR line when a new error is CE1613: mx check reports one layer at a time, so other error classes show only
+after those are repaired (TCB-21: 8 CE1613 hid 146 errors). With --fields, for upgrade-pipeline.sh to turn into the stop
 (nj_meta person ...), one field per line, tab separated, the shape bin/widgetfix.py uses:
   Q question   R recommended key   O key|label|what the reader notices   W key|file|line   B one line of the body
 Exit: 0 = no new error, 1 = new errors, 2 = unreadable input, 3 = the AFTER check did not finish (a crash is no verdict).
@@ -95,12 +97,19 @@ def main():
         print(f"NEW ... {len(new) - a.max} more (all {len(new)} new errors: {a.all})" if a.all else
               f"NEW ... {len(new) - a.max} more (the full check log, old errors too: {a.after})")
     print(f"stepcheck: {a.module} {a.version}: {len(new)} new error(s) ({codes}); {len(before)} before, {len(after)} after")
+    # TCB-21: mx check reports one layer at a time; while CE1613 (a reference to something gone) is open, errors of other
+    # classes do not show (8 CE1613 hid 146 errors: CE0066, CE0463, CE2729 ...). The count is then a floor, not the work.
+    floor = "CE1613" in per
+    if floor:
+        print(f"FLOOR the {len(new)} is a lower bound: mx check reports one layer at a time, and errors of other classes "
+              f"show only after the CE1613 are repaired (field run: 8 CE1613 hid 146 more)")
     if not a.fields:
         return 1
     mod, ver = a.module, a.version
     says = "; ".join(f"{c}: {SAYS[c]}" for c in sorted(per) if c in SAYS)
     q = (f"Updating {mod}{' to ' + ver if ver else ''} breaks the model: {len(new)} new error(s) ({codes}) that the app did not have "
-         f"before this update{' (' + says + ')' if says else ''}. The app would not build until they are repaired. What should we do?")
+         f"before this update{' (' + says + ')' if says else ''}{'; more can show once these are repaired, mx check reports one layer at a time' if floor else ''}. "
+         f"The app would not build until they are repaired. What should we do?")
     print(f"Q\t{q}")
     forced = mod in [m for m in a.force_ui.split(",") if m]  # exact match, like stepupdate.sh
     print("R\taccept" if forced else "R\tkeep")
@@ -116,6 +125,9 @@ def main():
         print(f"B\t  {c} {m}")
     if len(new) > a.max:
         print(f"B\t  ... and {len(new) - a.max} more" + (f"; all {len(new)}, one per line: {a.all}" if a.all else f"; the full check log: {a.after}"))
+    if floor:
+        print(f"B\tThis count is a floor: while CE1613 errors are open, mx check does not report errors of other classes "
+              f"(a field run had 8 CE1613 that hid 146 more). Plan the repair for more than this list.")
     return 1
 
 
