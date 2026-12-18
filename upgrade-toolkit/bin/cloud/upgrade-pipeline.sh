@@ -2669,8 +2669,9 @@ step_afterwalk() {
   app_up newwalk "$(mda_new)" "$TARGET" "$db" || { nj_meta agent; nj_file 10 "New app did not start for the smoke walk" "$WORK/logs/runtime-newwalk.log" 20 'ERROR|CRITICAL|Exception'; nj_flush; }
   must python3 "$B/smoke_users.py" "$db" $(smoke_entity_args) --roles "$roles" --apply
   fixture_users_db "$db"
+  local sla=(); [ ! -f "$WORK/log-allow.txt" ] || sla=(--log-allow "$WORK/log-allow.txt")   # the run's log allow file, as logdiff/data
   x node "$B/smokewalk.js" --plan "$WORK/plan-new.json" --url "http://localhost:$APP_PORT" "${UARGS[@]}" $(smoke_mf) --login-path "$(login_path)" \
-    --compare "$WORK/smoke-before.json" --out "$WORK/smoke-after.json" --shots "$WORK/smoke-after-shots" || rc=$?
+    --compare "$WORK/smoke-before.json" --out "$WORK/smoke-after.json" --shots "$WORK/smoke-after-shots" ${sla[@]+"${sla[@]}"} || rc=$?
   app_down newwalk
   mark_used "$db" walk; drop_copy_if "$rc" "$db"
   if [ "$rc" != 0 ]; then
