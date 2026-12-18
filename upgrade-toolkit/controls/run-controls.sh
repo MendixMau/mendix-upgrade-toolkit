@@ -8916,6 +8916,30 @@ else
   for c in $VA_NAMES; do skip vendor-access-$c "no python bson"; done
 fi
 
+# --- URL wrapper (TC2 security review, replacements.tsv R4): bin/urlflows.py over fixtures/models/uf-*.json ---------------
+# uf-base.json: Shop.URL_Item has a URL and calls Shop.ACT_Open, which runs without entity access and has no allowed roles
+# (the fixed form). uf-exposed: ACT_Open keeps Shop.User and Shop.Anonymous, which the guest role holds (the field defect:
+# a direct client call skips the wrapper). uf-user-only: signed-in role only, and another flow calls it too.
+# uf-entity-access: the exposed roles, but the callee applies entity access (not this risk).
+UF_NAMES="fixed-pass guest-catch user-only-catch entity-access-pass unreadable-catch"
+UF=$T/uf; mkdir -p $UF
+if python3 -c 'import bson' 2>/dev/null; then
+  for v in uf-base uf-exposed uf-user-only uf-entity-access; do
+    python3 "$here/lib/mkmodel.py" "$FX/models/$v.json" "$UF/$v" > /dev/null || { echo "mkmodel $v failed"; exit 2; }
+  done
+  mkdir -p $UF/garbage; printf 'this is not a database\n' > $UF/garbage/App.mpr
+  UFC="python3 $B/urlflows.py"
+  ctl urlflows-fixed-pass 0 '^urlflows: 1 URL microflow\(s\), 1 callee\(s\) checked, 0 exposed$' '!^EXPOSED' -- $UFC $UF/uf-base
+  ctl urlflows-guest-catch 1 "^EXPOSED Shop\.ACT_Open: runs without entity access and is called by the URL microflow Shop\.URL_Item \('item/\{ID\}'\), but its allowed roles \(Shop\.User, Shop\.Anonymous\) let a client call it directly, skipping the wrapper; the anonymous user role Guest holds Shop\.Anonymous: remove all its allowed roles" \
+    '^urlflows: 1 URL microflow\(s\), 1 callee\(s\) checked, 1 exposed$' -- $UFC $UF/uf-exposed
+  ctl urlflows-user-only-catch 1 '^EXPOSED Shop\.ACT_Open: .*\(Shop\.User\) let a client call it directly, skipping the wrapper: remove' \
+    '^note: Shop\.ACT_Open is also called by 1 other document\(s\): Shop\.ACT_Other' '!anonymous user role' -- $UFC $UF/uf-user-only
+  ctl urlflows-entity-access-pass 0 '0 exposed$' '!^EXPOSED' -- $UFC $UF/uf-entity-access
+  ctl urlflows-unreadable-catch 3 '^urlflows: cannot read: .*/garbage: DatabaseError' -- $UFC $UF/garbage
+else
+  for c in $UF_NAMES; do skip urlflows-$c "no python bson"; done
+fi
+
 # --- D2 effect values (quality-judgement-plan.md item 5): bin/effect_values.py compares the VALUES a journey wrote -------
 # compare controls read fixtures/effect-values/ (no database); snap controls run on the sqlite stand-in with the synthetic
 # shop fixture (no Postgres needed). Planted defects: Qty 42 -> 0 (the zero), a changed association target, a dropped
