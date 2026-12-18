@@ -3421,6 +3421,33 @@ ctl stepupdate-stepcheck-notrun-catch 1 'STEPCHECK NOT RUN: the model check afte
 S7b=$T/step-chk3b; mkdir -p $S7b/app; cp $M/base/App.mpr $S7b/app/App.mpr; cp $S5/plan.txt $S5/chk-none.sh $S7b/
 (cd $S7b/app && git init -q && git add App.mpr && git -c user.email=c@c -c user.name=ctl commit -qm base)
 ctl stepupdate-stepcheck-crashed-baseline-not-remembered-catch 0 '^check-head absent$' -- bash -c "env UPG_STEPCHECK_CMD='sh $S7b/chk-none.sh {mpr} {log}' UPG_UPDATE_CMD='cp $S5/{module}/App.mpr {mpr}' bash $B/stepupdate.sh $S7b/app $S7b/plan.txt > /dev/null 2>&1; [ -e $S7b/app/.stepupdate/check-head ] && echo check-head present || echo check-head absent"
+# TCR-16 (a Teamcenter app, 9.24 -> 10.24 -> 11.12): MxModelReflection 7 -> 9.1 was stepped before its dependants XLSReport and
+# SAML20 (built for 9.x) and stopped on 115 CE1613 in THEIR elements, which their own steps later in the plan clear. A CE1613 in
+# an element of a later module now waits for that module's step; still there after it, it stops that step.
+SD=$T/step-defer; mkdir -p $SD
+printf '%s\n' "[error] [CE1613] \"The selected association 'LaterMod.A_B' no longer exists.\" at Reference selector 'r1'" "[error] [CE1613] \"The selected association 'LaterMod.A_C' no longer exists.\" at Reference selector 'r2'" > $SD/two.txt
+{ grep -v 'The app contains' $FX/check/before.log; cat $SD/two.txt; echo 'The app contains: 5 errors.'; } > $SD/later.log
+{ grep -v 'The app contains' $FX/check/before.log; printf '%s\n' "[error] [CE1613] \"The selected association 'Other.A_B' no longer exists.\" at Reference selector 'r1'"; echo 'The app contains: 4 errors.'; } > $SD/other.log
+ctl stepcheck-later-module-error-waits-catch 0 '^LATER CE1613 .*LaterMod\.A_B.*judged at the LaterMod step' 'no new error .*; 2 wait for LaterMod \(later in this plan\)' '^owners=LaterMod LaterMod$' -- sh -c "rm -f $SD/def.txt; python3 $B/stepcheck.py $FX/check/before.log $SD/later.log --module Base --later LaterMod,Else --deferred $SD/def.txt; rc=\$?; echo owners=\$(cut -f1 $SD/def.txt | paste -sd' ' -); exit \$rc"
+ctl stepcheck-later-due-still-there-catch 1 '^DUE CE1613 .*LaterMod\.A_B' '2 new error\(s\) \(CE1613 x2\)' '^kept=2$' -- sh -c "python3 $B/stepcheck.py $SD/later.log $SD/later.log --module LaterMod --deferred $SD/def.txt; rc=\$?; echo kept=\$(grep -c . $SD/def.txt); exit \$rc"
+ctl stepcheck-later-due-cleared-pass 0 'no new error' '!^DUE' '^left=0$' -- sh -c "python3 $B/stepcheck.py $SD/later.log $FX/check/before.log --module LaterMod --deferred $SD/def.txt; rc=\$?; echo left=\$(grep -c . $SD/def.txt); exit \$rc"
+# an accept of the code for the owner module holds at its DUE stop (it stopped the same step on every rerun)
+ctl stepcheck-later-due-accepted-holds-catch 0 'stepcheck: LaterMod .*no new error' '!^DUE' '^left=0$' -- sh -c "rm -f $SD/acc-def.txt; echo 'LaterMod CE1613' > $SD/acc.txt; python3 $B/stepcheck.py $FX/check/before.log $SD/later.log --module Base --later LaterMod --deferred $SD/acc-def.txt > /dev/null; python3 $B/stepcheck.py $SD/later.log $SD/later.log --module LaterMod --deferred $SD/acc-def.txt --accepted $SD/acc.txt; rc=\$?; echo left=\$(grep -c . $SD/acc-def.txt); exit \$rc"
+# #350's --all file holds what is judged now: the DUE errors, never the deferred ones
+ctl stepcheck-later-all-file-due-not-deferred-catch 1 '^deferred-step=0$' '^due-step=2$' -- sh -c "rm -f $SD/all-def.txt; python3 $B/stepcheck.py $FX/check/before.log $SD/later.log --module Base --later LaterMod --deferred $SD/all-def.txt --all $SD/all1.txt > /dev/null; echo deferred-step=\$(grep -c . $SD/all1.txt); python3 $B/stepcheck.py $SD/later.log $SD/later.log --module LaterMod --deferred $SD/all-def.txt --all $SD/all2.txt > /dev/null; rc=\$?; echo due-step=\$(grep -c CE1613 $SD/all2.txt); exit \$rc"
+ctl stepcheck-not-later-module-still-stops-pass 1 '^NEW CE1613 .*Other\.A_B' '!^LATER' -- python3 $B/stepcheck.py $FX/check/before.log $SD/other.log --module Base --later LaterMod
+# stepupdate end to end: step 1 leaves CE1613 in LaterMod's elements, LaterMod's step clears them (pass) or leaves them (stop)
+mkdir -p $SD/app $SD/mods/step1-adds $SD/mods/LaterMod; cp $M/base/App.mpr $SD/app/App.mpr; cp $M/step1-adds/App.mpr $SD/mods/step1-adds/; cp $M/step1-adds/App.mpr $SD/mods/LaterMod/
+printf '120743 1.6.0 step1-adds\n0 2.0.0 LaterMod\n' > $SD/plan.txt
+(cd $SD/app && git init -q && git add App.mpr && git -c user.email=c@c -c user.name=ctl commit -qm base)
+printf '#!/bin/sh\nn=$(cat %s/n 2>/dev/null || echo 0); n=$((n + 1)); echo $n > %s/n\ncase $n in 1) cp %s "$2";; 2) cp %s "$2";; *) if [ "$MODE" = clear ]; then cp %s "$2"; else cp %s "$2"; fi;; esac\n' $SD $SD $FX/check/before.log $SD/later.log $FX/check/before.log $SD/later.log > $SD/chk.sh
+ctl stepupdate-later-dependant-clears-pass 0 '^   LATER CE1613 .*LaterMod\.A_B' '2 wait for LaterMod' 'stepcheck: LaterMod 2\.0\.0: no new error' '!STOP' '!STEPCHECK DEFERRED' -- sh -c "rm -f $SD/n; MODE=clear UPG_STEPCHECK_CMD='sh $SD/chk.sh {mpr} {log}' UPG_UPDATE_CMD='cp $SD/mods/{module}/App.mpr {mpr}' bash $B/stepupdate.sh $SD/app $SD/plan.txt"
+(cd $SD/app && git reset -q --hard HEAD~1 && rm -rf .stepupdate)
+ctl stepupdate-later-dependant-leaves-them-catch 4 '^   DUE CE1613 .*LaterMod\.A_B' 'STOP: LaterMod 2\.0\.0 adds model errors' -- sh -c "rm -f $SD/n; MODE=keep UPG_STEPCHECK_CMD='sh $SD/chk.sh {mpr} {log}' UPG_UPDATE_CMD='cp $SD/mods/{module}/App.mpr {mpr}' bash $B/stepupdate.sh $SD/app $SD/plan.txt"
+# the pipeline reruns after a stop without --from: the deferred list must survive it, or the errors sit in LaterMod's BEFORE log and pass
+ctl stepupdate-later-due-survives-rerun-catch 4 '^   DUE CE1613 .*LaterMod\.A_B' 'STOP: LaterMod 2\.0\.0 adds model errors' -- sh -c "echo 1 > $SD/n; MODE=keep UPG_STEPCHECK_CMD='sh $SD/chk.sh {mpr} {log}' UPG_UPDATE_CMD='cp $SD/mods/{module}/App.mpr {mpr}' bash $B/stepupdate.sh $SD/app $SD/plan.txt"
+(cd $SD/app && git reset -q --hard HEAD~1 && rm -rf .stepupdate)
+ctl stepupdate-later-dependant-skipped-stops-first-step-pass 4 'STOP: step1-adds 1\.6\.0 adds model errors' '!^   LATER' -- sh -c "rm -f $SD/n; MODE=clear UPG_STEPCHECK_CMD='sh $SD/chk.sh {mpr} {log}' UPG_UPDATE_CMD='cp $SD/mods/{module}/App.mpr {mpr}' bash $B/stepupdate.sh $SD/app $SD/plan.txt --skip LaterMod"
 # GM-24: idcheck original -> now at the end of the batch. guid-changed against the original (--baseline base) reads BATCH-IDCHECK; with
 # the finding approved in writing it reads PASS
 S8=$T/step-batch; mkdir -p $S8/app $S8/gc; cp $M/base/App.mpr $S8/app/App.mpr; cp $M/guid-changed/App.mpr $S8/gc/

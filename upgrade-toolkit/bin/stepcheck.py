@@ -20,6 +20,13 @@ summary a FLOOR line when a new error is CE1613: mx check reports one layer at a
 after those are repaired (TCB-21: 8 CE1613 hid 146 errors). With --fields, for upgrade-pipeline.sh to turn into the stop
 (nj_meta person ...), one field per line, tab separated, the shape bin/widgetfix.py uses:
   Q question   R recommended key   O key|label|what the reader notices   W key|file|line   B one line of the body
+--later M1,M2 names the modules this plan updates after this step, --deferred FILE carries errors between steps (TCR-16,
+a Teamcenter app 9.24 -> 10.24 -> 11.12): MxModelReflection 7 -> 9.1 was stepped before its dependants XLSReport 7.3 -> 8.3.3 and
+SAML20, whose new versions are built for it; the step showed 115 new CE1613, all in elements of those two modules, and stopped,
+although their own steps later in the plan were what clears them. A new CE1613 that names an element of a later module
+('<Later>.<Name>') is not judged now: it is printed `LATER`, written to FILE with that module as owner, and judged at the owner's
+step, where each one still in that step's AFTER log is a new error of that step. The FILE is rewritten only on a step that
+passes (a stopped step is undone, its rerun judges again). Entries whose owner never steps are left for stepupdate to report.
 Exit: 0 = no new error, 1 = new errors, 2 = unreadable input, 3 = the AFTER check did not finish (a crash is no verdict).
 """
 import argparse, collections, re, sys
@@ -53,6 +60,28 @@ def new_errors(before, after, accepted):
     return out
 
 
+QNAME = re.compile(r"'([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_.]*'")
+
+
+def later_owner(code, msg, later):
+    """The later-planned module whose element a new CE1613 names, else None (TCR-16)."""
+    if code != "CE1613":
+        return None
+    return next((m for m in QNAME.findall(msg) if m in later), None)
+
+
+def read_deferred(path):
+    out = []
+    try:
+        for line in open(path, encoding="utf-8", errors="replace"):
+            p = line.rstrip("\n").split("\t", 2)
+            if len(p) == 3:
+                out.append(tuple(p))
+    except (OSError, TypeError):
+        pass
+    return out
+
+
 def accepted_for(path, module):
     codes = set()
     if not path:
@@ -74,6 +103,8 @@ def main():
     ap.add_argument("--accepted"); ap.add_argument("--force-ui", default="", help="the run's --force-ui list (comma separated): a module on it is meant to be updated, so the recommendation is accept")
     ap.add_argument("--fields", action="store_true"); ap.add_argument("--max", type=int, default=8)
     ap.add_argument("--all", help="write every new error to this file (written empty when there is none)")
+    ap.add_argument("--later", default="", help="modules this plan updates after this step, comma separated (TCR-16)")
+    ap.add_argument("--deferred", help="file of CE1613 deferred to a later module's step: <owner> TAB <code> TAB <line>")
     a = ap.parse_args()
     (before, bdied), (after, adied) = read(a.before), read(a.after)
     if adied:
@@ -82,12 +113,33 @@ def main():
     if bdied:
         print(f"stepcheck: the check before {a.module} did not finish (see {a.before}): no baseline to compare with", file=sys.stderr)
         return 3
-    new = new_errors(before, after, accepted_for(a.accepted, a.module))
+    acc = accepted_for(a.accepted, a.module)
+    new = new_errors(before, after, acc)
+    later = {m for m in a.later.split(",") if m and m != a.module}
+    carried = read_deferred(a.deferred)
+    still = collections.Counter(after)
+    due = [(c, m) for o, c, m in carried if o == a.module and still[(c, m)] > 0 and c not in acc]   # this step was to clear them and did not; an accept of the code here holds
+    waits = [(later_owner(c, m, later), c, m) for c, m in new]
+    deferred = [w for w in waits if w[0]]
+    new = due + [(c, m) for o, c, m in waits if not o]
+    for o, c, m in deferred[:a.max]:
+        print(f"LATER {c} {m} (judged at the {o} step later in this plan)")
+    if len(deferred) > a.max:
+        print(f"LATER ... {len(deferred) - a.max} more")
+    for c, m in due[:a.max]:
+        print(f"DUE {c} {m} (deferred to this step by an earlier one; still there)")
+    if a.deferred and not new:
+        with open(a.deferred, "w", encoding="utf-8") as f:
+            f.writelines(f"{o}\t{c}\t{m}\n" for o, c, m in [x for x in carried if x[0] != a.module] + deferred)
+    dsay = ""
+    if deferred:
+        per_owner = collections.Counter(o for o, _, _ in deferred)
+        dsay = "; " + ", ".join(f"{n} wait for {o}" for o, n in sorted(per_owner.items())) + " (later in this plan)"
     if a.all:
         with open(a.all, "w", encoding="utf-8") as f:
             f.writelines(f"{c} {m}\n" for c, m in new)
     if not new:
-        print(f"stepcheck: {a.module} {a.version}: no new error ({len(before)} before, {len(after)} after)")
+        print(f"stepcheck: {a.module} {a.version}: no new error ({len(before)} before, {len(after)} after){dsay}")
         return 0
     per = collections.Counter(c for c, _ in new)
     codes = ", ".join(f"{c} x{n}" for c, n in sorted(per.items()))
@@ -96,7 +148,7 @@ def main():
     if len(new) > a.max:
         print(f"NEW ... {len(new) - a.max} more (all {len(new)} new errors: {a.all})" if a.all else
               f"NEW ... {len(new) - a.max} more (the full check log, old errors too: {a.after})")
-    print(f"stepcheck: {a.module} {a.version}: {len(new)} new error(s) ({codes}); {len(before)} before, {len(after)} after")
+    print(f"stepcheck: {a.module} {a.version}: {len(new)} new error(s) ({codes}); {len(before)} before, {len(after)} after{dsay}")
     # TCB-21: mx check reports one layer at a time; while CE1613 (a reference to something gone) is open, errors of other
     # classes do not show (8 CE1613 hid 146 errors: CE0066, CE0463, CE2729 ...). The count is then a floor, not the work.
     floor = "CE1613" in per
