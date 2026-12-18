@@ -494,6 +494,10 @@ ctl copydoc-roles-needed-invalid 2 'allows Src\.User: name the Shop roles' -- py
 ctl copydoc-missing-dep-invalid 2 'uses Src\.Pick_Snippet, which the app does not have' -- python3 $B/repair/copydoc.py $M/copydoc-new --from $M/copydoc-base/App.mpr --doc Src.Pick_Deep --to Shop
 ctl copydoc-into-marketplace-invalid 2 'KeptConn is a Marketplace module' -- python3 $B/repair/copydoc.py $M/copydoc-new --from $M/copydoc-base/App.mpr --doc Src.Pick_Page --to KeptConn --roles KeptConn.User
 ctl copydoc-version-invalid 2 'Mendix versions differ: app 11\.12\.7\.1' -- python3 $B/repair/copydoc.py $M/copydoc-v11 --from $M/copydoc-base/App.mpr --doc Src.Pick_Page --to Shop --roles Shop.User
+# TCR-33 (a Teamcenter app, 9.24 -> 10.24 -> 11.12): a Marketplace step on the lower rung before convert left only an older
+# baseline; --cross-version takes it with a caveat (mx check after is the gate), a newer baseline is still refused
+ctl copydoc-cross-version-older-baseline-catch 0 '^copydoc: CROSS-VERSION: baseline .*, app 11\.12\.7\.1: the copy keeps' '^copydoc: Src\.Pick_Page \(Forms\$Page\) -> Shop\.Pick_Page' '^dry run' -- python3 $B/repair/copydoc.py $M/copydoc-v11 --from $M/copydoc-base/App.mpr --doc Src.Pick_Page --to Shop --roles Shop.User --cross-version
+ctl copydoc-cross-version-newer-baseline-invalid 2 '--cross-version takes an older baseline only: app .*, baseline 11\.12\.7\.1' -- python3 $B/repair/copydoc.py $M/copydoc-new --from $M/copydoc-v11/App.mpr --doc Src.Pick_Page --to Shop --roles Shop.User --cross-version
 # javacjar.py (cold CMM 10.24.28): MendixSSO 10.6.2 needs CookieHeaderNames.SameSite (vendorlib netty 4.2); a userlib fat
 # jar's older Netty hid it from javac. The error names the jar that hides the class, --strip drops the vendorlib copies
 JC=$T/jc; mkdir -p $JC/app/userlib $JC/app/vendorlib $JC/app/javasource/sso $JC/solo/vendorlib
