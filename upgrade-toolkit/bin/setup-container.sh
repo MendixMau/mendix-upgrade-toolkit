@@ -93,6 +93,31 @@ pw_std_dirs() {
   [ -z "${PLAYWRIGHT_BROWSERS_PATH:-}" ] || [ "$PLAYWRIGHT_BROWSERS_PATH" = 0 ] || echo "$PLAYWRIGHT_BROWSERS_PATH"
   case $(uname -s) in Darwin) echo "$HOME/Library/Caches/ms-playwright";; *) echo "${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright"; echo "$HOME/.cache/ms-playwright";; esac
 }
+# TCX (field run TCX, macOS arm64): `npx playwright@1.56.1 install chromium` downloaded 100% and then hung in the unpack, twice
+#   (setup's 900 s bound, then 1200 s by hand); the zip itself was fine (unzip -t clean). What worked: the same zip from the
+#   Playwright CDN, unpacked with ditto, and Playwright's own marker files. pw_zip_install is that route, the fallback of step 8
+#   on macOS (UPG_PW_ZIP_FALLBACK=0 turns it off; UPG_PW_CDN sets the CDN base, e.g. a mirror).
+PW_CDN=${UPG_PW_CDN:-https://cdn.playwright.dev/dbazure/download/playwright}
+pw_zip_install() {  # $1 = the cache dir, $2 = seconds per download; 0 = both pinned builds complete there afterwards
+  local dir=$1 secs=$2 plat kind name d zip rc
+  [ -n "$dir" ] || return 1
+  case $(uname -m) in arm64|aarch64) plat=mac-arm64;; *) plat=mac;; esac
+  for kind in chromium chromium_headless_shell; do
+    d=$dir/$kind-$PW_REV
+    [ ! -f "$d/INSTALLATION_COMPLETE" ] || continue
+    name=chromium-$plat.zip; [ $kind = chromium ] || name=chromium-headless-shell-$plat.zip
+    zip=$dir/$name.part; mkdir -p "$dir"; rm -f "$zip"
+    rc=0; upg_timeout "$secs" curl -sS -f -L --retry 2 -o "$zip" "$PW_CDN/builds/chromium/$PW_REV/$name" || rc=$?
+    if [ $rc != 0 ] || ! unzip -tq "$zip" >/dev/null 2>&1; then
+      rm -f "$zip"; echo "setup: fallback: $PW_CDN/builds/chromium/$PW_REV/$name did not download whole (curl exit $rc)" >&2; return 1
+    fi
+    rm -rf "$d"; mkdir -p "$d"
+    ditto -x -k "$zip" "$d" || { rm -rf "$d" "$zip"; echo "setup: fallback: ditto could not unpack $name" >&2; return 1; }
+    rm -f "$zip"; : > "$d/DEPENDENCIES_VALIDATED"; : > "$d/INSTALLATION_COMPLETE"
+    log "fallback: $kind-$PW_REV unpacked from $name with ditto"
+  done
+  pw_pinned_in "$dir"
+}
 MXCLI_AUTH=$HOME/.mxcli/auth.json                                # step 9
 ANTLR_VER=4.13.2
 ANTLR_JAR=$HOME/.m2/repository/org/antlr/antlr4/$ANTLR_VER/antlr4-$ANTLR_VER-complete.jar   # where antlr4-tools 0.2.2 looks first (the Maven cache)
@@ -409,6 +434,10 @@ if want playwright && [ ! -d "${UPG_PW_OPT:-/opt/pw-browsers}" ]; then
       pwt=${UPG_PW_INSTALL_TIMEOUT:-900}
       log "no /opt/pw-browsers: installing Chromium $PW_REV into $pwc (stops after $pwt s, UPG_PW_INSTALL_TIMEOUT)"
       pwrc=0; (cd "$PW_DIR" && upg_timeout "$pwt" npx --yes playwright@$PW_VER install chromium) || pwrc=$?
+      if [ $pwrc != 0 ] && [ "$(uname -s)" = Darwin ] && [ "${UPG_PW_ZIP_FALLBACK:-1}" != 0 ]; then
+        log "npx playwright install did not finish (exit $pwrc): fallback, the pinned zips from $PW_CDN unpacked with ditto"
+        if pw_zip_install "$pwc" "$pwt"; then pwrc=0; log "Chromium $PW_REV (pinned by playwright@$PW_VER) placed in $pwc by the fallback"; fi
+      fi
       if [ $pwrc != 0 ]; then
         if [ $pwrc = 124 ]; then echo "setup: the Chromium download did not finish in $pwt s (stalled?)" >&2; else echo "setup: the Chromium download failed (exit $pwrc)" >&2; fi
         echo "setup: behind a proxy, export HTTPS_PROXY (and HTTP_PROXY, NO_PROXY; NODE_EXTRA_CA_CERTS for its CA) and rerun with UPG_SETUP_STEPS=playwright" >&2

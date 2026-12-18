@@ -38,7 +38,7 @@ and `source <run>/env.sh`.
 **Chromium.** Setup step 8 installs the Chromium build Playwright 1.56.1 pins (revision 1194), and downloads nothing when that build is
 already complete in the folder Playwright looks in (`PLAYWRIGHT_BROWSERS_PATH`, else `~/Library/Caches/ms-playwright` on macOS,
 `~/.cache/ms-playwright` on Linux; found only in another of those, it says which folder to export). The download stops after
-`UPG_PW_INSTALL_TIMEOUT` seconds (900) and names the proxy variables (`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`). When that download hangs (a proxy) and another Chromium is
+`UPG_PW_INSTALL_TIMEOUT` seconds (900) and names the proxy variables (`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`). On macOS a failed or stalled install falls back to the pinned zips straight from the Playwright CDN (`UPG_PW_CDN`), unpacked with `ditto`, with Playwright's marker files written after (field run TCX: `npx playwright install` hung in the unpack twice while the zip was sound); `UPG_PW_ZIP_FALLBACK=0` turns that off. When that download hangs (a proxy) and another Chromium is
 installed (a newer `chromium-<rev>` in the Playwright cache), `export PW_EXECUTABLE=<its executable>` in `<run>/env.sh`, outside the setup
 block: the walks, the journeys and the doctor's probe then launch that one. Playwright only guarantees its pinned build (one field run, AGO1,
 launched 1.56.1 on a newer build); setup never picks a newer cached build by itself (issue #247).
