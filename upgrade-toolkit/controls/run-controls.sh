@@ -11371,6 +11371,19 @@ ctl doctor-podman-with-docker-shim-pass 0 'ok    docker +podman daemon up' '!FAI
 # Darwin arm64, DOCKER_HOST unset: the old ${DOCKER_HOST#unix://} died with "unbound variable"; now the Rosetta check runs and says it cannot tell (WARN)
 UND=$T/darwin-arm64; mkdir -p $UND; printf '#!/bin/sh\n[ "$1" = "-sm" ] && { echo "Darwin arm64"; exit 0; }\nexec /usr/bin/env uname "$@"\n' > $UND/uname; sed -i.sedi 's|exec /usr/bin/env uname|exec "$(PATH=${PATH#*:} command -v uname)"|' $UND/uname; rm -f $UND/uname.sedi; cp $PDK/docker $UND/docker; chmod +x $UND/uname $UND/docker
 ctl doctor-darwin-arm64-docker-host-unset-pass 0 'WARN  rosetta +cannot tell whether amd64 runs through Rosetta' '!unbound variable' -- sh -c "env -u DOCKER_HOST PATH=$UND:\$PATH bash $B/doctor.sh; exit 0"
+# TCX (field run, macOS): a stale MENDIX_PAT beat a valid ~/.mxcli/auth.json and downloads gave 401 "credential for profile
+# default was rejected" while the doctor said the token was fine. Both present = WARN naming MENDIX_PAT; the token never shows.
+DH=$T/doctor-tcx-home; mkdir -p $DH/.mxcli; echo '{"profiles":{}}' > $DH/.mxcli/auth.json; DHN=$T/doctor-tcx-noauth; mkdir -p $DHN
+ctl doctor-tcx-pat-overrides-authjson-catch 0 'WARN  login +MENDIX_PAT is set and ~/.mxcli/auth.json exists: mxcli uses MENDIX_PAT' 'fix: unset MENDIX_PAT' '!ok    login' '!tcx-stale-token' -- sh -c "env HOME=$DH MENDIX_PAT=tcx-stale-token DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh; exit 0"
+ctl doctor-tcx-authjson-only-pass 0 'ok    login +Marketplace token' '!WARN  login' '!FAIL  login' -- sh -c "env -u MENDIX_PAT HOME=$DH DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh; exit 0"
+ctl doctor-tcx-pat-only-pass 0 'ok    login +Marketplace token' '!WARN  login' '!tcx-stale-token' -- sh -c "env HOME=$DHN MENDIX_PAT=tcx-stale-token DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh; exit 0"
+# TCX: colima mounts only $HOME into its VM (mounts: []); a docker -v of a /tmp folder mounted an empty folder, no error.
+# A run folder outside $HOME on a colima socket = WARN mounts; under $HOME = ok; custom mounts or another socket = no line.
+mkdir -p $DH/.colima/upgrade $DH/.colima/wide; printf 'cpu: 4\nmounts: []\n' > $DH/.colima/upgrade/colima.yaml; printf 'mounts:\n  - location: /tmp\n    writable: true\n' > $DH/.colima/wide/colima.yaml
+ctl doctor-tcx-colima-run-in-tmp-catch 0 'WARN  mounts +colima mounts only \$HOME into its VM: UPG_ROOT=/tmp/tcx-run WORKDIR=/tmp/tcx-run/work is outside it' 'fix: make the run folder under \$HOME' -- sh -c "env HOME=$DH UPG_ROOT=/tmp/tcx-run WORKDIR=/tmp/tcx-run/work DOCKER_HOST=unix://$DH/.colima/upgrade/docker.sock PATH=$PDK:\$PATH bash $B/doctor.sh; exit 0"
+ctl doctor-tcx-colima-run-under-home-pass 0 'ok    mounts +colima mounts \$HOME; the run folders are under it' '!WARN  mounts' -- sh -c "env HOME=$DH UPG_ROOT=$DH/run WORKDIR=$DH/run/work DOCKER_HOST=unix://$DH/.colima/upgrade/docker.sock PATH=$PDK:\$PATH bash $B/doctor.sh; exit 0"
+ctl doctor-tcx-colima-custom-mounts-pass 0 '!WARN  mounts' '!ok    mounts' 'ok    docker' -- sh -c "env HOME=$DH UPG_ROOT=/tmp/tcx-run DOCKER_HOST=unix://$DH/.colima/wide/docker.sock PATH=$PDK:\$PATH bash $B/doctor.sh; exit 0"
+ctl doctor-tcx-not-colima-no-mounts-line-pass 0 '!WARN  mounts' '!ok    mounts' 'ok    docker' -- sh -c "env HOME=$DH UPG_ROOT=/tmp/tcx-run DOCKER_HOST=unix:///var/run/docker.sock PATH=$PDK:\$PATH bash $B/doctor.sh; exit 0"
 # AGO1-SETUP-2 (field run AGO1, Docker Desktop 29.9 with Rosetta on): the doctor said "cannot tell" for every non-colima docker, while
 # an amd64 container showed vendor_id VirtualApple. It now runs dockerhost.sh's probe (binfmt rosetta or VirtualApple) in an amd64
 # image already there: exit 0 = ok, else FAIL; no amd64 image = the WARN, and no image is pulled (the doctor changes nothing).
