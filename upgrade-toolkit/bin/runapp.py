@@ -567,7 +567,7 @@ def stop(name, guard=True):
                   "UPG_ALLOW_DEFAULT_PREFIX=1 stops the default one anyway.", file=sys.stderr)
             sys.exit(2)
     if f"{PREFIX}-{name}" not in sh("docker", "ps", "-a", "--format", "{{.Names}}", check=False).split():
-        print(f"runapp: no container {PREFIX}-{name} (a failed start removed it); its log stays as it is")  # TCL-9: never overwrite it
+        print(f"runapp: stopped {PREFIX}-{name}: no container left (a failed start removed it); its log stays as it is")  # TCL-9: never overwrite it
         prune_run(name)
         return
     print(f"runapp: stopping container {PREFIX}-{name}")

@@ -2701,7 +2701,7 @@ ctl runapp-no-admin-frees-db-catch 0 '^runapp: admin API did not come up; .*cont
 ctl runapp-start-raises-frees-db-catch 0 '^runapp: start broke off; .*container mig-old removed' '^raised$' '^DOCKER rm calls: 2$' -- FS1 python3 $here/lib/runapp_failstart.py $B $RF/c raise
 ctl runapp-failed-start-keep-pass 0 'container mig-old kept \(UPG_KEEP_FAILED=1\)' '^DOCKER rm calls: 1$' -- FS1 env UPG_KEEP_FAILED=1 python3 $here/lib/runapp_failstart.py $B $RF/d notstarted
 ctl runapp-started-keeps-container-pass 0 '^rc 0$' '^DOCKER rm calls: 1$' '!removed' -- FS1 python3 $here/lib/runapp_failstart.py $B $RF/e started
-ctl runapp-stop-gone-keeps-log-pass 0 '^runapp: no container mig-old .*its log stays' '^log of mig-old$' '!DOCKER' -- \
+ctl runapp-stop-gone-keeps-log-pass 0 '^runapp: stopped mig-old: no container left .*its log stays' '^log of mig-old$' '!DOCKER' -- \
     sh -c "env UPG_NAME=mig PATH=$T/stopdocker:\$PATH WORKDIR=$RF/a STOP_LOG=$RF.rm2 STOP_NAMES='mig-pg' python3 $B/runapp.py stop old; cat $RF/a/logs/runtime-old.log; test -f $RF.rm2 && sed 's/^/DOCKER /' $RF.rm2; true"
 # cold WM1 next to cold CMM: the pipeline used ${UPG_NAME:-mig} without exporting it; runapp stop of mig-oldjp was REFUSED
 # (cmm-oldjp exists) and newjp found port 8080 taken. With the pipeline's own UPG_NAME line the stop goes through.
