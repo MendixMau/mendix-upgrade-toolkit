@@ -43,6 +43,7 @@ CLASS_TEXT = {"startup-noise": ("Rewritten on every start", "The old app differs
               "no-click-path": ("No click path", "The test found no way to reach the button. Needs a better test, not an app change."),
               "no-test-data": ("Empty lists", "The test needs rows to click. Add test rows, rerun."),
               "outside-call": ("Outside systems", "These need an outside system. Point them at the mock."),
+              "removed": ("Removed on purpose", "Their module was removed by an approved decision. Accepted with that reason."),
               "real-regression": ("Real problems", "Worked on the old app, fails on the new one.")}
 STEP_HOW = {"step": "Automatic module update (stepupdate), identity check passed", "convert": "Automatic Mendix converter",
             "replay": "Our own earlier edits applied again", "repair": "Repaired", "build": "Rebuilt"}

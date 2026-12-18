@@ -4,6 +4,9 @@
   heal.py plan     --work W [--round N]               classify, write heal.json / heal.md / the allow files / heal-plan.json
   heal.py patch    --work W                           apply the journey patches listed in heal-plan.json (row-select step)
   heal.py grids    --model X.mpr --out heal-grids.json  per page: its first list widget and entity (the row-select heal)
+  heal.py docs     --model X.mpr --out heal-new-docs.json  the modules and document names of the NEW model (removed rows)
+  heal.py evidence --work W                                baseline-evidence-effective.txt for the gate: the person's file
+                                                           plus a REMOVED line (#336) per module approved.txt removes
   heal.py merge    --work W --old DIR --new DIR       put the rerun journeys of the heal into the two stored summaries
   heal.py finalize --work W                           after the reruns and the gate: the result column from the final evidence
   heal.py summary  --work W                           one line for the gate summary (heal.json counts)
@@ -27,6 +30,10 @@ Classes (every failing row gets exactly one):
                    row (a row-select step is inserted), a known harness log line (accepted with its reason), a known
                    platform line at its one-time count (PLATFORM_LOG, accepted with its reason), or a failure the old app
                    has too (listed, no heal).
+  removed          the journey's page or microflow belongs to a module the owner removed on purpose: a module glob in
+                   approved.txt ("Mod.* # reason", written by hand or by decisions.py apply). Checked before every other
+                   journey class. With heal-new-docs.json (heal.py docs on the new model) the module must also be gone from
+                   the new model, else the row is classified as usual. Result "accepted: removed on purpose: <reason>".
   real-regression  the old app passes and the new one does not, or data/log rows were lost or a new ERROR appeared. No heal.
   likely-real      anything the rules above could not explain, and any heal that did not work. No heal.
 """
@@ -34,7 +41,7 @@ import argparse, glob, json, os, re, shutil, subprocess, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-CLASSES = ("startup-noise", "accepted", "no-test-data", "no-click-path", "outside-call", "test-setup", "real-regression", "likely-real")
+CLASSES = ("startup-noise", "accepted", "removed", "no-test-data", "no-click-path", "outside-call", "test-setup", "real-regression", "likely-real")
 OPEN_CLASSES = ("real-regression", "likely-real")
 JOURNEY_HEALS = ("rerun", "seed", "standin", "patch", "seedname")
 # A log line the HARNESS causes, with the reason that goes next to it. Each entry carries the check on the run (the evidence).
@@ -65,6 +72,37 @@ SEEDED_NAME = re.compile(r"does not exist: (s\d+x\d+)\b")   # a synthetic seeded
 ERROR_DIALOG = re.compile(r"An error occurred|mx-underlay")
 NEW_APP_LOGS = ("runtime-newjp.log", "runtime-healnew.log")
 ROW = re.compile(r"^- (FAIL|REVIEW|INVALID|NEW_ENDPOINT|PASS\*) (\S+): (.*)$")
+MODULE_GLOB = re.compile(r"^([A-Za-z_]\w*)\.\*$")   # an approved.txt pattern that names a whole module: "Mod.*"
+
+
+def approved_removals(W):
+    """{module: reason} of the approved.txt lines whose pattern is a whole module ("Mod.* # reason"): the owner removed that
+    module on purpose (idcheck reads the same line for its data; decisions.py apply writes it from a cockpit answer).
+    Field run TC2 (rung 2): a module removed by decision kept 7 journey rows on its pages as real-regression and raised a
+    blocking "Fix the <module> pages" question."""
+    p, out = Path(W) / "approved.txt", {}
+    if not p.is_file():
+        return out
+    for line in p.read_text(errors="replace").splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        pat, _, why = line.partition("#")
+        m = MODULE_GLOB.match(pat.strip())
+        if m:
+            out.setdefault(m.group(1), why.strip() or "approved")
+    return out
+
+
+def journey_target(jid, actions=None):
+    """The page or microflow a journey works on: act-<Mod.Page>.<widget> (or its host in actions.json), page:/home:/
+    client_microflow:<Mod.Doc>. "" when the id names none."""
+    if jid.startswith("act-"):
+        a = (actions or {}).get(jid[4:]) or {}
+        return a.get("host") or (jid[4:].rsplit(".", 1)[0] if jid.count(".") >= 2 else "")
+    if ":" in jid:
+        q = jid.split(":", 1)[1]
+        return q if re.match(r"^[A-Za-z_]\w*\.\w", q) else ""
+    return ""
 
 
 def jload(p, default=None):
@@ -147,6 +185,43 @@ def grids(model, out):
     return res
 
 
+def new_docs(model, out):
+    """{"modules": [names], "docs": [qualified names]} of the NEW model: the removed class checks a module is really gone,
+    the cockpit's case text says "no longer exists in the new model" before any other explanation."""
+    sys.path.insert(0, str(HERE))
+    from mprmodel import Model
+    m = Model.load(model)
+    res = {"model": str(model), "modules": sorted(x for x in m.modules if x),
+           "docs": sorted({d.qn for d in m.all_docs if d.qn and not d.qn.startswith("None.")})}
+    Path(out).write_text(json.dumps(res, indent=1) + "\n")
+    print(f"heal docs: {len(res['modules'])} module(s), {len(res['docs'])} document(s) in the new model, written to {out}")
+    return res
+
+
+def evidence(W):
+    """baseline-evidence-effective.txt, what the gate's journeys rung reads: the person's baseline-evidence.txt, then one
+    '<act-Mod.*> REMOVED approved.txt # reason' line (run_journeys.py check_removed, #336) for each module approved.txt
+    removes on purpose ('Mod.* # reason') that no REMOVED line covers yet. One approval then closes idcheck, data, heal
+    and the gate's journeys: field run TC2 had the heal rows closed but the gate's journeys rung still FAIL. A module the
+    new model still has (heal-new-docs.json) gets no line. Nothing to add and no person's file: no effective file."""
+    W = Path(W)
+    f, out = W / "baseline-evidence.txt", W / "baseline-evidence-effective.txt"
+    txt = f.read_text(errors="replace") if f.is_file() else ""
+    txt += "\n" if txt and not txt.endswith("\n") else ""
+    have = {p[0] for p in (l.split() for l in txt.splitlines()) if len(p) > 1 and p[1] == "REMOVED"}
+    nd = jload(W / "heal-new-docs.json", None)
+    nd = nd if isinstance(nd, dict) else None
+    add = [f"act-{mod}.* REMOVED approved.txt # written by heal.py from approved.txt '{mod}.*': {why[:200]}"
+           for mod, why in sorted(approved_removals(W).items())
+           if f"act-{mod}.*" not in have and not (nd is not None and mod in (nd.get("modules") or []))]
+    if not add and not f.is_file():
+        out.unlink(missing_ok=True)
+        print("heal evidence: no baseline-evidence.txt and no approved module removal: nothing written")
+        return
+    write_text(out, txt + "".join(a + "\n" for a in add))
+    print(f"heal evidence: {len(add)} REMOVED line(s) from approved.txt added, written to {out}")
+
+
 # ----------------------------------------------------------------------------------------------------- classification
 class Run:
     def __init__(self, W):
@@ -164,6 +239,8 @@ class Run:
         self.done = {(r["id"], r["heal_kind"]) for r in self.prev.get("rows", []) if r.get("heal_kind") in JOURNEY_HEALS}
         # a row that was healed and is classified again keeps no heal_kind: the memory of what ran lives in its own file
         self.done |= {tuple(x) for x in jload(self.W / "heal-done.json", [])}
+        self.removed = approved_removals(self.W)
+        self.new_docs = jload(self.W / "heal-new-docs.json", None)   # heal.py docs on the new model; None: not measured
 
     def row(self, id_, check, cls, evidence, heal="none", kind=None, **kw):
         d = {"id": id_, "check": check, "class": cls, "evidence": evidence, "heal": heal, "result": "not rerun", "heal_kind": kind}
@@ -222,11 +299,30 @@ class Run:
         for jid, a in sorted(self.after.get("journeys", {}).items()):
             b = self.before.get("journeys", {}).get(jid, {})
             av = a.get("verdict")
-            if av == "INVALID":
+            rm = self.removed_row(jid) if av in ("INVALID", "FAIL") else None
+            if rm:
+                out.append(rm)
+            elif av == "INVALID":
                 out.append(self.invalid_row(jid, a, b))
             elif av == "FAIL":
                 out.append(self.fail_row(jid, a, b))
         return out
+
+    def removed_row(self, jid):
+        """A journey on a page or microflow of a module the owner removed on purpose (approved.txt "Mod.*"): closed with that
+        reason. When the new model's names are known (heal-new-docs.json) the module must be gone from it too."""
+        q = journey_target(jid, self.actions)
+        mod = q.split(".", 1)[0] if q else ""
+        why = self.removed.get(mod)
+        if not why:
+            return None
+        nd = self.new_docs if isinstance(self.new_docs, dict) else None
+        if nd is not None and (mod in (nd.get("modules") or []) or q in (nd.get("docs") or [])):
+            return None   # approved as removed, but the new model still has it: the approval does not explain this row
+        gone = f"; the new model has no module {mod}" if nd is not None else ""
+        return self.row("journey:" + jid, "journeys", "removed",
+                        f"{q} belongs to the module {mod}, removed on purpose (approved.txt '{mod}.*'){gone}: {why[:240]}",
+                        result=f"accepted: removed on purpose: {why[:200]}")
 
     def again(self, id_, kind):
         return (id_, kind) in self.done
@@ -697,6 +793,9 @@ def main():
     p = sub.add_parser("grids")
     p.add_argument("--model", required=True)
     p.add_argument("--out", required=True)
+    p = sub.add_parser("docs")
+    p.add_argument("--model", required=True)
+    p.add_argument("--out", required=True)
     p = sub.add_parser("reshoot-plan")
     p.add_argument("--work", required=True)
     p = sub.add_parser("nats-plan")
@@ -705,7 +804,7 @@ def main():
     p.add_argument("--work", required=True)
     p.add_argument("--old", required=True)
     p.add_argument("--new", required=True)
-    for n in ("patch", "finalize", "summary", "nj"):
+    for n in ("patch", "finalize", "summary", "nj", "evidence"):
         p = sub.add_parser(n)
         p.add_argument("--work", required=True)
     a = ap.parse_args()
@@ -715,6 +814,8 @@ def main():
         do_patch(a.work)
     elif a.cmd == "grids":
         grids(a.model, a.out)
+    elif a.cmd == "docs":
+        new_docs(a.model, a.out)
     elif a.cmd == "reshoot-plan":
         reshoot_plan(a.work)
     elif a.cmd == "nats-plan":
@@ -725,6 +826,8 @@ def main():
         return finalize(a.work)
     elif a.cmd == "summary":
         summary(a.work)
+    elif a.cmd == "evidence":
+        evidence(a.work)
     elif a.cmd == "nj":
         print(nj_text(a.work))
     return 0

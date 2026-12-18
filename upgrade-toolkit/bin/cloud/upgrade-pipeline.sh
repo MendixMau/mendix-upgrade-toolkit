@@ -2954,6 +2954,9 @@ step_heal() {
   local rnd n ids base seeds sdb al=() la=() e
   [ -f "$WORK/e2e-after/after/summary.pre-heal.json" ] || rm -f "$WORK/heal.json" "$WORK/heal-plan.json" "$WORK/heal-done.json"   # nothing merged yet: a fresh start
   must python3 "$B/heal.py" grids --model "$WORK/original.mpr" --out "$WORK/heal-grids.json"
+  # the new model's modules and documents: a journey on a module removed on purpose (approved.txt "Mod.*") closes only when the
+  # module is gone, and the cockpit names a page the new model no longer has (heal.py removed class). Not fatal: without it the approval alone closes
+  rm -f "$WORK/heal-new-docs.json"; x python3 "$B/heal.py" docs --model "$MPR" --out "$WORK/heal-new-docs.json" || note "heal docs: the new model was not read (log: $LOG); removed rows go by approved.txt alone"
   [ ! -f "$WORK/allow.txt" ] || al=(--allow "$WORK/allow.txt")
   [ ! -f "$WORK/log-allow.txt" ] || la=(--log-allow "$WORK/log-allow.txt")
   local jm=(); [ -f "$WORK/module-jumps.txt" ] && jm=(--module-jumps "$WORK/module-jumps.txt")
@@ -3097,7 +3100,11 @@ step_diff() {
     kv+=("JOURNEYS_DIR=$WORK/journeys" "JOURNEYS_BEFORE=$WORK/e2e-before-picked" "JOURNEYS_REJUDGE=1")
     [ ! -s "$WORK/actions.json" ] || kv+=("ACTIONS=$WORK/actions.json")
     [ ! -f "$WORK/shot-accept.txt" ] || kv+=("JOURNEY_SHOT_ACCEPT=$WORK/shot-accept.txt")
-    [ ! -f "$WORK/baseline-evidence.txt" ] || kv+=("JOURNEY_EVIDENCE=$WORK/baseline-evidence.txt")
+    # TC2: one approval ('Mod.* # reason' in approved.txt) also closes the journeys of that module: heal.py evidence adds a
+    # REMOVED line (#336) per approved removal to the person's file; rebuilt on every gate run, so an edit at a stop counts
+    rm -f "$WORK/baseline-evidence-effective.txt"; xo "$WORK/heal-evidence.out" python3 "$B/heal.py" evidence --work "$WORK" || true   # not written: the gate reads baseline-evidence.txt alone
+    if [ -f "$WORK/baseline-evidence-effective.txt" ]; then kv+=("JOURNEY_EVIDENCE=$WORK/baseline-evidence-effective.txt")
+    elif [ -f "$WORK/baseline-evidence.txt" ]; then kv+=("JOURNEY_EVIDENCE=$WORK/baseline-evidence.txt"); fi
     [ ! -f "$WORK/effect-accept.txt" ] || kv+=("JOURNEY_EFFECT_ACCEPT=$WORK/effect-accept.txt")   # the journeys rung's effect REVIEWs had no written-accept path
     only="$only,journeys"
   fi
