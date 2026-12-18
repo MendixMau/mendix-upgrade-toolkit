@@ -212,6 +212,9 @@ def cmd_import(a):
         if late:
             row, msg = late
             print(f"decisions: {msg}", file=sys.stderr if not row else sys.stdout)
+            # the export is the whole page database: an answer already kept as a confirmation is said again, not added again
+            if row and any(r.get("confirms") and (r.get("item"), r.get("choice"), r.get("by"), r.get("source")) == (item, row["choice"], row["by"], "page") for r in rows):
+                continue
             if row:
                 rows.append(row)
                 added += 1
