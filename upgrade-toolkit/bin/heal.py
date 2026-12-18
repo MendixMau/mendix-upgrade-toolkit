@@ -5,6 +5,8 @@
   heal.py patch    --work W                           apply the journey patches listed in heal-plan.json (row-select step)
   heal.py grids    --model X.mpr --out heal-grids.json  per page: its first list widget and entity (the row-select heal)
   heal.py docs     --model X.mpr --out heal-new-docs.json  the modules and document names of the NEW model (removed rows)
+  heal.py evidence --work W                                baseline-evidence-effective.txt for the gate: the person's file
+                                                           plus a REMOVED line (#336) per module approved.txt removes
   heal.py merge    --work W --old DIR --new DIR       put the rerun journeys of the heal into the two stored summaries
   heal.py finalize --work W                           after the reruns and the gate: the result column from the final evidence
   heal.py summary  --work W                           one line for the gate summary (heal.json counts)
@@ -194,6 +196,30 @@ def new_docs(model, out):
     Path(out).write_text(json.dumps(res, indent=1) + "\n")
     print(f"heal docs: {len(res['modules'])} module(s), {len(res['docs'])} document(s) in the new model, written to {out}")
     return res
+
+
+def evidence(W):
+    """baseline-evidence-effective.txt, what the gate's journeys rung reads: the person's baseline-evidence.txt, then one
+    '<act-Mod.*> REMOVED approved.txt # reason' line (run_journeys.py check_removed, #336) for each module approved.txt
+    removes on purpose ('Mod.* # reason') that no REMOVED line covers yet. One approval then closes idcheck, data, heal
+    and the gate's journeys: field run TC2 had the heal rows closed but the gate's journeys rung still FAIL. A module the
+    new model still has (heal-new-docs.json) gets no line. Nothing to add and no person's file: no effective file."""
+    W = Path(W)
+    f, out = W / "baseline-evidence.txt", W / "baseline-evidence-effective.txt"
+    txt = f.read_text(errors="replace") if f.is_file() else ""
+    txt += "\n" if txt and not txt.endswith("\n") else ""
+    have = {p[0] for p in (l.split() for l in txt.splitlines()) if len(p) > 1 and p[1] == "REMOVED"}
+    nd = jload(W / "heal-new-docs.json", None)
+    nd = nd if isinstance(nd, dict) else None
+    add = [f"act-{mod}.* REMOVED approved.txt # written by heal.py from approved.txt '{mod}.*': {why[:200]}"
+           for mod, why in sorted(approved_removals(W).items())
+           if f"act-{mod}.*" not in have and not (nd is not None and mod in (nd.get("modules") or []))]
+    if not add and not f.is_file():
+        out.unlink(missing_ok=True)
+        print("heal evidence: no baseline-evidence.txt and no approved module removal: nothing written")
+        return
+    write_text(out, txt + "".join(a + "\n" for a in add))
+    print(f"heal evidence: {len(add)} REMOVED line(s) from approved.txt added, written to {out}")
 
 
 # ----------------------------------------------------------------------------------------------------- classification
@@ -778,7 +804,7 @@ def main():
     p.add_argument("--work", required=True)
     p.add_argument("--old", required=True)
     p.add_argument("--new", required=True)
-    for n in ("patch", "finalize", "summary", "nj"):
+    for n in ("patch", "finalize", "summary", "nj", "evidence"):
         p = sub.add_parser(n)
         p.add_argument("--work", required=True)
     a = ap.parse_args()
@@ -800,6 +826,8 @@ def main():
         return finalize(a.work)
     elif a.cmd == "summary":
         summary(a.work)
+    elif a.cmd == "evidence":
+        evidence(a.work)
     elif a.cmd == "nj":
         print(nj_text(a.work))
     return 0

@@ -4674,6 +4674,25 @@ ctl journeys-removed-pass 1 '^  REMOVED act-Shop\.Settings_Overview\.actionButto
 ctl journeys-removed-no-reason-catch 1 '^  FAIL +act-Shop\.Settings_Overview\.actionButton1 .*\[REGRESSION\] .*approved-noreason\.txt:1 names Shop\.Settings_Overview without a reason' '!PASS\* \(page removed' \
   -- sh -c "$RJRM --baseline-evidence $JRM/ev-noreason.txt"
 ctl journeys-removed-no-evidence-catch 1 '^  FAIL +act-Shop\.Settings_Overview\.actionButton1 .*\[REGRESSION\]' '!REMOVED' -- sh -c "$RJRM"
+# TC2: one approval closes the gate too. approved.txt 'Mod.* # reason' alone (no hand-written REMOVED line) left the gate's
+# journeys rung FAIL after heal had closed the rows: heal.py evidence writes baseline-evidence-effective.txt (the person's
+# lines + one REMOVED line per approved module removal), step_diff hands it to the gate. Still in the new model: no line.
+JRE=$T/rjre; cp -R $J2 $JRE
+for side in old/before:PASS new/after:FAIL; do python3 -c "import json,sys; f=sys.argv[1]+'/summary.json'; d=json.load(open(f)); d['journeys']={j: {'role': 'Administrator', 'verdict': sys.argv[2], 'effects': [{'n': 1, 'changed': {}}]} for j in ('act-Gone.Config.btnSave', 'act-Shop.Orders_Overview.actionButton1')}; json.dump(d, open(f, 'w'))" "$JRE/${side%%:*}" "${side#*:}"; done
+printf 'Gone.* # P-07: the owner removed the module on purpose\n' > $JRE/approved.txt
+printf 'act-Old.* OLD-APP approved.txt # a person'"'"'s line, kept first\n' > $JRE/baseline-evidence.txt
+python3 $B/heal.py evidence --work $JRE > $JRE/evidence.out 2>&1
+ctl heal-evidence-removed-line-catch 0 "^act-Old\.\* OLD-APP approved\.txt # a person's line, kept first$" "^act-Gone\.\* REMOVED approved\.txt # written by heal\.py from approved\.txt 'Gone\.\*': P-07: the owner removed" -- cat $JRE/baseline-evidence-effective.txt
+ctl heal-evidence-gate-journeys-pass-star-catch 1 '^  REMOVED act-Gone\.Config\.btnSave .*\[REMOVED: Gone\.Config removed on purpose, approved\.txt:1: P-07' \
+  '^  FAIL +act-Shop\.Orders_Overview\.actionButton1 .*\[REGRESSION\]' '^journeys: 0 PASS, 1 FAIL, 0 INVALID, 1 PASS\* \(page removed on purpose' \
+  -- python3 $B/run_journeys.py x --label after --work $JRE/new --compare $JRE/old --rejudge "${NOACT[@]}" --baseline-evidence $JRE/baseline-evidence-effective.txt
+JRE2=$T/rjre2; mkdir -p $JRE2; cp $JRE/approved.txt $JRE2/
+printf 'act-Gone.* REMOVED approved.txt # the person wrote it already\n' > $JRE2/baseline-evidence.txt
+python3 $B/heal.py evidence --work $JRE2 > /dev/null 2>&1
+ctl heal-evidence-no-duplicate-line-pass 0 '^act-Gone\.\* REMOVED approved\.txt # the person wrote it already$' '!written by heal\.py' -- cat $JRE2/baseline-evidence-effective.txt
+JRE3=$T/rjre3; mkdir -p $JRE3; cp $JRE/approved.txt $JRE3/; echo '{"model": "new", "modules": ["Gone"], "docs": ["Gone.Config"]}' > $JRE3/heal-new-docs.json
+ctl heal-evidence-module-still-in-new-model-pass 0 '^heal evidence: no baseline-evidence\.txt and no approved module removal: nothing written$' -- sh -c "python3 $B/heal.py evidence --work $JRE3; ls $JRE3"
+ctl heal-evidence-wired-in-pipeline-pass 0 'heal\.py" evidence --work "\$WORK"' 'JOURNEY_EVIDENCE=\$WORK/baseline-evidence-effective\.txt' -- grep -E 'heal\.py" evidence|baseline-evidence-effective' $B/cloud/upgrade-pipeline.sh
 # an open pair that no journey owns still keeps the run red (it used to vanish from the verdict)
 J3=$T/rj3; mkdir -p $J3/old/before $J3/new/after
 cp -R $SH/old/shots-Administrator $J3/old/before/; cp -R $SH/empty/shots-Administrator $J3/new/after/

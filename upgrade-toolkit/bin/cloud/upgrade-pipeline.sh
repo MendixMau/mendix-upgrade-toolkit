@@ -3099,7 +3099,11 @@ step_diff() {
     kv+=("JOURNEYS_DIR=$WORK/journeys" "JOURNEYS_BEFORE=$WORK/e2e-before-picked" "JOURNEYS_REJUDGE=1")
     [ ! -s "$WORK/actions.json" ] || kv+=("ACTIONS=$WORK/actions.json")
     [ ! -f "$WORK/shot-accept.txt" ] || kv+=("JOURNEY_SHOT_ACCEPT=$WORK/shot-accept.txt")
-    [ ! -f "$WORK/baseline-evidence.txt" ] || kv+=("JOURNEY_EVIDENCE=$WORK/baseline-evidence.txt")
+    # TC2: one approval ('Mod.* # reason' in approved.txt) also closes the journeys of that module: heal.py evidence adds a
+    # REMOVED line (#336) per approved removal to the person's file; rebuilt on every gate run, so an edit at a stop counts
+    rm -f "$WORK/baseline-evidence-effective.txt"; x python3 "$B/heal.py" evidence --work "$WORK" || note "heal evidence: not written (log: $LOG); the gate reads baseline-evidence.txt alone"
+    if [ -f "$WORK/baseline-evidence-effective.txt" ]; then kv+=("JOURNEY_EVIDENCE=$WORK/baseline-evidence-effective.txt")
+    elif [ -f "$WORK/baseline-evidence.txt" ]; then kv+=("JOURNEY_EVIDENCE=$WORK/baseline-evidence.txt"); fi
     [ ! -f "$WORK/effect-accept.txt" ] || kv+=("JOURNEY_EFFECT_ACCEPT=$WORK/effect-accept.txt")   # the journeys rung's effect REVIEWs had no written-accept path
     only="$only,journeys"
   fi
