@@ -57,6 +57,8 @@ CR1 = a colleague's attended 10.24.25 to 11.12.9 run on a mid-size app (macOS wi
 
 SUP = a sweep of Mendix Support tickets about app upgrades (2025-06 to 2026-11, 242 app-upgrade tickets, about 104 read for root cause and fix), contributed via #209 as an inbox file that was triaged, not merged; no toolkit run. Rows SUP-1 to SUP-9. Every playbook line from it is UNVERIFIED unless it names a public release note or docs page.
 
+TC2 = an attended 9.24 to 10.24 to 11.12 run on a Teamcenter app with TcConnector 2512 to 2606 on the second rung (macOS arm64, Dec 2026), its 33 toolkit notes; ids TC2-<note number>. TC2-20, -22, -27 and -32 (entity access after a vendor update) are fixed by `bin/repair/vendor_access.py` (controls vendor-access-*) and steps/repair.md row 7.
+
 Status words:
 - **fixed**: code changed, and a control in `controls/run-controls.sh` (`make test`) has a case it must catch and a
   case it must pass. Control names are the ones `make test` prints.

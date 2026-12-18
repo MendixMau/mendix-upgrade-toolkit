@@ -1,0 +1,4 @@
+{"from": "va-base.json", "ops": [
+  ["set", "modules/1/cross/0/owner", "Both"],
+  ["set", "modules/0/entities/2/access/0/roles", ["TcConnector.User", "TcConnector.Administrator"]],
+  ["append", "modules/0/entities/2/access/0/members", ["Shop.Order_Workspace", "ReadWrite"]]]}

@@ -1,0 +1,28 @@
+{"modules": [
+  {"name": "TcConnector", "appstore": [111111, "2606.0.0"], "module_roles": ["User", "Administrator"],
+   "entities": [
+     {"name": "ModelObject", "persistent": false,
+      "attributes": [{"name": "UID", "type": "String"}],
+      "access": [{"roles": ["TcConnector.User"], "default": "ReadOnly",
+                  "members": [["TcConnector.ModelObject.UID", "ReadOnly"], ["TcConnector.ModelObject_Status", "ReadOnly"]]}]},
+     {"name": "Status", "persistent": false, "attributes": [{"name": "Code", "type": "String"}],
+      "access": [{"roles": ["TcConnector.User"], "default": "ReadOnly", "members": [["TcConnector.Status.Code", "ReadOnly"]]}]},
+     {"name": "Workspace", "generalization": "TcConnector.ModelObject",
+      "attributes": [{"name": "object_name", "type": "String"}],
+      "access": [{"roles": ["TcConnector.User"], "default": "ReadOnly",
+                  "members": [["TcConnector.ModelObject.UID", "ReadOnly"], ["TcConnector.ModelObject_Status", "ReadOnly"],
+                              ["TcConnector.Workspace.object_name", "ReadOnly"]]}]}],
+   "associations": [{"name": "ModelObject_Status", "parent": "ModelObject", "child": "Status"}]},
+  {"name": "Shop", "module_roles": ["User"],
+   "entities": [
+     {"name": "Item", "generalization": "TcConnector.Workspace",
+      "attributes": [{"name": "Note", "type": "String"}],
+      "access": [{"roles": ["Shop.User"], "default": "ReadWrite",
+                  "members": [["TcConnector.ModelObject.UID", "ReadWrite"], ["TcConnector.ModelObject_Status", "ReadWrite"],
+                              ["TcConnector.Workspace.object_name", "ReadWrite"], ["Shop.Item.Note", "ReadWrite"]]}]},
+     {"name": "Order", "persistent": true, "attributes": [{"name": "Total", "type": "Decimal"}],
+      "access": [{"roles": ["Shop.User"], "create": true, "default": "ReadWrite",
+                  "members": [["Shop.Order.Total", "ReadWrite"], ["Shop.Order_Workspace", "ReadWrite"]]}]}],
+   "cross": [{"name": "Order_Workspace", "parent": "Order", "child": "TcConnector.Workspace", "owner": "Default"}]}],
+ "security": {"user_roles": {"User": ["Shop.User", "TcConnector.User"], "Administrator": ["Shop.User", "TcConnector.Administrator"]},
+              "admin": "Administrator"}}

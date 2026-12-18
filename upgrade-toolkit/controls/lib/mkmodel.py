@@ -16,6 +16,7 @@ Spec (all keys optional except modules):
                                              {"name": "Kind", "type": "Enumeration", "enum": "M.ENUM_Kind"}]}],
                 "associations": [{"name": "A_B", "parent": "A", "child": "B", "guid": "..."}],
                 "cross": [{"name": "A_User", "parent": "A", "child": "System.User", "guid": "..."}],
+                (associations and cross also take "owner": "Default" | "Both", written as Owner only when given)
                 "module_roles": ["User", "Administrator"],
                 "constants": [{"name": "Enabled", "type": "Boolean", "default": "true"}],
                 "pages": [{"name": "Home", "excluded": false, "layout": "Atlas_Core.Atlas_Default", "widgets": ["com.mendix.widget.web.markdown.Markdown"],
@@ -309,10 +310,12 @@ def build(spec, out):
                                                   "$Type": f"DomainModels${r}RuleInfo"}} for a, r in e.get("validation", [])])})
         assocs = [{"$ID": gid("id:" + mn + "." + a["name"]), "$Type": "DomainModels$Association", "Name": a["name"],
                    "GUID": gid(f"{mn}.{a['name']}", a.get("guid")), "ParentPointer": eid[a["parent"]],
-                   "ChildPointer": eid[a["child"]], "Type": a.get("type", "Reference")} for a in m.get("associations", [])]
+                   "ChildPointer": eid[a["child"]], "Type": a.get("type", "Reference"),
+                   **({"Owner": a["owner"]} if a.get("owner") else {})} for a in m.get("associations", [])]
         cross = [{"$ID": gid("id:" + mn + "." + a["name"]), "$Type": "DomainModels$CrossAssociation", "Name": a["name"],
                   "GUID": gid(f"{mn}.{a['name']}", a.get("guid")), "ParentPointer": eid[a["parent"]], "Child": a["child"],
-                  "Type": a.get("type", "Reference")} for a in m.get("cross", [])]
+                  "Type": a.get("type", "Reference"), **({"Owner": a["owner"]} if a.get("owner") else {})}
+                 for a in m.get("cross", [])]
         dm = gid("dm:" + mn)
         units.append((dm, mid, {"$ID": dm, "$Type": "DomainModels$DomainModel", "Entities": lst(ents),
                                 "Associations": lst(assocs), "CrossAssociations": lst(cross), "Annotations": lst([])}))
