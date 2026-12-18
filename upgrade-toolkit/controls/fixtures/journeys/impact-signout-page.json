@@ -1,0 +1,57 @@
+{
+ "old": "m/signout-page/App.mpr",
+ "new": "m/signout-page/App.mpr",
+ "_why": "TC2-10: a layout menu item that opens a page whose button calls a logout flow is no sign-out: Info gets a sign-out todo, Real (a real logout item) gets the journey",
+ "user_roles": {
+  "admin": null,
+  "guest": null,
+  "all": [
+   "Info",
+   "Real"
+  ]
+ },
+ "roles": {
+  "Info": {
+   "home_page": "Shop.Home_G",
+   "home_microflow": "",
+   "landing": {
+    "widget": "pageTitle1",
+    "type": "Forms$Title",
+    "generic_name": true
+   },
+   "menu_visible": [],
+   "menu_hidden": [],
+   "sign_out_item": null,
+   "is_admin": false,
+   "is_guest": false
+  },
+  "Real": {
+   "home_page": "Shop.Home_H",
+   "home_microflow": "",
+   "landing": {
+    "widget": "pageTitle1",
+    "type": "Forms$Title",
+    "generic_name": true
+   },
+   "menu_visible": [],
+   "menu_hidden": [],
+   "sign_out_item": null,
+   "is_admin": false,
+   "is_guest": false
+  }
+ },
+ "login": {
+  "login_page": "Shop.Login",
+  "id": "usernameInput",
+  "password": "passwordInput",
+  "button": "loginButton",
+  "other_text_boxes": [],
+  "docs": [
+   "Shop.Login"
+  ]
+ },
+ "auth": {
+  "modules": []
+ },
+ "candidates": []
+}
