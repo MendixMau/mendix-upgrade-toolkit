@@ -31,7 +31,7 @@
 #  2 zsh (the bin/*.sh wrappers are zsh scripts), bash >= 4.4  7 python modules (pymongo for bson, bcrypt), rsync
 #  3 dockerd (installed but not running in the cloud image)    8 Playwright module (Chromium is preinstalled there)
 #  4 base images via mirror.gcr.io (Docker Hub 429), toolkit   9 mxcli marketplace auth from $MENDIX_PAT
-#    images built with --network host                         10 env.sh: proxy + CA for mxcli in its container
+#    images built with --network host                         10 env.sh: proxy + CA, UPG_PYTHON (runs right after 6, TCX)
 #  5 mxcli built from source (rsync is installed first: its Makefile needs it; GitHub release downloads 403); the ANTLR jar pre-placed in ~/.m2 first: Maven Central
 #    answers 429 from a shared egress IP and `make build` then fails (B4T2-1); mirror fallback
 #  11 check: toolcheck.sh --host AFTER step 7; REFUSED or no rsync = exit 1 (B4T2-1, B4N1-3)
@@ -145,6 +145,25 @@ if [ $PLAN = 1 ] && want zsh; then
 fi
 [ $PLAN = 0 ] || exit 0
 mkdir -p "$R"/{tools,work,dl} "$MX_HOME"
+# PEP 668 (field run TCX, Homebrew python 3.15 on macOS): a python whose stdlib holds EXTERNALLY-MANAGED refuses `pip install`
+#   ("externally-managed-environment"); setup died at its first pip with no env.sh written. Now setup makes a venv in the run folder
+#   from that python, uses it for every pip and check below, and env.sh exports UPG_PYTHON=<run>/venv/bin/python. A venv already
+#   there is reused on a rerun without UPG_PYTHON (also for UPG_SETUP_STEPS=env alone). A python that is not externally managed
+#   (a venv, the macOS system python, most container pythons) is used as it is. The probe must print "pep668-managed": a stand-in
+#   or broken python that only exits 0 is never taken for one.
+VENV=$R/venv
+PEP668_PROBE='import os, sys, sysconfig; print("pep668-managed" if sys.prefix == sys.base_prefix and os.path.isfile(os.path.join(sysconfig.get_path("stdlib"), "EXTERNALLY-MANAGED")) else "pip-ok")'
+if [ -z "${UPG_PYTHON:-}" ] && [ -x "$VENV/bin/python" ]; then
+  PY=$VENV/bin/python
+elif { want host || want mxcli; } && [ "$("$PY" -c "$PEP668_PROBE" 2>/dev/null)" = pep668-managed ]; then
+  if [ -x "$VENV/bin/python" ]; then log "$PY is externally managed (PEP 668): using the venv at $VENV"
+  else
+    log "$PY is externally managed (PEP 668: pip install refused): making a venv at $VENV"
+    "$PY" -m venv "$VENV" && [ -x "$VENV/bin/python" ] || { rm -rf "$VENV"; echo "setup: REFUSED, $PY is externally managed (PEP 668) and '$PY -m venv $VENV' failed. Make one by hand: python3 -m venv ~/upg-venv, then export UPG_PYTHON=~/upg-venv/bin/python and rerun" >&2; exit 1; }
+  fi
+  PY=$VENV/bin/python
+fi
+[ "$PY" != "$VENV/bin/python" ] || { export PATH="$VENV/bin:$PATH"; log "python: $PY (venv; its bin first on PATH for antlr4-tools)"; }
 antlr_jar() {  # B4T2-1: pre-place the jar; repo1.maven.org answers 429, so try mirrors; a non-zip answer (proxy page) is no jar
   local rel=org/antlr/antlr4/$ANTLR_VER/antlr4-$ANTLR_VER-complete.jar base bases=() tried=()
   if [ -s "$ANTLR_JAR" ] && [ "$(head -c 2 "$ANTLR_JAR")" = PK ]; then log "antlr jar present: $ANTLR_JAR"; return 0; fi
@@ -323,6 +342,36 @@ want toolsets && for v in "$@"; do
   [ ! -f "$R/tools/mxbuild-$v/modeler/mxbuild.exe" ] || [ -e "$R/tools/mxbuild-$v/modeler/mxbuild" ] || bash "$TK/bin/mono-shim.sh" "$R/tools/mxbuild-$v"
 done
 
+# 10 environment for the container wrappers (cloud: the agent proxy and its CA; harmless where they are absent)
+# TCX: written as soon as the toolsets are placed, before the late steps (pip, Chromium, auth): one of those failing used to leave a
+#   run folder with every tool downloaded and no env.sh, so the pipeline could not start. A failed later step still exits non-zero.
+ca=/root/.ccr/ca-bundle.crt
+# GF-5: ONE env file, <run>/env.sh, the one upgrade-pipeline.sh sources (bin/cloud/setup.sh writes it too). This script owns only the
+# block between the two marker lines; the rest of an existing env.sh (written by bin/cloud/setup.sh) is kept. upg-env.sh stays as a
+# one-line file that sources it, for run folders and notes that name it.
+BEG='# >>> setup-container.sh (rewritten on every run; edit outside these lines) >>>'; END='# <<< setup-container.sh <<<'
+if want env; then
+  {
+    echo "$BEG"
+    echo "export UPG_ROOT=$R UPG_TOOLS=$R/tools WORKDIR=$R/work"
+    if [ -f $ca ]; then
+      echo "export UPG_EXTRA=\"--network host -e HTTPS_PROXY=\${HTTPS_PROXY:-} -e SSL_CERT_FILE=/etc/upg-ca.crt -v $ca:/etc/upg-ca.crt:ro\""
+    fi
+    echo "export UPG_SESSION_TIMEOUT=30000"
+    [ "$PY" = python3 ] || echo "export UPG_PYTHON=$PY"   # TCX: the venv (PEP 668) or the caller's UPG_PYTHON; the pipeline honours it
+    # FR-2: the pipeline stops at triage with "brain: none found" on a fresh box; the release-note brain ships in this repo
+    b=$(python3 "$TK/bin/brainpath.py" 2>/dev/null || true)
+    [ -z "$b" ] && [ -d "$REPO/brain/baseline/versions" ] && b=$REPO/brain
+    [ -n "$b" ] && echo "export UPG_BRAIN=$b"
+    echo "$END"
+  } > "$R/env.block.$$"
+  # the block goes FIRST: env.sh is sourced top to bottom, so bin/cloud/setup.sh's lines (its UPG_EXTRA carries https_proxy and NO_PROXY) win over ours
+  { cat "$R/env.block.$$"; [ ! -f "$R/env.sh" ] || awk -v b="$BEG" -v e="$END" '$0==b{skip=1} !skip{print} $0==e{skip=0}' "$R/env.sh"; } > "$R/env.sh.$$" &&
+    mv "$R/env.sh.$$" "$R/env.sh"
+  rm -f "$R/env.block.$$"
+  printf '# GF-5: the one env file is env.sh\n. "%s/env.sh"\n' "$R" > "$R/upg-env.sh"
+fi
+
 # 7 python modules ($PY -m pip: plain pip may install into another python), rsync (design_props_guard). A failure here is
 #   not hidden: step 11 runs toolcheck.sh --host afterwards and exits non-zero (B4T2-1, B4N1-3)
 if want host; then
@@ -379,33 +428,6 @@ elif want auth && [ -n "${MENDIX_PAT:-}" ] && [ ! -f "$MXCLI_AUTH" ]; then
   printf '%s\n' "$MENDIX_PAT" | mxcli auth login >/dev/null
 fi
 want auth && [ ! -f "$MXCLI_AUTH" ] && log "WARNING: no MENDIX_PAT and no $MXCLI_AUTH: Marketplace downloads and module updates will fail"
-
-# 10 environment for the container wrappers (cloud: the agent proxy and its CA; harmless where they are absent)
-ca=/root/.ccr/ca-bundle.crt
-# GF-5: ONE env file, <run>/env.sh, the one upgrade-pipeline.sh sources (bin/cloud/setup.sh writes it too). This script owns only the
-# block between the two marker lines; the rest of an existing env.sh (written by bin/cloud/setup.sh) is kept. upg-env.sh stays as a
-# one-line file that sources it, for run folders and notes that name it.
-BEG='# >>> setup-container.sh (rewritten on every run; edit outside these lines) >>>'; END='# <<< setup-container.sh <<<'
-if want env; then
-  {
-    echo "$BEG"
-    echo "export UPG_ROOT=$R UPG_TOOLS=$R/tools WORKDIR=$R/work"
-    if [ -f $ca ]; then
-      echo "export UPG_EXTRA=\"--network host -e HTTPS_PROXY=\${HTTPS_PROXY:-} -e SSL_CERT_FILE=/etc/upg-ca.crt -v $ca:/etc/upg-ca.crt:ro\""
-    fi
-    echo "export UPG_SESSION_TIMEOUT=30000"
-    # FR-2: the pipeline stops at triage with "brain: none found" on a fresh box; the release-note brain ships in this repo
-    b=$(python3 "$TK/bin/brainpath.py" 2>/dev/null || true)
-    [ -z "$b" ] && [ -d "$REPO/brain/baseline/versions" ] && b=$REPO/brain
-    [ -n "$b" ] && echo "export UPG_BRAIN=$b"
-    echo "$END"
-  } > "$R/env.block.$$"
-  # the block goes FIRST: env.sh is sourced top to bottom, so bin/cloud/setup.sh's lines (its UPG_EXTRA carries https_proxy and NO_PROXY) win over ours
-  { cat "$R/env.block.$$"; [ ! -f "$R/env.sh" ] || awk -v b="$BEG" -v e="$END" '$0==b{skip=1} !skip{print} $0==e{skip=0}' "$R/env.sh"; } > "$R/env.sh.$$" &&
-    mv "$R/env.sh.$$" "$R/env.sh"
-  rm -f "$R/env.block.$$"
-  printf '# GF-5: the one env file is env.sh\n. "%s/env.sh"\n' "$R" > "$R/upg-env.sh"
-fi
 
 # 11 check, AFTER step 7 (B4T2-1: it ran before the pip step and printed REFUSED for modules installed a step later;
 #   B4N1-3: REFUSED and no rsync were only printed, exit 0)
