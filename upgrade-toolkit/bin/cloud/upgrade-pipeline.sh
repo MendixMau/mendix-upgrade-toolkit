@@ -26,6 +26,7 @@
 # --microflows) whenever the plan has them; UPG_SMOKE_MICROFLOWS=0 turns that off. Safe: each walk runs on its own copy of
 # the frozen DB. Needed when a role reaches its pages through microflows (WM1: the User home and both menu items; cold
 # CMM: 13 of 23 steps, two roles judged on no page at all, and the skip was reported only when the walk was INVALID).
+# UPG_SEED_ARGS: extra seed_pg.py options for the synthetic baseline seed, word-split (e.g. "--skip-module DatabaseConnector").
 # Each finished step writes $WORK/state/<step>.done and is skipped on the next run. Logs: $WORK/logs/<step>.log.
 # Judgment stops write $WORK/NEEDS-JUDGMENT.md. Exit codes:
 #    0 gate PASS, nothing left for a person
@@ -1139,7 +1140,10 @@ seed_synthetic() {
   local mp=()
   if [ -f "$WORK/original.mpr" ]; then mp=(--mpr "$WORK/original.mpr"); elif [ -f "${MPR:-}" ]; then mp=(--mpr "$MPR"); fi
   [ ${#mp[@]} -gt 0 ] || note "seed_pg.py without --mpr: no model file found, enum columns stay NULL"
-  must python3 "$B/seed_pg.py" --psql "$(psql_str "$X")" --per-entity 5 ${mp[@]+"${mp[@]}"}
+  # TCL-7: the pipeline had no way to pass seeder options (--skip-module M, --seed-module M, --per-entity-override E=N):
+  # UPG_SEED_ARGS is word-split onto the seed_pg.py line, and named in the notes
+  local extra=(); [ -z "${UPG_SEED_ARGS:-}" ] || { read -r -a extra <<< "$UPG_SEED_ARGS"; note "seed_pg.py with UPG_SEED_ARGS: $UPG_SEED_ARGS"; }
+  must python3 "$B/seed_pg.py" --psql "$(psql_str "$X")" --per-entity 5 ${mp[@]+"${mp[@]}"} ${extra[@]+"${extra[@]}"}
 }
 seed_demo() {
   local snap rc=0

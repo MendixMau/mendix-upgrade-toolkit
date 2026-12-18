@@ -1,0 +1,10 @@
+{"entities": [["c1", "SAML20.SSOConfiguration", "saml20$ssoconfiguration", null],
+              ["c2", "OIDC.OIDC_Client_Config", "oidc$oidc_client_config", null],
+              ["c3", "Shop.Order", "shop$order", null]],
+ "identifiers": [["c1", 50, 0], ["c2", 51, 0], ["c3", 52, 0]],
+ "attributes": [["c1", "Active", "active", 10, 0], ["c2", "ClientID", "clientid", 30, 200], ["c3", "Number", "number", 3, 0]],
+ "columns": [["saml20$ssoconfiguration", "id"], ["saml20$ssoconfiguration", "active"],
+             ["oidc$oidc_client_config", "id"], ["oidc$oidc_client_config", "clientid"],
+             ["shop$order", "id"], ["shop$order", "number"]],
+ "associations": [],
+ "rowcounts": [["c1", "0"], ["c2", "0"], ["c3", "0"]]}
