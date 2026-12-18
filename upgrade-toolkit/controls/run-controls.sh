@@ -3352,6 +3352,24 @@ echo '{"items":[{"id":"mod-ModX","step":"update","question":"Update ModX?","opti
 ctl sw7-module-errors-stop-listed-pass 0 '^open items \(1\)' '^stop:update:[0-9]+  Updating ModX to 2\.0\.0 breaks the model: .*CE6085 x' 'keep \(recommended\)' 'accept: Carry on with the update' -- python3 $B/decisions.py pending --work $SW7/w
 ctl sw7-module-errors-stop-listed-with-closed-agent-item-catch 0 '^open items \(1\)' '^stop:update:[0-9]+  Updating ModX to 2\.0\.0 breaks the model' -- python3 $B/decisions.py pending --work $SW7/w2
 ctl sw7-module-errors-answer-writes-file-pass 0 '^ModX # \[item:stop:update:[0-9]+\] by Owner via chat: Keep ModX at the installed version' -- sh -c "python3 $B/decisions.py add --work $SW7/w --item \$(python3 $B/decisions.py pending --work $SW7/w | awk '/^stop:/{print \$1; exit}') --choice keep --by Owner --source chat > /dev/null && python3 $B/decisions.py apply --work $SW7/w; cat $SW7/w/step-keep.txt"
+# TCR-15 (a Teamcenter app, 9.24 -> 10.24 -> 11.12): the agent recorded a stop's answer from chat, the run resumed and closed the
+# stop, and the owner's same answer on the still-open page failed with "unknown item, option or name". The same choice is now
+# kept as a confirmation (and the page says who answered first); another choice is refused naming the first answer.
+LA=$T/late-answer; rm -rf $LA; mkdir -p $LA/w; cp $SW7/w/NEEDS-JUDGMENT.md $LA/w/
+LAI=$(python3 $B/decisions.py pending --work $LA/w | awk '/^stop:update/{print $1; exit}')
+python3 $B/decisions.py add --work $LA/w --item "$LAI" --choice accept --by Agent --source chat > /dev/null 2>&1
+python3 $B/decisions.py apply --work $LA/w > /dev/null 2>&1; rm -f $LA/w/NEEDS-JUDGMENT.md   # the run resumed: the stop is closed
+printf '{"decisions":[{"item":"%s","choice":"accept","by":"Owner"}]}' "$LAI" > $LA/same.json
+printf '{"decisions":[{"item":"%s","choice":"keep","by":"Owner"}]}' "$LAI" > $LA/other.json
+printf '{"decisions":[{"item":"stop:update:99","choice":"keep","by":"Owner"}]}' > $LA/never.json
+ctl decisions-late-same-answer-confirms-catch 0 "already answered by Agent via chat \(accept, .*\) and that stop is closed; your answer is the same and is kept as a confirmation" 'imported 1 row' '^confirms=1 consumed=1$' '!unknown item' -- sh -c "python3 $B/decisions.py import --work $LA/w --json $LA/same.json 2>&1; rc=\$?; python3 -c \"import json; r=json.load(open('$LA/w/decisions.json'))[-1]; print('confirms=%d consumed=%d' % (r.get('confirms', 0), r.get('consumed', 0)))\"; exit \$rc"
+ctl decisions-late-same-answer-opens-nothing-pass 0 '^open items \(0\)' -- python3 $B/decisions.py pending --work $LA/w
+ctl decisions-late-other-answer-refused-pass 0 "not saved: .*already answered by Agent via chat \(accept, .*\) and that stop is closed; your answer 'keep' differs, ask the agent to change it" 'imported 0 row' -- sh -c "python3 $B/decisions.py import --work $LA/w --json $LA/other.json 2>&1"
+ctl decisions-late-chat-same-answer-confirms-catch 0 'kept as a confirmation' -- python3 $B/decisions.py add --work $LA/w --item "$LAI" --choice accept --by Owner --source chat
+ctl decisions-never-answered-still-unknown-pass 0 "skipped row for 'stop:update:99': unknown item" 'imported 0 row' -- sh -c "python3 $B/decisions.py import --work $LA/w --json $LA/never.json 2>&1"
+mkdir -p $LA/d
+ctl cockpitserve-late-same-answer-saved-catch 0 "^200 Saved: stop:update:[0-9.]+ was already answered by Agent via chat .*kept as a confirmation$" -- python3 -c "import sys; sys.path.insert(0, '$B'); import cockpitserve; print(*cockpitserve.decide('$LA/d', '$LA/w', {'item': '$LAI', 'choice': 'accept', 'by': 'Owner'}))"
+ctl cockpitserve-late-other-answer-not-saved-pass 0 '^422 ' 'not saved: .*differs, ask the agent to change it' -- python3 -c "import sys; sys.path.insert(0, '$B'); import cockpitserve; print(*cockpitserve.decide('$LA/d', '$LA/w', {'item': '$LAI', 'choice': 'keep', 'by': 'Owner'}))"
 
 printf '#!/bin/sh\nif cmp -s "$1" %s/step1-adds/App.mpr; then cp %s/after-worse.log "$2"; else cp %s/before.log "$2"; fi\n' $S5 $FX/check $FX/check > $S5/chk.sh
 printf '#!/bin/sh\ncp %s/before.log "$2"\n' $FX/check > $S5/chk-clean.sh

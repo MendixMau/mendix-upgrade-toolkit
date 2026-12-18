@@ -7,6 +7,9 @@
   decisions.py pending --work W [--json]
 
 Row: {item, choice, by, at, source: page|chat, reason?, plan_hash? (sign-off only)}. The last row per item wins; older rows stay.
+An answer on an item that is no longer open but was answered before (a stop the chat answer already closed while the page still
+showed it, TCR-15) is not "unknown": the same choice is kept as a confirmation row (confirms, consumed), another one is refused
+with who answered first.
 Two paths write the same ledger: the cockpit page buttons (the orchestrating session exports the artifact db and runs `import`;
 rows are source page) and the chat ("approve batch 1": the session runs `add --source chat`). Item ids and options come from
 cockpitpage.build_model(), the same list the page shows (`pending` prints it).
@@ -82,6 +85,25 @@ def lastmap(rows):
     return out
 
 
+def answered_before(rows, item):
+    """The last real answer of an item (consumed or not; a confirmation row never counts), else None."""
+    return next((r for r in reversed(rows) if r.get("item") == item and not r.get("confirms")), None)
+
+
+def late_answer(rows, item, choice, by, source):
+    """TCR-15: an answer on an item that is no longer open (the stop closed: the agent recorded it from chat and the run resumed)
+    while the page still showed it. The same choice is kept as a confirmation row (consumed, so it re-asks and re-writes nothing);
+    another choice is refused, naming who answered first. Returns (row or None, message), or None when the item was never answered."""
+    p = answered_before(rows, item)
+    if not p:
+        return None
+    first = f"{item} was already answered by {p.get('by')} via {p.get('source')} ({p.get('choice')}, {p.get('at')}) and that stop is closed"
+    if choice != p.get("choice"):
+        return None, f"not saved: {first}; your answer '{choice}' differs, ask the agent to change it"
+    row = {"item": item, "choice": choice, "by": clean(by), "at": now(), "source": source, "consumed": True, "confirms": True}
+    return row, f"{first}; your answer is the same and is kept as a confirmation"
+
+
 def clean(s):
     return " ".join(str(s).split())
 
@@ -130,6 +152,16 @@ def cmd_add(a):
     if not it:
         if sid_of(w, a.item):
             die(f"'{a.item}' is a step: the choice is approve or reject, not '{a.choice}'")
+        rows = load(w)
+        late = late_answer(rows, a.item, a.choice, a.by, a.source) if clean(a.by) else None
+        if late:
+            row, msg = late
+            if not row:
+                die(msg)
+            rows.append(row)
+            save(w, rows)
+            print(f"decisions: {msg}")
+            return 0
         die(f"unknown item '{a.item}' (decisions.py pending lists the ids)")
     keys = [o["key"] for o in it["options"]]
     if a.choice not in keys:
@@ -176,6 +208,16 @@ def cmd_import(a):
             continue
         by = names.get(d.get("by"), d.get("by"))
         keys = [o["key"] for o in known[item]["options"]] if item in known else list(STEP_CHOICES) if step_item(w, item, d.get("choice")) else []
+        late = late_answer(rows, item, d.get("choice"), by, "page") if not keys and by else None
+        if late:
+            row, msg = late
+            print(f"decisions: {msg}", file=sys.stderr if not row else sys.stdout)
+            if row:
+                rows.append(row)
+                added += 1
+            else:
+                skipped += 1
+            continue
         if d.get("choice") not in keys or not by:
             print(f"decisions: skipped row for '{item}': unknown item, option or name", file=sys.stderr)
             skipped += 1
