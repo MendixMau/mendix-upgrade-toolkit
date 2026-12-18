@@ -64,7 +64,8 @@ def decide(d, work, body):
         os.replace(new, os.path.join(d, VIEW))
     with open(os.path.join(d, ".cockpit-decided"), "a") as f:
         f.write(json.dumps({"item": item, "choice": body.get("choice") or "sign", "by": by, "at": time.time()}) + "\n")
-    return 200, f"Saved: {item} by {by}"
+    conf = next((ln for ln in said.splitlines() if ln.endswith("kept as a confirmation")), "")
+    return 200, (conf.replace("decisions: ", "Saved: ", 1) if conf else f"Saved: {item} by {by}")
 
 
 def main():
