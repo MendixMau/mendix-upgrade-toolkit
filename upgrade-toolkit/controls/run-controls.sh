@@ -2452,6 +2452,14 @@ ctl smoke-rtlog-shared-baseline-pass 0 '^  BASELINE DEFECT \(runtime log on both
   '^ +runtime-log: ERROR Connector: .*Caused by: java\.lang\.NumberFormatException: Not parsable to Decimal: .~. \(x2\)$' '^  runtime log per step: 1 step\(s\) with the same ERROR on both sides' '^  regressions: 0$' '^rc 0$' '!REGRESSION' '!SE_Nightly' -- $RTL $T/rtlog-shared shared
 ctl smoke-rtlog-log-cmd-pass 0 '^  BASELINE DEFECT \(runtime log on both sides\) Clerk \| menu \| Orders' '^  regressions: 0$' '^rc 0$' -- $RTL $T/rtlog-cmd logcmd
 ctl smoke-rtlog-new-only-catch 0 '^== Clerk: PASS$' '^  REGRESSION Clerk \| menu \| Orders \| Shop\.Orders_Overview: PASS -> runtime-log ERROR only on the new app: ERROR MicroflowEngine: .*Shop\.DS_Orders_Totals' '^  regressions: 1$' '^rc 1$' '!BASELINE DEFECT' -- $RTL $T/rtlog-newonly newonly
+# TOOLKIT-NOTES 42 (Teamcenter run): a runtime-log ERROR only on the new app (a stale platform task from the old runtime)
+# could not be accepted in writing, smoke read no allow file. --log-allow FILE (the run's log-allow.txt) lists it ALLOWED with
+# its line and reason; a line without a reason, or one that matches another ERROR, leaves the REGRESSION
+ctl smoke-rtlog-allowed-pass 0 '^  ALLOWED \(runtime log, log allow file line 2\) Clerk \| menu \| Orders \| Shop\.Orders_Overview: ERROR MicroflowEngine: .*# D-7: totals job fails on the test data only$' \
+  '1 with an ERROR accepted in the log allow file' '^  regressions: 0$' '^rc 0$' '!REGRESSION' -- $RTL $T/rtlog-allowed allowed
+ctl smoke-rtlog-allow-no-reason-catch 0 'log-allow.txt:1: no "# reason", line ignored' '^  REGRESSION Clerk \| menu \| Orders \| Shop\.Orders_Overview: PASS -> runtime-log ERROR only on the new app' '^  regressions: 1$' '^rc 1$' '!ALLOWED' -- $RTL $T/rtlog-allownr allownoreason
+ctl smoke-rtlog-allow-other-catch 0 '^  REGRESSION Clerk \| menu \| Orders \| Shop\.Orders_Overview: PASS -> runtime-log ERROR only on the new app' '^  regressions: 1$' '^rc 1$' '!ALLOWED' -- $RTL $T/rtlog-allowot allowother
+ctl smoke-log-allow-wired-pass 0 'opt --log-allow "\$V_LOG_ALLOW"; return; fi' 'LOG_ALLOW:f"; fi;;' 'smokewalk.js ALLOWED' 'sla=\(--log-allow "\$WORK/log-allow.txt"\)' -- grep -h 'LOG_ALLOW\|sla=' $B/gate.sh $B/cloud/upgrade-pipeline.sh
 ctl smoke-rtlog-unexplained-console-catch 0 '^  REGRESSION Clerk \| menu \| Orders \| Shop\.Orders_Overview: PASS -> FAIL$' '^  regressions: 1$' '^rc 1$' '!BASELINE DEFECT' -- $RTL $T/rtlog-unexpl unexplained
 ctl smoke-rtlog-old-without-log-catch 0 '^  runtime log not read on the old walk: Clerk \| menu \| Orders .* 1 runtime-log ERROR signature\(s\) on the new app, not judged' '^  REGRESSION Clerk \| menu \| Orders \| Shop\.Orders_Overview: PASS -> FAIL$' '^rc 1$' '!BASELINE DEFECT' -- $RTL $T/rtlog-oldnolog oldnolog
 ctl smoke-rtlog-no-log-as-before-pass 0 '^  REGRESSION Clerk \| menu \| Orders \| Shop\.Orders_Overview: PASS -> FAIL$' '^rc 1$' '!runtime.log' -- $RTL $T/rtlog-nolog nolog

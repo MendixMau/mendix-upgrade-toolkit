@@ -12,6 +12,9 @@
 #       deep        a 50-frame trace: the old app's ERROR is caused by an NPE, the new one's (same top line) by a refused
 #                   database connection, and the new console error quotes the shared top line
 #       otherstep   a background ERROR the old app logged during Inbox and the new app during Orders
+#       allowed     as newonly, compared with --log-allow: a line matching the new ERROR, with a reason
+#       allownoreason as allowed, the line has no "# reason"
+#       allowother  as allowed, the line matches another ERROR
 #       unit        no walk: the step window and the explanation rules on the fixture log, one "name: value" line each
 set -u
 B=$1; SF=$(cd "$2" && pwd); W=$3; CASE=$4; R=$SF/rtlog
@@ -35,6 +38,14 @@ case "$CASE" in
                walk new "$R/orders-deep-psql-new.log" "Order totals could not be calculated for the overview" yes --compare "$W/old.json" ;;
   otherstep)   FAKE_RTLOG_PAGE=Shop/Inbox_Overview.page.xml walk old "$R/background-sched.log" "" yes > /dev/null
                walk new "$R/background-sched.log" "" yes --compare "$W/old.json" ;;
+  allowed|allownoreason|allowother)
+               case "$CASE" in
+                 allowed)       echo '# the person'"'"'s log allow file'; echo 'ERROR MicroflowEngine: *Shop.DS_Orders_Totals* # D-7: totals job fails on the test data only' ;;
+                 allownoreason) echo 'ERROR MicroflowEngine: *Shop.DS_Orders_Totals*' ;;
+                 allowother)    echo 'ERROR Scheduler: * # D-8: another job' ;;
+               esac > "$W/log-allow.txt"
+               walk old "$R/orders-decimal-old.log" "" yes > /dev/null
+               walk new "$R/orders-decimal-new.log:$R/orders-npe-new.log" "" yes --compare "$W/old.json" --log-allow "$W/log-allow.txt" 2>&1 ;;
   oldnolog)    walk old "$R/orders-decimal-old.log" "" no > /dev/null; walk new "$R/orders-decimal-new.log" "$DEC" yes --compare "$W/old.json" ;;
   nolog)       walk old "$R/orders-decimal-old.log" "" no > /dev/null; walk new "$R/orders-decimal-new.log" "$DEC" no --compare "$W/old.json" ;;
   unit) node - "$B/smokewalk.js" "$R" <<'JS'
