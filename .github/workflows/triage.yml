@@ -4,15 +4,24 @@ name: triage
 #   issue  bug | learning | feature   from a label already on it or a title prefix ([bug], learning: ...); else needs-triage
 #   PR     contrib-inbox              when it touches upgrade-toolkit/contrib/inbox/ (a learnings draft to triage)
 #          bug | learning | feature   from the title prefix, as for issues
+# Issues are labelled when opened. PRs are labelled by a schedule every 30 minutes (open PRs created in the last
+# HOURS, default 24): GitHub blocks pull_request_target on public repos by default, and a fork PR's own event only
+# gets a read-only token. Adding a label that is already there is a no-op, so the overlap is safe; a label the
+# maintainer removes comes back until the PR is older than the window. Run it by hand with a larger window to catch up.
 # Only the built-in workflow token, no third-party action and no checkout: the job calls the gh CLI that the runner
-# already has, and never runs code from the pull request (pull_request_target is safe because of that). The title and
-# labels arrive through env vars, never pasted into the script.
+# already has, and never runs code from a pull request. Titles and labels arrive through env vars or the gh JSON,
+# never pasted into the script.
 
 on:
   issues:
     types: [opened]
-  pull_request_target:
-    types: [opened, reopened]
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: Label open PRs created in the last N hours
+        default: '24'
 
 permissions:
   issues: write
@@ -27,11 +36,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          KIND: ${{ github.event_name }}
-          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
-          TITLE: ${{ github.event.issue.title || github.event.pull_request.title }}
-          LABELS: ${{ join(github.event.issue.labels.*.name, ',') }}
+          EVENT: ${{ github.event_name }}
+          HOURS: ${{ inputs.hours || '24' }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_LABELS: ${{ join(github.event.issue.labels.*.name, ',') }}
         run: |
+          set -u
+          case "$HOURS" in ''|*[!0-9]*) echo "hours must be a whole number, got '$HOURS'"; exit 2;; esac
+          items=$(mktemp)
+          if [ "$EVENT" = issues ]; then
+            printf 'issue\037%s\037%s\037%s\n' "$ISSUE_NUMBER" "$ISSUE_LABELS" "$ISSUE_TITLE" > "$items"
+          else
+            since=$(date -u -d "-$HOURS hours" +%Y-%m-%dT%H:%M:%SZ)
+            gh pr list --state open --limit 200 --json number,title,createdAt \
+              --jq ".[] | select(.createdAt >= \"$since\") | [\"pr\", (.number | tostring), \"\", (.title | gsub(\"[\\n\\u001f]\"; \" \"))] | join(\"\\u001f\")" > "$items"
+          fi
+          while IFS=$'\037' read -r -u 3 KIND NUMBER LABELS TITLE; do
           # --- triage begin
           set -u
           want=""
@@ -40,7 +61,7 @@ jobs:
             case ",$(printf '%s' "$LABELS" | tr 'A-Z' 'a-z')," in *",$k,"*) want="$want $k"; continue;; esac
             case "$t" in "[$k]"*|"$k:"*|"$k "*) want="$want $k";; esac
           done
-          if [ "$KIND" = pull_request_target ]; then
+          if [ "$KIND" = pr ]; then
             if gh api --paginate "repos/$GH_REPO/pulls/$NUMBER/files" --jq '.[].filename' | grep -q '^upgrade-toolkit/contrib/inbox/'; then
               want="$want contrib-inbox"
             fi
@@ -56,3 +77,4 @@ jobs:
             gh "$cmd" edit "$NUMBER" --add-label "$l"
           done
           # --- triage end
+          done 3< "$items"

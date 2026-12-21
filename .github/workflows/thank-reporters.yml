@@ -1,62 +1,85 @@
 name: thank-reporters
 
 # Keeps the CONTRIBUTING "Maintainer promise": when a merged PR closes an issue (Fixes/Closes/Resolves #N),
-# thank the reporter. pull_request_target gives a write token for fork PRs; nothing from the PR is checked out
-# or run, and the PR body and title are read only inside github-script, never in a shell line.
+# thank the reporter. A schedule every 30 minutes reads the PRs merged into main in the last HOURS (default 48):
+# GitHub blocks pull_request_target on public repos by default, and a fork PR's own event only gets a read-only
+# token. The marker comment keeps the overlapping windows from posting twice. Run it by hand with a larger window
+# to catch up. Nothing from a PR is checked out or run, and PR bodies and titles are read only inside github-script,
+# never in a shell line.
 on:
-  pull_request_target:
-    types: [closed]
-    branches: [main]
+  schedule:
+    - cron: '15,45 * * * *'
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: Thank reporters for PRs merged into main in the last N hours
+        default: '48'
 
 permissions:
   issues: write
+  pull-requests: read
 
 jobs:
   thank:
-    if: github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0 (tag v7)
+        env:
+          HOURS: ${{ inputs.hours || '48' }}
         with:
           script: |
-            const pr = context.payload.pull_request;
             const { owner, repo } = context.repo;
+            const hours = Number(process.env.HOURS);
+            if (!Number.isInteger(hours) || hours <= 0) { core.setFailed(`hours must be a whole number, got '${process.env.HOURS}'`); return; }
+            const since = new Date(Date.now() - hours * 3600 * 1000).toISOString();
+            // sorted by last update, newest first: stop once a page is older than the window
+            const prs = [];
+            for await (const { data } of github.paginate.iterator(github.rest.pulls.list,
+                { owner, repo, state: 'closed', base: 'main', sort: 'updated', direction: 'desc', per_page: 100 })) {
+              prs.push(...data.filter(p => p.merged_at && p.merged_at >= since));
+              if (data.length && data[data.length - 1].updated_at < since) break;
+            }
+            core.info(`${prs.length} PR(s) merged into main since ${since}`);
             const re = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s+#(\d+)\b/gi;
-            const nums = [...new Set([...(pr.body || '').matchAll(re)].map(m => Number(m[1])))];
-            const marker = `<!-- thank-reporters:PR#${pr.number} -->`;
-            const sha = (pr.merge_commit_sha || '').slice(0, 7);
-            const title = '`' + (pr.title || '').replace(/`/g, '') + '`';
             const failed = [];
-            for (const issue_number of nums) {
-              try {
-                const { data: issue } = await github.rest.issues.get({ owner, repo, issue_number });
-                const who = issue.user;
-                if (issue.pull_request) { core.info(`#${issue_number}: a PR, skipped`); continue; }
-                if (!who || who.type === 'Bot' || who.login.endsWith('[bot]') || who.login === owner) {
-                  core.info(`#${issue_number}: reporter is the owner or a bot, skipped`);
-                  continue;
+            for (const pr of prs) {
+              const nums = [...new Set([...(pr.body || '').matchAll(re)].map(m => Number(m[1])))];
+              const marker = `<!-- thank-reporters:PR#${pr.number} -->`;
+              const sha = (pr.merge_commit_sha || '').slice(0, 7);
+              const title = '`' + (pr.title || '').replace(/`/g, '') + '`';
+              for (const issue_number of nums) {
+                try {
+                  const { data: issue } = await github.rest.issues.get({ owner, repo, issue_number });
+                  const who = issue.user;
+                  if (issue.pull_request) { core.info(`#${issue_number}: a PR, skipped`); continue; }
+                  if (!who || who.type === 'Bot' || who.login.endsWith('[bot]') || who.login === owner) {
+                    core.info(`#${issue_number}: reporter is the owner or a bot, skipped`);
+                    continue;
+                  }
+                  const comments = await github.paginate(github.rest.issues.listComments,
+                    { owner, repo, issue_number, per_page: 100 });
+                  if (comments.some(c => (c.body || '').includes(marker))) {
+                    core.info(`#${issue_number}: already thanked for #${pr.number}`);
+                    continue;
+                  }
+                  const body = [
+                    marker,
+                    `Thank you @${who.login} for reporting this. The fix landed in #${pr.number} ` +
+                      `(${title}, ${sha}) and will be in the next release (CHANGELOG "Unreleased").`,
+                    '',
+                    'If it does not work for you, please reopen this issue or leave a comment.',
+                    '',
+                    '---',
+                    '_Posted automatically when the fix merged._',
+                  ].join('\n');
+                  await github.rest.issues.createComment({ owner, repo, issue_number, body });
+                  core.info(`#${issue_number}: thanked @${who.login} for #${pr.number}`);
+                } catch (e) {
+                  core.warning(`#${issue_number}: not thanked (${e.status || ''} ${e.message})`);
+                  if (e.status !== 404) failed.push(issue_number); // a mistyped #N is not a failure
                 }
-                const comments = await github.paginate(github.rest.issues.listComments,
-                  { owner, repo, issue_number, per_page: 100 });
-                if (comments.some(c => (c.body || '').includes(marker))) {
-                  core.info(`#${issue_number}: already thanked for #${pr.number}`);
-                  continue;
-                }
-                const body = [
-                  marker,
-                  `Thank you @${who.login} for reporting this. The fix landed in #${pr.number} ` +
-                    `(${title}, ${sha}) and will be in the next release (CHANGELOG "Unreleased").`,
-                  '',
-                  'If it does not work for you, please reopen this issue or leave a comment.',
-                  '',
-                  '---',
-                  '_Posted automatically when the fix merged._',
-                ].join('\n');
-                await github.rest.issues.createComment({ owner, repo, issue_number, body });
-                core.info(`#${issue_number}: thanked @${who.login}`);
-              } catch (e) {
-                core.warning(`#${issue_number}: not thanked (${e.status || ''} ${e.message})`);
-                if (e.status !== 404) failed.push(issue_number); // a mistyped #N is not a failure
               }
             }
-            if (failed.length) core.setFailed(`could not thank: ${failed.map(n => '#' + n).join(', ')}`);
+            // a scheduled run warns only: the same locked issue would otherwise fail every run for the whole window
+            const msg = `could not thank: ${failed.map(n => '#' + n).join(', ')}`;
+            if (failed.length) context.eventName === 'schedule' ? core.warning(msg) : core.setFailed(msg);

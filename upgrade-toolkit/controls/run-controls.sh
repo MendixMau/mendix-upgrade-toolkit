@@ -12396,11 +12396,11 @@ WF=$TK/../.github/workflows/triage.yml; TRI=$T/triage; mkdir -p $TRI/bin
 awk '/# --- triage begin/{f=1;next}/# --- triage end/{f=0}f' $WF | sed 's/^ \{10\}//' > $TRI/label.sh
 printf '#!/bin/bash\nif [ "$1" = api ]; then cat "$TRI_FILES"; exit 0; fi\necho "gh $*" >> "$TRI_LOG"\n' > $TRI/bin/gh; chmod +x $TRI/bin/gh
 tri() { : > $TRI/log; printf '%s\n' "${TRI_F:-README.md}" > $TRI/files; env PATH=$TRI/bin:$PATH TRI_LOG=$TRI/log TRI_FILES=$TRI/files GH_REPO=o/r NUMBER=7 "$@" bash $TRI/label.sh; cat $TRI/log; }
-ctl triage-issue-title-prefix-catch 0 '^gh issue edit 7 --add-label learning$' '!needs-triage' -- tri KIND=issues 'TITLE=[Learning] a lesson' LABELS=
-ctl triage-issue-template-label-catch 0 '^gh issue edit 7 --add-label bug$' '!needs-triage' -- tri KIND=issues 'TITLE=Run stopped' LABELS=help,Bug
-ctl triage-issue-unknown-needs-triage-pass 0 '^gh issue edit 7 --add-label needs-triage$' '!add-label (bug|learning|feature)' -- tri KIND=issues 'TITLE=hello' LABELS=
-TRI_F=upgrade-toolkit/contrib/inbox/2026-01-02-X-note.md ctl triage-pr-inbox-catch 0 '^gh pr edit 7 --add-label contrib-inbox$' -- tri KIND=pull_request_target 'TITLE=learnings: 1 draft' LABELS=
-ctl triage-pr-other-files-pass 0 '!contrib-inbox' '!needs-triage' -- tri KIND=pull_request_target 'TITLE=fix a thing' LABELS=
+ctl triage-issue-title-prefix-catch 0 '^gh issue edit 7 --add-label learning$' '!needs-triage' -- tri KIND=issue 'TITLE=[Learning] a lesson' LABELS=
+ctl triage-issue-template-label-catch 0 '^gh issue edit 7 --add-label bug$' '!needs-triage' -- tri KIND=issue 'TITLE=Run stopped' LABELS=help,Bug
+ctl triage-issue-unknown-needs-triage-pass 0 '^gh issue edit 7 --add-label needs-triage$' '!add-label (bug|learning|feature)' -- tri KIND=issue 'TITLE=hello' LABELS=
+TRI_F=upgrade-toolkit/contrib/inbox/2026-01-02-X-note.md ctl triage-pr-inbox-catch 0 '^gh pr edit 7 --add-label contrib-inbox$' -- tri KIND=pr 'TITLE=learnings: 1 draft' LABELS=
+ctl triage-pr-other-files-pass 0 '!contrib-inbox' '!needs-triage' -- tri KIND=pr 'TITLE=fix a thing' LABELS=
 printf 'jobs:\n  x:\n    steps:\n      - uses: actions/checkout@v4\n' > $TRI/bad.yml
 ctl triage-workflow-unpinned-action-catch 0 'checkout@v4' -- sh -c "grep -E '^[[:space:]-]*uses:' $TRI/bad.yml | grep -vE '@[0-9a-f]{40}( |\$)'"
 ctl triage-workflow-pinned-and-tokenless-pass 0 '^ok$' -- sh -c "! { grep -E '^[[:space:]-]*uses:' $WF | grep -vE '@[0-9a-f]{40}( |\$)'; grep -E 'secrets\.' $WF; } | grep . && echo ok"
