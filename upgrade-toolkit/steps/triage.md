@@ -191,8 +191,13 @@ The brain's practice and pitfall notes are shown for you: every stop in `$W/NEED
    plan.txt with the installed version as a fourth field; stepupdate.sh ignores it), then
    `python3 $B/release_impact.py --from <full ver> --to <full ver> --plan $W/module-jumps.txt --out $W/release-impact.md`
    Studio Pro rows from < version <= to across majors (10.24.16 to 11.12.2 reads the 11 table and the 10.24 rows above
-   10.24.16), module rows old < version <= new; default types breaking, removal, requirement, deprecation (add
-   `--types ...,security,known-issue` when the notes matter for the app). Exit 2 = something is not covered: an
+   10.24.16), module rows old < version <= new; default types breaking, removal, requirement, deprecation, plus every
+   Studio Pro row the release notes flag upgrade_relevant (`releasenotes/sp-changes.jsonl` next to the brain, else the
+   toolkit's own copy; the header names the file; Mendix puts behaviour changes under Fixes and Improvements, 11.18 has
+   no Breaking Changes section) and every known issue of the target version itself. Known issues of versions below the
+   target are left out even when flagged: the target's notes repeat the ones still open. A known issue that says not to upgrade is the first row and is listed under `STOP`:
+   settle it (the app does not use what it names, cited, or a later target) before going further. `--types t1,t2` is
+   an exact override with nothing added. Exit 2 = something is not covered: an
    UNKNOWN module has no brain file (or the name matched several; give the slug as a third field, or `--slug
    Module=slug`, which also works with `--from-mpr/--to-mpr`), so read its Marketplace release notes by hand and fill
    its row. `--from-mpr old.mpr --to-mpr new.mpr` builds the module plan from the two projects (a module mxcli updated
