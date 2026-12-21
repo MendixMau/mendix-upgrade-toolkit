@@ -30,7 +30,12 @@ Auto mode: approval assumed by the agent (a person's later answer replaces it). 
 decisions.py add (ledger row and step approval together). Then pick the patch: `mxversion.py --pick <line> --available ...`
 with `--uses client-certificate` when the app uses client certificates.
 
-Exit: 0 ok, 2 bad input, 13 attended mode with no answer yet (ask the person, then rerun with --answer).
+An unknown state (no app given, no single .mpr, an unreadable model) is never "not used": the recommendation says the check
+did not run, and auto mode records nothing and exits 2 (an unattended run never takes 11.18 on a check that did not run; pass
+a readable --app or the owner's --client-cert). "Not seen" in auto mode is recorded with its residual risk: a certificate set
+only in an environment's runtime settings is invisible to the check.
+
+Exit: 0 ok, 2 bad input or (auto) client-certificate use unknown, 13 attended mode with no answer yet (ask, then rerun with --answer).
 """
 import argparse, glob, os, re, subprocess, sys
 
@@ -59,12 +64,12 @@ def client_cert(app):
     from mprunits import unit_rows
     mpr = find_mpr(app)
     if not mpr or not os.path.exists(mpr):
-        return [], f"no single .mpr in {app}"
+        return [], "no single model file in the app folder"
     ev, calls, names = [], {}, {}
     try:
         rows = unit_rows(mpr)
     except Exception as e:   # an unreadable model is said, never read as "no client certificate"
-        return [], f"cannot read {mpr}: {e}"
+        return [], f"the model could not be read ({type(e).__name__})"
     for _, _, blob in rows:
         if not blob:
             continue
@@ -96,27 +101,38 @@ def client_cert(app):
 
 
 def recommend(src, cert, hold):
-    """(choice, reason, options). choice is LATEST, PREVIOUS or 'stay'; options are (key, text)."""
+    """(choice, reason, options). choice is LATEST, PREVIOUS or 'stay'; options are (key, text). cert: True, False (not seen)
+    or a string (unknown: why the check did not run); unknown never reads as "no client certificates"."""
     s = mm(src)
     lat, prev = mm(LATEST), mm(PREVIOUS)
     if s >= lat:
         return LATEST, f"the source {src} is on {LATEST} or later already: take the newest {LATEST} patch, never downgrade", [
             (LATEST, f"{LATEST} at its newest patch")]
     if s > prev:   # 11.13 to 11.17: formerly parked; 11.12 would be a downgrade
-        opts = [(LATEST, f"{LATEST} (latest LTS)"), ("stay", f"stay on {src} for now")]
-        if cert:
+        opts = [(LATEST, f"{LATEST} (latest LTS)"), ("stay", f"stay on {src} for now (the run ends with a report, no convert)")]
+        if cert is True:
+            own = (f"; the source {src} itself already has this known issue (11.16.0 to 11.18.0)" if s[:2] in ((11, 16), (11, 17))
+                   else "")
             return "stay", (f"the app uses client certificates and {LATEST}.0 does not send them (known issue, no fixed version "
-                            f"yet); {PREVIOUS} would be a downgrade from {src}: stay until a fixed {LATEST} patch"), opts
+                            f"yet){own}; {PREVIOUS} would be a downgrade from {src}: stay until a fixed {LATEST} patch"), opts
         if hold:
             return "stay", f"{hold}; {PREVIOUS} would be a downgrade from {src}", opts
-        return LATEST, f"the source {src} is on a non-LTS 11.x above {PREVIOUS}: the next LTS is {LATEST}", opts
+        return LATEST, f"the source {src} is on a non-LTS 11.x above {PREVIOUS}: the next LTS is {LATEST}{unknown_tail(cert)}", opts
     opts = [(LATEST, f"{LATEST} (latest LTS)"), (PREVIOUS, f"{PREVIOUS} at its newest patch (previous LTS)")]
-    if cert:
+    if cert is True:
         return PREVIOUS, (f"the app uses client certificates and {LATEST}.0 does not send them (known issue: do not upgrade "
                           f"until a fixed version; also on 11.16 and 11.17); {PREVIOUS} at its newest patch has the fix"), opts
     if hold:
         return PREVIOUS, hold, opts
-    return LATEST, f"no client certificates seen and no reason to hold: {LATEST} is the latest LTS", opts
+    if cert is False:
+        return LATEST, (f"no client certificates seen in the model or javasource and no reason to hold: {LATEST} is the latest LTS "
+                        "(residual risk: a certificate set only in an environment's runtime settings is not visible to this check)"), opts
+    return LATEST, f"{LATEST} is the latest LTS and no reason to hold was given{unknown_tail(cert)}", opts
+
+
+def unknown_tail(cert):
+    return (f"; client-certificate use NOT checked ({cert}): {LATEST}.0 does not send client certificates, so ask before "
+            f"taking it") if isinstance(cert, str) else ""
 
 
 def run(cmd):
@@ -150,7 +166,8 @@ def record(work, src, rec, reason, opts, choice, by, state):
         run([os.path.join(BIN, "decisions.py"), "add", "--work", work, "--item", sid, "--choice", "approve", "--by", by,
              "--source", "chat", "--reason", f"target {choice}"])
     why = reason if choice == rec else f"the person chose it over the recommendation ({reason})"
-    line = f"{sid} | target: Mendix version | version | {choice} | {why} | {by} | {state} | closes by: triage item 2\n"
+    cell = lambda t: str(t).replace("|", "/")   # a free-text --hold or name must not split the pipe row
+    line = f"{sid} | target: Mendix version | version | {cell(choice)} | {cell(why)} | {cell(by)} | {state} | closes by: triage item 2\n"
     with open(os.path.join(work, "DECISIONS.md"), "a", encoding="utf-8") as f:
         f.write(line)
     print(f"DECISION {line.rstrip()}")
@@ -172,17 +189,19 @@ def main():
     if not s or s[0] not in (9, 10, 11):
         print(f"targetpick: --source {a.source!r} is not a 9.x, 10.x or 11.x version", file=sys.stderr); return 2
     print(f"SOURCE {a.source}")
-    ev, problem = (client_cert(a.app) if a.app else ([], "no --app given: not checked"))
+    ev, problem = (client_cert(a.app) if a.app else ([], "no app folder given"))
     if a.client_cert:
         cert = a.client_cert == "yes"
         print(f"CLIENT-CERT {a.client_cert} (the owner's answer)")
     elif ev:
         cert = True
         print("CLIENT-CERT yes")
+    elif problem:
+        cert = problem
+        print(f"CLIENT-CERT unknown: {problem}")
     else:
         cert = False
-        print(f"CLIENT-CERT unknown: {problem}" if problem else
-              "CLIENT-CERT not seen in the model or javasource (an environment can still set ClientCertificateUsages: ask)")
+        print("CLIENT-CERT not seen in the model or javasource (an environment can still set ClientCertificateUsages: ask)")
     for e in ev:
         print(f"  {e}")
     rec, reason, opts = recommend(a.source, cert, a.hold)
@@ -192,13 +211,17 @@ def main():
         print(f"  {n}. {t}{' (recommended)' if k == rec else ''}")
     print(f"  {len(opts) + 1}. something else")
     if rec != "stay":
-        print(f"NEXT mxversion.py --pick {rec} --available <patches with notes>{' --uses client-certificate' if cert else ''}")
+        print(f"NEXT mxversion.py --pick {rec} --available <patches with notes>{' --uses client-certificate' if cert is True else ''}")
     if not a.work:
         return 0
     if not a.mode:
         print("targetpick: --work needs --mode auto|attended", file=sys.stderr); return 2
     os.makedirs(a.work, exist_ok=True)
     if a.mode == "auto":
+        if isinstance(cert, str):   # an unattended run never takes 11.18 on a check that did not run
+            print(f"targetpick: client-certificate use unknown ({cert}): nothing recorded. Pass a readable --app, or "
+                  "--client-cert yes|no from the owner", file=sys.stderr)
+            return 2
         record(a.work, a.source, rec, reason, opts, rec, "agent", "ASSUMED")
         print(f"TARGET {rec} ASSUMED (Interview mode auto: the recommendation, a person's answer replaces it)")
         return 0
