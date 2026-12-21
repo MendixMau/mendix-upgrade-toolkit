@@ -90,7 +90,8 @@ module versions without reading what changed, and E5b looked for a Java 11 error
                "auto cannot use: ..." says each thing that is lost (module rows, kept/stranded, every fact not known).
   --types      default: breaking,removal,requirement,deprecation (module rows also migration-step), PLUS on Studio Pro rows
                every row of any type the release notes flag upgrade_relevant (read from <brain>/../releasenotes/
-               sp-changes.jsonl; no such file: no flags, the header says so) and every known issue of the --to version
+               sp-changes.jsonl, else the toolkit's own releasenotes/sp-changes.jsonl; the header names the file, or
+               says none) and every known issue of the --to version
                itself (R370-1: 11.18 has no Breaking Changes section, its behaviour changes are Fixes). A known issue of a
                version below --to is not added (the target's notes repeat the ones still open). A known issue that says
                not to upgrade ("do not upgrade", "until a fixed version") is the first row and is listed under "STOP".
@@ -228,9 +229,11 @@ def slugify(name):
 # known issue of the target version itself (a known issue of the version you land on is yours, whatever the flag).
 # A known issue of a version below the target is not widened in: Mendix repeats an open known issue in every later
 # patch's notes, so the target's list holds the ones still open, and the earlier rows would only repeat them.
-# The flags are read from <brain>/../releasenotes/sp-changes.jsonl (the repo layout); a brain without that file
-# widens by the target's known issues only, and the report says so.
+# The flags are read from <brain>/../releasenotes/sp-changes.jsonl (the repo layout), else from the toolkit's own
+# releasenotes/sp-changes.jsonl (a company brain has none); with neither, only the target's known issues are added, and
+# the report header says which file gave the flags, or none.
 RELEVANT_JSONL = Path("..") / "releasenotes" / "sp-changes.jsonl"
+TOOLKIT_JSONL = Path(__file__).resolve().parents[2] / "releasenotes" / "sp-changes.jsonl"
 # A known issue whose text tells you to wait: printed first, flagged STOP (the 11.16.0 to 11.18.0 client certificate
 # issue: "Do not upgrade until a fixed version is released").
 STOP_ISSUE = re.compile(r"\bdo not upgrade\b|\bdon't upgrade\b|\buntil a fix(?:ed)? (?:version|release)\b", re.I)
@@ -277,10 +280,15 @@ class Brain:
         return None, f"no brain file for {name}" + (f" (content id {cid})" if cid else "")
 
     def relevant_flags(self):
-        """(set of (version, text) the release notes flag upgrade_relevant, source path) or (None, why)."""
-        p = (self.root / RELEVANT_JSONL)
-        if not p.is_file():
-            return None, f"no {RELEVANT_JSONL.as_posix()} next to the brain"
+        """(set of (version, text) the release notes flag upgrade_relevant, label of the file read) or (None, why).
+        Read from <brain>/../releasenotes/sp-changes.jsonl, else the toolkit's own copy: brainpath.py picks $UPG_BRAIN, a
+        company brain without releasenotes/ (review of #371), and the rows still match on (version, text)."""
+        tries = [(self.root / RELEVANT_JSONL, "the brain's ../releasenotes/sp-changes.jsonl"),
+                 (TOOLKIT_JSONL, "the toolkit's releasenotes/sp-changes.jsonl (none next to the brain)")]
+        hit = next(((p, label) for p, label in tries if p.is_file()), None)
+        if hit is None:
+            return None, f"no {RELEVANT_JSONL.as_posix()} next to the brain and no releasenotes/sp-changes.jsonl in the toolkit"
+        p, label = hit
         keys = set()
         try:
             for line in p.read_text(errors="replace").splitlines():
@@ -291,7 +299,7 @@ class Brain:
                     keys.add((str(r.get("version", "")), norm_text(r.get("text"))))
         except ValueError as e:
             return None, f"{p} unreadable: {e}"
-        return keys, str(p.resolve())
+        return keys, label
 
     def studio(self, lo, hi, types, widen=False):
         """Rows of `types` in the range. widen (the default selection, no --types): also every row the release notes
@@ -1485,7 +1493,7 @@ def generate(a):
     else:
         wd = br.widened
         widened = (f", plus Studio Pro rows of any type the release notes flag upgrade_relevant ("
-                   + (f"{wd['upgrade-relevant']} rows, flags from releasenotes/sp-changes.jsonl" if br.flags_src else
+                   + (f"{wd['upgrade-relevant']} rows, flags from {br.flags_src}" if br.flags_src else
                       f"none: {br.flags_why}")
                    + f") and every known issue of {a.to} itself ({wd['target known issue']} rows)"
                    + f" (module rows also: {', '.join(t for t in mtypes if t not in types)})")
