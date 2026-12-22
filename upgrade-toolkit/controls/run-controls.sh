@@ -10123,7 +10123,7 @@ ctl pipeline-commit-app-trailers-catch 0 '^convert 11\.12\.6$' '^Changed-By: too
 # The work folders are built by the REAL triage tools over fixture models (localedits.py, replacement_check.py,
 # dojo_report.py, release_impact.py), so the parsers in bin/proposal.py read real output; plan.txt, kept.txt and stranded.md
 # are written by hand because a person or the triage skill writes them. Each must-catch has a must-pass next to it.
-if [ -z "$only" ] || printf '%s\n' proposal-x planloss-x proposal-planloss-x proposal-ahead-x pipeline-planloss-x pipeline-answers-ahead-x pipeline-propose-x gate-proposal-x gm12-proposal-x gm21-proposal-x gh217-x mc11-proposal-x gf-proposal-x gf23-x gf24-x gf25-x gf27-x gf30-x gf32-x tcu2-x | grep -Eq "$only"; then
+if [ -z "$only" ] || printf '%s\n' proposal-x planloss-x proposal-planloss-x proposal-ahead-x pipeline-planloss-x pipeline-answers-ahead-x pipeline-propose-x gate-proposal-x gm12-proposal-x gm21-proposal-x gh217-x mc11-proposal-x gf-proposal-x gf23-x gf24-x gf25-x gf27-x gf30-x gf32-x tcu2-x extdocs-x | grep -Eq "$only"; then
 PR=$T/proposal; rm -rf $PR; mkdir -p $PR
 for m in dojo-react replace-wc3 local-edit pkg-administration replace-snippet replace-oidc2 replace-java-m2ee-old; do model $m > /dev/null; done
 # mkw NAME [kept]: work folder $PR/NAME with the triage outputs; with "kept" DataWidgets is on kept.txt
@@ -10685,6 +10685,26 @@ python3 $B/tcconnector.py $M/tc-quoted-map --plan-file $T/tc-plan.txt --cache $T
 ctl tcu2-proposal-same-findings-stays-signed-pass 0 '^proposal: signed by Tester on 2026-10-15' '!awaits sign-off' -- bash $PR/prop.sh $PR/tcu2-sg-same
 ctl tcu2-proposal-changed-findings-clears-signoff-catch 14 '^proposal awaits sign-off' '!proposal: signed by' -- bash $PR/prop.sh $PR/tcu2-sg-new
 ctl gf39-pipeline-dry-both-plan-files-catch 0 'plan-pre\.txt --plan-file .*/plan\.txt >' -- bash -c "B=$B WORK=$GG/w DRY=1 bash $GG/fn.sh"
+# LV-7: the pipeline runs extdocs.py at triage (the real function over the extdocs-* fixtures) and each UNPROVIDED, NOT COMMITTED and
+# BROKEN is one section-3 item a person reads; provided = no item; a check that failed is "not measured", an older run has no item.
+XG=$T/ext-ignored; mkextapp $XG agent; mkdir -p $XG/modules; mkextaddon $XG/modules/AgentEditor.mxmodule ext; echo '*.mxmodule' > $XG/.gitignore
+git -C $XG init -q && git -C $XG add -A && git -C $XG -c user.name=c -c user.email=c@c commit -qm base   # a clean tree, as fetch wants: only an ignored add-on gets here
+mkdir -p $T/ext-bad/modules; cp $XU/App.mpr $T/ext-bad/; echo 'not a zip' > $T/ext-bad/modules/AgentEditor.mxmodule
+{ sed -n '/^ext_docs_report() {/,/^}/p' ${PIPE:-$B/cloud/upgrade-pipeline.sh}
+  printf '%s\n' 'say() { echo "SAY: $*"; }' 'xo() { local o=$1; shift; "$@" > "$o" 2>&1; }' 'note() { echo "NOTE: $*"; }' 'ext_docs_report'; } > $PR/extfn.sh
+extrun() { mkw $1; (B=$B WORK=$PR/$1 APP=$2 DRY=0 bash $PR/extfn.sh) > $PR/$1/fn.txt 2>&1 || true; bash $PR/prop.sh $PR/$1 > /dev/null 2>&1 || true; }
+extshow() { cat $PR/$1/fn.txt; bash $PR/sec.sh $PR/$1 3; sed -n '/^## 5\./,/^## 6\./p' $PR/$1/PROPOSAL.md; }
+extrun lv7-un $XU; extrun lv7-nc $XG; extrun lv7-br $XB; extrun lv7-ok $XN; extrun lv7-none $XM; extrun lv7-err $T/addon-app; extrun lv7-bad $T/ext-bad
+ctl extdocs-triage-unprovided-item-catch 0 '^SAY:   UNPROVIDED extension agent-editor' '^- \[P-[0-9]+\] extension: the add-on for the agent-editor documents is not in the app$' '^  - .*recommend.*: install the add-on that ships the extension' -- extshow lv7-un
+ctl extdocs-triage-not-committed-item-catch 0 '^SAY:   NOT COMMITTED extension agent-editor' '^- \[P-[0-9]+\] extension: the add-on for the agent-editor documents is not committed$' 'modules/AgentEditor\.mxmodule, which git does not track' -- extshow lv7-nc
+ctl extdocs-triage-broken-item-catch 0 '^SAY:   BROKEN agent-editor document SummarizationAgent' '^- \[P-[0-9]+\] extension: agent-editor documents miss a reference$' 'SummarizationAgent: tool t1 has no document id' '!not in the app' -- extshow lv7-br
+ctl extdocs-triage-provided-no-item-pass 0 '!^SAY|^NOTE' '!\] extension:' '!extdocs\.py' '^## 5' -- extshow lv7-ok
+ctl extdocs-triage-none-no-item-pass 0 '!^SAY|^NOTE' '!\] extension:' '!extdocs\.py' '^## 5' -- extshow lv7-none
+ctl extdocs-triage-failed-not-measured-catch 0 '^NOTE: extdocs\.py exit 2: .*NOT CHECKED' '!\] extension:' 'extdocs\.py.*no readable extdocs\.json' -- extshow lv7-err
+ctl extdocs-unreadable-addon-named-catch 1 '^UNPROVIDED extension agent-editor.*\(modules/AgentEditor\.mxmodule could not be read\)' -- python3 $B/extdocs.py $T/ext-bad
+ctl extdocs-triage-older-run-no-item-pass 0 '!extdocs' '!\] extension:' '^## 5' -- cat $PR/plain/PROPOSAL.md
+ctl extdocs-triage-dry-catch 0 '^SAY: \+ extdocs\.py /a/app --json /w/extdocs\.json$' -- env B=$B WORK=/w APP=/a/app DRY=1 bash $PR/extfn.sh
+ctl extdocs-triage-wired-catch 0 '^  ext_docs_report$' -- sh -c "sed -n '/^step_triage() {/,/^}/p' ${PIPE:-$B/cloud/upgrade-pipeline.sh}"
 # GM-15: keptvendor.json (bin/keptvendor.py --json, real output over the keptvendor fixture) makes one section-3 item per planned
 # package with MISSING uses (options: fix the kept SCSS, or hold the package); a package it could not read is listed under "not
 # measured"; no file, no item. The items are left out of the plan hash (the file appears after the update step, like kept.txt):

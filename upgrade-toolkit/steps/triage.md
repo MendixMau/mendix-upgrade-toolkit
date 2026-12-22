@@ -75,9 +75,10 @@ The brain's practice and pitfall notes are shown for you: every stop in `$W/NEED
    extension made and which add-on provides each extension (package.xml `<extensions>`). Exit 1 = UNPROVIDED (no add-on
    for them: Studio Pro shows unknown-type errors while mx check and mxbuild say 0) or NOT COMMITTED (the add-on exists
    but git does not track it, so a clean clone lacks it) or BROKEN (an agent whose JSON lacks a tool or entity
-   document id or a model version, as mxcli wrote them: Studio Pro errors, mx check 0): fix these before the convert. Whenever such
+   document id or a model version, as mxcli wrote them: Studio Pro errors, mx check 0): fix these before the convert. The
+   cloud pipeline runs it at triage and makes each finding an "extension" item in section 3 of the proposal. Whenever such
    documents exist, plan one look in Studio Pro on the CONVERTED copy (trust the module, enable the extension, read the
-   Errors pane and the Extensions Overview); until then the gate says the extension documents are not checked.
+   Errors pane and the Extensions Overview); until then the extension documents are not checked, and the gate can't see it.
    "OWN" modules that are really Marketplace (NS-4): a module without a content id or the FromAppStore flag is not
    always the team's own code. notification-service REST_Responses read as own 1.1.1 at 9.24 (29e084c5), yet
    4d625b84 updated it from the Marketplace to 2.0.0. Before you mark a module own, search the catalog for its name

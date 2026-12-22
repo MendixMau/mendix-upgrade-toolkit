@@ -107,8 +107,12 @@ def report(project):
         raise ValueError(f"{project}: expected exactly one .mpr, found {len(mprs)}")
     docs = ext_docs(os.path.join(project, mprs[0]))
     providers = {}   # extension name -> [(source, version, tracked)]
+    unreadable = []
     for f, v in addons(project):
-        for e in addon_extensions(os.path.join(project, "modules", f)) or []:
+        shipped = addon_extensions(os.path.join(project, "modules", f))
+        if shipped is None:   # not the same as "ships no extension": it may be the one that is missing
+            unreadable.append(f"modules/{f}")
+        for e in shipped or []:
             providers.setdefault(e, []).append((f"modules/{f}", v, tracked(project, f"modules/{f}")))
     ed = os.path.join(project, "extensions")
     if os.path.isdir(ed):
@@ -128,7 +132,7 @@ def report(project):
                      "providers": [{"source": s, "built_with": v, "tracked": t} for s, v, t in ps],
                      "names": [d["name"] for d in ds],
                      "gaps": [{"name": d["name"], "gaps": d["gaps"]} for d in ds if d["gaps"]]})
-    return {"project": project, "documents": len(docs), "extensions": rows}
+    return {"project": project, "documents": len(docs), "extensions": rows, "unreadable_addons": unreadable}
 
 
 def lines(r):
@@ -138,7 +142,8 @@ def lines(r):
         src = "; ".join(p["source"] + (f" built with {p['built_with']}" if p["built_with"] else "")
                         + {True: "", False: ", NOT tracked by git", None: ", git unknown"}[p["tracked"]] for p in x["providers"])
         if x["status"] == "UNPROVIDED":
-            out.append(f"{head}: no add-on (modules/*.mxmodule) and no extensions/{x['extension']}/ provides it; Studio Pro "
+            bad = f" ({', '.join(r['unreadable_addons'])} could not be read)" if r["unreadable_addons"] else ""
+            out.append(f"{head}: no add-on (modules/*.mxmodule){bad} and no extensions/{x['extension']}/ provides it; Studio Pro "
                        f"shows these as unknown type while mx check says 0. Install the add-on (same version the team uses) first")
         elif x["status"] == "NOT COMMITTED":
             out.append(f"{head}: provided by {src}; a clean clone lacks it, so Studio Pro shows unknown type there. "

@@ -14,6 +14,7 @@ Reads the triage outputs in W (each by the name triage writes it; an input that 
   replacements.md                                                   replacement_check.py rows, HIT and UNKNOWN open (item 10)
   absentmods.json                                                   absentmods.py --json: modules a planned update calls that the app lacks (GM-12; optional, an older run has none)
   owngone.out                                                       crosscalls.py --own: own documents that use targets a planned package drops (GF-39; optional, an older run has none)
+  extdocs.json                                                      extdocs.py --json: documents a Studio Pro extension made (agents) without their add-on or with missing references (LV-7; optional, an older run has none)
   keptvendor.json                                                   keptvendor.py --json: kept themesource uses a planned package removes (GM-15; optional; rows for the app's own styling exist at triage, GF-56, rows for a kept module once kept.txt exists)
   keptstyle.json                                                    keptstyle.py --json: platform widget selectors in a kept themesource (MC-11; optional, written once kept.txt exists)
   dojo-react.md                                                     dojo_report.py: can't move / not researched widgets (item 10)
@@ -429,6 +430,45 @@ class Facts:
                       "someone with a Teamcenter server checks each name against the server's type definition after the update",
                       "S", "a name the server does not know reads empty or fails at run time, with a green build")
 
+    def extdocs(self):
+        """LV-7: extdocs.py --json (extdocs.json, written at triage). Documents a Studio Pro extension made whose add-on is not in the app
+        (UNPROVIDED) or not in git (NOT COMMITTED), and agents that lack a reference (BROKEN). No build sees them, so each is one
+        section-3 item. extdocs.out without the JSON = the check failed: not measured, never clean. Neither file: an older run."""
+        t = read(self.p("extdocs.json"))
+        if t is None and read(self.p("extdocs.out")) is None:
+            return
+        try:
+            exts = json.loads(t or "")["extensions"]
+            rows = [(x["extension"], x["status"], x["documents"], [str(n) for n in x["names"]], [p["source"] for p in x["providers"]],
+                     [f"{g['name']}: {', '.join(g['gaps'])}" for g in x["gaps"]]) for x in exts]
+        except (ValueError, KeyError, TypeError):
+            self.not_measured.append(("extdocs.py", "no readable extdocs.json (see extdocs.out): documents a Studio Pro extension made (agents) were not checked, "
+                                      "and no build shows their errors"))
+            return
+        self.measured.append("extdocs.json")
+        some = lambda xs, sep: sep.join(xs[:5]) + (f"{sep}and {len(xs) - 5} more, all in extdocs.out" if len(xs) > 5 else "")
+        unseen = "Studio Pro shows an error on them; mx check, the build and the gate do not"
+        for ext, status, n, names, src, gaps in rows:
+            if status == "UNPROVIDED":
+                fix = "install the add-on that ships the extension, in the version the team uses, and commit it before the convert"
+                self.add3("extension", f"the add-on for the {ext} documents is not in the app",
+                          f"{n} document(s) made by the Studio Pro extension {ext} ({some(names, ', ')}); no readable add-on in modules/ and no extensions/ folder provides it (extdocs.out)",
+                          f"{fix} | go on without the add-on, these documents stay unreadable in Studio Pro | hand to a named person", fix, "S", unseen)
+            elif status == "NOT COMMITTED":
+                fix = "commit the add-on before the convert (git add -f when .gitignore hides it)"
+                self.add3("extension", f"the add-on for the {ext} documents is not committed",
+                          f"{n} document(s) made by the Studio Pro extension {ext} ({some(names, ', ')}) need {', '.join(src)}, which git does not track (extdocs.out)",
+                          f"{fix} | leave it out of git, each clone installs the add-on itself | hand to a named person", fix, "S",
+                          "a clean clone lacks the add-on: Studio Pro shows an error there; mx check, the build and the gate do not")
+            if gaps:
+                fix = "open each document in Studio Pro with the extension loaded and pick the missing reference again"
+                self.add3("extension", f"{ext} documents miss a reference",
+                          f"{len(gaps)} document(s) lack what the extension needs: {some(gaps, '; ')} (extdocs.out)",
+                          f"{fix} | go on, these documents stay broken | hand to a named person", fix, "S", unseen)
+        for it in self.items3:
+            if it["kind"] == "extension":
+                it["no_ra"] = True   # fixed options: a catalogue entry must not claim an item by a word in a document name
+
     def keptvend(self, only=None):
         """GM-15: a kept module's themesource uses a mixin, variable or file that a planned package no longer has (the theme compile
         fails after the update). keptvendor.json is optional (the pipeline writes it at triage for the app's own styling, GF-56, and again after the update step for kept modules once .stepupdate/kept.txt exists; an older run has none). One
@@ -810,7 +850,7 @@ class Facts:
 
     def build(self):
         self.versions(); self.repairmap(); self.plans(); self.keptmods(); self.strandedmods(); self.localedits()
-        self.release(); self.absent(); self.owngone(); self.planloss(); self.tcconnector(); self.keptvend(); self.keptstyle(); self.replacements(); self.javaapi_rows(); self.dojo(); self.sizes_and_actions(); self.apimock()
+        self.release(); self.absent(); self.owngone(); self.planloss(); self.tcconnector(); self.extdocs(); self.keptvend(); self.keptstyle(); self.replacements(); self.javaapi_rows(); self.dojo(); self.sizes_and_actions(); self.apimock()
         for tool, why in NOT_BEFORE_CONVERT:
             self.not_measured.append((tool, why))
         # modules that are decisions, never "done by the toolkit"
