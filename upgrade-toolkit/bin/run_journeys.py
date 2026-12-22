@@ -201,7 +201,7 @@ PATCHES = [
     # PR-C1: a.unassigned ({"unassigned": true, "has": "Assign to me"}) picks the list item that states no assignee
     ("click: the widget in the topmost popup first (E6-8), in the own record's list item (PR-F42), the unassigned one (PR-C1)",
      "      const el = w(a.widget);\n      await el.waitFor(",
-     "      const el = await V.topmost(page, a.widget, a.near, a.unassigned ? { has: a.has } : null);\n      await el.waitFor("),
+     "      const el = a.signOut ? await V.signOut(page, a) : await V.topmost(page, a.widget, a.near, a.unassigned ? { has: a.has } : null);\n      await el.waitFor("),
     # PR-F42: an information or warning message box over the widget is answered with OK, as its user would; the
     # message is logged. Anything else still covering it stays the finding, and names the dialog it is: an error box's
     # underlay read only "covered by .mx-underlay", and the cause ("Could not get information from <service>", an
@@ -1737,6 +1737,9 @@ def main():
             print(f"run_journeys: journey file {e}: INVALID, nothing was run (fix or remove the file, then run again; "
                   "a removed journey changes the set: before-picked again)", file=sys.stderr)
             sys.exit(2)
+    hp, plan0 = Path(a.work).expanduser().parent / "hand-processes.json" if a.work else None, Path(a.gen_dir) / "plan.json"
+    if hp and hp.exists() and plan0.exists() and not a.positive_control:   # a bad file is named before hours of walking
+        hand_processes(hp, (json.load(open(plan0)).get("processes") or {}).get("legs") or {})
     deferred_n = 0
     if a.rejudge:  # judge an existing run again (new --compare / --shot-accept); runs nothing, writes nothing
         out = Path(a.work).expanduser().resolve() / a.label
@@ -2210,18 +2213,20 @@ def main():
     pcov = None
     if not a.positive_control and plan_p.exists():   # E2E-16: the process line, next to the action coverage line
         before_j = json.load(open(cmp_summary)).get("journeys", {}) if a.compare else None
-        plan_j = json.load(open(plan_p))
+        plan_j, hand = json.load(open(plan_p)), {}
         hp = Path(a.work).parent / "hand-processes.json" if a.work else None   # WORK/hand-processes.json
         if hp and hp.exists():   # hand-written processes: {"id": ["journey id", ...]}, counted as confirmed + compiled
             pr = plan_j.setdefault("processes", {"confirmed": 0, "compiled": 0, "legs": {}})
-            for pid, ls in json.load(open(hp)).items():
+            hand = hand_processes(hp, pr["legs"])
+            for pid, ls in hand.items():
                 pr["legs"][pid] = ls; pr["confirmed"] += 1; pr["compiled"] += 1
         pcov = process_coverage(summary["journeys"], plan_j, before_j)
         if pcov:
             summary["processes"] = pcov
     anon = None
     if not a.positive_control and plan_p.exists():   # S: one process run as the anonymous role, when guest access is on
-        anon = anonymous_check(summary, pcov, plan_p)
+        anon = anonymous_check(summary, pcov, plan_p, empty=[j for ls in hand.values() for j in ls if asserts_nothing(a.gen_dir, j)],
+                               work=Path(a.work).parent if a.work else None)
     dsum = destructive_summary(summary["journeys"]) if not a.positive_control else None
     if dsum:
         summary["destructive"] = dsum
@@ -2317,6 +2322,8 @@ def main():
         print(pcov["line"])
     if anon:
         print(anon["line"])
+        if anon["todo"]:
+            print(f"guest role {anon['role']}, what to do: {anon['todo']}")
     veff = ["PASS*" if j in evid or s["verdict"] in ("UNREACHABLE", "ACCEPTED") else s["verdict"] for j, s in summary["journeys"].items()]
     ex = (1 if fail or ctl_bad else INVALID_ONLY if any(v not in ("PASS", "INFO", "PASS*", "NOT CHECKED", "SKIPPED") for v in veff)
           else EXCLUDED_ONLY if counts["NOT CHECKED"] else 0)
@@ -2384,7 +2391,50 @@ def baseline_side(detail):
 ALWAYS_ON = re.compile(r"^(login-|mfa-password-only-refused$|sign-out$|create-save$|anonymous-)")   # S: gen_journeys.py's always-on set
 
 
-def anonymous_check(summary, pcov, plan_p):
+def hand_processes(path, legs):
+    """WORK/hand-processes.json, {"<process id>": ["<journey id>", ...]}. A file that cannot be read, or an id the plan has already
+    (its legs would be replaced, a failing one too), ends the run with exit 2: never read as "no process"."""
+    try:
+        d = json.load(open(path))
+        ok = isinstance(d, dict) and all(isinstance(v, list) and v and all(isinstance(j, str) for j in v) for v in d.values())
+    except ValueError:
+        ok = False
+    if not ok:
+        print(f'INVALID: {path} must be {{"<process id>": ["<journey id>", ...]}}', file=sys.stderr); sys.exit(2)
+    twice = sorted(set(d) & set(legs))
+    if twice:
+        print(f"INVALID: {path}: {', '.join(twice)} is a process of processes.md already; use another id", file=sys.stderr); sys.exit(2)
+    return d
+
+
+def asserts_nothing(gen_dir, jid):
+    """True when the journey's file is there and no step does or checks anything: ".mx-page" alone holds on an error page too."""
+    for f in sorted(Path(gen_dir).glob("journeys/*/*.journey.json")):
+        j = read_journey(f)
+        if j.get("id") == jid:
+            return not any(s.get("actions") or s.get("data") or (s.get("ui") or {}).get("textPresent")
+                           or ((s.get("ui") or {}).get("ready") or ".mx-page").strip() != ".mx-page" for s in j.get("steps") or [])
+    return False
+
+
+def anonymous_todo(role, js, procs, empty, verdicts, work):
+    """What to do when no process PASSes as the guest role: one line, for the stop text (PT1: 14 stops, the way out in no text)."""
+    w = work or "<run folder>"
+    own = {j: s["verdict"] for j, s in js.items() if s.get("role") == role and j != f"anonymous-{role}"}
+    if procs:
+        weak = [j for j in own if j in empty] if any(verdicts.get(p) == "PASS" for p in procs) else []   # else the verdict is the reason
+        return (f"journey {', '.join(weak)} checks nothing of its page: give a step a ui.ready of the page's own widget or a textPresent" if weak
+                else "process " + ", ".join(f"{p} is {verdicts.get(p)}" for p in procs) + ": read why its journey did not PASS; it is not to be accepted")
+    good = sorted(j for j, v in own.items() if v == "PASS")
+    if good:
+        return f'journey {good[0]} PASSes as {role} but no process names it: write {{"guest-visit": ["{good[0]}"]}} to {w}/hand-processes.json'
+    if own:
+        return f"journey {', '.join(f'{j} is {v}' for j, v in sorted(own.items()))}: fix the journey, or the page is broken for a visitor"
+    return (f"write what a visitor does without signing in to {w}/hand-journeys/{role}/guest-visit.journey.json, and "
+            f'{{"guest-visit": ["guest-visit"]}} to {w}/hand-processes.json')
+
+
+def anonymous_check(summary, pcov, plan_p, empty=(), work=None):
     """S, the anonymous denominator: when plan.json names an anonymous role (guest access on, gen_journeys.py), one
     confirmed process run as that role must PASS: "anonymous process: P of 1 required". 0 blocks the gate. The plan's
     skipped row for the role (anonymous-<role>, "write it by hand") takes the verdict of that process when it PASSes,
@@ -2394,14 +2444,15 @@ def anonymous_check(summary, pcov, plan_p):
         return None
     js, legs = summary["journeys"], (pcov or {}).get("legs") or {}
     procs = [pid for pid, ls in legs.items() if any((js.get(l) or {}).get("role") == role for l in ls)]
-    passed = [pid for pid in procs if pcov["verdicts"].get(pid) == "PASS"]
+    passed = [pid for pid in procs if pcov["verdicts"].get(pid) == "PASS" and any((js.get(l) or {}).get("role") == role and l not in empty for l in legs[pid])]
     key = f"anonymous-{role}"
     if key in js:
         js[key] = ({"role": role, "verdict": "PASS", "closed_by": passed[0], "why": f"anonymous process {passed[0]} PASS"}
                    if passed else {"role": role, "verdict": "INVALID", "why": "anonymous role: no process PASSes as it"})
     line = (f"anonymous process: {len(passed)} of 1 required (role {role}"
             + (f"; {len(procs)} process(es) run as it" if procs else "; no confirmed process runs as it") + ")")
-    return {"role": role, "pass": len(passed), "required": 1, "line": line}
+    todo = None if passed else anonymous_todo(role, js, procs, empty, (pcov or {}).get("verdicts") or {}, work)
+    return {"role": role, "pass": len(passed), "required": 1, "line": line, "todo": todo}
 
 
 def process_bar(summary, pcov, ex, nc, anon=None):

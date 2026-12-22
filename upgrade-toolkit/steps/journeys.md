@@ -103,8 +103,24 @@ What the generated journeys assert (content, not only "the page rendered"):
   `.mx-page` with a note. A microflow target that shows more than one page (E7-2: a team detail page with a team,
   the overview without) gets a union guard of every branch's widget (`_branches` in the journey); when a branch page
   has no usable widget the item is a `todo` with `_branches`, never a guess at the first page.
-- Anonymous roles (Guest): listed in plan.json `skipped` as "anonymous role", so the run prints INVALID instead of
-  nothing (E4-11). Walk the anonymous home by hand or accept the INVALID in the report.
+- Guest access (an anonymous role): the generator cannot know what a visitor may see, so plan.json lists the role in `skipped`,
+  the run prints INVALID (E4-11) and the basewalk stops until one process PASSes as that role. Nothing accepts the row.
+  1. Write the visitor's journey, `$W/hand-journeys/<guest role>/guest-visit.journey.json`. It opens the app without signing in.
+     Check something only that page has; `.mx-page` alone does not count, an error page has it too:
+     ```json
+     {"id": "guest-visit", "title": "A visitor opens the app", "persona": "Guest", "requirement": ["role:Guest"], "_run": {"role": "Guest"},
+      "steps": [{"name": "the public home is shown", "actions": [],
+                 "ui": {"ready": ".mx-name-publicTitle", "textPresent": ["Welcome"], "textAbsent": ["An error occurred"]}}]}
+     ```
+     A visitor who only gets the sign-in page: use that page's own widget (`.mx-name-loginButton`, or `#loginButton`).
+  2. Name it as a process in `$W/hand-processes.json`: `{"guest-visit": ["guest-visit"]}` (process id, then its journey ids).
+  3. Rerun `--from basewalk`. A journey that FAILs still FAILs: fix it, or report the page as broken on the old app. The same two
+     files are read again for the new app. A second rung reads its own copies, in `$W/rung2/`.
+- Sign-out by hand: the generated sign-out clicks only the element that is really the sign-out. When another widget on the screen has
+  its name and nothing tells them apart, it writes a `todo` and clicks nothing (PT1: a page button of the same name deleted
+  data). Write `$W/hand-journeys/<Role>/sign-out-hand.journey.json` with `"closes": ["sign-out"]`: open its menu first
+  (`{"do": "menu", "widget": "<pop-up menu>"}`), then `{"do": "click", "widget": "<button>", "signOut": {"texts": ["<its caption>"]}}`.
+  `signOut` stops the step unless exactly one shown element has that name and caption. Keep it in: a plain click takes a namesake.
 - API-only roles (home page = the login page, B2-3: FSMAPIConsumer): listed in `not_browser` as "API-only role" (shown in
   the report, never blocking: no browser journey could ever clear it) and used for no other journey: a signed-in user sees the login page again, so no browser journey can prove it (a
   login journey for it FAILed with a wrong "licence session cap" cause). Prove it through the services it calls.
