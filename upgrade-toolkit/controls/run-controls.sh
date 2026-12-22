@@ -849,6 +849,8 @@ if len(sys.argv) > 2:   # the Workflow Commons timeline shape: container13 shows
     def some(vals, shown): return dict(cv(R, vals), Conditions=[2] + [cond(v, v in shown) for v in vals])
     V = ["Start", "End", "UserTask", "(empty)"]
     put(snip("Timeline", box("container13", some(V, ["Start", "End", "(empty)"])), box("accordion1", some(V, ["UserTask"]))), wfc)
+    put(snip("Twins", box("same", some(V, ["Start", "End"])), box("same", some(V, ["UserTask"]))), wfc)
+    put(snip("Both", box("input1", some(V, ["Start", "End"])) | {"ConditionalEditabilitySettings": some(V, ["End"]) | {"$Type": "Forms$ConditionalEditabilitySettings"}}), wfc)
     put(snip("Vendor", box("c1", some(V, ["UserTask"]))), put(mod("OtherVendor", True)))
 con.commit()
 EOF2
@@ -884,7 +886,7 @@ for (b,) in sqlite3.connect(sys.argv[1]).execute("select Contents from Unit"):
             print(d["Name"] + "." + w["Name"] + ": " + " ".join(c["AttributeValue"] + ("+" if c["EditableVisible"] else "-") for c in s["Conditions"][1:]))
 EOF2
 python3 $EC/mk.py $EC/a; cp -R $EC/a $EC/b; cp -R $EC/a $EC/c
-for d in look show vis rep nolist rb v1 v2; do mkdir -p $EC/$d; python3 $EC/mk.py $EC/$d look; done
+for d in look show vis rep nolist rb v1 v2 tw bk; do mkdir -p $EC/$d; python3 $EC/mk.py $EC/$d look; done
 ECA="--attribute System.WorkflowActivityRecord.ActivityType --attribute System.WorkflowActivityDetails.ActivityType --add AdHocSubProcess"
 ECP="python3 $B/repair/enum_conditions.py $EC/a $ECA --toolset $EC/ts3"
 ctl enum-conditions-dry-catch 0 '^ADD WorkflowCommons\.Icon: 2 condition\(s\) \+AdHocSubProcess \(hidden\)$' '^ADD WorkflowCommons\.Details: 1 condition' '^MARKETPLACE WorkflowCommons' '3 condition\(s\) in 2 unit\(s\); dry run' '!Done|Order' -- $ECP
@@ -908,6 +910,9 @@ ECT="python3 $B/repair/enum_conditions.py"; ECR="--attribute System.WorkflowActi
 ctl enum-conditions-look-catch 1 '^LOOK WorkflowCommons\.Timeline:container13: 3 of 4 listed values are visible; the added ones are hidden here' '^[0-9]+ LOOK line\(s\)' '!^LOOK WorkflowCommons\.Timeline:accordion1|^LOOK WorkflowCommons\.Icon|^LOOK OtherVendor' -- $ECT $EC/look $ECR
 ctl enum-conditions-show-catch 0 '^SHOW WorkflowCommons\.Timeline:container13: \+AdHocSubProcess visible; \+EndOfPath hidden$' '^Timeline\.container13: Start\+ End\+ UserTask- AdHocSubProcess\+ EndOfPath- \(empty\)\+$' '^Timeline\.accordion1: Start- End- UserTask\+ AdHocSubProcess- EndOfPath- \(empty\)-$' '!^LOOK .*container13' -- bash -c "$ECT $EC/show $ECR --show WorkflowCommons.Timeline:container13=AdHocSubProcess --apply; python3 $EC/show.py $EC/show/App.mpr"
 ctl enum-conditions-show-refused-catch 2 '^REFUSED --show WorkflowCommons\.Timeline:container99=AdHocSubProcess: ' 'must be Module\.Document:widget=Value' '^Timeline\.container13: Start\+ End\+ UserTask- \(empty\)\+$' '!; written$' -- bash -c "$ECT $EC/look $ECR --show WorkflowCommons.Timeline=Nope; $ECT $EC/look $ECR --show WorkflowCommons.Timeline:container99=AdHocSubProcess --apply; rc=\$?; python3 $EC/show.py $EC/look/App.mpr; exit \$rc"
+# --show says "that one condition": a name that fits two (twin widgets; visibility plus editability of one widget) was applied to both
+ctl enum-conditions-show-twins-catch 2 '^REFUSED --show WorkflowCommons\.Twins:same: 2 conditions have this name \(visibility .*; visibility ' '^Twins\.same: Start- End- UserTask\+ \(empty\)-$' '!; written$' -- bash -c "$ECT $EC/tw $ECR --show WorkflowCommons.Twins:same=AdHocSubProcess --apply; rc=\$?; python3 $EC/show.py $EC/tw/App.mpr; exit \$rc"
+ctl enum-conditions-show-both-kinds-catch 2 '^REFUSED --show WorkflowCommons\.Both:input1: 2 conditions have this name \(.*visibility .*editability |^REFUSED --show WorkflowCommons\.Both:input1: 2 conditions have this name \(editability .*visibility ' '^Both\.input1: Start\+ End\+ UserTask- \(empty\)-$' '!; written$' -- bash -c "$ECT $EC/bk $ECR --show WorkflowCommons.Both:input1=AdHocSubProcess --apply; rc=\$?; python3 $EC/show.py $EC/bk/App.mpr; exit \$rc"
 ctl enum-conditions-look-visible-catch 1 '^LOOK WorkflowCommons\.Timeline:accordion1: 1 of 4 listed values are visible; the added ones are visible here' '!^LOOK WorkflowCommons\.Timeline:container13' -- $ECT $EC/vis $ECR --visible
 # --add X --add X wrote the value twice and reported success, and mx check kept every CE0456
 ctl enum-conditions-repeated-add-catch 0 '^Timeline\.container13: Start\+ End\+ UserTask- AdHocSubProcess- EndOfPath- \(empty\)\+$' '!AdHocSubProcess- AdHocSubProcess' -- bash -c "$ECT $EC/rep $ECR --add AdHocSubProcess --add EndOfPath --apply > /dev/null; python3 $EC/show.py $EC/rep/App.mpr"
@@ -924,8 +929,8 @@ EOF2
 ctl enum-conditions-duplicate-catch 1 '^DUPLICATE OtherVendor\.Vendor:c1: lists Start more than once$' '^NOT FINISHED: 1 condition\(s\) list a value more than once' -- $ECT $EC/rep $ECR
 # units that can't be read looked like "nothing to write", exit 0
 python3 -c "import sqlite3; c = sqlite3.connect('$EC/v1/App.mpr'); c.execute('update Unit set Contents = NULL where rowid > 3'); c.commit(); c = sqlite3.connect('$EC/v2/App.mpr'); c.execute('alter table Unit drop column Contents') if sqlite3.sqlite_version_info > (3, 35) else c.executescript('create table U as select UnitID, ContainerID from Unit; drop table Unit; alter table U rename to Unit'); c.commit()"
-ctl enum-conditions-unreadable-v1-catch 2 "^REFUSED: [1-9][0-9]* of 11 unit\(s\) of the model can't be read" '!nothing to write' -- $ECT $EC/v1 $ECR
-ctl enum-conditions-unreadable-v2-catch 2 "^REFUSED: 11 of 11 unit\(s\) of the model can't be read" '!nothing to write' -- $ECT $EC/v2 $ECR
+ctl enum-conditions-unreadable-v1-catch 2 "^REFUSED: [1-9][0-9]* of 13 unit\(s\) of the model can't be read" '!nothing to write' -- $ECT $EC/v1 $ECR
+ctl enum-conditions-unreadable-v2-catch 2 "^REFUSED: 13 of 13 unit\(s\) of the model can't be read" '!nothing to write' -- $ECT $EC/v2 $ECR
 ctl enum-conditions-apply-unknown-list-catch 2 '^REFUSED: the value list of System\.WorkflowActivityRecord\.ActivityType could not be read' '^Timeline\.container13: Start\+ End\+ UserTask- \(empty\)\+$' '!; written$' -- bash -c "env HOME=$EC UPG_TOOLS= $ECT $EC/nolist --attribute System.WorkflowActivityRecord.ActivityType --add AdHocSubProcess --apply; rc=\$?; python3 $EC/show.py $EC/nolist/App.mpr; exit \$rc"
 ctl enum-conditions-readback-catch 3 '^WRITE FAILED .*WorkflowCommons\.Timeline' 'restore it from git' '!; written$' -- python3 -c "import sys; sys.path.insert(0, '$B/repair'); import enum_conditions as e; e.Mpr.write = lambda *a: None; sys.argv = ['x', '$EC/rb'] + '$ECR --apply'.split(); sys.exit(e.main())"
 mkdir -p $EC/cut/modeler; printf 'MZ....SQLite format 3\0\20' > $EC/cut/modeler/Mendix.Modeler.Core.dll

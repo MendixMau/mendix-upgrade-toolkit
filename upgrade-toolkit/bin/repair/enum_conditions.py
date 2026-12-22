@@ -31,6 +31,8 @@ hidden fits a block that shows a few values, and is often wrong in one that show
                              hides at least half gets them visible). The tool never decides this by itself; the exit code is unchanged.
   --show Module.Document:widget=Value[,Value]   makes these --add values visible in that one condition (repeat for more; the name is the
                              one on the LOOK line). It only sets values it adds: one the condition already lists is refused.
+                             So is a name that fits more than one condition (two widgets with one name, or one widget with a
+                             visibility and an editability condition): set those in Studio Pro.
 Workflow Commons has two such conditions: container13 in Snip_TimelineViewer_Timeline_Full and in Snip_TimelineViewer_Timeline_Tasks shows
 all but 5 types, and its sibling accordion1 shows exactly those 5. With a new type hidden in both, an activity of that type is
 missing from the timeline. Mendix's own 4.13.0 shows AdHocSubProcess in both container13 and hides EndOfPath.
@@ -190,7 +192,7 @@ def main():
         print(f"REFUSED: the value list of {', '.join(unknown)} could not be read, so whether the conditions would be complete is unknown; "
               f"nothing written. Give --toolset <mxbuild folder of the target>")
         return 2
-    todo, n, lacks, dups, looks, shown = [], 0, [], [], [], []
+    todo, n, lacks, dups, looks, shown, named = [], 0, [], [], [], [], {k: [] for k in show}
     for uid in sorted(m.rows):
         d = m.decode(uid)
         d2 = copy.deepcopy(d)
@@ -202,6 +204,8 @@ def main():
             have = [c.get("AttributeValue") for c in dicts(conds)]
             vis = sum(1 for c in dicts(conds) if c.get("EditableVisible"))
             on, off = ("editable", "not editable") if "Editability" in s["$Type"] else ("visible", "hidden")
+            if key in named:
+                named[key].append(f"{'editability' if on == 'editable' else 'visibility'} on {s['Attribute']}, {vis} of {len(have)} listed values {on}")
             twice = sorted({v for v in have if have.count(v) > 1})
             if twice:
                 dups.append((key, twice))
@@ -235,6 +239,11 @@ def main():
             return 2
         todo.append((uid, qn, mod, len(hits), sorted({v for h in hits for v in h}), bson.encode(d2)))
         n += len(hits)
+    for key, found in named.items():
+        if len(found) > 1:
+            print(f"REFUSED --show {key}: {len(found)} conditions have this name ({'; '.join(found)}), and --show sets one only; nothing "
+                  f"written. Leave out this --show and set the value in Studio Pro after --apply")
+            return 2
     for key, vals in show.items():
         got = set().union(*(g for k, g, _t in shown if k == key))
         if vals - got:
