@@ -311,11 +311,20 @@ step_mxlinks() {
   for v in "${VERSIONS[@]}"; do ln -sfn "$RUN/tools/mxbuild-$v" ~/.mxcli/mxbuild/"$v"; done
 }
 
-chk_playwright() { [ -d ~/mendix-playwright/node_modules/playwright ]; }
-step_playwright() {  # preinstalled Chromium is used; skip the browser download
-  mkdir -p ~/mendix-playwright
-  (cd ~/mendix-playwright && { [ -f package.json ] || npm init -y >/dev/null; } &&
-    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 retry npm install -q playwright@1.56 >/dev/null 2>&1)
+# T3 (11.18 field run): the image's Chromium need not be the build this Playwright pins (1243 against 1194), and the download
+# hosts are blocked at the proxy. Done means a browser launched: pwfind.sh finds the installed one that does and keeps it in
+# env.sh as PW_EXECUTABLE (step envsh keeps that line).
+chk_playwright() { [ -d ~/mendix-playwright/node_modules/playwright ] && bash "$TK/bin/pwfind.sh" --check "$RUN/env.sh"; }
+step_playwright() {
+  if [ ! -d ~/mendix-playwright/node_modules/playwright ]; then
+    mkdir -p ~/mendix-playwright
+    (cd ~/mendix-playwright && { [ -f package.json ] || npm init -y >/dev/null; } &&
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 retry npm install -q playwright@1.56 >/dev/null 2>&1) || { log "npm install playwright failed"; return 1; }
+  fi
+  local pw
+  pw=$(bash "$TK/bin/pwfind.sh" --env "$RUN/env.sh") || {
+    log "no installed Chromium launches: cd ~/mendix-playwright && npx playwright install chromium, or export PW_EXECUTABLE=<a Chromium> and rerun with --only playwright"; return 1; }
+  if [ "$pw" = default ]; then log "Chromium launches (the build Playwright pins)"; else log "Chromium launches: PW_EXECUTABLE=$pw (kept in $RUN/env.sh)"; fi
 }
 
 # The journey engine is vendored (vendor/e2e/VENDORED.md); run_journeys.py copies it, no clone. The old step rm -rf'd
@@ -333,7 +342,8 @@ chk_envsh() { [ -s "$RUN/env.sh" ] && grep -q "SOURCE_FULL=\"$SOURCE_FULL\"" "$R
   grep -q "TARGET_FULL=\"$TARGET_FULL\"" "$RUN/env.sh" && grep -q "TARGET2_FULL=\"$TARGET2_FULL\"" "$RUN/env.sh"; }
 step_envsh() {
   # GF-5: env.sh is the one env file; the block bin/setup-container.sh keeps in it (brain, proxy CA) survives a rewrite here
-  local keep=""
+  local keep="" pw=""
+  [ ! -f "$RUN/env.sh" ] || pw=$(grep '^export PW_EXECUTABLE=' "$RUN/env.sh" | tail -n 1 || true)   # T3: step playwright's, or a person's
   [ ! -f "$RUN/env.sh" ] || keep=$(awk '/^# >>> setup-container.sh/{k=1} k{print} /^# <<< setup-container.sh/{k=0}' "$RUN/env.sh")
   # the kept block goes FIRST: env.sh is sourced top to bottom, and this script's UPG_EXTRA (https_proxy, NO_PROXY) must win over the one in the block
   if [ -n "$keep" ]; then printf '%s\n' "$keep" > "$RUN/env.sh"; else : > "$RUN/env.sh"; fi
@@ -363,6 +373,7 @@ export UPG_EXTRA="--network host -e HTTPS_PROXY=\${HTTPS_PROXY:-} -e https_proxy
 # export UPG_UPDATE_CMD="$MXCLI marketplace update {cid} --to {version} --module {module} -p {mpr}"
 # T7: nothing to split; mx10.sh/mx9.sh add -e HOME=/tmp to UPG_EXTRA themselves unless HOME= is already in it.
 ENVEOF
+  if [ -n "$pw" ]; then printf '%s\n' "# the Chromium the walks and journeys launch (bin/pwfind.sh)" "$pw" >> "$RUN/env.sh"; fi
 }
 
 # ---- run ----

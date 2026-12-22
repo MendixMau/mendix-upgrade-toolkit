@@ -14,6 +14,9 @@ r"""runapp.py: start a built Mendix app (.mda) on Postgres in Docker through the
                                                           one stable file; the numbered copies moved with every save)
   runapp.py ports <name>                                  GF-14: exit 3 (an INFRA line naming the port) when the app port 8080+PORT_OFF or the admin
                                                           port 8090+PORT_OFF is held by anything but <prefix>-<name>; exit 0 when both are free
+  runapp.py pg                                            start (or create) the Postgres container and wait until it answers; exit 3
+                                                          (an INFRA line) when it does not. The baseline calls it before its
+                                                          first database command: on a fresh host nothing had started it (T2)
   runapp.py stop  <name>                                  save the log, remove the runtime container, prune run/<name>/ (BT-9: the
                                                           unpacked app and the runtime's files, 200 to 400 MB per start; the
                                                           small evidence files and data/files stay; UPG_KEEP_RUN=1 keeps all)
@@ -577,7 +580,26 @@ def stop(name, guard=True):
     prune_run(name)
 
 
+def pg_up():
+    """0 when Postgres takes connections, else 3 with an INFRA line. Asked over TCP: while a new container initialises, its
+    temporary server answers on the socket only and then restarts, so a socket probe says ready too early."""
+    try:
+        ensure_pg()
+    except (OSError, subprocess.CalledProcessError) as e:
+        why = (getattr(e, "stderr", "") or str(e)).strip().splitlines()
+        print(f"runapp: INFRA cannot start the Postgres container {PG}: {why[-1] if why else e}")
+        return 3
+    for _ in range(60):
+        if subprocess.run(["docker", "exec", PG, "pg_isready", "-h", "127.0.0.1", "-U", "mendix"], capture_output=True).returncode == 0:
+            return 0
+        time.sleep(1)
+    print(f"runapp: INFRA the Postgres container {PG} does not answer after 60 s (docker logs {PG})")
+    return 3
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["pg"]:
+        sys.exit(pg_up())
     if len(sys.argv) < 3 or sys.argv[1] not in ("start", "quick", "logs", "stop", "ports"):
         sys.exit(__doc__)
     cmd, off = sys.argv[1], int(os.environ.get("PORT_OFF", 0))

@@ -14,6 +14,9 @@ patch). The recommendation comes from evidence, never from habit:
   targetpick.py ... --work W --mode auto                                                    and record it ASSUMED (step + DECISIONS.md)
   targetpick.py ... --work W --mode attended [--answer 11.18|11.12|stay --by NAME]          without --answer: the question, exit 13;
                                                                                             with it: record the person's answer CONFIRMED
+  targetpick.py --detect --app DIR|MPR|ZIP                                                  only the client-certificate check: the CLIENT-CERT
+                                                                                            line and its evidence, exit 0 (upgrade-pipeline.sh,
+                                                                                            before the patch-window check; it records nothing)
 
 Client-certificate use (the cheapest reliable signs; none seen is "not seen", never "not used": an environment can still set
 ClientCertificateUsages in its own runtime settings, so the question says so):
@@ -37,13 +40,14 @@ only in an environment's runtime settings is invisible to the check.
 
 Exit: 0 ok, 2 bad input or (auto) client-certificate use unknown, 13 attended mode with no answer yet (ask, then rerun with --answer).
 """
-import argparse, glob, os, re, subprocess, sys
+import argparse, glob, os, re, subprocess, sys, tempfile, zipfile, zlib
 
 BIN = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BIN)
 
 LATEST, PREVIOUS = "11.18", "11.12"   # the two LTS lines a run may end on (LTS-1); update when the next LTS ships
 TOPIC = "target:mendix-version"
+NOT_SEEN = "not seen in the model or javasource (an environment can still set ClientCertificateUsages: ask)"
 CONFIG_NAMES = ("ClientCertificates", "ClientCertificatePasswords", "ClientCertificateUsages")
 
 
@@ -59,7 +63,35 @@ def find_mpr(app):
     return got[0] if len(got) == 1 else None
 
 
+def unpack_model(path, to):
+    """The model of a project package (zip, mpk): the .mpr nearest the top (as the pipeline's fetch picks it), its
+    mprcontents/ and javasource/. Returns the .mpr path, or None when the package holds no single nearest one."""
+    with zipfile.ZipFile(path) as z:
+        names = z.namelist()
+        mprs = sorted((n for n in names if n.endswith(".mpr")), key=lambda n: n.count("/"))
+        mprs = [n for n in mprs if n.count("/") == mprs[0].count("/")]
+        if len(mprs) != 1:
+            return None
+        pre = mprs[0][:mprs[0].rfind("/") + 1]
+        for n in names:
+            if n.startswith(pre + "mprcontents/") or (n.startswith(pre + "javasource/") and n.endswith(".java")):
+                z.extract(n, to)
+        return z.extract(mprs[0], to)
+
+
 def client_cert(app):
+    """(evidence lines, problem or None). app: a project folder, an .mpr or a project package (zip, mpk)."""
+    if not (os.path.isfile(app) and not app.endswith(".mpr")):
+        return model_cert(app)
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            mpr = unpack_model(app, d)
+            return model_cert(mpr) if mpr else ([], "no single model file in the package")
+    except (OSError, zipfile.BadZipFile, zlib.error, RuntimeError, NotImplementedError) as e:   # RuntimeError: encrypted
+        return [], f"the package could not be read ({type(e).__name__})"
+
+
+def model_cert(app):
     """(evidence lines, problem or None). Raw BSON bytes: the reader needs no bson module and works on MPR v1 and v2."""
     from mprunits import unit_rows
     mpr = find_mpr(app)
@@ -70,6 +102,7 @@ def client_cert(app):
         rows = unit_rows(mpr)
     except Exception as e:   # an unreadable model is said, never read as "no client certificate"
         return [], f"the model could not be read ({type(e).__name__})"
+    empty = sum(1 for _, _, blob in rows if not blob)   # 0 in every healthy model: an MPR v2 lost (part of) its mprcontents/
     for _, _, blob in rows:
         if not blob:
             continue
@@ -97,6 +130,8 @@ def client_cert(app):
                     ev.append(f"javasource: {os.path.relpath(f, os.path.dirname(js))} names ClientCertificate")
             except OSError:
                 pass
+    if not ev and (empty or not rows):   # what was read shows nothing, but not everything was read
+        return [], f"{empty} of {len(rows)} model documents have no readable content"
     return ev, None
 
 
@@ -176,7 +211,8 @@ def record(work, src, rec, reason, opts, choice, by, state):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--source", required=True, help="the app's current Mendix version (mxversion.py app/)")
+    ap.add_argument("--source", help="the app's current Mendix version (mxversion.py app/)")
+    ap.add_argument("--detect", action="store_true", help="only report client-certificate use of --app")
     ap.add_argument("--app", help="the app folder or .mpr: read for client-certificate use")
     ap.add_argument("--client-cert", choices=("yes", "no"), help="the owner's answer; overrides what the model shows")
     ap.add_argument("--hold", help=f"a reason to stay on {PREVIOUS}: a module not ready for {LATEST}, customer policy")
@@ -185,6 +221,16 @@ def main():
     ap.add_argument("--answer", help=f"attended: the person's answer ({LATEST}, {PREVIOUS} or stay)")
     ap.add_argument("--by", default="agent")
     a = ap.parse_args()
+    if a.detect:
+        if not a.app:
+            ap.error("--detect needs --app")
+        ev, problem = client_cert(a.app)
+        print("CLIENT-CERT yes" if ev else f"CLIENT-CERT unknown: {problem}" if problem else f"CLIENT-CERT {NOT_SEEN}")
+        for e in ev:
+            print(f"  {e}")
+        return 0
+    if not a.source:
+        ap.error("--source is required")
     s = mm(a.source)
     if not s or s[0] not in (9, 10, 11):
         print(f"targetpick: --source {a.source!r} is not a 9.x, 10.x or 11.x version", file=sys.stderr); return 2
@@ -201,7 +247,7 @@ def main():
         print(f"CLIENT-CERT unknown: {problem}")
     else:
         cert = False
-        print("CLIENT-CERT not seen in the model or javasource (an environment can still set ClientCertificateUsages: ask)")
+        print(f"CLIENT-CERT {NOT_SEEN}")
     for e in ev:
         print(f"  {e}")
     rec, reason, opts = recommend(a.source, cert, a.hold)
