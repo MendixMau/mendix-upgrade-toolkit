@@ -2227,15 +2227,16 @@ import json, struct, subprocess, sys, zipfile
 tool, d = sys.argv[1:3]
 good = json.dumps({"model-version": "11.12.4"}).encode()
 ver = lambda v: json.dumps({"model-version": v}).encode()
-def entry(z, off):   # the manifest.json entry in the central directory and its local header, at the same field
-    c = z.rindex(b"PK\x01\x02")
+MPR = sys.argv[3] == "project"   # damage project.mpr (the first entry), else manifest.json (the last one)
+def entry(z, off):   # the damaged entry in the central directory and its local header, at the same field
+    c = (z.index if MPR else z.rindex)(b"PK\x01\x02")
     return (c + off + 2, struct.unpack("<I", z[c + 42:c + 46])[0] + off)
 def flag(z):
     for o in entry(z, 6): z[o] |= 1
 def method(z):
     for o in entry(z, 8): z[o:o + 2] = b"\x63\x00"
 def corrupt(z):
-    o = entry(z, 0)[1] + 30 + len("manifest.json"); z[o:o + 6] = b"\xff" * 6
+    o = entry(z, 0)[1] + 30 + len("project.mpr" if MPR else "manifest.json"); z[o:o + 6] = b"\xff" * 6
 CASES = {   # group: name: (manifest, change to the zip bytes, wanted version or None)
  "unreadable": {"deep": (b"[" * 200000, None, None), "encrypted": (good, flag, None), "method-99": (good, method, None),
                 "corrupt": (good, corrupt, None), "not-utf8": (b"\xff\xfe\x00{", None, None), "empty": (b"", None, None),
@@ -2245,6 +2246,7 @@ CASES = {   # group: name: (manifest, change to the zip bytes, wanted version or
           "long": (ver("11.12.4" + "A" * 2000000), None, None), "digits": (ver("11.12." + "9" * 5000), None, None),
           "other-digits": (ver("11.12.\u0664"), None, None), "five-parts": (ver("11.12.4.5.6"), None, None),
           "long-tag": (ver("11.12.4-" + "a" * 5000), None, None)},
+ "project": {"encrypted": (good, flag, None), "method-99": (good, method, None), "corrupt": (good, corrupt, None)},
  "size": {"20-mb": (good + b" " * 20000000, None, None)},
  "good": {"three": (good, None, "11.12.4"), "four": (ver("10.24.16.96987"), None, "10.24.16.96987"), "tag": (ver("11.18.0-rc.5"), None, "11.18.0-rc.5"),
           "1-mb": (good + b" " * 1000000, None, "11.12.4")},
@@ -2265,6 +2267,7 @@ PY
 ctl mxversion-mxmodule-manifest-unreadable-catch 0 '^0 bad of 7$' -- python3 $A11/bad.py $B/mxversion.py $A11 unreadable
 ctl mxversion-mxmodule-manifest-text-catch 0 '^0 bad of 9$' -- python3 $A11/bad.py $B/mxversion.py $A11 text
 ctl mxversion-mxmodule-manifest-size-catch 0 '^0 bad of 1$' -- python3 $A11/bad.py $B/mxversion.py $A11 size
+ctl mxversion-mxmodule-project-unreadable-catch 0 '^0 bad of 3$' -- python3 $A11/bad.py $B/mxversion.py $A11 project
 ctl mxversion-mxmodule-manifest-good-pass 0 '^0 bad of 4$' -- python3 $A11/bad.py $B/mxversion.py $A11 good
 # RM-3: stepcheck-run finds a toolset unpacked under its full name (mxbuild-10.24.0.73019); the short name is still tried first
 SC=$T/sc; mkdir -p $SC/bin $SC/tools/mxbuild-10.24.0.73019/modeler $SC/tools/mxbuild-10.24.9/modeler $SC/tools/mxbuild-10.24.5 $SC/tools/mxbuild-10.24.5.81000/modeler $SC/app

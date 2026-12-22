@@ -77,7 +77,7 @@ def mxmodule_version(path):
                 with open(out, "wb") as f:
                     f.write(z.read(mprs[0]))
                 return version(out) or manifest_model_version(z)   # LV-6: the project.mpr of an 11.x add-on is no SQLite file
-    except (OSError, zipfile.BadZipFile, sqlite3.Error):
+    except Exception:   # no zip, no project database, an encrypted or corrupt project.mpr: no version
         return None
 
 
