@@ -1,0 +1,16 @@
+{"modules": [
+  {"name": "Atlas_Core", "appstore": [117187, "3.14.4"], "docs": [
+    {"type": "Forms$Layout", "name": "Atlas_TopBar", "data": {"Appearance": {"$Type": "Forms$Appearance", "Class": "layout-atlas layout-atlas-responsive-topbar"},
+      "Content": {"$Type": "Forms$WebLayoutContent", "Widgets": [2, {"$Type": "Forms$DivContainer", "Name": "container2", "Appearance": {"$Type": "Forms$Appearance", "Class": "flexcontainer justify-content-between"}}]}}}]},
+  {"name": "Shop", "pages": [{"name": "Home", "layout": "Shop.Shop_TopBar"}, {"name": "Orders", "layout": "Shop.Shop_TopBar"}, {"name": "Help", "layout": "Atlas_Core.Atlas_TopBar"}], "docs": [
+    {"type": "Forms$Layout", "name": "Shop_TopBar", "data": {"Appearance": {"$Type": "Forms$Appearance", "Class": "layout-atlas layout-atlas-responsive-topbar"},
+      "Content": {"$Type": "Forms$WebLayoutContent", "Widgets": [2, {"$Type": "Forms$ScrollContainer", "Name": "layoutContainer", "Top": {"$Type": "Forms$ScrollContainerRegion",
+        "Appearance": {"$Type": "Forms$Appearance", "Class": "region-topbar shadow"}, "Widgets": [2, {"$Type": "Forms$DivContainer", "Name": "container2",
+          "Appearance": {"$Type": "Forms$Appearance", "Class": "topbar-content"}, "Widgets": [2, {"$Type": "Forms$DivContainer", "Name": "container1",
+            "Appearance": {"$Type": "Forms$Appearance", "Class": "flexcontainer justify-content-between shop-bar"}, "Widgets": [2, {"$Type": "Forms$DivContainer", "Name": "container5",
+              "Appearance": {"$Type": "Forms$Appearance", "Class": "flexcontainer justify-content-end offset-md-2"}}]}]}]}}]}}},
+    {"type": "Forms$Layout", "name": "Shop_Unused", "data": {"Content": {"$Type": "Forms$WebLayoutContent", "Widgets": [2, {"$Type": "Forms$DivContainer", "Name": "box1",
+      "Appearance": {"$Type": "Forms$Appearance", "Class": "justify-content-end"}}]}}},
+    {"type": "Forms$Layout", "name": "Shop_Native", "data": {"Content": {"$Type": "Forms$NativeLayoutContent", "Widgets": [2, {"$Type": "Forms$DivContainer", "Name": "box2",
+      "Appearance": {"$Type": "Forms$Appearance", "Class": "justify-content-end"}}]}}}]}
+ ]}

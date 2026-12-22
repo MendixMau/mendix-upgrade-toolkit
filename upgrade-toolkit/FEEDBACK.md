@@ -776,6 +776,9 @@ Add new items at the end with status open; the next triage round gives each one 
 | TCU-6 | Two blind spots of `tcconnector.py` that only a real model shows: attribute types sit in `NewType`, so no CHANGED TYPE line for an attribute could ever fire (2606 cuts `BOMLine.bl_quantity` from 200 to 24), and a Mendix 11 model keeps the package id in `AppStorePackageIdString`, so every 2512 to 2606 comparison ended NOT COMPARED | fixed | bin/tcconnector.py | tcu6-* |
 | TCU-7 | Our sources disagreed about connector 2606 (run TCDX harvest, playbook, release-note table): how many entities got an underscore, whether 2512 dropped the BOM window input entities, which version removed `workflowRootTask`, when `release_status_list` clashes; and own operation mapping files and the throwing `Login` had no row | doc: settled from the published packages and Mendix's upgrade page; the old spellings `DatasetUID` and `imanfileUID` stay unconfirmed | playbooks/teamcenter-connector.md, steps/triage.md item 12, brain `teamcenter-connector.md` | |
 | GH-390 | Issue #390: a Mendix 11 model holds the Marketplace package id as a string (`AppStorePackageIdString`); `mprmodel.py` and `localedits.py` read only the number, so on a Mendix 11 source `crosscalls.py` checked nothing, blamed the cache and exited 0, `absentmods.py` and `localedits.py` said NOT CHECKED or UNKNOWN per module, `release_impact.py` read a renamed module as new plus removed, and `jardedupe.py` decided without the installed package: it removed the nimbus-jose-jwt 9 and oauth2-oidc-sdk 10 jars an installed MendixSSO 4.2.0 ships, and kept CommunityCommons 10's pdfbox 2 next to 11.5.2 (javac fails at Misc.java:643) | fixed: one reader `mprmodel.package_id`; `crosscalls.py` exits 3 when a planned package was not read, with the reason. Jar picks checked with the real packages on an app `mx convert` 11.18.0 moved from 10.24.0: the same as on the 10.24.0 app | bin/mprmodel.py, bin/crosscalls.py, bin/localedits.py | mx11-package-id-real-units-catch, crosscalls-own-mx11-id-catch, crosscalls-own-no-id-not-clean-catch, absentmods-mx11-id-catch, localedits-mx11-id-catch, release-impact-from-mpr-mx11-id-catch, jarclean-mx11-id-leftover-removed, jarclean-mx11-id-ships-jar-kept-catch |
+| GH-397a | Issue #397 T24: an own layout copied from the Atlas 3 top bar breaks on Atlas 4 with a green build (the right-hand group moves next to the menu and covers a click on the logo; all 5 "content lost" screens of the run). RA-5 describes it, but it only matches the text of plan items and no check wrote one: its trigger was "planned" | fixed: `atlaslayouts.py` at propose, one section-3 item with a small and a bigger option. Found on the run's own model and packages: 1 layout, 18 pages, the 3 classes. Neither repair is tried in an app yet | bin/atlaslayouts.py, bin/proposal.py, bin/cloud/upgrade-pipeline.sh, playbooks/rearchitecture.md RA-5 | gh397-atlas3-topbar-copy-catch, gh397-package-layouts-pass, gh397-already-atlas4-pass, gh397-package-not-cached-catch, gh397-proposal-own-layout-item-catch, gh397-pipeline-note-catch |
+| GH-397b | Issue #397 T22: RA-6 advised Image fit Cover for a hero photo that shrinks once the vendor edit is dropped; it was already set and did not help | doc: RA-6 names the Image widget's own width and height at 100% (it worked on the 3 hero pages of the field run) | playbooks/rearchitecture.md RA-6 | gh397-ra6-hero-text-catch |
+| GH-397c | Issue #397 T22, T23: after the Atlas update the hero title is in the page but behind the photo, and the photo shows another part than before. No check sees it, only a screen does | unproved: RA-6 gives the two rules for `theme/web/main.scss`, marked not tried yet | playbooks/rearchitecture.md RA-6 | gh397-ra6-hero-text-catch |
 | CR1-1 | The cockpit's Accept on a data row (`regression:module-db`, two lost WorkflowCommons associations) wrote `journey:act-db.assoc.* accepted` to regression-decisions.txt; the data check reads allow.txt, so the question came back four times (`stop:diff:1` to `1.4`). Also: an answer that writes several lines to one file kept only the last | unproved | bin/cockpitpage.py (data rows write allow.txt), bin/decisions.py apply (all lines kept); PR #309, not merged yet | cockpit-data-accept-writes-allow-catch |
 | CR1-2 | After the allow.txt fix, `--from diff` showed the rows PASS* in diff.md while NEEDS-JUDGMENT still listed them as real-regression from the earlier heal output | unproved | bin/heal.py finalize closes an accepted real-regression data row too; PR #310 | heal-gate-accepted-real-regression-closed-catch |
 | CR1-3 | apidirect reported "REGRESSION to fix" for a REST microflow that returned the same 500 on both apps: only the stack frame in log_error differed (the sub-microflow on the old runtime, its caller and the test wrapper on the new) | unproved | bin/apidirect.py norm_error compares the message, not the frame; PR #308 | apidirect-error-frame-ignored-catch |
@@ -1943,3 +1946,18 @@ GH-390 added after that (the package id of a Mendix 11 model: fixed). Counted by
 | partly | 4 |
 | new | 1 |
 | total | 891 |
+
+GH-397a to GH-397c added after that (own layouts copied from Atlas 3: fixed; the hero photo's size: doc; its title and crop: unproved). Counted by adding them to the block above: 894 rows, 470 fixed, 109 doc, 16 closed, 7 won't fix, 49 unproved, 193 backlog, 45 open, 4 partly, 1 new.
+
+| status | count |
+|---|---|
+| fixed | 470 |
+| doc (closed by guidance) | 109 |
+| closed | 16 |
+| won't fix | 7 |
+| unproved | 49 |
+| backlog | 193 |
+| open | 45 |
+| partly | 4 |
+| new | 1 |
+| total | 894 |

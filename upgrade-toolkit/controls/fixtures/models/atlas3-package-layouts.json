@@ -1,0 +1,1 @@
+{"from": "atlas3-topbar-copy.json", "ops": [["set", "modules/1/pages/0/layout", "Atlas_Core.Atlas_TopBar"], ["set", "modules/1/pages/1/layout", "Atlas_Core.Atlas_TopBar"], ["set", "modules/1/docs", []]]}

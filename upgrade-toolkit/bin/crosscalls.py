@@ -22,7 +22,7 @@ capped on that alone, but when the package of the plan version is in the cache (
 ~/.cache/upgrade-toolkit/mpk, <content id>-<version>.mpk, never downloaded here) every referenced target is looked up in
 it: a target the package no longer has is a GONE row and caps the module (Product View 360: OIDC 4.7.0 dropped the page
 that a kept TcConnector shows; it surfaced only as CE1613 at mx check). Without the package the NOTE says the targets were
-not checked against the plan version, and why (not in the cache, not readable, or no package id in the model), and the exit is 3.
+not checked against the plan version, and why (not in the cache, not readable, or no package id in the model or on the plan line), and the exit is 3.
 
 Usage:
   crosscalls.py APP (--kept A,B | --kept-file kept.txt) (--planned C,D | --plan-file plan.txt)
@@ -80,6 +80,17 @@ def read_first_words(path, plan):
                 out.append((w[2], w[1]))
         else:
             out.append((w[0], ""))
+    return out
+
+
+def plan_ids(paths):
+    """{module: content id} of the plan lines, for a module whose own id the model lost (empty after `mx module-import`)."""
+    out = {}
+    for p in paths or []:
+        for line in open(p, encoding="utf-8", errors="replace"):
+            w = line.split("#", 1)[0].split()
+            if len(w) >= 3:
+                out[w[2]] = mprmodel.package_id({"AppStorePackageId": w[0]}) or out.get(w[2], 0)
     return out
 
 
@@ -165,7 +176,7 @@ def no_package(cache, cid, version):
     if not version:
         return "the plan names no version for it"
     if not cid:
-        return "the model records no Marketplace package id for it, so its package cannot be looked up"
+        return "the model and the plan record no Marketplace package id for it, so its package cannot be looked up"
     stem = os.path.join(cache, f"{cid}-{version}")
     if os.path.exists(stem + ".mpk") or os.path.exists(os.path.join(stem, "project.mpr")):
         return f"the {version} package is in the cache but cannot be read ({stem}.mpk)"
@@ -269,6 +280,7 @@ def main():
     planv = {}
     for n, v in [x for f in (a.plan_file or []) for x in read_first_words(f, True)]:   # repeatable: a later file's version of a module wins
         planv[n] = v
+    ids = plan_ids(a.plan_file)
     planned = list(dict.fromkeys(names(a.planned) + list(planv)))
     both = [n for n in planned if n in kept]
     planned = [n for n in planned if n not in kept]
@@ -312,7 +324,7 @@ def main():
             parts.append(f"{k} ({len(v)} refs, e.g. {eg})")
         res[pm] = {"installed": inst, "plan": pv, "callers": {k: [list(x) for x in sorted(set(v))] for k, v in callers.items()}}
         if pv and mj is not None and major(pv) == mj:
-            cid = model.modules[pm].get("package_id")
+            cid = model.modules[pm].get("package_id") or ids.get(pm)
             pkg = package_model(a.cache, cid, pv)
             gone = gone_targets(pkg, callers) if pkg else None
             if gone:
@@ -352,7 +364,7 @@ def main():
             if not callers:
                 continue
             inst = model.modules[pm].get("version") or ""
-            cid = model.modules[pm].get("package_id")
+            cid = model.modules[pm].get("package_id") or ids.get(pm)
             pkg = package_model(a.cache, cid, pv)
             if pkg is None:
                 print(f"NOTE {pm} {inst} -> {pv or '?'}: used by own {', '.join(callers)}; targets NOT checked, {no_package(a.cache, cid, pv)}")

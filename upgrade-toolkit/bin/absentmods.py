@@ -79,6 +79,7 @@ def main():
         return 2
     try:
         plan = [x for f in a.plan_file for x in crosscalls.read_first_words(f, True)]
+        ids = crosscalls.plan_ids(a.plan_file)
     except OSError as e:
         print(f"absentmods: {e}", file=sys.stderr)
         return 2
@@ -98,7 +99,7 @@ def main():
     needs, unchecked, checked, skipped = collections.OrderedDict(), [], 0, 0
     for pm, ver in plan:
         inst = (model.modules.get(pm) or {}).get("version") or ""
-        cid = (model.modules.get(pm) or {}).get("package_id")
+        cid = (model.modules.get(pm) or {}).get("package_id") or ids.get(pm)
         if pm not in model.modules or (inst and inst == ver):
             skipped += 1   # not in the app (a new module is no update) or already at the plan version
             continue
