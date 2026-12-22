@@ -2117,7 +2117,8 @@ run_stepupdate() { # run_stepupdate PLAN label
   if [ -f "$WORK/accept-unsaved.txt" ]; then
     # a line with a list's hash is a person's yes to that list of changes, for that list and that kind of loss only. A line without one (editroute's
     # FILES route, a yes about files) covers files whose copies are saved, never changes saved nowhere (buildowner.py --accepted)
-    local amods; amods=$(python3 "$B/buildowner.py" --work "$WORK" --accepted list 2>> "$LOG" | paste -sd, - || true)
+    local amods; amods=$(python3 "$B/buildowner.py" --work "$WORK" --accepted list 2> "$WORK/accept-unsaved.err" | paste -sd, - || true)
+    [ ! -s "$WORK/accept-unsaved.err" ] || note "$(paste -sd' ' "$WORK/accept-unsaved.err")"
     [ -z "$amods" ] || au=(--accept-unsaved "$amods")
     amods=$(python3 "$B/buildowner.py" --work "$WORK" --accepted files 2>> "$LOG" | paste -sd, - || true)
     [ -z "$amods" ] || au+=(--accept-files "$amods")

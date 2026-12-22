@@ -53,7 +53,7 @@ def check(work):
         if i["kind"] == "plan-choice" and not (i.get("evidence") or {}).get("what"):
             out.append(f"ask-no-evidence {i['id']} ({i['title']}): the card asks a person to decide but shows no element, file or finding")
         rec = (i.get("rec_text") or "").lower()
-        if i["kind"] == "plan-choice" and i.get("title", "").endswith("(module)") and rec.startswith("keep") \
+        if i["kind"] == "plan-choice" and i.get("title", "").endswith("(module)") and rec.startswith("keep") and not i.get("nowait") \
                 and not re.search(r"\buntil\b|\bend date\b|\d{4}-\d{2}-\d{2}", rec):
             out.append(f"keep-recommended {i['id']} ({i['title']}): recommends the old version without a reason and an end date")
     stopped, running = model.get("stopped"), model.get("running")

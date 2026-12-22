@@ -469,7 +469,9 @@ def cmd_apply(a):
     out = io.StringIO()
     with contextlib.redirect_stdout(out):   # an answer changed or withdrawn here takes its approvals back now, not at the next update pass
         planloss.apply(w)
-    notes += out.getvalue().splitlines()
+    said = out.getvalue().splitlines()
+    notes += said
+    changed += sum(n.startswith(("APPLIED", "TAKEN BACK")) for n in said)
     sent = send_learnings(w, rows, items)
     if sent:
         notes.append(sent)

@@ -404,6 +404,9 @@ def main():
     a = ap.parse_args()
     if a.accepted:
         print("\n".join(accepted(a.work, a.accepted)))
+        for ln in rd(os.path.join(a.work, "accept-unsaved.txt")).splitlines() if a.accepted == "list" else []:
+            if " list=" in ln.split("#")[0] and not person_line(ln):   # an older run wrote these without a name
+                print(f"accept-unsaved.txt: not used, no person's answer: '{ln.strip()}'. Expected: '{ln.split('#')[0].strip()} # by NAME via chat'", file=sys.stderr)
         return 0
     if not a.app:
         ap.error("--app is needed with --check and --build")

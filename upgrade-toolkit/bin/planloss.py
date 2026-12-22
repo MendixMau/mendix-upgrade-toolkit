@@ -52,6 +52,7 @@ TAG = "[planloss]"   # on every line apply writes: only these are ever taken awa
 NAME = "linked module updates: "
 UNSEEN = "module updates whose screens could not be fully compared"
 OWN = "module update that replaces changes made in the app: "   # an UNSEEN module with recorded changes: a question of its own, by name
+AGAIN = "again afterwards"   # the OWN answer that also asks the agent to put the changes back after the update
 NOBODY = "nobody answered whether its update may replace changes made in the app"   # the reason on a kept line; buildowner.py reads it
 
 
@@ -438,8 +439,11 @@ def unseen_items(d):
         if both:
             ev += f". {', '.join(both)} {'is' if len(both) == 1 else 'are'} in a linked update too, a question of its own: kept back here, the modules it is linked with may not build"
         what = one if own else f"all {n}" if n > 1 else "it"
-        yes = f"update {what}, " + (f"{len(own)} recorded change{'s' * (len(own) > 1)} of the app {'go' if len(own) > 1 else 'goes'}" if own else "the package's screens replace the app's")
-        keep = f"keep {what} as {'they are' if n > 1 else 'it is'} until you answer this question (the build may stop and ask later)"
+        yes = f"update {what}, the package's screens replace the app's"
+        if own:
+            ch = f"{len(own)} recorded change{'s' * (len(own) > 1)}"
+            yes = f"update {what} and set the {ch} {AGAIN} | update {what}, {ch} of the app {'go' if len(own) > 1 else 'goes'}"
+        keep = f"keep {what} for now (the build may stop and ask again)"
         out.append(("module", unseen_name(u), ev, f"{yes} | {keep}", keep, "S", "changes made in the app are replaced, or a module stays on an old version"))
     return out
 
@@ -468,7 +472,7 @@ def item_name(g):
 def outdated(work, name, option):
     """Why this answer on a linked-updates item cannot be acted on, else None. The hold before the convert (proposal.py open_handoffs), the
     list of open questions (cockpitpage.py) and apply all ask here, so an answer apply will not write is never treated as given."""
-    if not is_item(name) or re.match(r"keep all \d+ at their installed versions" if not is_unseen(name) else r"keep (all \d+|\w+) as (they are|it is)\b", option):
+    if not is_item(name) or re.match(r"keep all \d+ at their installed versions" if not is_unseen(name) else r"keep (all \d+|\w+) for now\b", option):
         return None
     d = load(work)
     if d is None:
@@ -476,7 +480,7 @@ def outdated(work, name, option):
     if is_unseen(name):
         if any(unseen_id(u["modules"]) != u["list"] for u in d.get("unseen") or []):
             return "planloss.json was changed after the report, delete it and rerun from triage"
-        if not re.match(r"update (all \d+|\d+ of \d+ and keep [\w ]+|\w+), ", option):
+        if not re.match(r"update (all \d+|\d+ of \d+ and keep [\w ]+|\w+), |update \w+ and set the \d+ recorded changes? again afterwards", option):
             return "it is none of the options of this question"
         u = unseen_of(work, name)
         if not u or f"(list {u['list']})" not in option:
@@ -563,6 +567,15 @@ def apply(work):
     return rc
 
 
+def asked_again(W, name):
+    """", answer N" when this item was answered more than once, else "": a keep given again is another line, so retag writes it last and it
+    counts over a "-Module" written in between."""
+    import decisions, proposal
+    ids = {i for i, ls in proposal.decisions_all(W).items() if any(d[0] == name for d in ls)}
+    n = sum(r.get("item") in ids and not r.get("refused") for r in decisions.load(W))
+    return f", answer {n}" if n > 1 else ""
+
+
 def unanswered(W, answers):
     """[(name, question, modules)] of the UNSEEN questions no person has answered, without the modules a person let go later, at the build
     stop (the last step-keep.txt line about it is "-Module")."""
@@ -596,8 +609,10 @@ def apply_unseen(W, answers, want):
         some = re.match(r"update \d+ of \d+ and keep ([\w ]+), ", d[2])
         keep = ms if d[2].startswith("keep ") else some.group(1).split() if some else []
         who = " via ".join(proposal.said_by(d) or [d[4]])
-        want["step-keep.txt"] += [f"{m} # kept by {d[4]}: {UNSEEN}" for m in keep if m in ms]
+        want["step-keep.txt"] += [f"{m} # kept by {d[4]}: {UNSEEN}{asked_again(W, name)}" for m in keep if m in ms]
         want["accept-unsaved.txt"] += [f"{m} list=screens:{u['list']} # approved by {who} before the update" for m in ms if m not in keep]
+        if AGAIN in d[2]:
+            print(f"SET AGAIN after the update of {ms[0]}, asked by {who}: " + "; ".join(u["modules"][0]["changes"]))
     left = [m for _n, _u, ms in open_ for m in ms]
     want["step-keep.txt"] += [f"{m} # {NOBODY}" for m in left]
     if left:

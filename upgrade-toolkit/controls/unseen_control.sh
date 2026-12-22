@@ -4,6 +4,7 @@
 # pipeline's OWN functions report, apply and build the update step's switches.
 #   ExcelImporter, Encryption   package made in 9.6 / 9.12: too old to import into 10      NanoflowCommons   package not to be had
 #   CommunityCommons            package made in 9.24: mxcli checks that one itself
+#   WORDS: the option of an answer must also hold these words
 #   OWN=1: the app also has a microflow, a constant and an entity of its own in ExcelImporter, so that module has a question of its own
 #   CASE  report [TARGET]           what the report prints (TARGET 9.24.1: no major step, so only the missing package is left)
 #         item | pending | page     the question in PROPOSAL.md, in chat, on the page
@@ -18,6 +19,9 @@
 #         ran [KEY NAME]            after the update step ran: is the question still open, and what an answer then says
 #         line TEXT                 which modules accept-unsaved.txt accepts when ExcelImporter's line ends in TEXT
 #         afterwards NAME [KEY]     nobody answered (or KEY by Owner before the update); all three block the build; NAME then answers the build stop's first question
+#         items [WHY]               every module item and module update line of PROPOSAL.md; WHY: ExcelImporter is in kept.txt for that reason
+#         record                    signed without an answer: the lines in DECISIONS.md, then "update" by Owner
+#         again                     keep, a release at the build stop, keep again
 #         edits FILE                what planloss.py and proposal.py call the app's own edits in the entries of FILE (a localedits.json)
 set -u
 here=$(cd "$(dirname "$0")" && pwd); B=$(cd "${B:-$here/../bin}" && pwd); PL=$B/cloud/upgrade-pipeline.sh; case_=${1:?case}; shift
@@ -63,8 +67,8 @@ prop() { PROPOSAL_TODAY=2026-10-15 python3 "$B/proposal.py" --work "$WORK" --sou
 dec() { python3 "$B/decisions.py" "$@" --work "$WORK"; }
 Q='module updates whose screens'
 pid() { sed -n "s/^- \[\(P-[0-9]*\)\] module: $Q .*/\1/p" "$WORK/PROPOSAL.md"; }
-key() { dec pending | sed -n "/^$(pid)  /,/^\$/p" | sed -n "s/^    \([a-z0-9-]*\)[^:]*: $1 .*/\1/p" | head -1; }
-yes() { dec add --item "$(pid)" --choice "$(key "$1")" --by "$2" --source chat ${3:+--keep "$3"}; echo "add: exit $?"; dec apply > "$T/apply.out"; }
+key() { dec pending | sed -n "/^$(pid)  /,/^\$/p" | sed -n "s/^    \([a-z0-9-]*\)[^:]*: $1 .*${2:-}.*/\1/p" | head -1; }
+yes() { dec add --item "$(pid)" --choice "$(key "$1" "${WORDS:-}")" --by "$2" --source chat ${3:+--keep "$3"}; echo "add: exit $?"; dec apply > "$T/apply.out"; }
 opens() { echo "still open: $(dec pending | grep -c "^$(pid)  ")"; }
 record() { python3 - "$WORK/localedits.json" "$1" <<'PY'
 import json, sys
@@ -84,6 +88,11 @@ case "$case_" in
 esac
 plan_loss_report > /dev/null
 case "$case_" in
+  items) [ $# = 0 ] || printf 'ExcelImporter skipped by --skip: %s\n' "$1" > "$WORK/kept.txt"; prop; grep '^- \[P-[0-9]*\] module: \|^- module update \|^Signing\|accepts the rec' "$WORK/PROPOSAL.md" ;;
+  record) prop; sed 's/^Status: open$/Signed-off: Jan de Vries 2026-10-15/' "$WORK/PROPOSAL.md" > "$T/p.md"; mv "$T/p.md" "$WORK/PROPOSAL.md"; prop; cat "$T/prop.out" "$WORK/DECISIONS.md"
+    python3 "$B/steps.py" show --work "$WORK" 2> /dev/null | grep -i "$Q\|replaces changes" ; yes update Owner; state; opens; prop; grep -A5 "$Q" "$WORK/PROPOSAL.md" | grep answer: ;;
+  again) prop --unattended; yes keep Owner > /dev/null; for m in Encryption ExcelImporter NanoflowCommons; do echo "-$m # [item:stop:build:1] by Ana via chat: yes" >> "$WORK/step-keep.txt"; done
+    dec apply > /dev/null; state | sed 's/^/released: /'; dec add --item "$(pid)" --choice rec --by Owner --source chat; dec apply > "$T/apply.out"; cat "$T/apply.out"; state ;;
   item) prop; sed -n '/module: module update.* \(whose\|that replaces\)/,/answer:/p' "$WORK/PROPOSAL.md" ;;
   pending) prop; [ $# = 0 ] || Q=$1; dec pending | sed -n "/^$(pid)  /,/^\$/p" ;;
   page) prop --unattended; [ $# = 0 ] || Q=$1; python3 "$B/cockpitpage.py" --work "$WORK" --out "$T/p.html" --standalone > /dev/null
@@ -106,7 +115,7 @@ PY
   ran) prop; sed 's/^Status: open$/Signed-off: Jan de Vries 2026-10-15/' "$WORK/PROPOSAL.md" > "$T/p.md"; mv "$T/p.md" "$WORK/PROPOSAL.md"; prop; plan_loss_apply; echo done > "$WORK/state/update.done"; opens
     [ $# = 0 ] || { yes "$@"; cat "$T/apply.out"; opens; } ;;
   line) echo "ExcelImporter list=screens:$(sed -n 's/^UNSEEN list=\([^ ]*\) .*/\1/p' "$WORK/planloss.out" | head -1) # $1" > "$WORK/accept-unsaved.txt"
-    echo "accepted: $(python3 "$B/buildowner.py" --work "$WORK" --accepted list)" ;;
+    echo "accepted: $(python3 "$B/buildowner.py" --work "$WORK" --accepted list)"; prop --unattended; state | grep NOTE ;;
   afterwards) prop --unattended; [ $# -lt 2 ] || yes "$2" Owner > /dev/null; plan_loss_apply > /dev/null; mkdir -p "$APP/.stepupdate"
     sed -n 's/^\([A-Za-z]*\) # \(.*\) \[planloss\]$/\1 skipped by --skip: \2/p' "$WORK/step-keep.txt" > "$APP/.stepupdate/kept.txt"
     for m in Encryption ExcelImporter NanoflowCommons; do printf '[error] [CE6083] "x" at y\n[where] CE6083 %s / Overview\n' $m; done > "$WORK/check.log"

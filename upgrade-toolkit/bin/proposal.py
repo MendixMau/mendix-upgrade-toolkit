@@ -391,7 +391,9 @@ class Facts:
         self.unseen = {m["name"] for u in d.get("unseen") or [] for m in u["modules"]}
         for u in planloss.unseen_items(d):   # #387: one question for every module nothing could fully compare; its own where the run recorded changes
             self.add3(*u)
-            self.items3[-1]["no_ra"] = True
+            self.items3[-1].update(no_ra=True, by_name=True)   # by_name: the plan's sign-off is no answer to it
+        # its modules get no other question here, "update and carry the edits over" would contradict it; except when the update was tried and failed
+        self.one_question = {m for m in self.unseen if m not in self.kept or planloss.NOBODY in self.kept[m] or planloss.UNSEEN in self.kept[m]}
         for n in d.get("notes") or []:
             self.not_measured.append(("planloss.py", n.replace("NOTE ", "", 1)))
 
@@ -836,6 +838,8 @@ class Facts:
             kinds = sorted({x.get("kind", "?") for x in rows})
             if "java" in kinds:
                 held.setdefault(m, f"Java user code edited locally ({len(rows)} FILES-EDITED rows)")
+        for m in getattr(self, "one_question", set()) - set(self.renamed) - set(self.stranded):
+            held.pop(m, None)
         for m, why in sorted(held.items()):
             kind = "module"
             if m in self.files and any(x.get("kind") == "java" for x in self.files[m]) and m not in self.kept and m not in self.red:
@@ -1286,7 +1290,9 @@ def render(F, hashval, changed_block, signoff_text):
         L += [f"  - {it['text']}" for it in F.advisory]
     L += ["", "## 3. Needs your decision before we start", "",
           "Answer each item in chat (steps/decide.md options); the toolkit records it in DECISIONS.md as the P-n line. "
-          "Signing section 6 without an answer accepts the recommendation of that item.", ""]
+          "Signing section 6 without an answer accepts the recommendation of that item"
+          + (", except for " + ", ".join(it["id"] for it in F.items3 if it.get("by_name")) + ": without an answer of its own that stays open, and its modules "
+             "stay on the old version." if any(it.get("by_name") for it in F.items3) else "."), ""]
     L += [F.loss_outside, ""] if F.loss_outside else []
     for it in F.items3:
         L.append(f"- [{it['id']}] {it['kind']}: {it['name']}")
@@ -1557,7 +1563,9 @@ def main():
 
     def accept_answers(signer):
         ans = decisions(a.work)
-        todo = [it for it in F.items3 if it["id"] not in ans]
+        todo = [it for it in F.items3 if it["id"] not in ans and not it.get("by_name")]
+        write_decisions(F, [(it["id"], it["name"], it["kind"], "not answered, kept for now", "signing the plan is no answer to this question")
+                            for it in F.items3 if it.get("by_name")], "-", "OPEN", "a person answers it (steps/decide.md)")
         rows = [(it["id"], it["name"], it["kind"], it["rec"], f"accepted with the sign-off of {signer} (no separate answer)")
                 for it in todo if not unseen(it)]
         # an item the signed PROPOSAL.md never rendered was not seen by the signer: ASSUMED, never CONFIRMED in their name
@@ -1611,6 +1619,9 @@ def main():
         # an item that appeared after the sign-off (keptvendor.json, keptstyle.json) was not seen by the signer: its step is assumed, not approved in their name
         late_ids = {it["id"] for it in F.items3 if unseen(it)}
         late = {s: k for s, k in sids.items() if k.startswith("3:") and k[2:] in late_ids}
+        named = {s: k for s, k in sids.items() if k[2:] in {it["id"] for it in F.items3 if it.get("by_name")} and k.startswith("3:")}
+        approve_steps(a.work, named, "assumed", "agent", "not-answered")   # a step its own answer approved keeps that
+        late.update(named)
         approve_steps(a.work, {s: k for s, k in sids.items() if s not in late}, "approved", so[1], "signoff",
                       {i: deciding_line(l) for i, l in decisions_all(a.work).items()})
         approve_steps(a.work, late, "assumed", "agent", "after-signoff")

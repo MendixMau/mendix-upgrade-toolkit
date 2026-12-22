@@ -636,7 +636,8 @@ OWN_WHY = ("The run recorded these changes in the module, and the update replace
            "either, so screen changes that are not listed here can go too.")
 UNSEEN_SAYS = {"update": "The package's screens replace the app's. A text, style, filter or visibility setting changed there goes; the commit before the update still has it.",
                "keep": "Nothing in the module changes, as without an answer. It misses the Marketplace fixes and may not run on the new Mendix version; then the build stops and asks you."}
-OWN_SAYS = {"update": "Everything on the list goes. The commit before the update still has it, so the agent can set it again by hand afterwards.", "keep": UNSEEN_SAYS["keep"]}
+OWN_SAYS = {planloss.AGAIN: "The update replaces everything on the list. The agent then puts it back by hand, from the commit before the update.",
+            "update": "Everything on the list goes and stays away. The commit before the update still has it.", "keep": UNSEEN_SAYS["keep"]}
 
 
 def held_unseen(work, names):
@@ -910,7 +911,7 @@ def build_model(work):
             opts = opts[:1] + [o for o in opts[1:] if not o["label"].startswith(opts[0]["label"] + ";")]   # the recommendation, not twice
             for o in opts:
                 if its:
-                    o["causes"] = next((v for k, v in (OWN_SAYS if own else UNSEEN_SAYS if unseen else LINKED_SAYS).items() if o["label"].startswith(k)), "")
+                    o["causes"] = next((v for k, v in (OWN_SAYS if own else UNSEEN_SAYS if unseen else LINKED_SAYS).items() if o["label"].startswith(k) or o["label"].endswith(k)), "")
                 m = re.search(r"(?:approve the loss of |\()list (\w+)", o["label"])
                 o["key"] += f"-{m.group(1)}" if m else ""
                 if u and o["label"].startswith("update "):   # the id is in the key and the ledger line, not in what the owner reads
