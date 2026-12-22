@@ -88,7 +88,16 @@ module versions without reading what changed, and E5b looked for a Java 11 error
                With --auto and no --facts, --from-mpr (or --to-mpr, or --facts-from-mpr) is read the same way, next to --out as
                <out>.facts.json; --facts files given too win over it. One mpr alone gives facts, no module rows: a line
                "auto cannot use: ..." says each thing that is lost (module rows, kept/stranded, every fact not known).
-  --types      default breaking,removal,requirement,deprecation (module rows also migration-step); also security, known-issue, improvement, feature, fix
+  --types      default: breaking,removal,requirement,deprecation (module rows also migration-step), PLUS on Studio Pro rows
+               every row of any type the release notes flag upgrade_relevant (read from <brain>/../releasenotes/
+               sp-changes.jsonl, else the toolkit's own releasenotes/sp-changes.jsonl; the header names the file, or
+               says none) and every known issue of the --to version
+               itself (R370-1: 11.18 has no Breaking Changes section, its behaviour changes are Fixes). A known issue of a
+               version below --to is not added (the target's notes repeat the ones still open). A known issue that says
+               not to upgrade ("do not upgrade", "until a fixed version") is the first row and is listed under "STOP".
+               --types t1,t2 is an exact override: those types only, nothing added by the flag or the target's known
+               issues (the pre-R370-1 behaviour, so `--types breaking` still narrows). Types: also security,
+               known-issue, improvement, feature, fix.
   --brain      default: bin/brainpath.py ($UPG_BRAIN, UPG_BRAIN= in local.env, else a ~/Mendix/*-brain with version tables)
   --evidence   (with --auto and a project) only real decisions reach a person (cold test: 190 open rows drowned the owner). A row
                the rules leave open stays open ONLY when the app demonstrably uses what it names: a name from the row
@@ -213,8 +222,34 @@ def slugify(name):
     return re.sub(r"-+", "-", s).lower().strip("-")
 
 
+# R370-1: Mendix's 11.18 notes have no Breaking Changes section; behaviour changes sit under Fixes and Improvements
+# ("Send email now forces Check server identity to Yes on existing actions", type fix). The extractor flags such a row
+# upgrade_relevant in releasenotes/sp-changes.jsonl, and build_matrix.py keeps it in the brain table, but a type filter
+# alone dropped it. The default therefore also takes every Studio Pro row flagged upgrade_relevant there, and every
+# known issue of the target version itself (a known issue of the version you land on is yours, whatever the flag).
+# A known issue of a version below the target is not widened in: Mendix repeats an open known issue in every later
+# patch's notes, so the target's list holds the ones still open, and the earlier rows would only repeat them.
+# The flags are read from <brain>/../releasenotes/sp-changes.jsonl (the repo layout), else from the toolkit's own
+# releasenotes/sp-changes.jsonl (a company brain has none); with neither, only the target's known issues are added, and
+# the report header says which file gave the flags, or none.
+RELEVANT_JSONL = Path("..") / "releasenotes" / "sp-changes.jsonl"
+TOOLKIT_JSONL = Path(__file__).resolve().parents[2] / "releasenotes" / "sp-changes.jsonl"
+# A known issue whose text tells you to wait: printed first, flagged STOP (the 11.17.0 to 11.18.0 client certificate
+# issue: "Do not upgrade until a fixed version is released").
+STOP_ISSUE = re.compile(r"\bdo not upgrade\b|\bdon't upgrade\b|\buntil a fix(?:ed)? (?:version|release)\b", re.I)
+
+
+def norm_text(s):
+    return re.sub(r"\s+", " ", str(s or "")).strip()
+
+
+def stop_issue(r):
+    return r["type"] == "known-issue" and bool(STOP_ISSUE.search(r["change"]))
+
+
 class Brain:
     def __init__(self, root):
+        self.root = Path(root)
         self.v = Path(root) / "baseline" / "versions"
         self.mods = {}
         for f in sorted((self.v / "modules").glob("*.md")):
@@ -244,8 +279,35 @@ class Brain:
                 return None, f"several brain files match {name}: {', '.join(hit)} (give the slug on the plan line)"
         return None, f"no brain file for {name}" + (f" (content id {cid})" if cid else "")
 
-    def studio(self, lo, hi, types):
+    def relevant_flags(self):
+        """(set of (version, text) the release notes flag upgrade_relevant, label of the file read) or (None, why).
+        Read from <brain>/../releasenotes/sp-changes.jsonl, else the toolkit's own copy: brainpath.py picks $UPG_BRAIN, a
+        company brain without releasenotes/ (review of #371), and the rows still match on (version, text)."""
+        tries = [(self.root / RELEVANT_JSONL, "the brain's ../releasenotes/sp-changes.jsonl"),
+                 (TOOLKIT_JSONL, "the toolkit's releasenotes/sp-changes.jsonl (none next to the brain)")]
+        hit = next(((p, label) for p, label in tries if p.is_file()), None)
+        if hit is None:
+            return None, f"no {RELEVANT_JSONL.as_posix()} next to the brain and no releasenotes/sp-changes.jsonl in the toolkit"
+        p, label = hit
+        keys = set()
+        try:
+            for line in p.read_text(errors="replace").splitlines():
+                if not line.strip():
+                    continue
+                r = json.loads(line)
+                if r.get("upgrade_relevant") is True:
+                    keys.add((str(r.get("version", "")), norm_text(r.get("text"))))
+        except ValueError as e:
+            return None, f"{p} unreadable: {e}"
+        return keys, label
+
+    def studio(self, lo, hi, types, widen=False):
+        """Rows of `types` in the range. widen (the default selection, no --types): also every row the release notes
+        flag upgrade_relevant and every known issue of the target version (R370-1). self.widened counts what was added."""
         rows, missing = [], []
+        flags, src = self.relevant_flags() if widen else (None, None)
+        self.flags_src, self.flags_why = (src, None) if flags is not None else (None, src)
+        self.widened = {"upgrade-relevant": 0, "target known issue": 0}
         for major in range(lo[0], hi[0] + 1):
             f = self.v / f"studio-pro-upgrade-{major}.md"
             if not f.exists():
@@ -261,8 +323,22 @@ class Brain:
                     v = vt(get("version"))
                     if v and v[0] == major and (newest is None or cmpv(v, newest) > 0):
                         newest = v
-                    if get("type").lower() in types and in_range(vt(get("version")), lo, hi):
-                        rows.append({"version": get("version"), "type": get("type").lower(), "area": get("area"),
+                    typ = get("type").lower()
+                    if not in_range(vt(get("version")), lo, hi):
+                        continue
+                    why = None
+                    if typ in types:
+                        why = "type"
+                    elif widen and typ == "known-issue":
+                        # compared on major.minor.patch: --to 11.18.0.12345 lands on the 11.18.0 notes
+                        if v and cmpv(v[:3], hi[:3]) == 0:
+                            why = "target known issue"
+                    elif widen and flags and (get("version"), norm_text(get("change"))) in flags:
+                        why = "upgrade-relevant"
+                    if why:
+                        if why != "type":
+                            self.widened[why] += 1
+                        rows.append({"version": get("version"), "type": typ, "area": get("area"),
                                      "change": get("change"), "affected": get("affected"), "source": get("source")})
             # T1-8, T2-19, T7-6: a table older than the target lists nothing for the newest versions, silently.
             # Compared on major.minor.patch: 10.24.25.12345 is in a table whose newest row is 10.24.25.
@@ -274,6 +350,7 @@ class Brain:
                                "table's newest row can lag the newest release by design); the brain's version table needs a "
                                "data refresh by whoever owns the brain, this tool never writes it (T2F-1)")
         rows.sort(key=lambda r: vt(r["version"]))
+        rows.sort(key=lambda r: not stop_issue(r))  # stable: STOP known issues first, then by version
         return rows, missing
 
     def module(self, slug, lo, hi, types):
@@ -1409,12 +1486,28 @@ def generate(a):
     used = set()
     would = []  # T2F-3: rows that carry a human entry where --auto would also have decided
     gaps = []
-    srows, missing = br.studio(lo, hi, types)
+    srows, missing = br.studio(lo, hi, types, widen=not a.types)
     gaps += missing
+    if a.types:
+        widened = " (--types given: exactly these types, no upgrade-relevant or target known-issue rows added)"
+    else:
+        wd = br.widened
+        widened = (f", plus Studio Pro rows of any type the release notes flag upgrade_relevant ("
+                   + (f"{wd['upgrade-relevant']} rows, flags from {br.flags_src}" if br.flags_src else
+                      f"none: {br.flags_why}")
+                   + f") and every known issue of {a.to} itself ({wd['target known issue']} rows)"
+                   + f" (module rows also: {', '.join(t for t in mtypes if t not in types)})")
+    nstop = sum(1 for r in srows if stop_issue(r))
     L = [f"# Release impact: Mendix {getattr(a, 'from')} to {a.to}", "",
-         f"Types: {', '.join(types)}" + ("" if a.types else f" (module rows also: {', '.join(t for t in mtypes if t not in types)})") + f". Source: {br.v} (official release notes in the brain). Every row needs a",
+         f"Types: {', '.join(types)}{widened}. Source: {br.v} (official release notes in the brain). Every row needs a",
          "`handled: <evidence path or commit>` or `not relevant: <reason>` entry in the last column;",
          "`release_impact.py --check` exits 1 while one is empty. Gate rule: --check clean, or INVALID."]
+    if nstop:
+        L += ["", f"## STOP: known issues that say do not upgrade ({nstop})", "",
+              "The release notes of these versions say not to upgrade until a fixed version is released. They are the first",
+              "rows of the Studio Pro table. Before the upgrade goes further, confirm the app does not use what each names (a",
+              "scan or journey, cited in its row), or move the target to a version whose notes no longer list it.", ""]
+        L += [f"- STOP row {i} ({r['version']}, {r['area']}): {r['change'][:200]}" for i, r in enumerate(srows, 1) if stop_issue(r)]
     hdr_ix = len(L)
     if a.auto:
         L += ["", ""]  # filled once the rows are known (T2F-5): how many entries are auto and how many are a person's

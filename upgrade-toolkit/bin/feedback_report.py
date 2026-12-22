@@ -114,6 +114,13 @@ def main():
         if r.returncode == 1:
             harvest += " (denylist hit: that place was not written)"
     drafts = sorted(p.relative_to(work) for p in learn.rglob("*.md")) if learn.is_dir() else []
+    tk = [d for d in drafts if d.parts[:2] != ("learnings", "brain")]
+    dry = ""
+    if tk:   # the leak checks now, so the cockpit's learnings card shows what Send would do before anyone presses it
+        script = os.environ.get("UPG_LEARNINGS_SUBMIT") or str(B / "submit-learnings.sh")
+        r = subprocess.run(["bash", script, "toolkit", "--inbox", str(learn), "--dry-run"], capture_output=True, text=True)
+        dry = (r.stdout + r.stderr).strip() + f"\nexit {r.returncode}"
+        (learn / ".dry-run.txt").write_text(dry + "\n")
 
     meaning = MEANING.get(a.exit, "unexpected failure (no exit code of the pipeline legend): worth an issue")
     nj = work / "NEEDS-JUDGMENT.md"
@@ -147,13 +154,18 @@ def main():
         "",
         "## Send it back",
         "",
-        f"1. **Learnings.** Read each draft in `{rel_learn}/`, then run `bin/submit-learnings.sh toolkit --inbox {rel_learn} --dry-run`,",
+        f"1. **Learnings.** Read each draft in `{rel_learn}/`, then press Send on the cockpit card \"Send ... back to the toolkit\" (or say so",
+        f"   in chat). By hand: `bin/submit-learnings.sh toolkit --inbox {rel_learn} --dry-run`,",
         "   then without `--dry-run`: one branch, one PR to the public toolkit (no write access: it forks for you with `gh`, or",
         "   prints the manual steps). Brain drafts (`learnings/brain/`) go with `bin/submit-learnings.sh brain --inbox learnings/brain`:",
         "   to your private brain; internal drafts stay there. Public sharing needs `--public` and files you reviewed and marked `confidentiality: public`.",
         f"2. **A toolkit bug** (exit 3 or 4 that is not your machine, a wrong verdict, a crash): open {issues_url()}",
         "   and paste the summary below. Read it first: no customer, app, host or person names.",
         "",
+    ]
+    if dry:
+        out += ["Dry run of the send, now:", "", "```", dry, "```", ""]
+    out += [
         "## Summary for an issue",
         "",
         "```",
@@ -171,11 +183,9 @@ def main():
     # the last lines the person sees: where to send it (the public toolkit takes every user's learnings; exit codes unchanged)
     if a.exit in (3, 4) or a.exit not in MEANING:
         print(f"toolkit bug? the issue summary is in {work / 'FEEDBACK-REPORT.md'} (section 'Summary for an issue'): read it for names, then paste it into {issues_url()}")
-    tk = [d for d in drafts if d.parts[:2] != ("learnings", "brain")]
-    if tk:
-        print(f"{len(tk)} learnings drafted \u2014 send them back: bin/submit-learnings.sh toolkit --inbox {learn} --dry-run")
-    elif drafts:
-        print(f"{len(drafts)} learnings drafted \u2014 send them back: bin/submit-learnings.sh brain --inbox {learn / 'brain'} --dry-run")
+    if drafts:   # a hint alone was never acted on (field report): the card asks, and the agent asks in chat at every stop (SKILL.md)
+        print(f"{len(drafts)} learnings drafted, not sent: the cockpit asks 'Send them back' (decisions.py pending --work {work} lists it;"
+              f" by hand: bin/submit-learnings.sh {'toolkit' if tk else 'brain'} --inbox {learn if tk else learn / 'brain'} --dry-run)")
     return 0
 
 

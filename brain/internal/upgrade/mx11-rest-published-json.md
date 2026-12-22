@@ -11,7 +11,8 @@ sources:
   - {title: "Upgrading from Mendix Studio Pro 10 to 11", url: "https://docs.mendix.com/refguide/upgrading-from-10-to-11/", date: "2026-09-15"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "upgrade guide: 'where the Accept header is sent as */* or application/* then XML would be returned instead of the intended JSON. This has been changed to always send JSON.'", why: ""}
 
 ---
 **What changes:** Published REST services now always send JSON. Category: behaviour change. Severity in the catalog: high.

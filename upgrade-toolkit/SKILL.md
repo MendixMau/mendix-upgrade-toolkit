@@ -16,10 +16,26 @@ driven; the cockpit page is for the owner who wants to glance.
 2. Ask each open decision in the chat, one question with clickable options: `AskUserQuestion` on Claude Code, numbered
    markdown elsewhere, with "something else" always available. List them with `python3 $B/decisions.py pending --work $W`;
    put the recommended option first; then end your turn and wait for the answer. A sign-off is never taken from chat.
+   Show every line `pending` lists under a question: the answer covers all of them.
 3. Record each answer: `python3 $B/decisions.py add --work $W --item ID --choice KEY --by NAME --source chat`.
 4. Rerun the command the stop file names (`NEEDS-JUDGMENT.md`).
 
-Before the first model write, read the user's permission rules (for Claude Code the `permissions` deny and allow lists in its settings files) for the write tools. A deny on `mxcli exec` also covers any wrapper or script that calls it; never route around a deny, ask instead. The same check applies to the tools that write the model without mxcli (direct BSON or .mpr writes): `bin/repair/appid_restore.py` (with `--apply`), `bin/repair/copy_mappings.py`, `bin/repair/copydoc.py`, `bin/repair/exprparam_source.py`, `bin/repair/repoint_images.py`, `bin/repair/widgetrestore.py`, `bin/repair/widgetroute.py`, `bin/restore_guid.py`, `bin/restoreunit.py`. Before running one, say in chat "this edits the model without mxcli"; if the user's rules deny model writes, ask instead of running.
+**Show the page.** When a step ends and at every stop (with item 1), send the fresh cockpit page, if your harness has a tool that sends
+files to the person (Claude Code: `SendUserFile`, display `render`). In a cloud session it is the only way they see it.
+
+- `node $B/cockpitshot.js --work $W --to DIR` copies the page to `DIR/COCKPIT.html`; send that file. `DIR` is a folder of this run's
+  own that the tool can open: under the session's primary working directory or its scratchpad (the run folder is often neither), and
+  outside any Git tree. On `unchanged`, send nothing.
+- At a stop that needs a person add `--shot` and send `DIR/COCKPIT.png` too: the top of the page, readable on a phone. On
+  `no picture`, send the page alone and go on; it never holds up the run.
+- On `no page` or `nothing written` there is no page to send: say so in one line, name the reason it prints, and tell the person where the
+  run stands from the brief. A send that fails is tried once more; then name the file path. The copy is already in `DIR`, so the script
+  now says `unchanged`: send the file that failed, do not wait for a new one.
+- Only at those two moments: not while a step runs, and never the same page twice.
+- No such tool: name the file path. On the person's own machine the pipeline opens the page in the browser itself, once; do not open it again.
+- Never publish the page (artifact, web page, share link) unless the owner asks: it holds the app's details.
+
+Before the first model write, read the user's permission rules (for Claude Code the `permissions` deny and allow lists in its settings files) for the write tools. A deny on `mxcli exec` also covers any wrapper or script that calls it; never route around a deny, ask instead. The same check applies to the tools that write the model without mxcli (direct BSON or .mpr writes): `bin/repair/appid_restore.py` (with `--apply`), `bin/repair/copy_mappings.py`, `bin/repair/copydoc.py`, `bin/repair/enum_conditions.py` (with `--apply`), `bin/repair/exprparam_source.py`, `bin/repair/idsubtype.py` (with `--apply`), `bin/repair/repoint_images.py`, `bin/repair/repoint_names.py`, `bin/repair/widgetrestore.py`, `bin/repair/widgetroute.py`, `bin/restore_guid.py`, `bin/restoreunit.py`. Before running one, say in chat "this edits the model without mxcli"; if the user's rules deny model writes, ask instead of running.
 
 Run the steps in order. Each step file says what to run and what proves it. Every step writes its evidence to the run
 folder's work dir `$W`; the report cites only files that exist.
@@ -73,7 +89,7 @@ really did: its exit code is 0 with errors and on a refused source), `repair/jar
 also a library hidden inside another jar), `replacement_check.py` (deprecated modules and patterns the app still
 holds, from `playbooks/replacements.tsv`, whatever their version window, and platform behaviour changes such as changedDate read in a microflow expression or an enumeration set by member name in own Java; triage step 10, B6, QJ-1, QJ-3), `dojo_report.py` (Dojo to React client per widget package: ready, delete, can move, can't move; from
 `playbooks/dojo-successors.tsv`; advisory on 11, blocking on 12; triage step 10, B6-4), `brain_mine.py` (toolkit upkeep, not a run step: candidate
-rows for that table mined from the brain's release notes, no LLM, B6-2). Scripts new from the notification-service history study (NS):
+rows for that table mined from the brain's release notes, no LLM, B6-2). Brain upkeep (BRC): `braincover.py` (the coverage card: which plan modules the brain knows, partly knows or has no table for, `$W/brain-coverage.md` at triage, a note, never a stop) and `brainreview.py` (marks a field note reviewed, wrong, stale or unverifiable with who, when and the source; `check` keeps every note's status valid). Scripts new from the notification-service history study (NS):
 `vendorjava.py` (Marketplace Java commented out or emptied by hand since the base, gate item 13), `widgetdiff.py` (the
 widget packages a module step swapped, printed by stepupdate as WIDGETS), `convertnoise.py` (a convert commit holds
 only what mx convert makes).
@@ -88,14 +104,22 @@ rung whether the app can be judged, what the customer must supply, and the best 
 
 ## Rules that hold in every step
 
-- Target version (LTS-1): the default target is the latest released LTS at its newest patch that has release notes,
-  recorded as a full version (`mxversion.py`). As of 2026-11 that is Mendix 11.12 LTS. This text names no
-  patch on purpose: a patch number written here goes stale within weeks (DV-2), so the patch is always read from the notes
-  at triage (11.12.5 is an example of a patch whose notes say "do not upgrade to this version"); the next LTS, 11.18, is planned for December 2026. Check the source of truth at triage, never memory, and grep the chosen patch's notes for "do not upgrade to this version" (NR2-1) and run `mxversion.py --check <version>` / `--pick` against `playbooks/patch-windows.tsv`:
+- Target version (LTS-1, recommended target): the recommended target is the latest released LTS, Mendix 11.18 (released
+  2026-12-18), at its newest patch that has release notes, recorded as a full version (`mxversion.py`). The previous LTS,
+  11.12 at its newest patch, is a valid alternative final rung. The target is one question at triage (`targetpick.py`,
+  steps/triage.md item 2) with a recommendation from evidence: 11.12 when the app uses client-certificate authentication
+  (11.17.0 to 11.18.0 do not send the certificate, "do not upgrade until a fixed version", `patch-windows.tsv` PW8), when a
+  module the app needs is not ready for 11.18, or when customer policy says so; 11.18 otherwise. Attended: asked as a
+  decision (decide.md), recorded in DECISIONS.md. Interview mode auto: the recommendation, recorded ASSUMED. A reasoned
+  11.12 pick is valid, never INVALID. This text names no patch on purpose: a patch number written here goes stale within
+  weeks (DV-2), so the patch is always read from the notes at triage (11.12.5 is an example of a patch whose notes say
+  "do not upgrade to this version"). Check the source of truth at triage, never memory, and grep the chosen patch's notes for "do not upgrade to this version" (NR2-1) and run `mxversion.py --check <version>` / `--pick` against `playbooks/patch-windows.tsv`:
   https://docs.mendix.com/releasenotes/studio-pro/lts-mts/ and the release notes of that minor. Paths: 9.x to 10.24 to
-  11.12; 10.x to 10.24 to 11.12; 11.x below 11.12 one rung to 11.12. An app already on a newer non-LTS 11.x (11.15) is
-  parked until the next LTS, never downgraded. Another target (MTS, non-LTS) only when the user asks for it by name. A
-  run that picked a non-LTS target on its own is INVALID for the scorecard.
+  11.18; 10.x to 10.24 to 11.18; 11.x up to 11.12 one rung to 11.18 (each path ends on 11.12 instead when that was picked). An app
+  already on a non-LTS 11.13 to 11.17 goes one rung to 11.18 (these used to be parked), never down to 11.12; with client
+  certificates it stays where it is until a fixed 11.18 patch. Another target (MTS, non-LTS) only when the user asks for
+  it by name. A run that picked a non-LTS target on its own, or 11.12 with no recorded reason, is INVALID for the
+  scorecard.
 - Version path: an 11.x source needs no 10.24 rung: one rung straight to the target, see the 11-to-11 playbook (pre-convert
   pass optional, convert, `mx update-widgets`, post-convert pass). 10.x goes to 10.24 first, then to 11. Each rung (10.12 to 10.24, 10.24 to 11.y) is a full pass through
   steps 3 to 6 with its own verdict. Within a rung on 10.x: modules to the newest version that fits the CURRENT
@@ -111,6 +135,8 @@ rung whether the app can be judged, what the customer must supply, and the best 
   10.24 (save it as `$W/localedits-post.md`); read its rows with `convertnoise.py` (NS-10) beside it: a row that the
   convert's known rewrites explain is the convert's, any other element is a person's edit and the module stays LOCAL.
 - Record FULL versions (10.24.16.96987): `python3 $B/mxversion.py <toolset | runtime | app.mpr | app.mda>`.
+  11.18.0 has no build number anywhere (the CDN, the runtime manifest and a converted MPR all say 11.18.0): there
+  3 parts is the full version.
 - Never touch the frozen baseline DB; every run AND every snapshot gets its own `createdb -T X_frozen ...` copy (a
   start writes to the database, so a second snapshot on the same copy compares the app with itself after a start).
 - Never judge data safety by `$ID`; the runtime maps tables and columns by `GUID`. Use idcheck.py.
@@ -149,7 +175,12 @@ information section in `NEEDS-JUDGMENT.md` and fix the cause. **A FIELD-RUNS.md 
 At the end of every run, before the work folder goes: `bin/harvest.py --work $WORK --code <APP>` drafts what the run taught
 into `contrib/inbox/` (toolkit, generic, code names) and `$UPG_BRAIN/inbox/` (brain note drafts, internal, only for lessons the
 brain lacks). Review them, then `bin/submit-learnings.sh toolkit|brain [--dry-run]`: denylist, credential and home-path checks,
-then one `learnings/` branch and one PR. A single finding by hand: copy `contrib/inbox/TEMPLATE.md`. The other direction, brain
+then one `learnings/` branch and one PR. The pipeline does this at every exit and runs the dry run itself; while unsent drafts
+exist, the cockpit shows the optional card "Send N learnings back to the toolkit" (`learnings:<hash>`; Send, Not now, Never for
+this run). At every stop, say in chat how many learnings wait and ask "Send them back?" with the card's dry-run result. Yes:
+`bin/decisions.py add --work $WORK --item learnings:<hash> --choice send --by NAME --source chat`, then `bin/decisions.py apply --work $WORK`
+(it runs the submit once). Never send without that yes, never ask twice for the same drafts. When you work around a toolkit gap
+during the run, write a draft in `$WORK/learnings/` right then, from `contrib/inbox/TEMPLATE.md`, so the card carries it. A single finding by hand: copy `contrib/inbox/TEMPLATE.md`. The other direction, brain
 to toolkit table rows, is `bin/brain_mine.py`. Details: [contrib/inbox/README.md](contrib/inbox/README.md).
 
 At every run end and every exit 3 or 4, say in chat how many findings `$WORK/FEEDBACK-REPORT.md` drafted, show its issue

@@ -11,7 +11,8 @@ sources:
   - {title: "Studio Pro 11.0 release notes", url: "https://docs.mendix.com/releasenotes/studio-pro/11.0/", date: "2026-09-19"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.0.0: 'Removed deprecated Core.changeAsync/commitAsync/deleteAsync/instantiateAsync/rollbackAsync methods; use Core.<op> with ExecutorService.'", why: ""}
 
 ---
 **What changes:** Deprecated Core.*Async methods were removed. Category: removed in Mendix 11. Severity in the catalog: blocker.

@@ -1,0 +1,29 @@
+{"version": "10.24.16.96987", "languages": ["en_US"], "navigation": {"login_page": ""},
+ "security": {"user_roles": {"Clerk": ["Shop.Clerk"], "Admin": ["Shop.Admin"]}, "admin": "Admin"},
+ "modules": [
+  {"name": "Shop", "module_roles": ["Clerk", "Admin"],
+   "entities": [{"name": "Order", "persistent": true, "attributes": [{"name": "Number", "type": "String"}]},
+                {"name": "Log", "persistent": true, "attributes": [{"name": "Line", "type": "String"}]}],
+   "constants": [{"name": "ErpLocation", "type": "String", "default": "https://erp.example.invalid/api"}],
+   "pages": [{"name": "Order_Overview", "allowed": ["Shop.Clerk"], "refs": {"Entity": "Shop.Order"}},
+             {"name": "Order_Admin", "allowed": ["Shop.Admin"], "refs": {"Microflow": "Shop.ACT_Resend"}}],
+   "docs": [
+    {"type": "ScheduledEvents$ScheduledEvent", "name": "SE_SyncOrders", "data": {"Enabled": true, "Microflow": "Shop.SE_SyncOrders"}},
+    {"type": "ScheduledEvents$ScheduledEvent", "name": "SE_Off", "data": {"Enabled": false, "Microflow": "Shop.SE_SyncOrders"}},
+    {"type": "ScheduledEvents$ScheduledEvent", "name": "SE_Clean", "data": {"Enabled": true, "Microflow": "Shop.SE_Clean"}},
+    {"type": "Microflows$Microflow", "name": "SE_Clean"},
+    {"type": "Microflows$Microflow", "name": "SE_SyncOrders", "refs": {"Microflow": "Shop.SUB_FetchOrders"}},
+    {"type": "Microflows$Microflow", "name": "SUB_FetchOrders", "data": {"ObjectCollection": {"$Type": "Microflows$MicroflowObjectCollection", "Objects": [
+      {"$Type": "Microflows$ActionActivity", "Action": {"$Type": "Microflows$RestCallAction",
+        "HttpConfiguration": {"HttpMethod": "Get", "CustomLocationTemplate": {"Text": "{1}/orders", "Parameters": [{"Expression": "@Shop.ErpLocation"}]}},
+        "ResultHandling": {"$Type": "Microflows$ResultHandling", "ImportMappingCall": {"ReturnValueMapping": "Shop.IMM_Orders"}}}}]}}},
+    {"type": "ImportMappings$ImportMapping", "name": "IMM_Orders", "data": {"Elements": [{"Entity": "Shop.Order"}]}},
+    {"type": "Rest$PublishedRestService", "name": "PRS_Orders", "refs": {"Microflow": "Shop.PRS_PostOrder"}},
+    {"type": "Microflows$Microflow", "name": "PRS_PostOrder", "data": {"ObjectCollection": {"$Type": "Microflows$MicroflowObjectCollection", "Objects": [
+      {"$Type": "Microflows$ActionActivity", "Action": {"$Type": "Microflows$CreateObjectAction", "Entity": "Shop.Order"}}]}}},
+    {"type": "Microflows$Microflow", "name": "ACT_Resend", "data": {"ObjectCollection": {"$Type": "Microflows$MicroflowObjectCollection", "Objects": [
+      {"$Type": "Microflows$ActionActivity", "Action": {"$Type": "Microflows$RestCallAction",
+        "HttpConfiguration": {"HttpMethod": "Post", "CustomLocationTemplate": {"Text": "{1}/resend", "Parameters": [{"Expression": "@Shop.ErpLocation"}]}}}}]}}}]},
+  {"name": "Vendor", "appstore": [1, "1.0.0"],
+   "docs": [{"type": "ScheduledEvents$ScheduledEvent", "name": "SE_VendorPing", "data": {"Enabled": true, "Microflow": "Vendor.SE_Ping"}},
+            {"type": "Microflows$Microflow", "name": "SE_Ping", "refs": {"Microflow": "Shop.SUB_FetchOrders"}}]}]}

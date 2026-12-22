@@ -1,0 +1,16 @@
+[error] [CE1613] "The selected parameter 'WorkflowCommons.ACT_WorkflowCommentHelper_SaveNew.WorkflowView' no longer exists." at Action button 'actionButton1'
+[error] [CE1613] "The selected association 'WorkflowCommons.WorkflowComment_WorkflowView' no longer exists." at List view 'listView2'
+[error] [CE1613] "The selected parameter 'WorkflowCommons.ACT_WorkflowCommentHelper_SaveNew.WorkflowView' no longer exists." at Call microflow activity 'ACT_WorkflowCommentHelper_SaveNew'
+[error] [CE1613] "The selected microflow 'WorkflowCommons.SUB_WorkflowView_FindOrCreate' no longer exists." at Call microflow activity 'SUB_WorkflowView_FindOrCreate'
+[error] [CE1613] "The selected parameter 'WorkflowCommons.SUB_WorkflowView_FindOrCreate.Workflow' no longer exists." at Call microflow activity 'SUB_WorkflowView_FindOrCreate'
+[error] [CE1613] "The selected microflow 'WorkflowCommons.SUB_WorkflowView_FindOrCreate' no longer exists." at Call microflow activity 'SUB_WorkflowView_FindOrCreate'
+[error] [CE1613] "The selected parameter 'WorkflowCommons.SUB_WorkflowView_FindOrCreate.Workflow' no longer exists." at Call microflow activity 'SUB_WorkflowView_FindOrCreate'
+The app contains: 7 errors.
+Where (mx check -j):
+[where] CE1613 Shop / Snippet 'Comments_TaskInbox': Property 'Parameter' of action button 'actionButton1'
+[where] CE1613 Shop / Snippet 'Comments_TaskInbox': Property 'Association' of list view 'listView2'
+[where] CE1613 Shop / Microflow 'SubmitCommentRequester': Property 'Parameter' of call microflow activity 'ACT_WorkflowCommentHelper_SaveNew'
+[where] CE1613 Shop / Microflow 'SubmitCommentRequester': Property 'Microflow' of call microflow activity 'SUB_WorkflowView_FindOrCreate'
+[where] CE1613 Shop / Microflow 'SubmitCommentRequester': Property 'Parameter' of call microflow activity 'SUB_WorkflowView_FindOrCreate'
+[where] CE1613 Shop / Microflow 'DS_GetWorkflowView_FromUserTask': Property 'Microflow' of call microflow activity 'SUB_WorkflowView_FindOrCreate'
+[where] CE1613 Shop / Microflow 'DS_GetWorkflowView_FromUserTask': Property 'Parameter' of call microflow activity 'SUB_WorkflowView_FindOrCreate'

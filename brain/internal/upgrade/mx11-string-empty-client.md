@@ -11,7 +11,8 @@ sources:
   - {title: "Upgrading from Mendix Studio Pro 10 to 11", url: "https://docs.mendix.com/refguide/upgrading-from-10-to-11/", date: "2026-09-15"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.0.0: 'Changed internal client representation of empty values from empty string to null; affects MxObject#get/set.'; upgrade guide: 'Projects migrating from Mendix 10 to 11 will retain the old String behavior unless you manually switch'", why: ""}
 
 ---
 **What changes:** Empty values are no longer converted to empty strings in the client. Category: behaviour change. Severity in the catalog: high.

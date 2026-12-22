@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: unverifiable
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "Supporting facts match sp-changes 11.0.0: 'Dojo Client deprecated, removed in Mendix 12 ... Security updates until Mendix 11.24'; 11.6.0: 'Upgraded to React 19'", why: "Company decision plus one field run; the rule and the measurements cannot be checked against a public source."}
 ---
 **Status:** Seen in one upgrade run (10.24 -> 11.9.1, Dojo). Whether the app started is unknown.
 

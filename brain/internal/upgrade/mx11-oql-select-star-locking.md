@@ -11,7 +11,8 @@ sources:
   - {title: "Studio Pro 11.10 release notes", url: "https://docs.mendix.com/releasenotes/studio-pro/11.10/", date: "2026-09-19"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.10.0: 'SELECT * OQL queries now return consistent columns regardless of optimistic locking setting; MxObjectVersion column no longer returned when enabled.'", why: ""}
 
 ---
 **What changes:** SELECT * in OQL now always returns the same columns regardless of optimistic locking. Category: behaviour change. Severity in the catalog: low.

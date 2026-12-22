@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.0.0: 'To open and convert apps in Mendix 11.0.0 and above, apps must be Mendix version 10.21.0 or above.'; 11.0.0: 'Changed string concatenation for empty/null values'; 11.0.0: 'No longer support JVM parameters -Djava.security.manager and -Djava.security.policy.'; 11.6.3/11.8.0: 'Use new string behavior' runtime option.", why: ""}
 ---
 **When**
 - An app on Mx10.

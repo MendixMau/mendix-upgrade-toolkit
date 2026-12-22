@@ -40,6 +40,11 @@ Cause column: M Mendix, C connector, S Teamcenter server, J Java. "Detect" says 
 | Duplicate attribute name: an own specialisation carries an attribute the connector now ships (`release_status_list`) | C 2512 | Rename the own attribute, then see the runtime row on `__` names below before relying on it | `mx check`; `bin/tcconnector.py` reports it as CLASH (static; synthetic-fixture proof only) |
 | Widget version errors, security errors, missing marketplace widget | M | `mx update-widgets`, `mxcli update security`, install the widget: [repair](../steps/repair.md) rows 4, 5, 7 | covered |
 | New connector properties or relations not ticked in the app's user role | C | Tick them (access rules); the error stays until you do | covered by repair row 7, partly |
+| 2606 on Mendix 11: hundreds of CE1613 on `HandleServiceErrors`, `ShowPartialErrors`, `AreMultipleTcConfigActive`, `RetrieveTcSessionBasedOnConfigName`, `ExecuteLogout` and the Java actions `CreateBOMWindows2`, `ExpandPSOneLevel`, `GetWorkflowTemplates` | C 2606: deprecated (sunset 2028-06) and excluded from the module | Copy each one into an own module (`TcConnector_Ext`, role mapped to the app's user roles) with `bin/repair/copydoc.py --to TcConnector_Ext`, un-exclude the copies, point the app's calls at them; copy the Java source with its package changed. Two field runs 2026-12-12: 256 errors to 10 on the sample, the same method on a customer app | `mx check` after the step; the 2606 documents carry a "DEPRECATED: SUNSET DATE" annotation |
+| A copied deprecated flow fails with CE0104/CE0105 "Call microflow activity is unreachable" on `TeamcenterConfiguration_GetSingleActive` | C 2606: the deprecated flows carry the new call unwired beside the old body; `mxcli describe` hides it, so re-executing the MDL changes nothing | Delete the unwired call object from the copy (no incoming flow) | `mx check` names the activity, not the flow: search own modules for the call |
+| CE1613 on `CreateBomWindowInput`, `GetItemFromIdInput`, `WhereUsedInput` and the other SOA input/response entities; `CreateBomWindowInput_CreateBomWindowResponse` and `workflowRootTask` missing | C 2606: eight SOA entities renamed with a leading underscore (`_CreateBomWindowInput`), associations renamed with them, `workflowRootTask` became `workflowTask`, `Credentials.LastError` removed | Retarget the names in own modules only; drop writes of `LastError`; drop grants on `workflowRootTask` rather than renaming them | `mx check` |
+| Own associations into connector entities gone after the step (12 on the sample) | C: the replace drops them, as on 2512 | Recreate from the pre-step model with the renamed targets, then `restore_guid.py` so the data stays; set owner Default where only the own side reads them, keep owner Both (Read grant in the connector) where an expression or data view reads from the connector side, or CE0117/CE8812 follow | `mx check`; the field run lost 15 expressions on one association set to Default |
+| Studio Pro's module update keeps 2606 out ("local edits") | the update sees edits in the connector: an own Java fix, own associations, a snippet | Update by hand (`mxcli marketplace update --force`), port the Java fix onto the new file, record it in `java-port-done.txt` | stepupdate reports KEEP with the edited files |
 
 ### Compile
 
@@ -51,6 +56,7 @@ Cause column: M Mendix, C connector, S Teamcenter server, J Java. "Detect" says 
 | A jar the old build had is missing (`jsr305`) | the jar lived in the old userlib and the update did not carry it | Copy the jar from the old userlib | javac "package does not exist" |
 | `BOMInputStream.builder()` not found in a community module | an old `commons-io` (2.8) in userlib shadows the newer one the module needs (2.12 or later) | Put the newer jar in userlib, update `.classpath`, then `jardedupe.py` and `jarclash.py` | `jardedupe.py` lists two versions |
 | Warnings: `new Integer(int)`, `new Double(double)`, `finalize()` deprecated for removal | J 21 | Not blocking; own Java only | javac |
+| javac `cannot find symbol` on `tcconnector.proxies.microflows.Microflows.retrieveConfigNameFromSingleActiveConfiguration` or `retrieveTeamcenterConifgurationByName` (in `Viewer3D_TC` and own Java) | C 2606 excluded those microflows, so no proxy is generated; `mx check` is clean, only the build shows it | Call the copies in the own module (`tcconnector_ext.proxies.microflows.Microflows...`), or pass an empty configuration name to the Java action as the 2606 notes say | grep own `javasource` for the deprecated names before the build |
 
 ### Runtime and integration
 
@@ -67,6 +73,9 @@ Cause column: M Mendix, C connector, S Teamcenter server, J Java. "Detect" says 
 | Under SSO, list-of-values come back in English | C 2512: the locale in the SSO login Java action is fixed to `en_US` | Edit the action to read the user's language (a connector edit; 2606.0.0 made the action private) | login journey as a non-English user |
 | Commit fails with a foreign-key error on `System.Session` while the connector writes its session entity | C 2512: the session retrieval flow commits a connector session that points to an uncommitted `System.Session` or user | Commit them first in that flow (a connector edit) | admin or batch login journey |
 | Documents or PDFs do not download: "All FMS servers are unavailable" | S 2506: from Teamcenter 2506 file access (FMS) needs authentication, not needed at 14.2; the connector at that time did not send the token | Set the FMS URL to the authenticating FSC form (`https://<host>:443/tc/fms/authenticatingfsc`); then apply the connector's hotfix (token entity, set the token after the SSO login, replacement `UploadFiles` action) or a newer connector patch. Temporary workaround on the server side: allow volume access without a token | journey that downloads one file |
+| BOM expand shows "Unable to connect to FMS server because the FMS URL is empty." and the tree line opens with no children; no runtime log line | C 2512.1.4: the Java action `ExpandPSOneLevel2` creates an `FMSService` on its first line and its constructor checks the FMS URL, so every expand needs one, even with `DownloadFiles = false` (2512.0.1 made the field optional). 3.x expanded without it. 2606.1.1 still does (line 85 of the same file). Field run 2026-12-11: DownloadFiles = false in both sample expand flows failed 2/2, the fix below worked 1/1 | Configure an FMS URL in every environment's Teamcenter configuration, or create the `FMSService` inside the `if (DownloadFiles)` block (a connector edit, lost at every update). Report it to the connector team | BOM expand journey with the FMS URL empty; grep `ExpandPSOneLevel2.java` for `new FMSService` before `if (DownloadFiles)` |
+| Logout shows "Deleting object failed for security reasons"; the log has `Failed to send the service operation Core-2006-03-Session/logout. MendixRuntimeException: null` at `CreateAction` under `SoaServiceRequest.<init>` | C 2606: the `TcConnector.User` role lost create and delete on `SoaServiceRequest` and `TcSession`, and the connector's own flows run without entity access; a deprecated flow copied to `TcConnector_Ext` (`ExecuteLogout`) still applies entity access | Turn entity access off on each copy in `TcConnector_Ext` that calls a connector Java action, as the stock `Logout` flow does (a model edit; re-executing `mxcli describe` output reports "Unchanged"), or call the stock `Logout` | live logout journey; list own flows with entity access on that call a connector Java action (sample: 1 of 9 copies) |
+| Show Structure page: "An error occurred in a com.mendix.widget.custom.mxtreetable.MxTreeTable widget", browser log `Object(...) is not a function`, no `createBOMWindows2` call | Mendix 11.6 and later ship React 19 (11.12.9: 19.2.3) on the Dojo client as well; MxTreeTable 2.3.1 calls `findDOMNode` (9 calls), which React 19 removed. The sample app (last release 2506, Mendix 10.20) is no longer maintained, so no fixed version comes | Replace the widget by Tree Node, one nested node per level, fed by the same two microflows: [rearchitecture](rearchitecture.md) RA-1 | widget scan row R35 hit on the package; live BOM journey |
 | Batch upload of files fails against the cloud server | S 2506 with C: batch users also need an OAuth token | Client-credentials token exchange and a batch login flow, as the connector's support prescribes (open in the field report) | batch journey |
 | Login sessions pile up until the login limit | A: batches never log out; Mendix logout does not end the Teamcenter session | Log out explicitly at the end of every batch; set the shared-session constant to false where the app has one | count server sessions after a batch |
 | Date `yyyyMMddhhmmss` fails, `yyyyMMddHHmmss` works | `hh` is the 12-hour field; the field report blamed the Java upgrade (UNVERIFIED: Mendix 10 parses strictly, see [9-to-10](9-to-10.md) on `parseDateTime`) | Use `HH` | grep expressions for `hh` in format patterns |
@@ -109,3 +118,59 @@ Cause column: M Mendix, C connector, S Teamcenter server, J Java. "Detect" says 
 Not proved: the version split between connector patches, and which row belongs to the server rather than the
 connector (several fixes came from the vendor's support, not from release notes). Detection code for the rows
 marked "grep" is [BACKLOG](../BACKLOG.md) item 174; the version split is item 175.
+
+## 4. A Teamcenter baseline when the customer gives no test system (field run, 2026-12-10)
+
+Without the customer's tenant, prove the connector at the OLD version against any Teamcenter you may read, before the
+upgrade, and run the same actions after it. The Marketplace "Teamcenter Connector Sample Application" (content 111688)
+is the test app: 3.6.0 is its last Mendix 9 release (min 9.18.2), 2406.0.0 and later need Mendix 10. Its version
+constants say 3.5.0 in the 3.6.0 package: record both.
+
+The route, all headless, no Studio Pro (Studio Pro 9 is Windows-only; this ran on a Mac):
+
+1. Probe the server with fake credentials (a login POST to `/tc/JsonRestServices/Core-2011-06-Session/login`): code
+   515143 with an empty `ssoServerURL` means password login works; a 302 to a non-Teamcenter host means the egress IP
+   is not allowlisted (VPN or Zscaler first).
+2. `mxcli marketplace download 111688 --version 3.6.0`, unzip into an empty folder, then
+   `mx9.sh <ver> mx convert --in-place <app>` (0 errors, 680 warnings 9.18.2 to 9.24.2.6130),
+   `mx9.sh <ver> mxbuild --target=package` (about 2 min), `runapp.py start` (Java 11, Postgres).
+3. As MxAdmin: Teamcenter Configurations > New: host `https://<host>/tc`, SSO No, Active Yes. FMS URL only if a
+   download is tested. Then switch to `demo_user` (the User role) for the actions; credentials go from a local env file
+   into the login form, never into the model, a constant or a file.
+4. Six actions, one at a time, each matched to its service calls in the runtime log (`Service Request` lines):
+
+| Action | Service calls (connector 3.x) |
+|---|---|
+| Login | `Core-2011-06-Session/login`, `Core-2006-03-Session/getAvailableServices` |
+| Saved query (Advanced Search > "Item Revision...") | `findSavedQueries`, `describeSavedQueryDefinitions3`, `executeSavedQueries`, `loadObjects` |
+| Open item, properties | `Core-2006-03-DataManagement/getProperties` |
+| BOM, one level | revision rule popup (`getRevisionRules`, `getVariantRules`), `createBOMWindows2`, `expandPSOneLevel` per "+", `closeBOMWindows` |
+| Attachments, download | `expandGRMRelationsForPrimary`; the download needs a dataset with a file (a UGMASTER showed 0 files: no FMS call) |
+| Logout | `Core-2006-03-Session/logout` |
+
+5. After the upgrade, run the same actions: the same calls without ERROR lines is the Teamcenter part of the verdict for
+   these flows. It proves the connector against that server, not the customer's server release or SSO setup.
+
+What the run taught:
+
+- **BOM is a write.** Show Structure opens a BOM window (a create call, even though it is temporary). Run it only where
+  the server rules allow it, and always press Close BOM Window. Start Edit (checkout), Initiate Workflow and Create
+  Item write too.
+- **Search types.** "General" and "Item Simple" call `performSearch` and need Active Workspace on the server;
+  "Item Revision..." is a saved query and does not. On one server `executeSavedQueries` worked under 3.x and failed
+  with a JSON parsing error under 2606: a connector difference worth a journey after the upgrade.
+- **A Windows path in 3.x.** The first login after each runtime start warns `TeamcenterCommon\DefaultPropertyPolicy.json ... (No such file or
+  directory)`: the backslash breaks it on a Linux runtime, so the server's Default.xml policy is used. Expect it on
+  any Linux or cloud deployment of a 3.x app; check whether the target connector still warns.
+- **Slow login.** The login response can take tens of seconds. A browser closed before it arrives leaves a Teamcenter
+  session open on the server (one TcServer process) with no logout: wait for the home page, always log out.
+- **BOM expand on 2512 needs an FMS URL.** With the FMS URL empty (as in this baseline), the 3.x sample expanded the
+  BOM and the 10.24 / 2512.1.4 one did not (see the runtime table). Run the BOM action after the upgrade with the same
+  configuration as before: a working build said nothing about it, and the runtime log does not show the popup.
+- **Driving the sample headless.** Its tiles and buttons ignore Playwright's synthetic mouse and keyboard events;
+  `element.click()` in the page works. Keep one Chrome open on a CDP port so the Mendix and Teamcenter sessions live
+  across steps.
+- **Teamcenter X is not covered.** This run used a self-hosted server with password login. A TcX tenant needs SSO
+  client IDs from Siemens CApS. The connector skill pack notes that connector 3.7.0 on Mendix 9 does not support
+  Teamcenter SSO against self-hosted Teamcenter 2506 or later; whether TcX SSO on 3.x has the same limit is not
+  proved. If it fails, take the Mendix 10 sample (2412.0.0) as the baseline.

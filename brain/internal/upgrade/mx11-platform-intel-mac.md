@@ -11,7 +11,8 @@ sources:
   - {title: "Studio Pro 11.12 release notes", url: "https://docs.mendix.com/releasenotes/studio-pro/11.12/", date: "2026-09-15"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.12.0: 'Studio Pro on macOS now runs natively on Apple Silicon (arm64). Intel-based Macs no longer supported.'", why: ""}
 
 ---
 **What changes:** Intel-based Macs are no longer supported. Category: platform or configuration change. Severity in the catalog: medium.

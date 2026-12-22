@@ -11,7 +11,8 @@ sources:
   - {title: "Studio Pro 11.2 release notes", url: "https://docs.mendix.com/releasenotes/studio-pro/11.2/", date: "2026-09-15"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.4.0: 'Dropped support for MariaDB 10.5, Microsoft SQL Server 2019, and MySQL 8.0 no longer supported by vendors.'; 11.2.0: 'Starting with Mendix 11.4, support will drop for ...'", why: ""}
 
 ---
 **What changes:** Support was dropped for MariaDB 10.5, SQL Server 2019 and MySQL 8.0. Category: platform or configuration change. Severity in the catalog: high.

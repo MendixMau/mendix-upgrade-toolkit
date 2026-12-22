@@ -85,7 +85,10 @@ apart, the denominator unchanged) when check_unreachable() holds; otherwise it s
 "sign-out NO-SIGNOUT old.mpr" does the same for the sign-out todo of an app with no sign-out UI at all, when the
 OLD model has no sign-out item or button anywhere (check_no_signout, BT-4); "create-save NO-CREATE actions.json" does it
 for the create-save todo when every create action in the --actions inventory is dead in the UI or needs an existing row
-(check_no_create, BT-12).
+(check_no_create, BT-12). "<journey fnmatch> REMOVED approved.txt # decision" makes a journey that PASSed on the old app
+and FAILs on the new one REMOVED (PASS*, counted apart) when a reasoned line of approved.txt matches its page, because a
+decision took the page out (check_removed; TCDX: the DeepLink module replaced by microflow URLs); otherwise it stays a
+REGRESSION with the refusal.
 
 Processes (E2E-16, bin/process_journeys.py): when plan.json carries a "processes" set, the run prints and stores
 (summary.json "processes") "processes C confirmed · K compiled · I invalid · P pass [· B pass on baseline · R regression]
@@ -767,7 +770,7 @@ def read_actions(path):
 
 EVIDENCE = ("FIXTURE", "OLD-APP", "FLAKY")
 JOURNEY_ID = re.compile(r"(^|\s)[a-z][a-z0-9]*-[A-Z][\w.-]*(\s|$)")  # j3-Administrator, act-Module.Page.widget   # act-Module.Page.button, j3-Administrator   # why a walked journey fails on the baseline (E2E-11)
-CLASSES = EVIDENCE + ("UNREACHABLE", "NO-SIGNOUT", "NO-CREATE")   # B4T2-14: why a no-click-path action is never walked (check_unreachable); BT-4: an app with no sign-out UI (check_no_signout); BT-12: no free-standing create (check_no_create)
+CLASSES = EVIDENCE + ("UNREACHABLE", "NO-SIGNOUT", "NO-CREATE", "REMOVED")   # B4T2-14: why a no-click-path action is never walked (check_unreachable); BT-4: an app with no sign-out UI (check_no_signout); BT-12: no free-standing create (check_no_create)
 
 
 def read_evidence(path):
@@ -906,6 +909,28 @@ def check_no_signout(j, entry, refs):
         w, by, d = hits[0]
         return False, f"NO-SIGNOUT: {w} signs out ({by}: {d}): write the sign-out journey, the app has one"
     return True, f"NO-SIGNOUT: no page, layout, snippet, menu or navigation profile of {os.path.basename(mp)} has a sign-out item"
+
+
+def check_removed(j, refs):
+    """(True, detail) when an approved list names the journey's page as removed on purpose, else (False, why). A journey
+    that PASSed on the old app and FAILs on the new one because a decision took its page out (a module replaced, a page
+    retired) is no regression to fix: refs[0] is the approved list (approved.txt, '<Module.Document pattern> # reason'),
+    and one of its patterns with a reason must match the page the journey's action sits on (act-<Module>.<Page>.<widget>)."""
+    m = re.match(r"act-([A-Za-z]\w*\.[A-Za-z]\w*)\.", j)
+    if not m:
+        return False, "REMOVED: only for act-<Module>.<Page>.<widget> journeys (the page must be named)"
+    page, f = m.group(1), refs[0]
+    if not os.path.isfile(f):
+        return False, f"REMOVED: {f}: no such approved list"
+    import fnmatch
+    for i, l in enumerate(open(f, encoding="utf-8", errors="replace").read().splitlines(), 1):
+        pat, _, why = l.strip().partition("#")
+        pat = pat.split()[0] if pat.split() else ""
+        if pat and fnmatch.fnmatch(page, pat):
+            if not why.strip():
+                return False, f"REMOVED: {os.path.basename(f)}:{i} names {page} without a reason (write '# <decision and why>')"
+            return True, f"REMOVED: {page} removed on purpose, {os.path.basename(f)}:{i}: {why.strip()[:160]}"
+    return False, f"REMOVED: {os.path.basename(f)} has no line for {page}: approve the removal first, or fix the page"
 
 
 def check_no_create(j, entry, refs, acts_file, acts):
@@ -2079,12 +2104,19 @@ def main():
     if a.compare:
         before_all_cmp = json.load(open(cmp_summary))
         before = before_all_cmp.get("journeys", {})
+        import fnmatch
         for j, s in summary["journeys"].items():
             b = before.get(j, {}).get("verdict")
             if s["verdict"] != "FAIL":  # INVALID stays INVALID: it says nothing about the upgrade
                 continue
-            if b == "PASS":
+            rm = next((r for r in evidence if r[1] == "REMOVED" and fnmatch.fnmatch(j, r[0])), None) if b == "PASS" else None
+            good, detail = check_removed(j, rm[2]) if rm else (False, "")
+            if good:   # a decision took the page out: listed as PASS*, never a regression to fix (TCDX DeepLink, P-30)
+                s["verdict"], s["compare"] = "REMOVED", detail
+            elif b == "PASS":
                 s["compare"] = "REGRESSION"
+                if rm:
+                    s["evidence_refused"] = f"evidence line {rm[4]}: {detail}"
             elif b is None:
                 s["compare"] = "NOT IN BASELINE (run it on the old app too)"
             elif before.get(j, {}).get("blocked_by_entry"):   # SW-15: the old app was never walked on it; neither a regression nor a baseline defect
@@ -2235,7 +2267,7 @@ def main():
     else:
         fail = any(s["verdict"] == "FAIL" and not re.match(r"BASELINE DEFECT (FIXTURE|OLD-APP|FLAKY)\b", str(s.get("compare", "")))
                    for s in summary["journeys"].values())
-    counts = {v: vs.count(v) for v in ("PASS", "FAIL", "INVALID", "INFO", "NOT CHECKED", "UNREACHABLE", "CONTAMINATED", "SKIPPED")}
+    counts = {v: vs.count(v) for v in ("PASS", "FAIL", "INVALID", "INFO", "NOT CHECKED", "UNREACHABLE", "REMOVED", "CONTAMINATED", "SKIPPED")}
     # E2E-11: a baseline defect with checked evidence is PASS* (listed), not INVALID; without evidence it stays INVALID.
     # B4N1-13: the headline counts it as PASS* (baseline defect), not as FAIL next to "= N PASS*" two lines down;
     # an unevidenced FAIL stays FAIL
@@ -2247,6 +2279,7 @@ def main():
     print(f"journeys: {counts['PASS']} PASS, {counts['FAIL']} FAIL, {counts['INVALID']} INVALID"
           + (f", {len(evid)} PASS* (baseline defect)" if evid else "")
           + (f", {counts['UNREACHABLE']} PASS* (unreachable in the OLD UI, evidence checked)" if counts["UNREACHABLE"] else "")
+          + (f", {counts['REMOVED']} PASS* (page removed on purpose, approved list checked)" if counts["REMOVED"] else "")
           + (f", {counts['SKIPPED']} SKIPPED (failed on the old app too, not run on the new one)" if counts["SKIPPED"] else "")
           + (f", {counts['NOT CHECKED']} NOT CHECKED (excluded: {a.exclude_systems})" if counts["NOT CHECKED"] else "")
           + (f", {counts['CONTAMINATED']} CONTAMINATED (login failed after a destructive journey on the same database)" if counts["CONTAMINATED"] else "")

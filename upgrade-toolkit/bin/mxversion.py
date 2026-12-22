@@ -15,9 +15,11 @@ cannot be reproduced. Every step records the full string.
   x.mpk           a Marketplace module package (zip holding project.mpr): the Studio Pro version that built it (GM-17;
                   planbuild.py drops a plan line whose package was built before 10.21 on a target of 11)
   x.mxmodule      add-on module (a zip holding project.mpr): the Studio Pro version that BUILT it (T2-2). Mendix 11
-                  refuses one built before 10.21 (CE1893) and a vendor binary cannot be reopened. A Mendix 11 add-on whose
-                  project.mpr is no SQLite file: manifest.json "model-version" (LV-6).
+                  refuses one built before 10.21 (CE1893) and a vendor binary cannot be reopened. A Mendix 11 add-on's
+                  project.mpr is no SQLite file: its manifest.json names the version ("model-version"; LV-6).
 --short prints major.minor.patch. Exit 0, or 2 when no version is found.
+A release candidate (its jars say 11.18.0-rc.5, no build number) prints as it is, with a line on stderr that it is not a
+release; --short prints 11.18.0. It is never an upgrade target (SKILL.md LTS-1): --check warns, --pick skips it (LV-1).
 
   mxversion.py --check <version> [--uses tag,tag]            a patch listed in playbooks/patch-windows.tsv: exit 1 (REFUSE) or WARN
   mxversion.py --pick <major.minor> --available v,v,... [--uses tag,tag]   newest listed patch outside every window
@@ -41,32 +43,29 @@ def manifest(jar):
     return None
 
 
+def manifest_model_version(z):
+    """"model-version" of the package's own manifest.json, or None. In every 11.x package read so far that has both, it is the
+    version its project.mpr names."""
+    try:
+        v = json.loads(z.read("manifest.json"))["model-version"]
+    except (KeyError, TypeError, ValueError):
+        return None
+    return v if isinstance(v, str) and re.match(r"^\d+\.\d+\.\d+", v) else None
+
+
 def mxmodule_version(path):
     """Studio Pro version inside an add-on module (.mxmodule = zip with project.mpr; T2-2). None when unreadable."""
     try:
         with zipfile.ZipFile(path) as z:
             mprs = [n for n in z.namelist() if n.lower().endswith(".mpr")]
-            found = None
-            if mprs:
-                mprs.sort(key=lambda n: (os.path.basename(n).lower() != "project.mpr", n.count("/"), n))
-                with tempfile.TemporaryDirectory() as d:
-                    out = os.path.join(d, "inner.mpr")
-                    with open(out, "wb") as f:
-                        f.write(z.read(mprs[0]))
-                    try:
-                        found = version(out)
-                    except sqlite3.Error:
-                        found = None
-            # LV-6: a Mendix 11 add-on (AgentEditor 2.6.0) carries a project.mpr that is no SQLite file; its manifest.json
-            # names the model version ("model-version": "11.12.0"), so the plan step could not see any such add-on's version
-            if not found and "manifest.json" in z.namelist():
-                try:
-                    mv = json.loads(z.read("manifest.json")).get("model-version")
-                except ValueError:
-                    mv = None
-                if isinstance(mv, str) and re.match(r"^\d+\.\d+\.\d+", mv):
-                    found = mv
-            return found
+            if not mprs:
+                return None
+            mprs.sort(key=lambda n: (os.path.basename(n).lower() != "project.mpr", n.count("/"), n))
+            with tempfile.TemporaryDirectory() as d:
+                out = os.path.join(d, "inner.mpr")
+                with open(out, "wb") as f:
+                    f.write(z.read(mprs[0]))
+                return version(out) or manifest_model_version(z)   # LV-6: the project.mpr of an 11.x add-on is no SQLite file
     except (OSError, zipfile.BadZipFile, sqlite3.Error):
         return None
 
@@ -95,7 +94,7 @@ def version(p):
                     return v
         # the CDN runtime layout: runtime-9.24.32/9.24.32.58223/runtime/... (runapp.py reads it the same way; E7-10)
         subs = [d for d in glob.glob(os.path.join(p, "*")) if os.path.isdir(d)
-                and re.match(r"^\d+\.\d+\.\d+(\.\d+)?$", os.path.basename(d))]
+                and re.match(r"^\d+\.\d+\.\d+(\.\d+|-rc\.\d+)?$", os.path.basename(d))]   # LV-1: an RC unpacks to 11.18.0-rc.5/
         found = {v for v in (version(d) for d in subs) if v}
         if len(found) == 1:
             return found.pop()
@@ -131,6 +130,17 @@ WINDOWS = os.environ.get("UPG_PATCH_WINDOWS") or os.path.join(os.path.dirname(os
 
 def vkey(v):
     return tuple(int(x) for x in re.findall(r"\d+", v or "")[:3])
+
+
+def prerelease(v):
+    """The pre-release tag of a version ('rc.5' for 11.18.0-rc.5), else None: a released version has none."""
+    m = re.match(r"^\d+(?:\.\d+){2,3}-(\S+)$", v or "")
+    return m.group(1) if m else None
+
+
+def short(v):
+    """major.minor.patch, also of a pre-release (11.18.0-rc.5 -> 11.18.0)."""
+    return ".".join(v.split("-")[0].split(".")[:3])
 
 
 def windows(path=WINDOWS):
@@ -173,7 +183,7 @@ def hits(v, uses=(), path=WINDOWS):
 
 def pick(minor, available, uses=(), path=WINDOWS):
     """Newest available patch of major.minor outside every window; else the newest not refused; else None."""
-    mine = sorted((v for v in available if v.startswith(minor + ".")), key=vkey, reverse=True)
+    mine = sorted((v for v in available if v.startswith(minor + ".") and not prerelease(v)), key=vkey, reverse=True)
     clean = [v for v in mine if not hits(v, uses, path)]
     ok = [v for v in mine if all(lv != "REFUSE" for lv, _ in hits(v, uses, path))]
     return (clean or ok or [None])[0]
@@ -206,7 +216,9 @@ def cli(a):
             return bad(f"'{a[1]}' has no three-part x.y.z version")
         found = hits(a[1], uses)
         say(a[1], found)
-        if not found:
+        if prerelease(a[1]):
+            print(f"WARN {a[1]}: pre-release build ({prerelease(a[1])}), not a release: never an upgrade target (SKILL.md LTS-1)")
+        elif not found:
             print(f"OK {a[1]}: in no window of playbooks/patch-windows.tsv")
         return 1 if any(lv == "REFUSE" for lv, _ in found) else 0
     if a[0] == "--pick":
@@ -216,7 +228,7 @@ def cli(a):
             return bad("--pick needs a major.minor such as 10.24")
         got = pick(a[1], [v for v in a[a.index("--available") + 1].split(",") if v], uses)
         if not got:
-            print(f"mxversion: no usable {a[1]} patch among the available ones (every one is refused or none was given)", file=sys.stderr); return 2
+            print(f"mxversion: no usable {a[1]} patch among the available ones (every one is refused or a pre-release, or none was given)", file=sys.stderr); return 2
         say(got, hits(got, uses))
         print(got)
         return 0
@@ -231,4 +243,6 @@ if __name__ == "__main__":
     v = version(sys.argv[1])
     if not v:
         print(f"mxversion: no Mendix version found in {sys.argv[1]}", file=sys.stderr); sys.exit(2)
-    print(".".join(v.split(".")[:3]) if "--short" in sys.argv else v)
+    if prerelease(v):
+        print(f"mxversion: {v} is a pre-release build ({prerelease(v)}), not a release", file=sys.stderr)
+    print(short(v) if "--short" in sys.argv else v)

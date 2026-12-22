@@ -7,6 +7,9 @@
   decisions.py pending --work W [--json]
 
 Row: {item, choice, by, at, source: page|chat, reason?, plan_hash? (sign-off only)}. The last row per item wins; older rows stay.
+An answer on an item that is no longer open but was answered before (a stop the chat answer already closed while the page still
+showed it, TCR-15) is not "unknown": the same choice is kept as a confirmation row (confirms, consumed), another one is refused
+with who answered first.
 Two paths write the same ledger: the cockpit page buttons (the orchestrating session exports the artifact db and runs `import`;
 rows are source page) and the chat ("approve batch 1": the session runs `add --source chat`). Item ids and options come from
 cockpitpage.build_model(), the same list the page shows (`pending` prints it).
@@ -15,7 +18,8 @@ apply turns the ledger into what the pipeline already reads, every line ending i
 [item:ID] so a rerun replaces it instead of adding it again (idempotent):
   - an option's "writes": {file, line} lines into approved.txt, allow.txt, log-allow.txt, shot-accept.txt, regression-decisions.txt,
     rejected-changes.txt, ... in W;  {decisions_md: ...} replaces the P-n line of DECISIONS.md (the module plan answers);
-  - the sign-off: PROPOSAL.md section 6 gets `Signed-off: NAME date`.
+  - the sign-off: PROPOSAL.md section 6 gets `Signed-off: NAME date`;
+  - a "send" answer on the learnings card (learnings:<hash>) runs submit-learnings.sh on <work>/learnings once (send_learnings).
 
 SIGN-OFF RULE. Nobody but the person writes the Signed-off line. `add --item signoff` always refuses (exit 2: "sign the plan with
 the page button"). Only `import` carries a sign-off, from the page's signoffs collection, and apply writes the line only from a
@@ -29,13 +33,16 @@ A sign-off is never a step approval here: proposal.py approves the steps that no
 
 Exit: 0 ok, 2 usage or refused input.
 """
-import argparse, datetime, json, os, re, sys
+import argparse, contextlib, datetime, io, json, os, re, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cockpitpage  # noqa: E402
+import planloss  # noqa: E402  approvals that follow the answer on linked module updates
+import signer  # noqa: E402  who counts as a person (one rule, also for cockpitserve.py and targetpick.py)
 import steps  # noqa: E402  step records: a ledger row for a step writes that step's approval
 
 LEDGER = "decisions.json"
+BIN = os.path.dirname(os.path.abspath(__file__))
 
 
 def die(msg, code=2):
@@ -69,15 +76,45 @@ def now():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+PERSON_FILES = ("approved.txt", "accept-unsaved.txt", "accept-drop.txt")   # stored data, or the app's own changes, that go for good
+
+
+def person_only(it, choice):
+    """Only a person may give this answer: the stop says so (signer: person), or the option writes one of PERSON_FILES."""
+    opt = next((o for o in it.get("options") or [] if o["key"] == choice), {})
+    return it.get("signer") == "person" or any(w.get("file") in PERSON_FILES for w in opt.get("writes") or [])
+
+
 def lastmap(rows):
     out = {}
     for r in rows:
+        if r.get("refused"):   # an answer apply refused: the question is still open
+            continue
         if r.get("item") and r["item"] != "signoff":
             if r.get("consumed"):
                 out.pop(r["item"], None)   # a stop's answer the run already acted on: the next stop with the same id is a new question
             else:
                 out[r["item"]] = r
     return out
+
+
+def answered_before(rows, item):
+    """The last real answer of an item (consumed or not; a confirmation row never counts), else None."""
+    return next((r for r in reversed(rows) if r.get("item") == item and not r.get("confirms")), None)
+
+
+def late_answer(rows, item, choice, by, source):
+    """TCR-15: an answer on an item that is no longer open (the stop closed: the agent recorded it from chat and the run resumed)
+    while the page still showed it. The same choice is kept as a confirmation row (consumed, so it re-asks and re-writes nothing);
+    another choice is refused, naming who answered first. Returns (row or None, message), or None when the item was never answered."""
+    p = answered_before(rows, item)
+    if not p:
+        return None
+    first = f"{item} was already answered by {p.get('by')} via {p.get('source')} ({p.get('choice')}, {p.get('at')}) and that stop is closed"
+    if choice != p.get("choice"):
+        return None, f"not saved: {first}; your answer '{choice}' differs, ask the agent to change it"
+    row = {"item": item, "choice": choice, "by": clean(by), "at": now(), "source": source, "consumed": True, "confirms": True}
+    return row, f"{first}; your answer is the same and is kept as a confirmation"
 
 
 def clean(s):
@@ -128,6 +165,16 @@ def cmd_add(a):
     if not it:
         if sid_of(w, a.item):
             die(f"'{a.item}' is a step: the choice is approve or reject, not '{a.choice}'")
+        rows = load(w)
+        late = late_answer(rows, a.item, a.choice, a.by, a.source) if clean(a.by) else None
+        if late:
+            row, msg = late
+            if not row:
+                die(msg)
+            rows.append(row)
+            save(w, rows)
+            print(f"decisions: {msg}")
+            return 0
         die(f"unknown item '{a.item}' (decisions.py pending lists the ids)")
     keys = [o["key"] for o in it["options"]]
     if a.choice not in keys:
@@ -135,6 +182,9 @@ def cmd_add(a):
     by = clean(a.by)
     if not by:
         die("--by NAME is required")
+    if person_only(it, a.choice) and not signer.is_person(by, a.source):
+        die(f"not saved: {a.item} needs a person's own answer, not '{by}' via {a.source}. Leave the question open until a named person "
+            f"answers it (an unattended run too, steps/decide.md): {signer.HOWTO}", 2)
     rows = load(w)
     row = {"item": a.item, "choice": a.choice, "by": by, "at": now(), "source": a.source}
     if a.reason:
@@ -174,8 +224,25 @@ def cmd_import(a):
             continue
         by = names.get(d.get("by"), d.get("by"))
         keys = [o["key"] for o in known[item]["options"]] if item in known else list(STEP_CHOICES) if step_item(w, item, d.get("choice")) else []
+        late = late_answer(rows, item, d.get("choice"), by, "page") if not keys and by else None
+        if late:
+            row, msg = late
+            print(f"decisions: {msg}", file=sys.stderr if not row else sys.stdout)
+            # the export is the whole page database: an answer already kept as a confirmation is said again, not added again
+            if row and any(r.get("confirms") and (r.get("item"), r.get("choice"), r.get("by"), r.get("source")) == (item, row["choice"], row["by"], "page") for r in rows):
+                continue
+            if row:
+                rows.append(row)
+                added += 1
+            else:
+                skipped += 1
+            continue
         if d.get("choice") not in keys or not by:
             print(f"decisions: skipped row for '{item}': unknown item, option or name", file=sys.stderr)
+            skipped += 1
+            continue
+        if item in known and person_only(known[item], d["choice"]) and not signer.is_person(by, "page"):
+            print(f"decisions: skipped row for '{item}': it needs a person's own answer, not '{clean(by)}': {signer.HOWTO}", file=sys.stderr)
             skipped += 1
             continue
         row = {"item": item, "choice": d["choice"], "by": clean(by), "at": d.get("at") or now(), "source": "page"}
@@ -213,6 +280,45 @@ def cmd_import(a):
 
 
 # ---- apply ----
+def send_learnings(w, rows, items):
+    """A "send" answer on the current learnings card (cockpitpage.learnings_card) sends the drafts with submit-learnings.sh, once:
+    sent drafts leave learnings/, so the card goes. A failed send marks the answer consumed and writes learnings/.send-failed.txt,
+    so the card asks again and says why. Every try is appended to learnings/.send.log. UPG_LEARNINGS_SUBMIT replaces the script
+    (controls)."""
+    lid = next((i for i in items if i.startswith("learnings:")), None)
+    if not lid or (lastmap(rows).get(lid) or {}).get("choice") != "send":
+        return None
+    learn = os.path.join(w, "learnings")
+    drafts = cockpitpage.learnings_drafts(w)
+    script = os.environ.get("UPG_LEARNINGS_SUBMIT") or os.path.join(BIN, "submit-learnings.sh")
+    log, bad = [], []
+    for mode, inbox in (("toolkit", learn), ("brain", os.path.join(learn, "brain"))):
+        if not drafts[mode]:
+            continue
+        try:
+            r = subprocess.run(["bash", script, mode, "--inbox", inbox], capture_output=True, text=True, timeout=600)
+            said, rc = (r.stdout + r.stderr).strip(), r.returncode
+        except subprocess.TimeoutExpired:
+            said, rc = "no answer after 10 minutes", 124
+        log.append(f"[{now()}] submit-learnings.sh {mode} --inbox {inbox}: exit {rc}\n{said}\n")
+        if rc != 0:
+            bad.append(f"{mode}: exit {rc}, {(said.splitlines() or [''])[-1][:160]}")
+    with open(os.path.join(learn, ".send.log"), "a", encoding="utf-8") as f:
+        f.write("".join(log))
+    failed = os.path.join(learn, ".send-failed.txt")
+    if bad:
+        with open(failed, "w", encoding="utf-8") as f:
+            f.write("; ".join(bad) + " (learnings/.send.log)\n")
+        for r in rows:
+            if r.get("item") == lid:
+                r["consumed"] = True
+        save(w, rows)
+        return f"{lid}: send failed ({'; '.join(bad)}); the card asks again"
+    if os.path.exists(failed):
+        os.remove(failed)
+    return f"{lid}: sent (learnings/.send.log)"
+
+
 def read_lines(p):
     try:
         return open(p, encoding="utf-8").read().splitlines()
@@ -225,11 +331,11 @@ def write_lines(p, lines):
         f.write("\n".join(lines) + ("\n" if lines else ""))
 
 
-def set_tagged(path, tag, line):
-    """Remove every line carrying tag, then append `line` (None = only remove). Rewrites the file only when it changes."""
+def set_tagged(path, tag, *lines):
+    """Remove every line carrying tag, then append `lines` (none = only remove). Rewrites the file only when it changes."""
     old = read_lines(path)
     base = [x for x in (old or []) if tag not in x]
-    new = base + ([line] if line else [])
+    new = base + list(lines)
     if old is None and not new:
         return False
     if old == new:
@@ -300,6 +406,15 @@ def cmd_apply(a):
     model = cockpitpage.build_model(w)
     items = {i["id"]: i for i in model["items"]}
     changed, notes = 0, []
+    for r in rows:   # a ledger row written around `add`: never applied, and the question stays open
+        it = items.get(r.get("item"))
+        if it and not r.get("consumed") and not r.get("refused") and person_only(it, r.get("choice")) and not signer.is_person(r.get("by"), r.get("source")):
+            r["refused"] = True
+            notes.append(f"{r['item']}: REFUSED, '{r.get('by')}' is not a person; nothing written, the question stays open")
+            for f in {wr["file"] for o in it["options"] for wr in o.get("writes") or [] if "file" in wr}:
+                changed += set_tagged(os.path.join(w, f), f"[item:{r['item']}] by {r.get('by')} via")   # what an older version wrote for it
+    if any(r.get("refused") for r in rows):
+        save(w, rows)
     for item, r in sorted(lastmap(rows).items()):
         it = items.get(item)
         if not it and sid_of(w, item):
@@ -315,18 +430,18 @@ def cmd_apply(a):
         tag = f"[item:{item}]"
         reason = r.get("reason") or opt["label"]
         by = f"by {r['by']} via {r['source']}: {reason}"
-        wrote = set()
+        wrote = {}   # file -> its lines: one answer can need several in one file (each stored element an update removes)
         for wr in opt.get("writes", []):
             if "decisions_md" in wr:
                 changed += apply_decisions_md(w, wr["decisions_md"], by)
             else:
-                path = os.path.join(w, wr["file"])
-                changed += set_tagged(path, tag, f"{wr['line']} # {tag} {by}")
-                wrote.add(wr["file"])
+                wrote.setdefault(wr["file"], []).append(f"{wr['line']} # {tag} {by}")
+        for f, lines in wrote.items():
+            changed += set_tagged(os.path.join(w, f), tag, *lines)
         for o in it["options"]:   # a changed answer removes what the earlier answer wrote
             for wr in o.get("writes", []):
                 if "file" in wr and wr["file"] not in wrote:
-                    changed += set_tagged(os.path.join(w, wr["file"]), tag, None)
+                    changed += set_tagged(os.path.join(w, wr["file"]), tag)
         if not opt.get("writes"):
             notes.append(f"{item}: recorded ({opt['label']}), nothing to write for the pipeline")
     # a stop's answer is acted on once: the run reads what it wrote. A later pipeline stop at the same step now carries ".<seq>" (cockpitpage.stop_seq: stop:update:1.2),
@@ -338,6 +453,13 @@ def cmd_apply(a):
             if r.get("item") in done and not r.get("consumed"):
                 r["consumed"] = True
         save(w, rows)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):   # an answer changed or withdrawn here takes its approvals back now, not at the next update pass
+        planloss.apply(w)
+    notes += out.getvalue().splitlines()
+    sent = send_learnings(w, rows, items)
+    if sent:
+        notes.append(sent)
     s = apply_signoff(w, rows, model)
     if s != "no sign-off row":
         notes.append(f"sign-off: {s}")
@@ -353,7 +475,7 @@ def open_items(w, model=None):
     model = model or cockpitpage.build_model(w)
     last = lastmap(load(w))
     # the page asks only what is neither in the ledger nor already decided by the signed plan (i["decided"]); chat asks the same list
-    return [i for i in model["items"] if not (i["id"] in last) and not i.get("decided") and i["kind"] != "confirmgroup"]   # the group row is only a page heading; its changes are the items
+    return [i for i in model["items"] if (i["id"] not in last or i.get("reopened")) and not i.get("decided") and i["kind"] != "confirmgroup"]   # the group row is only a page heading; its changes are the items
 
 
 def cmd_pending(a):
@@ -368,6 +490,8 @@ def cmd_pending(a):
     for i in open_items_:
         print(f"\n{i['id']}  {i['title']}")
         print(f"    {i['meta']}")
+        for x in i.get("list") or []:   # everything one answer covers
+            print(f"      - {x}")
         if i["kind"] == "signoff":
             print("    sign the plan with the page button (a sign-off is never taken from chat)")
             continue

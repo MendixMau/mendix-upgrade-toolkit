@@ -11,7 +11,8 @@ sources:
   - {title: "Studio Pro 11.3 release notes", url: "https://docs.mendix.com/releasenotes/studio-pro/11.3/", date: "2026-09-19"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.3.0: 'Cookies now set without secure attribute when X-Forwarded-Proto or X-Forwarded-Scheme is http.'", why: ""}
 
 ---
 **What changes:** Cookies lose the secure attribute under forwarded-proto/scheme headers. Category: behaviour change. Severity in the catalog: high.

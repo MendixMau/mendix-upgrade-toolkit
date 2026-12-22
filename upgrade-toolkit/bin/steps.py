@@ -325,6 +325,11 @@ def withdraw(work, keep, say, by="toolkit"):
     return out
 
 
+def waits_for_person(rec):
+    """The step's recommendation is "hand to a named person": nobody chose for them, and the convert waits (proposal.py open_handoffs)."""
+    return "hand to a named person" in (rec["proposed"].get("say") or "").lower()
+
+
 def approval_of(work, sid):
     """The folded approval of a step ({state, by, at, ...}) or None."""
     r = next((r for r in fold(events(work)) if r["id"] == sid), None)

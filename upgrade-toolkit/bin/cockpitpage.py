@@ -26,7 +26,10 @@ Exit: 0 written, 2 usage.
 import argparse, datetime, glob, html, json, os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import evidence  # noqa: E402  (what exactly sits behind a plan item)
+import planloss  # noqa: E402  (which answer on linked module updates still counts)
 import javaapi  # noqa: E402  (owner decision: the Java rewrite needs an explicit answer)
+import signer  # noqa: E402  (who counts as a person)
+import runlog  # noqa: E402  (machine time and person wait, one reader of state/timing.tsv)
 
 PHASES = [("find", "Find", ("fetch", "triage")), ("plan", "Plan", ("propose",)),
           ("upgrade", "Upgrade", ("baseline", "convert", "update", "build")),
@@ -42,6 +45,7 @@ CLASS_TEXT = {"startup-noise": ("Rewritten on every start", "The old app differs
               "no-click-path": ("No click path", "The test found no way to reach the button. Needs a better test, not an app change."),
               "no-test-data": ("Empty lists", "The test needs rows to click. Add test rows, rerun."),
               "outside-call": ("Outside systems", "These need an outside system. Point them at the mock."),
+              "removed": ("Removed on purpose", "Their module was removed by an approved decision. Accepted with that reason."),
               "real-regression": ("Real problems", "Worked on the old app, fails on the new one.")}
 STEP_HOW = {"step": "Automatic module update (stepupdate), identity check passed", "convert": "Automatic Mendix converter",
             "replay": "Our own earlier edits applied again", "repair": "Repaired", "build": "Rebuilt"}
@@ -400,6 +404,48 @@ def run_minutes(work):
     return per
 
 
+def run_clock(work, run=None, stopped=None, now=None):
+    """Machine, waiting and wall minutes from state/timing.tsv (runlog.timing: machine = the step rows, waiting = the gap after
+    a stop for a person). A field run showed "66 h run time": every attempt plus the gaps between done markers, nights and a
+    sleeping laptop included, while the machine ran a fraction of it. Live additions: the step running now counts as machine
+    time, a stop nobody answered yet counts as waiting until now. None without timing rows (an older run folder)."""
+    tm = runlog.timing(work)
+    if not tm:
+        return None
+    rows = []
+    for ln in (rd(os.path.join(work, "state", "timing.tsv")) or "").splitlines():
+        f = ln.split("\t")
+        if len(f) == 4 and f[0] != "step":
+            try:
+                rows.append((runlog._ts(f[1]), runlog._ts(f[2]), int(f[3])))
+            except ValueError:
+                continue
+    now = now or datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None, microsecond=0)
+    machine, wait = tm["machine"], tm["wait"]
+    end = rows[-1][1]
+    if run and run.get("since"):
+        start = datetime.datetime.fromtimestamp(run["since"], datetime.timezone.utc).replace(tzinfo=None)
+        machine += max(0, int((now - start).total_seconds()))
+        if rows[-1][2] in runlog.STOP_RC:   # the answer that started this step closed the last stop
+            wait += max(0, int((start - rows[-1][1]).total_seconds()))
+        end = now
+    elif stopped and rows[-1][2] in runlog.STOP_RC:
+        wait += max(0, int((now - rows[-1][1]).total_seconds()))
+        end = now
+    wall = max(0, int((end - rows[0][0]).total_seconds()))
+    return {"machine": machine / 60.0, "wait": wait / 60.0, "wall": wall / 60.0}
+
+
+def clock_label(c, finished):
+    """'1 h 01 machine time · 25 min waiting for you · 3 h 10 since start'; the wall part only when it differs from machine time."""
+    parts = [dur(c["machine"]) + (" machine time" if finished else " machine time so far")]
+    if c["wait"] >= 1:
+        parts.append(dur(c["wait"]) + (" waited for you" if finished else " waiting for you"))
+    if c["wall"] - c["machine"] - c["wait"] >= 1:
+        parts.append(dur(c["wall"]) + (" start to end" if finished else " since start"))
+    return " · ".join(parts)
+
+
 # ---- the model ----
 STEP_TEXT = {"fetch": "Unpacking the app", "triage": "Scanning the app: modules, local edits, Java, release notes",
              "baseline": "Building the old app, starting it on a fresh database, seeding test data",
@@ -546,8 +592,8 @@ def stop_handoff(secs, meta, repeats):
 def stop_meta(body):
     """The lines nj_meta writes under a stop section's heading: owner, question, recommended, option (key|label|what it does).
     A section without them is owner "" and is read as before."""
-    m = re.match(r"((?:(?:owner|question|recommended|why|option|writes): .*\n)+)\n?", body)
-    out = {"owner": "", "question": "", "rec": "", "rec_text": "", "why": "", "options": [], "writes": [], "body": body}
+    m = re.match(r"((?:(?:owner|question|recommended|why|option|writes|unsure|signer): .*\n)+)\n?", body)
+    out = {"owner": "", "question": "", "rec": "", "rec_text": "", "why": "", "unsure": "", "signer": "", "options": [], "writes": [], "body": body}
     if not m:
         return out
     out["body"] = body[m.end():]
@@ -561,6 +607,10 @@ def stop_meta(body):
             out["rec"] = v.strip()
         elif k == "why":   # no recommendation exists; this is the reason it is the reader's call
             out["why"] = v.strip()
+        elif k == "unsure":   # an agent section where it is not known whether a person has to answer too (buildowner.py NOTE)
+            out["unsure"] = v.strip()
+        elif k == "signer":   # "person": only a person's own answer counts (decisions.py person_only)
+            out["signer"] = v.strip()
         elif k == "writes":   # key|file|line: what answering that option writes into the work folder (decisions.py apply)
             p = [x.strip() for x in v.split("|", 2)]
             if len(p) == 3 and p[0] and re.match(r"^[\w.-]+$", p[1]) and p[2]:
@@ -572,6 +622,76 @@ def stop_meta(body):
     if out["rec"]:
         out["rec_text"] = next((o[2] for o in out["options"] if o[0] == out["rec"]), "")
     return out
+
+
+LINKED_WHY = ("The new versions of these modules need each other, so they are one choice. Everything listed here is stored in the app's database "
+              "today and has no place in the new versions.")
+LINKED_SAYS = {"update all": "The rows and values of everything on the list are dropped from every environment's database at the first start. This cannot be undone.",
+               "keep all": "All of them stay as they are now, with their data. They miss the Marketplace fixes and may not run on the new Mendix version."}
+
+
+LIST_MAX = 40   # more lines than this are read in the file, not on a card
+
+
+def stop_list(body, where):
+    """(text, list) of a person's stop section: its "- " lines whole, because the answer covers all of them; a very long list as its count and file."""
+    items = [ln[2:].strip() for ln in body.splitlines() if ln.startswith("- ") and ln[2:].strip()]
+    text = "\n".join(ln for ln in body.splitlines() if not ln.startswith("- "))
+    if len(items) > LIST_MAX:
+        items = [f"{len(items)} items, too many to show here. Read them all before you answer: {where}"]
+    return text, items
+
+
+LEARN_SKIP = ("README.md", "TEMPLATE.md")
+
+
+def learnings_drafts(work):
+    """The drafts in <work>/learnings/ that submit-learnings.sh would send: toolkit *.md at the top, brain *.md in brain/."""
+    out = {}
+    for sub, mode in (("", "toolkit"), ("brain", "brain")):
+        d = os.path.join(work, "learnings", sub)
+        out[mode] = sorted(f for f in glob.glob(os.path.join(d, "*.md")) if os.path.basename(f) not in LEARN_SKIP) if os.path.isdir(d) else []
+    return out
+
+
+def learnings_id(drafts):
+    """learnings:<hash of the draft names and texts>: new or changed drafts are a new question, the same drafts are not asked twice."""
+    import hashlib
+    h = hashlib.sha256()
+    for f in drafts["toolkit"] + drafts["brain"]:
+        h.update(os.path.basename(f).encode() + b"\0" + (rd(f) or "").encode() + b"\0")
+    return "learnings:" + h.hexdigest()[:10]
+
+
+def learnings_card(work, ledger):
+    """The "send learnings back" question (field report: one learning sat in learnings/ for days because the only ask was a chat
+    line at a run end that never came; the gate stayed open on hand-offs). Asked whenever unsent drafts exist, at every stop and
+    on the page, never blocking: optional, so it is not counted as a thing that needs you and the page can still say Ready. Send is the person's yes; decisions.py apply sends."""
+    drafts = learnings_drafts(work)
+    if not drafts["toolkit"] and not drafts["brain"]:
+        return None
+    if any(str(r.get("item", "")).startswith("learnings:") and r.get("choice") == "never" and not r.get("consumed") for r in ledger):
+        return None
+    dry = (rd(os.path.join(work, "learnings", ".dry-run.txt")) or "").strip()
+    failed = (rd(os.path.join(work, "learnings", ".send-failed.txt")) or "").strip()
+    refused = "REFUSED" in dry
+    names = [os.path.basename(f) for f in drafts["toolkit"]] + ["brain/" + os.path.basename(f) for f in drafts["brain"]]
+    where = " and ".join(x for x in ("a PR to the public toolkit" if drafts["toolkit"] else "",
+                                       "your private brain" if drafts["brain"] else "") if x)
+    problem = (f"The run drafted {pl(len(names), 'learning')} for the toolkit: {short(', '.join(names), 160)}. Read them in learnings/. "
+               f"Send makes {where} after the leak checks (names, credentials, home paths).")
+    if failed:
+        problem = f"The last send failed: {short(failed, 200)} " + problem
+    tech = [f"learnings/{n}" for n in names] + ([f"dry run: {short(dry, 300)}"] if dry else [])
+    return {"id": learnings_id(drafts), "kind": "learnings", "dot": "warn", "optional": True, "step": "report",
+            "title": f"Send {pl(len(names), 'learning')} back to the toolkit",
+            "meta": "Optional, the run does not wait for it", "problem": problem, "tech": tech,
+            "rec": "later" if refused else "send",
+            "rec_text": ("The dry run refused a draft: fix the lines it names in learnings/, then send." if refused else
+                         "What one run teaches, the next run gets. Nothing is sent without this yes."),
+            "options": [{"key": "send", "label": "Send them", "causes": "Runs bin/submit-learnings.sh: one branch and one PR; the sent drafts leave learnings/."},
+                        {"key": "later", "label": "Not now", "causes": "Asked again when the drafts change."},
+                        {"key": "never", "label": "Never for this run", "causes": "Not asked again in this run; the drafts stay in learnings/."}]}
 
 
 def build_model(work):
@@ -589,6 +709,7 @@ def build_model(work):
     finds = (rj(os.path.join(work, "findings.json")) or {}).get("findings", [])
     ledger = rj(os.path.join(work, "decisions.json")) or []
     last = {}
+    ledger = [r for r in ledger if not r.get("refused")]   # decisions.py apply: not a person's answer, so none
     for r in ledger:
         if r.get("consumed"):
             last.pop(r.get("item"), None)
@@ -673,7 +794,8 @@ def build_model(work):
         meta = [stop_meta(s[2]) for s in secs]   # who each section is for (owner: agent|info|person), see nj_meta in upgrade-pipeline.sh
         stopinfo = {"step": stopped[0], "code": stopped[1], "titles": [s[0] for s in secs], "rerun": rerun,
                     "owners": [m["owner"] for m in meta], "agent_titles": [s[0] for s, m in zip(secs, meta) if m["owner"] == "agent"],
-                    "regs": stop_regressions(secs), "repeats": stop_repeats(work, stopped[0], stopped[1]), "handoff": None}
+                    "regs": stop_regressions(secs), "repeats": stop_repeats(work, stopped[0], stopped[1]), "handoff": None,
+                    "unsure": next((m["unsure"] for m in meta if m["unsure"]), "")}
         stopinfo["handoff"] = stop_handoff(secs, meta, stopinfo["repeats"])
         seq = stop_seq(work, stopped[0])
         sid = f".{seq}" if seq > 1 else ""   # see stop_seq
@@ -686,9 +808,10 @@ def build_model(work):
             if mt["owner"] in ("agent", "info"):
                 continue   # the agent's own task or a result listing: nothing for a person to answer
             if mt["owner"] == "person" and mt["question"] and mt["options"]:
+                text, its = stop_list(mt["body"], os.path.join(work, "NEEDS-JUDGMENT.md"))
                 add({"id": f"stop:{stopped[0]}:{k}{sid}", "kind": "judgment", "asked": True, "dot": "bad", "title": mt["question"], "step": stopped[0],
                      "meta": f"The run stopped at {stopped[0]} (exit {code}) and waits for you",
-                     "problem": short(mt["body"], 400), "rec": mt["rec"], "rec_text": mt["rec_text"], "norec_why": mt["why"],
+                     "problem": short(text, 400), "list": its, "signer": mt["signer"], "rec": mt["rec"], "rec_text": mt["rec_text"], "norec_why": mt["why"],
                      "options": [dict({"key": o[0], "label": o[1], "causes": o[2]}, **({"writes": [{"file": w[1], "line": w[2]} for w in mt["writes"] if w[0] == o[0]]} if any(w[0] == o[0] for w in mt["writes"]) else {})) for o in mt["options"]]})
                 continue
             if step_has_items:
@@ -730,6 +853,10 @@ def build_model(work):
                       "rec": "", "rec_text": "Review them one by one.", "options": [], "children": ckids, "decided": None, "open": nopen})
     # P-n choices: pending in chat; on the page they belong to the sign-off row
     assumed = []
+    import proposal
+    # the items the convert is held for, from the hold's own rule, so the card and the hold never disagree; after the convert nothing is held
+    held = set() if os.path.exists(os.path.join(work, "state", "convert.done")) else {h.split(" ")[0] for h, _ in proposal.open_handoffs(work)}
+    given = [r for r in rj(os.path.join(work, "decisions.json")) or [] if isinstance(r, dict)]   # with the rows apply refused: the card says whose
     java_open = set()   # owner decision: Java items the sign-off accepted at the rewrite recommendation, still an open card
     for it in P["sec3"]:
         pid = it.get("id")
@@ -742,6 +869,39 @@ def build_model(work):
         for n, o in enumerate(opts_txt, 1):
             if short(o, 110) != opts[0]["label"]:   # the recommended option is already the first one (WM1: "keep old version" twice)
                 opts.append({"key": f"o{n}", "label": short(o, 110), "causes": ""})
+        lopen, its, ask, bad = "", [], "", ""
+        if pid in held or proposal.HANDOFF.search(rec_txt):   # only a person's answer counts: an agent's row never closes the question
+            mine = [r for r in given if r.get("item") == pid]
+            good = [r for r in mine if signer.is_person(r.get("by"), r.get("source")) and not r.get("refused")]
+            last.pop(pid, None)
+            if good:
+                last[pid] = good[-1]
+            elif mine:
+                bad = mine[-1].get("by")
+            elif pid in held and row and len(row) > 5 and row[5] in ("CONFIRMED", "APPROVED", "DECIDED") and not proposal.HANDOFF.search(row[2]) and not proposal.answers_handoff(row):
+                bad = row[4] if not signer.is_name(row[4]) else " via ".join(proposal.said_by(row) or [row[4]])
+        if it["name"].startswith(planloss.NAME):
+            # the ledger keeps only the key of an answer: the key names the list, so an answer to an earlier list never becomes one to this list
+            its = planloss.covers(work, it["name"])   # every element the answer gives up, whole: pending, the page and brief.py show it
+            n_mod = it["name"].count(",") + 1
+            ask = f"Update these {n_mod} modules together and lose the stored data listed here: {it['name'][len(planloss.NAME):]}?" if its else ""
+            opts = opts[:1] + [o for o in opts[1:] if not o["label"].startswith(opts[0]["label"] + ";")]   # the recommendation, not twice
+            for o in opts:
+                if its:
+                    o["causes"] = next((v for k, v in LINKED_SAYS.items() if o["label"].startswith(k)), "")
+                m = re.search(r"approve the loss of list (\w+)", o["label"])
+                o["key"] += f"-{m.group(1)}" if m else ""
+            if not last.get(pid) or last[pid].get("choice") not in [o["key"] for o in opts]:
+                old = last.pop(pid, None)
+                lopen = planloss.reopened(work, it["name"], row) if row else ""
+                if old and not (row and planloss.answered(row)):
+                    lopen = f"the answer of {old.get('by')} is for an earlier list"
+        pick = next((o["label"] for o in opts if o["key"] == (last.get(pid) or {}).get("choice")), "")
+        if pid in held and proposal.HANDOFF.search(pick):   # handed on is no answer: the convert still waits
+            lopen = f"{last.pop(pid).get('by')} handed it to a named person, who has not answered yet"
+        elif bad and pid in held:
+            lopen = f"the answer of {bad} is not a person's"
+        waits = pid in held and not last.get(pid)
         for o in opts:
             o["writes"] = [{"decisions_md": {"id": pid, "name": it["name"], "kind": it["kind"], "option": o["label"]}}]
         is_assumed = bool(row and "ASSUMED" in (row[5] if len(row) > 5 else "")) or not row
@@ -752,20 +912,25 @@ def build_model(work):
                  and row[2].lower().startswith(javaapi.REWRITE_OPTION) and row[3].lower().startswith(javaapi.SIGNOFF_REASON))
         # an item the sign-off accepted at its recommendation is answered (cold test WM1: seven module cards stayed in
         # Blocked on you while DECISIONS.md held them CONFIRMED with the sign-off)
-        if not jopen and not last.get(pid) and signed and row and len(row) > 5 and row[5] in ("CONFIRMED", "DECIDED"):
+        if not jopen and not lopen and not waits and not last.get(pid) and signed and row and len(row) > 5 and row[5] in ("CONFIRMED", "DECIDED"):
             last[pid] = {"item": pid, "choice": row[2], "by": row[4], "via": "sign-off"}
-        if is_assumed and not last.get(pid):
+        if is_assumed and not last.get(pid) and not waits:
             assumed.append(pid)
         need = ""
         if jopen:
             java_open.add(pid)
             need = ("Needs your explicit answer: the plan was signed without answering this item, and signing alone does not approve "
                     "the Java rewrite. ")
-        items.append({"id": pid, "kind": "plan-choice", "hidden": not jopen, "dot": "warn", "title": f"{it['name']} ({it['kind']})", "step": "propose",
-                      "meta": "Plan choice" + (": needs your explicit answer" if jopen else ""), "problem": need + short(it["sub"].get("evidence", ""), 260),
+        elif lopen:
+            need = f"Needs your answer again: {lopen}. "
+        if waits:
+            java_open.add(pid)
+        items.append({"id": pid, "kind": "plan-choice", "list": its, "ask": ask, "waits": waits, "hidden": not (jopen or lopen or waits), "reopened": bool(lopen), "signer": "person" if pid in held or proposal.HANDOFF.search(rec_txt) or it["name"].startswith(planloss.NAME) else "", "dot": "warn", "title": f"{it['name']} ({it['kind']})", "step": "propose",
+                      "meta": "Plan choice" + (": needs your explicit answer" if jopen else f": needs your answer again: {lopen}" if lopen else ": the conversion waits for a person's answer" if waits else ""),
+                      "problem": need + (LINKED_WHY if its else short(it["sub"].get("evidence", ""), 260)),
                       "rec": "rec", "rec_text": need + short(rec_txt, 320),
                       "options": opts, "decided": last.get(pid), "assumed": is_assumed,
-                      "unattended": bool(row and len(row) > 5 and "ASSUMED (unattended)" in row[5]),   # nobody was asked: listed for review, no card (issue 11 item 4) "effort": effort_of(rec_txt),
+                      "unattended": bool(row and len(row) > 5 and "ASSUMED (unattended)" in row[5]) and not waits,   # nobody was asked: listed for review, no card (issue 11 item 4) "effort": effort_of(rec_txt),
                       "evidence": evidence.for_item(work, it["name"], it["kind"])})
     plan_signed = bool(signed)
     if P["present"] and not plan_signed:
@@ -778,14 +943,17 @@ def build_model(work):
                 it_ = by_id.get(pid) or {}
                 arows.append({"id": pid, "text": short(" ".join(x for x in ((it_.get("title") or pid) + ":", (it_.get("options") or [{}])[0].get("label")) if x), 140)})
         else:
-            arows = [{"id": r["id"], "text": short(r.get("title") or r["id"], 140)} for r in recs if (r.get("approval") or {}).get("state") == "assumed"]
+            arows = [{"id": r["id"], "text": short(r.get("title") or r["id"], 140)} for r in recs if (r.get("approval") or {}).get("state") == "assumed" and not stp.waits_for_person(r)]
         n = len(arows)
         add({"id": "signoff", "kind": "signoff", "dot": "warn", "title": "Sign the plan",
              "meta": f"{pl(n, 'choice')} {'was' if n == 1 else 'were'} assumed by the agent" if n else "Nothing changes in the app before you approve",
              "step": "propose", "problem": "Nothing changes in the app before you approve the plan. Review it under Plan. To change one choice first, answer its question or say so in chat (decisions.py pending lists them).",
              "rec": "sign", "rec_text": "", "options": [{"key": "sign", "label": "Approve and continue"}], "plan_hash": P["hash"], "assumed_rows": arows})
-    visible = [i for i in items if not i.get("hidden")]
-    open_visible = [i for i in visible if not (i.get("decided") and i["kind"] != "signoff") and i.get("open", 1)]
+    lc = learnings_card(work, ledger)
+    if lc:
+        add(lc)
+    visible =[i for i in items if not i.get("hidden")]
+    open_visible = [i for i in visible if not (i.get("decided") and i["kind"] != "signoff") and i.get("open", 1) and not i.get("optional")]
     order = {"bad": 0, "warn": 1}
     visible.sort(key=lambda i: order.get(i["dot"], 2))
     items = visible + [i for i in items if i.get("hidden")]
@@ -981,7 +1149,9 @@ def build_model(work):
     cost = (rj(os.path.join(work, "run-cost.json")) or {}).get("usd")
     runname = os.path.basename(os.path.dirname(work)) if os.path.basename(work) == "work" else os.path.basename(work)
     # "60 min" alone read as nothing: say what it counts, and that a run still going has more to come
-    tlabel = (dur(total) + (" run time" if gate["overall"] == "PASS" and not run else " run time so far")) if total else ""
+    fin = gate["overall"] == "PASS" and not run
+    clock = run_clock(work, run, stopped)
+    tlabel = clock_label(clock, fin) if clock else ((dur(total) + (" run time" if fin else " run time so far")) if total else "")
     sub = " · ".join(x for x in [versions, runname, tlabel, f"${cost:g}" if cost else ""] if x)
     if stopped:
         sub += f" · stopped at {stopped[0]}"
@@ -1003,15 +1173,29 @@ b.querySelector("b").textContent="Running now: "+r.text+" ("+r.step+")";b.queryS
 setInterval(function(){fetch("status",{cache:"no-store"}).then(function(r){return r.json();}).then(run).catch(function(){});},3000);
 setInterval(function(){var dr=document.getElementById("drawer"),qo=document.querySelector("dialog.qdlg[open]");if(due){if((!dr||dr.hidden)&&!qo)reload();return;}
 fetch("stamp",{cache:"no-store"}).then(function(r){return r.text();}).then(function(t){if(s===null)s=t;else if(t!==s){due=true;if((!dr||dr.hidden)&&!qo)reload();}}).catch(function(){});},3000);})();
-(function(){document.querySelectorAll(".resolve").forEach(function(r){r.addEventListener("click",function(){var d=document.getElementById(r.dataset.q);if(d&&d.showModal&&!d.open)d.showModal();});});
-document.querySelectorAll(".qclose").forEach(function(c){c.addEventListener("click",function(){c.closest("dialog").close();});});
-document.querySelectorAll(".qcard button[data-choice]").forEach(function(b){b.disabled=false;b.addEventListener("click",function(){
-var c=b.closest(".qcard"),m=c.querySelector("[data-qmsg]");c.querySelectorAll("button[data-choice]").forEach(function(x){x.disabled=true;});m.textContent="Saving...";
-fetch("decide",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({item:c.dataset.item,choice:b.dataset.choice})})
+(function(){var root=document.documentElement,names=function(){return document.querySelectorAll("input.byname");};
+document.addEventListener("input",function(e){if(!e.target.matches("input.byname"))return;var v=e.target.value;
+names().forEach(function(i){if(i!==e.target)i.value=v;});try{localStorage.setItem("upg-name",v.trim());}catch(_){}});
+window.upgName=function(){try{return localStorage.getItem("upg-name")||"";}catch(_){return "";}};
+names().forEach(function(i){i.value=window.upgName();});
+// what an answer sends as its name: nothing (the server takes the Git name), or the typed one; null = asked for it, nothing to send yet
+window.upgBy=function(box){if(!root.classList.contains("askname"))return {};var i=box.querySelector("input.byname"),v=i?i.value.trim():"";
+if(!v&&i)i.focus();return v?{by:v}:null;};
+window.upgSaid=function(r,box){if(r.ask){root.classList.add("askname");var i=box.querySelector("input.byname");if(i)i.focus();}return "Not saved: "+r.said;};
+window.upgGone="Not saved: this page has lost its server. Answer in chat.";
+var hint=function(s){document.querySelectorAll(".qhint").forEach(function(h){h.textContent=s;});};
+var cards=document.querySelectorAll(".qcard button[data-choice]");
+cards.forEach(function(b){b.addEventListener("click",function(){
+var c=b.closest(".qcard"),m=c.querySelector("[data-qmsg]"),by=window.upgBy(c),on=function(v){c.querySelectorAll("button[data-choice]").forEach(function(x){x.disabled=!v;});};
+if(!by){m.textContent="Type your name first; the answer is saved with it.";return;}
+on(false);m.textContent="Saving...";
+fetch("decide",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(Object.assign({item:c.dataset.item,choice:b.dataset.choice},by))})
 .then(function(r){return r.json();}).then(function(r){if(r.ok){c.classList.add("done");m.textContent=r.said+". The agent picks it up within 15 seconds.";setTimeout(function(){location.reload();},1200);}
-else{c.querySelectorAll("button[data-choice]").forEach(function(x){x.disabled=false;});m.textContent="Not saved: "+r.said;}})
-.catch(function(e){c.querySelectorAll("button[data-choice]").forEach(function(x){x.disabled=false;});m.textContent="Not saved: "+e;});});});
-document.querySelectorAll(".qhint").forEach(function(h){h.textContent="Saved into the run with your Git name; the agent picks it up within 15 seconds.";});})();
+else{on(true);m.textContent=window.upgSaid(r,c);}})
+.catch(function(){on(true);m.textContent=window.upgGone;});});});
+fetch("who",{cache:"no-store"}).then(function(r){return r.ok?r.json():{};}).then(function(w){if(w.ask)root.classList.add("askname");
+cards.forEach(function(b){b.disabled=false;});hint("Saved into the run with your "+(w.ask?"":"Git ")+"name; the agent picks it up within 15 seconds.");})
+.catch(function(){hint("This page has no server behind it, so it cannot save an answer. Answer in chat.");});})();
 </script>
 """
 
@@ -1029,7 +1213,7 @@ def main():
     import cockpitmatrix
     model = build_model(a.work)
     matrix = cockpitmatrix.build(a.work, model)
-    page = cockpitmatrix.render(model, matrix)
+    page = cockpitmatrix.render(model, matrix, live=a.live)
     if a.standalone:
         page = '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">\n' + page.replace("<style>", "<style>", 1).replace("\n<div class=\"wrap\">", "\n</head><body>\n<div class=\"wrap\">", 1) + (LIVE_JS if a.live else "") + "</body></html>\n"
     tmp = a.out + ".tmp"

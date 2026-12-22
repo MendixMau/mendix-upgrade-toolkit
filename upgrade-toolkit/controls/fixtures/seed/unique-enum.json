@@ -1,0 +1,10 @@
+{"entities": [["m1", "Masters.Category", "masters$category", null],
+              ["m2", "Masters.SubCategory", "masters$subcategory", "m1"],
+              ["m3", "Masters.Order", "masters$order", null]],
+ "identifiers": [["m1", 40, 1], ["m2", 41, 0], ["m3", 42, 0]],
+ "attributes": [["m1", "Kind", "kind", 40, 200], ["m3", "Status", "status", 40, 200]],
+ "columns": [["masters$category", "id"], ["masters$category", "kind"], ["masters$category", "submetaobjectname"],
+             ["masters$subcategory", "id"], ["masters$order", "id"], ["masters$order", "status"]],
+ "associations": [],
+ "rowcounts": [["m1", "2"], ["m2", "0"], ["m3", "0"]],
+ "enumvalues": [["Masters.Category", "Kind", "Beta"]]}

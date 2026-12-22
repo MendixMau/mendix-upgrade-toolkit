@@ -11,7 +11,8 @@ sources:
   - {title: "Studio Pro 11.4 release notes", url: "https://docs.mendix.com/releasenotes/studio-pro/11.4/", date: "2026-09-15"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.4.0: 'Fixed XPath constraint parser allowing associations/objects compared to Boolean values or empty. Now produces consistency errors.'", why: ""}
 
 ---
 **What changes:** Comparing an association to empty or false() is now a consistency error. Category: model semantics change. Severity in the catalog: blocker.

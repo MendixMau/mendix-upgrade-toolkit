@@ -11,7 +11,8 @@ sources:
   - {title: "Upgrading from Mendix Studio Pro 10 to 11", url: "https://docs.mendix.com/refguide/upgrading-from-10-to-11/", date: "2026-09-19"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.6.0: 'Upgraded AWS S3 library from version 1 to 2 with stricter configuration and AES-only client-side encryption support.'; upgrade guide: 'With the new SDK only AES is supported.'", why: ""}
 
 ---
 **What changes:** S3 client-side encryption now supports only AES. Category: behaviour change. Severity in the catalog: high.

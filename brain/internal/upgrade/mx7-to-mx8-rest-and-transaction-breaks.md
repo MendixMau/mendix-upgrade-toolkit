@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: unverifiable
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes.jsonl and baselines cover only Mx9-11; no source for Mx7->Mx8 REST Services module or transaction changes.", why: "Outside the offline corpus; field-only."}
 ---
 **Symptom**
 - The REST Services module does not work in Mx8.

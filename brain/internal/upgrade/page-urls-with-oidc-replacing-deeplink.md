@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: unverifiable
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "No sp-changes row on originURI / login forward / page-URL + OIDC pattern. Deep Link deprecation in 11 (mx11-module-deep-link-deprecated) confirms only the motive.", why: "Field how-to, unreviewed."}
 ---
 **When**
 - You drop Deeplink and use SSO.

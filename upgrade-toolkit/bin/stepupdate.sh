@@ -7,7 +7,7 @@
 #
 #   stepupdate.sh <app dir> <plan.txt> [--approved approved.txt] [--baseline original.mpr] [--dry-run]
 #                 [--force-ui Mod,Mod] [--port-java Mod,Mod] [--saved-edits DIR] [--from N|Module] [--skip Mod,Mod] [--skip-reason Mod=why] [--unattended] [--no-fallback]
-#                 [--accept-unsaved Mod,Mod] [--accept-drop Mod,Mod] [--no-convert-made] [--localedits work/localedits.json]
+#                 [--accept-unsaved Mod,Mod] [--accept-files Mod,Mod] [--accept-drop Mod,Mod] [--no-convert-made] [--localedits work/localedits.json]
 #
 # plan.txt: one update per line, "<content id> <version> <ModuleName>", # comments allowed. Order matters: put the
 # TARGET modules of cross-module associations last (idcheck.py <app> --xmod lists them); but a target goes BEFORE the
@@ -73,14 +73,17 @@
 #   changed "$var: value;" lines of SCSS files are appended to theme/web/custom-variables.scss when that file exists
 #   (REPLAYED-VARS), and the module is listed in the summary. Edited Java user code = logic edit: keep the module. Not
 #   comparable (installed package not cached or unreadable): the update may go ahead only when it replaced no saved file;
-#   otherwise STOP (FILES-UNKNOWN), or --accept-unsaved <Module> after you have the saved copies.
+#   otherwise STOP (FILES-UNKNOWN), or --accept-files <Module> after you have compared the saved copies. It accepts only this one:
+#   never an update that discards model edits saved nowhere. Those take --accept-unsaved <Module>:ui (UNSAVED) or <Module>:settings
+#   (UNSAVED-FORCED); --accept-unsaved <Module> alone accepts all three.
 #   The plan line's content id goes along as --cid <Module>=<id> (B4N1-4: an 11.x MPR records none, so every module with
 #   files was FILES-UNKNOWN).
 # Tool and network errors are never a verdict on the module (batch 1: T1-11..13, T3-7, T4-1/2, T6-6, T7-13, T8-10/11/21):
 #   TOOL ERROR (the update command itself is broken: "accepts 1 arg(s), received N", x509 / certificate, "no
 #   credential for profile", "command not found", "proxyconnect tcp" (proxy unreachable), "Cannot connect to the
 #   Docker daemon", an mxcli-container.sh refusal, exit 125/126/127): STOP at once, attended or not, tree reverted, nothing recorded in kept.txt, exit 3.
-#   NETWORK (TLS handshake timeout, i/o timeout, connection reset, HTTP 5xx except the baseline refusal above, HTTP 429):
+#   NETWORK (TLS handshake timeout, i/o timeout, connection reset, HTTP 5xx except the baseline refusal above, HTTP 429,
+#   no network or DNS at all: network is unreachable, no route to host, no such host, Temporary failure in name resolution):
 #   the update is retried 3 times after 5, 15 and 45 s (UPG_RETRY_SLEEP="5 15 45"). Still failing: STOP (exit 2), or
 #   with --unattended the module goes to kept.txt with a NETWORK reason (rerun it, it is not a refusal). The same
 #   network error on two modules in a row is the infrastructure: STOP, exit 3.
@@ -109,8 +112,14 @@
 # Model check per step (GM-23, A-1): when UPG_STEPCHECK_CMD is set (the pipeline sets it to bin/stepcheck-run.sh), `mx check` runs on
 #   the app before the first step and after every step, BEFORE the commit; bin/stepcheck.py compares the two. An error the step
 #   added (a line the check before did not have) undoes the step, writes .stepupdate/stepcheck-stop.txt (the question, the options
-#   and what each writes, in the shape bin/widgetfix.py prints) and exits 4: nothing is committed. --unattended does not keep the
+#   and what each writes, in the shape bin/widgetfix.py prints) and .stepupdate/stepcheck-stop-new.txt (every new error, TCR-14)
+#   and exits 4: nothing is committed. --unattended does not keep the
 #   module for this; a person answers (keep the module, or accept the errors for it: --check-accepted FILE, lines `<Module> <CODE,..>`).
+#   A new CE1613 in an element of a module this plan steps LATER (TCR-16: a base module stepped before its dependants, whose new
+#   versions are built for it) waits for that module's step (stepcheck --later/--deferred, .stepupdate/stepcheck-deferred.txt):
+#   still there after it = that step's new error; still waiting at the end (the step was kept or never ran) = STEPCHECK DEFERRED, exit 1.
+#   --build-repairs, --known FILE and --decisions FILE go to stepcheck.py (the pipeline passes them): errors the build's own repair
+#   rows clear, and errors the plan foretold and a person or the run's mode answered, do not undo the step; they are printed BUILD / KNOWN.
 #   A check that cannot finish (mx died, no toolset) is NOT RUN, never "0 errors": said in the output and in the summary, exit 1.
 # Batch end (GM-24): with --baseline, idcheck ORIGINAL -> NOW runs when the batch ends, over --approved-total FILE (default
 #   --approved; the pipeline passes approved.txt without the step-only acceptances). A finding is printed as BATCH-IDCHECK and exits 1.
@@ -133,8 +142,9 @@ bin=$(cd "$(dirname "$0")" && pwd)
 # steptrailer KIND: a newline and "Upgrade-Step: S-n" when the run keeps step records (UPG_STEPS_WORK = its work folder) and a step fits this
 # kind of commit, else nothing (STEP-RECORDS-PLAN.md slice 5; bin/changelog.py reads it)
 steptrailer() { local t; t=$(python3 "$bin/steps.py" trailer --kind "$1" 2> /dev/null); [ -z "$t" ] || printf '\n%s' "$t"; }
+acceptfiles=","
 app=$(cd "$1" && pwd); plan=$2; shift 2
-approved=""; baseline=""; dry=0; portjava=","; forceui=","; saved=""; from=""; skipm=","; skipr=""; unattended=0; fallback=1; acceptun=","; acceptdrop=","; convmade=1; ledits=""; chkacc=""; apptotal=""
+approved=""; baseline=""; dry=0; portjava=","; forceui=","; saved=""; from=""; skipm=","; skipr=""; unattended=0; fallback=1; acceptun=","; acceptdrop=","; convmade=1; ledits=""; chkacc=""; apptotal=""; chkx=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --approved) approved=$2; shift 2;;
@@ -149,10 +159,14 @@ while [ $# -gt 0 ]; do
     --unattended) unattended=1; shift;;
     --no-fallback) fallback=0; shift;;
     --accept-unsaved) acceptun=",$2,"; shift 2;;
+    --accept-files) acceptfiles=",$2,"; shift 2;;
     --accept-drop) acceptdrop=",$2,"; shift 2;;
     --no-convert-made) convmade=0; shift;;
     --localedits) ledits=$2; shift 2;;
     --check-accepted) chkacc=$2; shift 2;;
+    --build-repairs) chkx+=(--build-repairs); shift;;   # the caller's build runs repair rows 5 and 6 itself (stepcheck.py)
+    --known) chkx+=(--known "$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"); shift 2;;   # what the plan said the new versions drop
+    --decisions) chkx+=(--decisions "$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"); shift 2;;
     --approved-total) apptotal=$2; shift 2;;
     *) echo "stepupdate: unknown option $1" >&2; exit 2;;
   esac
@@ -211,7 +225,9 @@ subst() {  # subst TEMPLATE KEY VALUE: every {KEY} (also '{KEY}' and "{KEY}") be
 }
 # TOOL ERROR: the update command cannot work at all; NETWORK: worth a retry. Read from ONE attempt's output.
 TOOL_ERR='accepts [0-9]+ arg\(s\), received [0-9]+|x509: |certificate signed by unknown authority|tls: failed to verify certificate|no credential for profile|command not found|proxyconnect tcp|Cannot connect to the Docker daemon|^mxcli-container\.sh: |^docker: |open package [a-z]+\.mpk: open [^ ]+: no such file or directory'
-TRANSIENT='TLS handshake timeout|i/o timeout|connection reset|HTTP 5[0-9][0-9]|HTTP 429|Too Many Requests'
+# field report CR1: after laptop sleep the VM had no network ("dial tcp ...: connect: network is unreachable"); that matched
+# nothing here, so the module was KEPT as "update failed, exit 1" and came back as a widget-skew question two layers later
+TRANSIENT='TLS handshake timeout|i/o timeout|connection reset|HTTP 5[0-9][0-9]|HTTP 429|Too Many Requests|network is unreachable|no route to host|no such host|Temporary failure in name resolution'
 netfail=""
 runupd() {  # runupd LABEL CMD: the update under the heavy lock, retried on a NETWORK error, STOP on a TOOL ERROR
   local i=0 one="$st/attempt.out" why crashtry=0
@@ -291,6 +307,18 @@ stepcheck_before() {  # the log of the app as it stands now (HEAD, nothing of th
     else echo "$head" > "$st/check-head"; fi
   fi
 }
+# TCR-16: the plan's modules in order, so each step's check knows which modules step after it (stepcheck --later); a CE1613 in
+# an element of a later module waits for that module's step (.stepupdate/stepcheck-deferred.txt). A fresh pass starts it empty.
+planmods=$(awk '$1 !~ /^#/ && NF >= 3 { print $3 }' "$plan" | paste -sd, -)
+later_than() {  # later_than N: the plan's modules after line N, without the ones --skip keeps (their step never comes)
+  printf '%s' "$planmods" | tr ',' '\n' | tail -n "+$(($1 + 1))" | awk -v s="$skipm" 'index(s, "," $0 ",") == 0' | paste -sd, -
+}
+# The deferred list survives a rerun: only a truly fresh pass (no --from, none of this plan's steps committed yet) starts it
+# empty. The pipeline reruns after a stop without --from; a rerun that wiped it let the deferred errors sit in the later
+# step's BEFORE log and pass unjudged.
+if [ -z "$from" ] && ! git -C "$app" log --format=%s 2> /dev/null | grep -qF -f <(awk '$1 !~ /^#/ && NF >= 3 { printf "step: %s %s (stepupdate\n", $3, $2 }' "$plan"); then
+  rm -f "$st/stepcheck-deferred.txt"
+fi
 BASELINE_GONE='range from 9.18.0 to 9.24.99|range from 10.21.0 to 10.24.99|expected redirect|re-run with --no-baseline|HTTP 500'
 n=0; started=0
 [ -z "$from" ] && started=1
@@ -560,7 +588,7 @@ PY
       echo "   UNSAVED: $mod updated through --no-baseline and saved 0 files; its UI edits (localedits, --force-ui) are NOT saved"
       echo "   and the update has discarded them. Replay them by hand from the localedits report of the previous commit."
       case "$acceptun" in
-        *",$mod,"*) rec unsaved.txt "$mod" "$mod $ver no-baseline route saved 0 files (--accept-unsaved): replay its UI edits by hand"
+        *",$mod,"*|*",$mod:ui,"*) rec unsaved.txt "$mod" "$mod $ver no-baseline route saved 0 files (--accept-unsaved): replay its UI edits by hand"
                     echo "   accepted (--accept-unsaved $mod): committing; listed in .stepupdate/unsaved.txt";;
         *) keep "$mod" "UNSAVED: no-baseline route saved 0 of its UI edits" && continue
            echo "STOP: $mod would lose its UI edits unsaved ($log). Keep the module (git checkout -- . && git clean -fd), or rerun"
@@ -589,7 +617,7 @@ PY
       echo "   UNSAVED-FORCED: the forced update of $mod replaced $nlost locally changed element(s) that were saved nowhere (constants), whatever else it saved."
       echo "   Their values were reset by the update."
       case "$acceptun" in
-        *",$mod,"*) rec unsaved.txt "$mod" "$mod $ver --force replaced $nlost element(s) it did not save (--accept-unsaved): set them again by hand"
+        *",$mod,"*|*",$mod:settings,"*) rec unsaved.txt "$mod" "$mod $ver --force replaced $nlost element(s) it did not save (--accept-unsaved): set them again by hand"
                     echo "   accepted (--accept-unsaved $mod): committing; listed in .stepupdate/unsaved.txt";;
         *) keep "$mod" "FORCED-UNSAVED: --force replaced $nlost element(s) and did not save them" && continue
            echo "STOP: $mod would lose $nlost element(s) unsaved ($log). Keep the module (git checkout -- . && git clean -fd), or note the values"
@@ -641,12 +669,13 @@ PY
             echo "      (git could not show whether these files are the app's own, so the backstop applies.) If the drop is a real package"
             echo "      restructure, rerun with --accept-drop $mod. Nothing committed."; exit 2
           fi
-          case "$acceptun" in
-            *",$mod,"*) rec overwritten.txt "$mod" "$mod $ver $nov file(s) replaced, UNPROVEN (--accept-unsaved), saved under $st/saved/$mod"; files_run="$files_run $mod "
-                        echo "   accepted (--accept-unsaved $mod): committing; the saved copies are in $st/saved/$mod";;
+          how=--accept-unsaved; case "$acceptun" in *",$mod,"*) ;; *) how=--accept-files;; esac
+          case "$acceptun$acceptfiles" in
+            *",$mod,"*) rec overwritten.txt "$mod" "$mod $ver $nov file(s) replaced, UNPROVEN ($how), saved under $st/saved/$mod"; files_run="$files_run $mod "
+                        echo "   accepted ($how $mod): committing; the saved copies are in $st/saved/$mod";;
             *) keep "$mod" "FILES-UNKNOWN: update replaced $nov theme/javascript/java file(s), unproven unedited" && continue
                echo "STOP: $mod lost $nov file(s) that cannot be shown unedited ($log). Compare them with the saved copies in $st/saved/$mod,"
-               echo "      or rerun with --accept-unsaved $mod. Nothing committed."; exit 2;;
+               echo "      or rerun with --accept-files $mod. Nothing committed."; exit 2;;
           esac
         else echo "   files: installed package not comparable, but the update replaced none of the files of $mod"; fi;;
     esac
@@ -746,11 +775,12 @@ PY
   # GM-23 / A-1: read the model check before the commit, never after it (a chained "update && git commit" committed 31 CE1613)
   if [ -n "$stepchk" ]; then
     stepcheck_run "$st/step$n-$mod.check"
-    python3 "$bin/stepcheck.py" "$st/check-prev.log" "$st/step$n-$mod.check" --module "$mod" --version "$ver" ${chkacc:+--accepted "$chkacc"} ${forceui:+--force-ui "$forceui"} --fields > "$st/step$n-$mod.stepcheck" 2>&1; crc=$?
-    grep -E '^(NEW|stepcheck:)' "$st/step$n-$mod.stepcheck" | sed 's/^/   /'
+    python3 "$bin/stepcheck.py" "$st/check-prev.log" "$st/step$n-$mod.check" --module "$mod" --version "$ver" ${chkacc:+--accepted "$chkacc"} ${forceui:+--force-ui "$forceui"} --later "$(later_than "$n")" --deferred "$st/stepcheck-deferred.txt" --all "$st/step$n-$mod.new" ${chkx[@]+"${chkx[@]}"} --fields > "$st/step$n-$mod.stepcheck" 2>&1; crc=$?
+    grep -E '^(NEW|BUILD|KNOWN|FLOOR|LATER|DUE|stepcheck:)' "$st/step$n-$mod.stepcheck" | sed 's/^/   /'
     case $crc in
       0) cp "$st/step$n-$mod.check" "$st/check-prev.log.next";;
       1) grep -E '^[QROWB]	' "$st/step$n-$mod.stepcheck" > "$st/stepcheck-stop.txt"
+         cp "$st/step$n-$mod.new" "$st/stepcheck-stop-new.txt" 2> /dev/null || rm -f "$st/stepcheck-stop-new.txt"   # TCR-14: every new error, next to the stop
          revert; rm -f "$st/check-prev.log.next"
          echo "STOP: $mod $ver adds model errors (see .stepupdate/step$n-$mod.stepcheck). Step undone, nothing committed; a person decides (.stepupdate/stepcheck-stop.txt)."; exit 4;;
       *) echo "   STEPCHECK NOT RUN: the model check after $mod did not finish ($(head -1 "$st/step$n-$mod.stepcheck" | cut -c1-160)); the step is committed on the data check alone"
@@ -763,7 +793,7 @@ PY
   if [ $grc = 1 ]; then
     revert; rm -f "$st/check-prev.log.next"
     # an old stepcheck-stop.txt (an earlier model-check stop) would be shown as THIS stop's question: cleared, the STOP line below is the reason
-    rm -f "$st/stepcheck-stop.txt"
+    rm -f "$st/stepcheck-stop.txt" "$st/stepcheck-stop-new.txt"
     echo "STOP: $mod $ver: $smsg Step undone, nothing committed."; exit 4
   fi
   git -C "$app" add -A . || { echo "STOP: git add failed"; exit 2; }
@@ -839,6 +869,11 @@ if [ $dry = 0 ] && [ $nrun -gt 0 ] && [ -n "$baseline" ] && [ -f "$baseline" ]; 
   elif [ $brc = 0 ]; then echo "stepupdate: batch idcheck original -> now: PASS"
   else echo "stepupdate: BATCH-IDCHECK could not run (idcheck exit $brc, .stepupdate/batch.idcheck); the pipeline's total idcheck still runs"; fi
 fi
+deferopen=""
+if [ $dry = 0 ] && [ -s "$st/stepcheck-deferred.txt" ]; then
+  deferopen=1
+  echo "stepupdate: STEPCHECK DEFERRED still open: $(grep -c . "$st/stepcheck-deferred.txt") new error(s) waited for a later step that did not clear them or did not run ($(cut -f1 "$st/stepcheck-deferred.txt" | sort -u | paste -sd, - | sed 's/,/, /g')); committed, listed in .stepupdate/stepcheck-deferred.txt (the build's mx check and steps/repair.md take them)"
+fi
 [ -z "$chknotrun" ] || echo "stepupdate: STEPCHECK NOT RUN after: $chknotrun (the model check did not finish; those steps were committed on the data check alone)"
 # T6R-7: a module that stays while others move. An updated module that needs something the kept version lacks (T6R:
 # AmazonTranslateConnector 3.1.1 committed, AWSAuthentication kept at 2.1.2: 12 CE1613 and javac) or a kept module that
@@ -911,5 +946,5 @@ if [ -n "$kdout" ]; then
   echo "$kdout" | sed 's/^/   /'
   exit 1
 fi
-[ -z "$batchfail$chknotrun$wvexit$wvnotrun$keptexit" ] || exit 1
+[ -z "$batchfail$chknotrun$wvexit$wvnotrun$keptexit$deferopen" ] || exit 1
 exit 0

@@ -30,6 +30,8 @@ Confirmed open bugs stay visible; a missing test does not create a bug.
 Include the original overall gate verdict and grade with their scope. Explain confirmed regressions and unmeasured
 checks separately. Do not replace missing evidence with a pass or change machine verdicts in this report.
 For EXCEPT or PASS (except ...), name the excluded systems and add the real-system closure tests to the handoff below.
+Start the real-system closure tests from `integrations.md` (triage, `bin/integrations.py`): one owner's end-to-end test per flow
+that crosses the app's edge.
 
 ## Human checks and decisions
 

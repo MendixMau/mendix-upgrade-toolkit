@@ -11,7 +11,8 @@ sources:
   - {title: "Upgrading from Mendix Studio Pro 10 to 11", url: "https://docs.mendix.com/refguide/upgrading-from-10-to-11/", date: "2026-09-15"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: stale
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.6.0: 'Upgraded AWS S3 library from version 1 to 2 with stricter configuration'; later 11.6.2: 'Runtime now logs critical warning instead of aborting startup if S3 region is not configured.'", why: "The SDK v2 claim is right. But from 11.6.2 a missing com.mendix.storage.s3.Region no longer aborts startup (only a critical warning), so blocker severity applies to 11.6.0 to 11.6.1 only. The region still needs to be set."}
 
 ---
 **What changes:** S3 storage moved to AWS SDK v2 and now requires an explicit region. Category: platform or configuration change. Severity in the catalog: blocker.

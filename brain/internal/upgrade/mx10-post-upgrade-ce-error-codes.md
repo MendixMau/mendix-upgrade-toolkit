@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: unverifiable
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 9.12.0: 'Added consistency checks for feedback widget App IDs with right-click option to update or remove' (CE9500 row); 10.6.5/10.9.0 mention CE9803 as a dependency-sync error. No row for CE6911 cachebust, CE9803 missing java-version, CE6093.", why: "Partly confirmed (CE9500, CE9803 is dependency sync); the causes/fixes for CE6911, CE9803 java-version and CE6093 are field-only."}
 ---
 Status: Codes and fixes come from an upgrade triage checklist's list of common post-upgrade errors. The `java-version` survival was seen in one later run. The sources give no fix for CE0091 or CE0557.
 

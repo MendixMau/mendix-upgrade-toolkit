@@ -14,7 +14,8 @@ sources:
   - {title: "Marketplace components React client status", url: "https://docs.mendix.com/refguide/mendix-client/marketplace-react-status/", date: "2026-09-16"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "docs widget-conversion-limitations: lists Data Grid->Data Grid 2 lost options, reference selectors->Combo Box (Go to Page, Screen Reader Caption, ...), images (Height in Percentage); react doc: 'template grid ... replaced with the Gallery widget'; sp-changes 11.4.0: 'Introduced batch conversion capability'", why: ""}
 
 ---
 | Dojo widget | Replacement | Batch convert | Lost in conversion |

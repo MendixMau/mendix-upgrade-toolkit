@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: unverifiable
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "Grepped sp-changes.jsonl for oldNames / design propert(y) in 10.24.x and 11.x: no row about oldNames migration or path-dependent carry-over.", why: "Single field report; no public row confirms or contradicts."}
 ---
 **Symptom**
 - A custom design property renamed with `oldNames` does not carry over the previously selected value on 11.12.x. It worked on 10.24.10.

@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 9.24.25: 'JDBC driver for Microsoft SQL Server upgraded to version 12.6.3' + 'JDBC driver now enables TLS encryption by default; runtime disables encryption for backward compatibility unless DatabaseJdbcUrl set with encrypt or authentication properties'. 10.0.0: 'Upgraded SQL Server JDBC driver to version 12.2.0. Uses TLS encryption by default. Set DatabaseUseSsl to false or encrypt=false to disable.'", why: ""}
 ---
 **Symptom**
 - The app retries the DB connection and fails with SQLState 08S01.

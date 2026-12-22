@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "npm registry @mendix/pluggable-widgets-tools: 10.18.0 (2024-12-23) and 10.18.2 (2025-03-21) exist, engines node '>=20', dependencies rollup/@rollup/*.", why: ""}
 ---
 **When**
 - A widget built with tools 8.x (Webpack) needs to work on newer Mendix.

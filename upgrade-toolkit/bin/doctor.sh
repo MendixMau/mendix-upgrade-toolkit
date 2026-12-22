@@ -95,7 +95,12 @@ mx=""; [ -n "$TOOLS" ] && [ -e "$TOOLS/mxcli-linux" ] && mx=$TOOLS/mxcli-linux
 if [ -n "$mx" ]; then ok mxcli "run binary $mx ($(bash "$B/mxcli_pin.sh" show "$mx" 2> /dev/null | head -1 | cut -d" " -f1))"
 elif have mxcli; then warn mxcli "no \$UPG_TOOLS/mxcli-linux; only the host mxcli ($(command -v mxcli))" "run bin/setup-container.sh, or source run/env.sh"
 else fail mxcli "no mxcli (neither \$UPG_TOOLS/mxcli-linux nor mxcli on PATH)" "run bin/setup-container.sh <run dir> <versions> (SETUP.md)"; fi
-if [ -n "${MENDIX_PAT:-}" ] || [ -s "$HOME/.mxcli/auth.json" ]; then ok login "Marketplace token present (not shown)"
+# Field run TCX: a stale MENDIX_PAT in the shell beat a valid ~/.mxcli/auth.json, and every download said 401 "credential
+# for profile default was rejected". With both present, say which one mxcli uses.
+if [ -n "${MENDIX_PAT:-}" ] && [ -s "$HOME/.mxcli/auth.json" ]; then
+  warn login "MENDIX_PAT is set and ~/.mxcli/auth.json exists: mxcli uses MENDIX_PAT, so a stale one gives 401 \"credential for profile default was rejected\" (tokens not shown)" "unset MENDIX_PAT to use auth.json, or export a valid one"
+elif [ -n "${MENDIX_PAT:-}" ]; then ok login "Marketplace token from MENDIX_PAT (not shown)"
+elif [ -s "$HOME/.mxcli/auth.json" ]; then ok login "Marketplace token from ~/.mxcli/auth.json (not shown)"
 else fail login "no MENDIX_PAT and no ~/.mxcli/auth.json: module updates (marketplace update) cannot download" "export MENDIX_PAT=<personal access token> and rerun setup (step auth)"; fi
 
 # container runtime: docker OR podman. Podman is docker-CLI compatible (same `info`,
@@ -160,9 +165,29 @@ else
       esac
     fi
   fi
-  miss=(); for img in mig-mx10 e5-mx9 postgres:16 eclipse-temurin:21-jdk; do "$RT" image inspect "$img" > /dev/null 2>&1 || miss+=("$img"); done
-  if [ ${#miss[@]} = 0 ]; then ok images "mig-mx10 e5-mx9 postgres:16 eclipse-temurin:21-jdk ($RT)"
+  # T3 (11.18 field run): e5-mx9 builds Mendix 9 apps only, and cloud/setup.sh does not make it for another run, yet a 10 to 11 run
+  # got a FAIL here. The versions come from the arguments, else env.sh; none known = the image is asked for as before.
+  imgs=(mig-mx10 e5-mx9 postgres:16 eclipse-temurin:21-jdk); no9=""
+  case " $* ${SOURCE_FULL:-} ${TARGET_FULL:-} ${TARGET2_FULL:-} " in
+    *" 9."*) ;;
+    *[0-9].*) imgs=(mig-mx10 postgres:16 eclipse-temurin:21-jdk); no9="; e5-mx9 not needed: no Mendix 9 in the versions given" ;;
+  esac
+  miss=(); for img in "${imgs[@]}"; do "$RT" image inspect "$img" > /dev/null 2>&1 || miss+=("$img"); done
+  if [ ${#miss[@]} = 0 ]; then ok images "${imgs[*]} ($RT$no9)"
   else fail images "missing: ${miss[*]}" "UPG_SETUP_STEPS=images bash bin/setup-container.sh <run dir> <versions>"; fi
+  # colima mounts only $HOME into its VM by default (mounts: [] in colima.yaml). A docker -v of a folder outside it, such
+  # as /tmp, mounts an empty folder with no error (field run TCX). Warn when the run folder sits outside $HOME.
+  csock=${DOCKER_HOST:-}; [ -n "$csock" ] || csock=$("$RT" context inspect --format '{{.Endpoints.docker.Host}}' 2> /dev/null); csock=${csock#unix://}
+  case $csock in
+    */.colima/*/docker.sock)
+      cy=$(dirname "$csock")/colima.yaml
+      if grep -q '^mounts: *\[\]' "$cy" 2> /dev/null || ! grep -q '^mounts:' "$cy" 2> /dev/null; then
+        out=(); for v in UPG_ROOT WORKDIR; do d=${!v:-}; [ -n "$d" ] || continue
+          case $d/ in "$HOME"/*) ;; *) out+=("$v=$d") ;; esac; done
+        if [ ${#out[@]} = 0 ]; then ok mounts "colima mounts \$HOME; the run folders are under it"
+        else warn mounts "colima mounts only \$HOME into its VM: ${out[*]} is outside it, so docker -v sees an empty folder there" "make the run folder under \$HOME (not /tmp), or add it to mounts: in $cy and restart colima"; fi
+      fi ;;
+  esac
 fi
 
 # walks: node, the Playwright module, Chromium
@@ -174,7 +199,7 @@ else
   elif out=$(cd "$pw" && PWL="$B/pwlaunch.js" bounded 60 node -e "require('playwright').chromium.launch(require(process.env.PWL).pwLaunchOpts()).then(b=>b.close()).then(()=>console.log('ok'))" 2>&1) && [ "$out" = ok ]; then
     ok chromium "launches (Playwright in $pw${PW_EXECUTABLE:+; PW_EXECUTABLE=$PW_EXECUTABLE})"
   else fail chromium "Chromium does not launch: $(echo "$out" | grep -m1 -iE 'executable|error' | cut -c1-100)" \
-    "cd $pw && npx playwright install chromium; if that hangs, curl the zip from playwright.download.prss.microsoft.com (SETUP.md), or export PW_EXECUTABLE=<a Chromium already installed> (every walk and this probe use it)"; fi
+    "bash $B/pwfind.sh names an installed Chromium that launches (export it as PW_EXECUTABLE in env.sh); else cd $pw && npx playwright install chromium; if that hangs, curl the zip from playwright.download.prss.microsoft.com (SETUP.md), or export PW_EXECUTABLE=<a Chromium already installed> (every walk and this probe use it)"; fi
 fi
 
 # toolsets per version

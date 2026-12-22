@@ -365,6 +365,14 @@ print("ranked:", " | ".join(html.unescape(re.sub(r"<[^>]+>", "", x)) for x in re
 PY
             ;;
   chk-routine-only) chkw journeys; rm -f "$W/edit-routes.json" "$W/localedits.md"; sedi 's/held for a person/waiting/g;s/local edit/own change/g;s/changed in this app/new/g;s/changed by this app/new/g;s/would overwrite/replace/g;s/edits refuse/updates refuse/g' "$W/PROPOSAL.md"; ck >/dev/null && brief_text | sed -n '/^Do this/,$p' ;;
+  clock) chkw; python3 - "$B" "$W" <<'PY'   # field run: "66 h run time" was wall clock; machine, waiting and wall apart, at a fixed now
+import datetime, os, sys; sys.path.insert(0, sys.argv[1]); import cockpitpage as c
+w, now = sys.argv[2], datetime.datetime(2026, 11, 18, 13, 0, 0)
+print("open stop:", c.clock_label(c.run_clock(w, None, ("afterwalk", 12), now=now), False))
+print("running:", c.clock_label(c.run_clock(w, {"since": int(now.replace(tzinfo=datetime.timezone.utc).timestamp()) - 600}, None, now=now), False))
+os.remove(os.path.join(w, "state", "timing.tsv")); print("no timing:", c.run_clock(w, None, None, now=now))
+PY
+  ;;
   chk-header) chkw journeys; ck >/dev/null; grep -o '<div class="ver">[^<]*' "$T/out.html" | head -1; sedi '/^journeys/d' "$W/state/running" 2>/dev/null; rm -f "$W/state/running"
             for s in afterwalk journeys heal diff gate; do echo done > "$W/state/$s.done"; done; printf 'gate\t2026-11-18T11:50:00Z\t2026-11-18T11:51:00Z\t0\n' >> "$W/state/timing.tsv"; printf 'Overall: **PASS** (exit 0): 5 PASS.\n' > "$W/gate-summary.md"; ck >/dev/null; grep -o '<div class="ver">[^<]*' "$T/out.html" | head -1 ;;
   chk-cards) chkw; ck >/dev/null; cards; brief_text | sed -n '/^Do this/,/^Who/p' | head -4
@@ -842,5 +850,25 @@ PY
                         st propose --id S-4 --say "22 need a real test system before go-live." >/dev/null
             st approve --id S-4 --state assumed --by agent --source chat >/dev/null
             echo "cell: $(plan_cell S-4)" ;;
+  # the learnings card (field report, Dec: one drafted learning sat in learnings/ for days; the only ask was a printed hint and a
+  # chat line at a run end that never came). learnw: a work folder holding only drafts; a stand-in submit script logs its call
+  # and, like the real one, takes the sent drafts out of the inbox (exit $LS_RC, default 0)
+  learn-card|learn-send|learn-send-fail|learn-later-new|learn-never)
+            W=$T/learn/work; mkdir -p "$W/learnings"; printf '# draft one\nA fix the run made by hand.\n' > "$W/learnings/2026-12-01-XX1-harvest.md"
+            printf '#!/bin/bash\necho "submit $*" >> "%s/submit.log"; [ "${LS_RC:-0}" = 0 ] || { echo "push failed"; exit "$LS_RC"; }\nrm -f "$3"/*.md; echo submitted\n' "$T" > "$T/submit.sh"
+            export UPG_LEARNINGS_SUBMIT=$T/submit.sh
+            lid() { dec pending | grep -o '^learnings:[0-9a-f]*'; }
+            id1=$(lid)
+            case $case_ in
+              learn-card) dec pending | sed -n '/^learnings:/,/chat:/p'; ck >/dev/null; brief_text | head -1; echo "card on the page: $(cnt 'Send 1 learning back to the toolkit' "$T/out.html")" ;;
+              learn-send) dec add --item "$id1" --choice send --by Ana --source chat >/dev/null; dec apply | grep learnings
+                          echo "stub: $(cat "$T/submit.log")"; echo "drafts left: $(ls "$W/learnings" | grep -c '\.md$')"; echo "asked after: $(dec pending | grep -c '^learnings:')" ;;
+              learn-send-fail) export LS_RC=3; dec add --item "$id1" --choice send --by Ana --source chat >/dev/null; dec apply | grep learnings
+                          echo "asked again: $(dec pending | grep -c "^$id1")"; python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import cockpitpage as c; print(next(i["problem"] for i in c.build_model(sys.argv[2])["items"] if i["kind"] == "learnings")[:60])' "$B" "$W" ;;
+              learn-later-new) dec add --item "$id1" --choice later --by Ana --source chat >/dev/null; echo "after later: $(dec pending | grep -c '^learnings:')"
+                          printf '# draft two\n' > "$W/learnings/2026-12-02-XX1-harvest.md"; id2=$(lid); echo "after a new draft: $(dec pending | grep -c '^learnings:') new id: $([ -n "$id2" ] && [ "$id2" != "$id1" ] && echo yes)" ;;
+              learn-never) dec add --item "$id1" --choice never --by Ana --source chat >/dev/null
+                          printf '# draft two\n' > "$W/learnings/2026-12-02-XX1-harvest.md"; echo "after never and a new draft: $(dec pending | grep -c '^learnings:')"; dec apply >/dev/null; echo "sent: $([ -f "$T/submit.log" ] && echo yes || echo no)" ;;
+            esac ;;
   *) echo "unknown case $case_"; exit 2 ;;
 esac

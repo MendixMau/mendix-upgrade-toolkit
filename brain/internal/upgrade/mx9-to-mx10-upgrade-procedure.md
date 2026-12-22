@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 10.21.0: 'Removed support for Java 11 and Java 17, please use Java 21.'; 10.0.0: 'All SVN support has been removed. Migrate to Git'; 10.0.0: 'Legacy scheduled events (non-repeating or with start time) no longer supported. Runtime fails to start if they exist.'; 10.22.0: 'Opening existing app in Studio Pro automatically converts to MPRV2 format'; 10.0.0: 'Renamed WorkflowUserTask_Assignee association to WorkflowUserTask_Assignees; now a reference set'. docs refguide10/upgrading-from-9-to-10: published OData/REST/web services 'ignore customized login behavior using a LoginAction'.", why: ""}
 ---
 **Status:** Steps 1–5 and 7 follow a platform migration guide. Step 6 and the Workflow Commons, `LoginAction` and native rebuild advice come from one upgrade triage checklist. They are not independently confirmed.
 
