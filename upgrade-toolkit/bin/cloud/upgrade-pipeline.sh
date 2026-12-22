@@ -26,6 +26,7 @@
 # --microflows) whenever the plan has them; UPG_SMOKE_MICROFLOWS=0 turns that off. Safe: each walk runs on its own copy of
 # the frozen DB. Needed when a role reaches its pages through microflows (WM1: the User home and both menu items; cold
 # CMM: 13 of 23 steps, two roles judged on no page at all, and the skip was reported only when the walk was INVALID).
+# UPG_SEED_ARGS: extra seed_pg.py options for the synthetic baseline seed, word-split (e.g. "--skip-module DatabaseConnector").
 # Each finished step writes $WORK/state/<step>.done and is skipped on the next run. Logs: $WORK/logs/<step>.log.
 # Judgment stops write $WORK/NEEDS-JUDGMENT.md. Exit codes:
 #    0 gate PASS, nothing left for a person
@@ -100,6 +101,10 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "$WORK" ] || usage_die "--work is required"
+# TCL-29: a relative --old-mda reached runapp.py, which reads a relative .mda from the run folder (WORKDIR), so a hand-started
+# rung 2 looked for <work>/<path> ("not found", exit 4 at baseline). Taken from the folder the pipeline was started in, as
+# every other path option is; the rung-2 self-call already passes an absolute one.
+case "$OLD_MDA" in ""|/*) ;; *) OLD_MDA="$PWD/$OLD_MDA" ;; esac
 if [ "${BRIEF:-0}" = 1 ]; then   # step-free: the brief of the cockpit's top, in the terminal
   [ -d "$WORK" ] || usage_die "no such folder: $WORK"
   exec python3 "$TK/bin/brief.py" --work "$(cd "$WORK" && pwd)"
@@ -473,6 +478,11 @@ stepcheck_stop() {
   done < "$f"
   [ -n "$q" ] && [ "${#opts[@]}" -gt 0 ] || return 1
   nj_meta info; nj_file 13 "A module update added model errors; the step was undone before it was committed (steps/upgrade.md, steps/repair.md)" "$WORK/stepupdate-$1.out" 14 '^(   NEW|STOP|   stepcheck)'
+  # TCR-14: the stop quotes the first 8 new errors; the full list (115 CE1613 in the field) is kept in the work folder and named
+  if [ -s "$APP/.stepupdate/stepcheck-stop-new.txt" ]; then
+    cp "$APP/.stepupdate/stepcheck-stop-new.txt" "$WORK/stepcheck-stop-new.txt"
+    body="${body}All $(grep -c . "$WORK/stepcheck-stop-new.txt") new error(s) of this step, one per line: $WORK/stepcheck-stop-new.txt"$'\n'
+  fi
   nj_meta person "$q" "$r" "${opts[@]}"; nj_writes "${ws[@]}"
   nj_add 13 "Decision" "${body%$'\n'}"
   # FR-7: auto mode parks a stop nothing later depends on; this one is not parked, and the person asks why it differs
@@ -647,6 +657,28 @@ seed_copy() { # seed_copy SRC DST
     fi
   fi
   copy_db "$1" "$2"; db_stamp "$2"
+}
+# TCL-8: a baseline that has not frozen yet starts on a FRESH working database X. A rerun after a failed seed or start
+# (--from baseline) reused the half-seeded X: rows of the earlier seed stayed, so a changed seed setting (UPG_SEED_ARGS) had
+# no effect until the database was dropped by hand. X is a throwaway by design: one this run stamped is dropped (--force: a
+# leftover container of this run may still hold it) and made again, stamped. One without the stamp may be the person's or
+# predate the stamp: kept and reused, said in the notes and on stderr with the drop command. Another run's X is refused.
+run_db_fresh() {
+  local owner
+  if db_exists "$X"; then
+    owner=$(docker exec "$PGC" psql -U mendix -tAc "SELECT shobj_description(oid,'pg_database') FROM pg_database WHERE datname='$X'" 2> /dev/null || true)
+    if [ "$owner" = "upgrade-toolkit run $RUNP" ]; then
+      note "dropping $X: the working database of an earlier baseline attempt of this run (never frozen); the seed starts again on a fresh one"
+      must docker exec "$PGC" dropdb -U mendix --force "$X"
+    elif [ -z "$owner" ]; then
+      note "reusing $X: it exists without this run's stamp, so it is not dropped; rows of an earlier attempt stay and a changed seed setting does not reach them. For a clean baseline: docker exec $PGC dropdb -U mendix $X, then rerun"
+      echo "upgrade-pipeline.sh: step '$STEP': reusing database $X (not stamped by this run, not dropped); for a clean baseline: docker exec $PGC dropdb -U mendix $X" >&2
+      return 0
+    else
+      die4 "database $X already exists and belongs to another run ($owner; this run: $RUNP). Give this run its own name with --db upg_<name>, or drop that database if it is a leftover: docker exec $PGC dropdb -U mendix $X"
+    fi
+  fi
+  must docker exec "$PGC" createdb -U mendix "$X"; db_stamp "$X"
 }
 mark_used() { must python3 "$B/snapshot.py" --ledger "$WORK/db-ledger.txt" --mark-used "$1" --use "$2"; }
 psql_str() { echo "docker exec -i $PGC psql -U mendix -d $1"; }
@@ -1108,7 +1140,10 @@ seed_synthetic() {
   local mp=()
   if [ -f "$WORK/original.mpr" ]; then mp=(--mpr "$WORK/original.mpr"); elif [ -f "${MPR:-}" ]; then mp=(--mpr "$MPR"); fi
   [ ${#mp[@]} -gt 0 ] || note "seed_pg.py without --mpr: no model file found, enum columns stay NULL"
-  must python3 "$B/seed_pg.py" --psql "$(psql_str "$X")" --per-entity 5 ${mp[@]+"${mp[@]}"}
+  # TCL-7: the pipeline had no way to pass seeder options (--skip-module M, --seed-module M, --per-entity-override E=N):
+  # UPG_SEED_ARGS is word-split onto the seed_pg.py line, and named in the notes
+  local extra=(); [ -z "${UPG_SEED_ARGS:-}" ] || { read -r -a extra <<< "$UPG_SEED_ARGS"; note "seed_pg.py with UPG_SEED_ARGS: $UPG_SEED_ARGS"; }
+  must python3 "$B/seed_pg.py" --psql "$(psql_str "$X")" --per-entity 5 ${mp[@]+"${mp[@]}"} ${extra[@]+"${extra[@]}"}
 }
 seed_demo() {
   local snap rc=0
@@ -1500,6 +1535,7 @@ step_baseline() {
     frozen_owner
     note "reusing existing frozen database $X_FROZEN"
   else
+    [ -n "$SEED_FROM" ] || run_db_fresh
     if [ -n "$SEED_FROM" ]; then seed_copy "$SEED_FROM" "$X"; fi
     app_up old "$old" "$SOURCE" "$X" || die4 "old app did not start on $X (log: $LOG, $WORK/logs/runtime-old.log)"
     app_down old
@@ -1877,6 +1913,14 @@ The convert has not run and the app is unchanged. Answering means the named pers
     run_stepupdate "$WORK/plan-pre.txt" "pre-convert"
     replay_edits pre
   fi
+  # TCB-30: a unit whose $ID is BSON binary subtype 3 (a hand tool's Binary(uuid, 3)) passes mx check on 10.24 but makes
+  # mx convert to 11 fail with "Expected '$ID' as the first property of a storage object". Found = stop before the convert;
+  # unreadable (exit 2) = said, the convert goes on (convertcheck still decides).
+  rc=0; xo "$WORK/idsubtype.out" python3 "$B/repair/idsubtype.py" "$APP" || rc=$?
+  if [ "$DRY" != 1 ]; then
+    [ "$rc" = 1 ] && die4 "convert held: model units store \$ID as a BSON binary subtype other than 0, and mx convert fails on them (see $WORK/idsubtype.out). Commit the app, run python3 $B/repair/idsubtype.py $APP --apply, mx check, commit, then rerun: $(rerun_cmd)"
+    [ "$rc" = 0 ] || note "idsubtype.py exit $rc: \$ID subtypes not checked before the convert (see $WORK/idsubtype.out)"
+  fi
   disk_gate convert
   rc=0
   xo "$WORK/convert-$TARGET.log" env "UPG_ROOT=$RUN" "$B/heavy-lock.sh" convert "$B/mx10.sh" "$TARGET" mx convert --in-place "$APP" || rc=$?
@@ -2121,7 +2165,10 @@ step_update() {
     reps=$([ -z "$conv" ] || git_app log --format='%h %s' "$conv..HEAD" 2> /dev/null | grep -E '^[0-9a-f]+ replay: ' | head -5 | tr '\n' ';' || true)
     if [ -n "$reps" ]; then
       nj_meta info; nj_add 12 "Update rerun on an app that holds replay commits" "Since convert $conv: $reps an update rerun keeps their documents and menu changes and does not route again."
-      nj_meta person "The update rerun finds replay commits already in the app. What should we do?" "" "rewind|Rewind the app to the convert commit|Tag a backup, rewind, rerun from update." "keep|Keep the replays|Create replay-keep.txt; the rerun keeps their documents and menu changes."; nj_add 12 "Decision" "Tag a backup, then rewind the app to $conv (git -C $APP tag backup/<name>; git -C $APP reset --hard $conv) and rerun --from update; to keep the replays, create $WORK/replay-keep.txt."
+      # TCR-17 (a Teamcenter app, 9.24 -> 10.24 -> 11.12): an answer of keep in chat (decisions.py add) recorded the choice but wrote no file, so the rerun asked again under a new id;
+      # nj_writes makes the answer and the file one action (decisions.py apply, which every rerun runs first)
+      nj_meta person "The update rerun finds replay commits already in the app. What should we do?" "" "rewind|Rewind the app to the convert commit|Tag a backup, rewind, rerun from update." "keep|Keep the replays|The answer writes replay-keep.txt; the rerun keeps their documents and menu changes."; nj_writes "keep|replay-keep.txt|replay commits kept since convert $conv"
+      nj_add 12 "Decision" "Tag a backup, then rewind the app to $conv (git -C $APP tag backup/<name>; git -C $APP reset --hard $conv) and rerun --from update; to keep the replays, answer keep (that writes $WORK/replay-keep.txt) and rerun."
       nj_flush
     fi
   fi
@@ -2669,8 +2716,9 @@ step_afterwalk() {
   app_up newwalk "$(mda_new)" "$TARGET" "$db" || { nj_meta agent; nj_file 10 "New app did not start for the smoke walk" "$WORK/logs/runtime-newwalk.log" 20 'ERROR|CRITICAL|Exception'; nj_flush; }
   must python3 "$B/smoke_users.py" "$db" $(smoke_entity_args) --roles "$roles" --apply
   fixture_users_db "$db"
+  local sla=(); [ ! -f "$WORK/log-allow.txt" ] || sla=(--log-allow "$WORK/log-allow.txt")   # the run's log allow file, as logdiff/data
   x node "$B/smokewalk.js" --plan "$WORK/plan-new.json" --url "http://localhost:$APP_PORT" "${UARGS[@]}" $(smoke_mf) --login-path "$(login_path)" \
-    --compare "$WORK/smoke-before.json" --out "$WORK/smoke-after.json" --shots "$WORK/smoke-after-shots" || rc=$?
+    --compare "$WORK/smoke-before.json" --out "$WORK/smoke-after.json" --shots "$WORK/smoke-after-shots" ${sla[@]+"${sla[@]}"} || rc=$?
   app_down newwalk
   mark_used "$db" walk; drop_copy_if "$rc" "$db"
   if [ "$rc" != 0 ]; then
@@ -2953,6 +3001,9 @@ step_heal() {
   local rnd n ids base seeds sdb al=() la=() e
   [ -f "$WORK/e2e-after/after/summary.pre-heal.json" ] || rm -f "$WORK/heal.json" "$WORK/heal-plan.json" "$WORK/heal-done.json"   # nothing merged yet: a fresh start
   must python3 "$B/heal.py" grids --model "$WORK/original.mpr" --out "$WORK/heal-grids.json"
+  # the new model's modules and documents: a journey on a module removed on purpose (approved.txt "Mod.*") closes only when the
+  # module is gone, and the cockpit names a page the new model no longer has (heal.py removed class). Not fatal: without it the approval alone closes
+  rm -f "$WORK/heal-new-docs.json"; x python3 "$B/heal.py" docs --model "$MPR" --out "$WORK/heal-new-docs.json" || note "heal docs: the new model was not read (log: $LOG); removed rows go by approved.txt alone"
   [ ! -f "$WORK/allow.txt" ] || al=(--allow "$WORK/allow.txt")
   [ ! -f "$WORK/log-allow.txt" ] || la=(--log-allow "$WORK/log-allow.txt")
   local jm=(); [ -f "$WORK/module-jumps.txt" ] && jm=(--module-jumps "$WORK/module-jumps.txt")
@@ -3096,7 +3147,11 @@ step_diff() {
     kv+=("JOURNEYS_DIR=$WORK/journeys" "JOURNEYS_BEFORE=$WORK/e2e-before-picked" "JOURNEYS_REJUDGE=1")
     [ ! -s "$WORK/actions.json" ] || kv+=("ACTIONS=$WORK/actions.json")
     [ ! -f "$WORK/shot-accept.txt" ] || kv+=("JOURNEY_SHOT_ACCEPT=$WORK/shot-accept.txt")
-    [ ! -f "$WORK/baseline-evidence.txt" ] || kv+=("JOURNEY_EVIDENCE=$WORK/baseline-evidence.txt")
+    # TC2: one approval ('Mod.* # reason' in approved.txt) also closes the journeys of that module: heal.py evidence adds a
+    # REMOVED line (#336) per approved removal to the person's file; rebuilt on every gate run, so an edit at a stop counts
+    rm -f "$WORK/baseline-evidence-effective.txt"; xo "$WORK/heal-evidence.out" python3 "$B/heal.py" evidence --work "$WORK" || true   # not written: the gate reads baseline-evidence.txt alone
+    if [ -f "$WORK/baseline-evidence-effective.txt" ]; then kv+=("JOURNEY_EVIDENCE=$WORK/baseline-evidence-effective.txt")
+    elif [ -f "$WORK/baseline-evidence.txt" ]; then kv+=("JOURNEY_EVIDENCE=$WORK/baseline-evidence.txt"); fi
     [ ! -f "$WORK/effect-accept.txt" ] || kv+=("JOURNEY_EFFECT_ACCEPT=$WORK/effect-accept.txt")   # the journeys rung's effect REVIEWs had no written-accept path
     only="$only,journeys"
   fi

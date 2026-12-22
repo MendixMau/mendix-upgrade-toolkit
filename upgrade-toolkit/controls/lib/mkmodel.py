@@ -16,6 +16,7 @@ Spec (all keys optional except modules):
                                              {"name": "Kind", "type": "Enumeration", "enum": "M.ENUM_Kind"}]}],
                 "associations": [{"name": "A_B", "parent": "A", "child": "B", "guid": "..."}],
                 "cross": [{"name": "A_User", "parent": "A", "child": "System.User", "guid": "..."}],
+                (associations and cross also take "owner": "Default" | "Both", written as Owner only when given)
                 "module_roles": ["User", "Administrator"],
                 "constants": [{"name": "Enabled", "type": "Boolean", "default": "true"}],
                 "pages": [{"name": "Home", "excluded": false, "layout": "Atlas_Core.Atlas_Default", "widgets": ["com.mendix.widget.web.markdown.Markdown"],
@@ -35,7 +36,7 @@ Spec (all keys optional except modules):
                             {"role": "Planner", "microflow": "M.NAV_Home"}],
                   "menu": [{"caption": "Home", "page": "M.Home"}, {"caption": "Sign out", "signout": true}], "login_page": "",
                   "profiles": [{"name": "Phone_web", "kind": "Phone"}, {"type": "Navigation$NativeNavigationProfile"}]},
-   "configurations": [{"name": "Default", "constants": {"Module.Constant": "value"}}],
+   "configurations": [{"name": "Default", "constants": {"Module.Constant": "value"}, "custom": {"ClientCertificateUsages": "..."}}],
    "widget_packages": {"Markdown.mpk": ["com.mendix.widget.web.markdown.Markdown"],
                        "Broken.mpk": {"ids": ["x.Y"], "defect": "crc" | "descriptor"},
                        "Old.mpk": {"ids": ["Old.widget.Old"], "dojo": true, "version": "1.2.0"}},
@@ -309,10 +310,12 @@ def build(spec, out):
                                                   "$Type": f"DomainModels${r}RuleInfo"}} for a, r in e.get("validation", [])])})
         assocs = [{"$ID": gid("id:" + mn + "." + a["name"]), "$Type": "DomainModels$Association", "Name": a["name"],
                    "GUID": gid(f"{mn}.{a['name']}", a.get("guid")), "ParentPointer": eid[a["parent"]],
-                   "ChildPointer": eid[a["child"]], "Type": a.get("type", "Reference")} for a in m.get("associations", [])]
+                   "ChildPointer": eid[a["child"]], "Type": a.get("type", "Reference"),
+                   **({"Owner": a["owner"]} if a.get("owner") else {})} for a in m.get("associations", [])]
         cross = [{"$ID": gid("id:" + mn + "." + a["name"]), "$Type": "DomainModels$CrossAssociation", "Name": a["name"],
                   "GUID": gid(f"{mn}.{a['name']}", a.get("guid")), "ParentPointer": eid[a["parent"]], "Child": a["child"],
-                  "Type": a.get("type", "Reference")} for a in m.get("cross", [])]
+                  "Type": a.get("type", "Reference"), **({"Owner": a["owner"]} if a.get("owner") else {})}
+                 for a in m.get("cross", [])]
         dm = gid("dm:" + mn)
         units.append((dm, mid, {"$ID": dm, "$Type": "DomainModels$DomainModel", "Entities": lst(ents),
                                 "Associations": lst(assocs), "CrossAssociations": lst(cross), "Annotations": lst([])}))
@@ -372,7 +375,11 @@ def build(spec, out):
         cfgs = [{"$ID": gid("cfg:" + c["name"]), "$Type": "Settings$ServerConfiguration", "Name": c["name"],
                  "ConstantValues": lst([{"$ID": gid(f"cv:{c['name']}.{k}"), "$Type": "Settings$ConstantValue", "Constant": k,
                                          "SharedOrPrivateValue": {"$ID": gid(f"sv:{c['name']}.{k}"), "$Type": "Settings$SharedValue", "Value": v}}
-                                        for k, v in c.get("constants", {}).items()])} for c in spec.get("configurations", [])]
+                                        for k, v in c.get("constants", {}).items()]),
+                 # "custom": {"Name": "value"}: runtime custom settings (Settings$CustomSetting, shape per the model SDK, not captured)
+                 **({"CustomSettings": lst([{"$ID": gid(f"cu:{c['name']}.{k}"), "$Type": "Settings$CustomSetting", "Name": k, "Value": v}
+                                            for k, v in c["custom"].items()])} if c.get("custom") else {})}
+                for c in spec.get("configurations", [])]
         parts = [{"$ID": gid("cs"), "$Type": "Settings$ConfigurationSettings", "Configurations": lst(cfgs)}]
         if spec.get("languages"):  # "languages": ["en_US", ...], the shape of a real Settings$LanguageSettings (B1-RI / N1-9)
             parts.append({"$ID": gid("ls"), "$Type": "Settings$LanguageSettings", "DefaultLanguageCode": spec["languages"][0],

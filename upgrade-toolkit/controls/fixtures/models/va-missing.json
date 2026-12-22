@@ -1,0 +1,4 @@
+{"from": "va-base.json", "ops": [
+  ["append", "modules/0/entities/0/attributes", {"name": "fnd0Status", "type": "String"}],
+  ["append", "modules/0/entities/0/access/0/members", ["TcConnector.ModelObject.fnd0Status", "ReadOnly"]],
+  ["append", "modules/0/entities/2/access/0/members", ["TcConnector.ModelObject.fnd0Status", "ReadOnly"]]]}

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """copydoc.py: copy a document a module update dropped into an own module, and point its users at the copy (repair row 28).
 
-  copydoc.py <app dir|.mpr> --from <baseline .mpr> --doc Module.Doc --to Dest [--roles Dest.R1,Dest.R2] [--retarget] [--apply]
+  copydoc.py <app dir|.mpr> --from <baseline .mpr> --doc Module.Doc --to Dest [--roles Dest.R1,Dest.R2] [--retarget] [--cross-version] [--apply]
 
 Why (cold CMM): Administration 2.1.2 -> 4.5.0 dropped the page UserRole_Select and the microflow RetrieveTimeZones; two
 own Employee pages used them as the select page of a reference set selector and the source of a reference selector:
@@ -13,7 +13,12 @@ its top level, same name). Its allowed module roles belong to the old module: --
 replace them (required when it had any). --retarget replaces every string that is exactly Module.Doc with Dest.Doc in
 the units of the app's own (non-Marketplace) modules and lists each unit it changed.
 
-Refusals (exit 2): different Mendix versions; the document missing in the baseline; Dest missing or not an own
+--cross-version (TCR-33, a Teamcenter app 9.24 -> 10.24 -> 11.12) takes a baseline at an OLDER Mendix version: a
+Marketplace step ran on the lower rung before convert, so the only tree that still has the document is the old one.
+The copy keeps the old version's BSON shape (there a Forms$Page with an old Forms$DataGrid, 10.24 -> 11.12, which then
+passed mx check); it prints CROSS-VERSION and mx check after --apply is the gate. A newer baseline is still refused.
+
+Refusals (exit 2): different Mendix versions (without --cross-version; a newer baseline always); the document missing in the baseline; Dest missing or not an own
 module; Dest.Doc already present; a document reference inside the copy that the app does not have (copy that first);
 roles needed and not given; an MPR v2 project (mprcontents: not supported yet). Dry run unless --apply; the changes
 are one new unit plus one per retargeted user, so commit the app before --apply and run mx check after.
@@ -35,6 +40,10 @@ APPSTORE = ("FromAppStore", "IsThemeModule")
 def die(msg):
     print(f"copydoc: REFUSED: {msg}")
     sys.exit(2)
+
+
+def vkey(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v or ""))
 
 
 def version(m):
@@ -134,6 +143,7 @@ def main():
     ap.add_argument("--to", required=True)
     ap.add_argument("--roles", default="")
     ap.add_argument("--retarget", action="store_true")
+    ap.add_argument("--cross-version", action="store_true", help="allow a baseline at an older Mendix version (TCR-33)")
     ap.add_argument("--apply", action="store_true")
     a = ap.parse_args()
     try:
@@ -143,8 +153,13 @@ def main():
     if "Contents" not in app.cols or any(f for _, _, f in app.rows.values()):
         die(f"{app.path} is an MPR v2 project (mprcontents): not supported yet")
     va, vb = version(app), version(base)
-    if va != vb:
-        die(f"Mendix versions differ: app {va}, baseline {vb} (write the baseline out of the converted tree's git history)")
+    if va != vb and a.cross_version and va and vb and vkey(vb) < vkey(va):
+        print(f"copydoc: CROSS-VERSION: baseline {vb}, app {va}: the copy keeps the {vb} shape; run mx check after --apply"
+              " and take its errors on the copy as this copy's")
+    elif va != vb and a.cross_version:
+        die(f"--cross-version takes an older baseline only: app {va}, baseline {vb}")
+    elif va != vb:
+        die(f"Mendix versions differ: app {va}, baseline {vb} (write the baseline out of the converted tree's git history; an older baseline: --cross-version)")
     if not QN.match(a.doc):
         die(f"--doc {a.doc}: give Module.Doc")
     src_mod, name = a.doc.split(".")

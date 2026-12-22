@@ -64,3 +64,13 @@ if len(sys.argv) > 2 and sys.argv[2] == "cases":
     print("auto:", a["headline"], "| tiles:", [t[0] for t in a["tiles"]], "| shots:", bool(a["shots"][0]["old"]), bool(a["shots"][0]["new"]),
           "| carried:", a["why"][1] if len(a["why"]) > 1 else "-", "| options:", sorted(a["options"]))
     print("written case kept:", cm.cases(w, {"items": [{"id": "regression:module-X", "kind": "regression", "tech": ["act:act-M.P.b1"]}]})[cm.case_id("regression:module-X")]["headline"])
+
+    # TC2 rung 2: the pages of a module removed in the new model were explained as "carried screen edits". With the new model's
+    # names (heal-new-docs.json, heal.py docs) a page that is gone is said first, and the screen-edit line is dropped when every page is gone
+    if len(sys.argv) > 3 and sys.argv[3] == "gone":
+        json.dump({"modules": ["Theme"], "docs": ["Theme.Default"]}, open(os.path.join(w, "heal-new-docs.json"), "w"))
+        g = cm.cases(w, model)[cm.case_id("regression:module-M")]
+        print("gone why:", " || ".join(g["why"]), "| tiles:", [t[0] for t in g["tiles"]])
+        json.dump({"modules": ["M", "Theme"], "docs": ["M.Q", "Theme.Default"]}, open(os.path.join(w, "heal-new-docs.json"), "w"))
+        g = cm.cases(w, model)[cm.case_id("regression:module-M")]
+        print("part why:", " || ".join(g["why"]))

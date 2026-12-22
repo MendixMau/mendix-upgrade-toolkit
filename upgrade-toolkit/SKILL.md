@@ -19,7 +19,7 @@ driven; the cockpit page is for the owner who wants to glance.
 3. Record each answer: `python3 $B/decisions.py add --work $W --item ID --choice KEY --by NAME --source chat`.
 4. Rerun the command the stop file names (`NEEDS-JUDGMENT.md`).
 
-Before the first model write, read the user's permission rules (for Claude Code the `permissions` deny and allow lists in its settings files) for the write tools. A deny on `mxcli exec` also covers any wrapper or script that calls it; never route around a deny, ask instead. The same check applies to the tools that write the model without mxcli (direct BSON or .mpr writes): `bin/repair/appid_restore.py` (with `--apply`), `bin/repair/copy_mappings.py`, `bin/repair/copydoc.py`, `bin/repair/exprparam_source.py`, `bin/repair/repoint_images.py`, `bin/repair/widgetrestore.py`, `bin/repair/widgetroute.py`, `bin/restore_guid.py`, `bin/restoreunit.py`. Before running one, say in chat "this edits the model without mxcli"; if the user's rules deny model writes, ask instead of running.
+Before the first model write, read the user's permission rules (for Claude Code the `permissions` deny and allow lists in its settings files) for the write tools. A deny on `mxcli exec` also covers any wrapper or script that calls it; never route around a deny, ask instead. The same check applies to the tools that write the model without mxcli (direct BSON or .mpr writes): `bin/repair/appid_restore.py` (with `--apply`), `bin/repair/copy_mappings.py`, `bin/repair/copydoc.py`, `bin/repair/exprparam_source.py`, `bin/repair/idsubtype.py` (with `--apply`), `bin/repair/repoint_images.py`, `bin/repair/repoint_names.py`, `bin/repair/widgetrestore.py`, `bin/repair/widgetroute.py`, `bin/restore_guid.py`, `bin/restoreunit.py`. Before running one, say in chat "this edits the model without mxcli"; if the user's rules deny model writes, ask instead of running.
 
 Run the steps in order. Each step file says what to run and what proves it. Every step writes its evidence to the run
 folder's work dir `$W`; the report cites only files that exist.
@@ -88,14 +88,22 @@ rung whether the app can be judged, what the customer must supply, and the best 
 
 ## Rules that hold in every step
 
-- Target version (LTS-1): the default target is the latest released LTS at its newest patch that has release notes,
-  recorded as a full version (`mxversion.py`). As of 2026-11 that is Mendix 11.12 LTS. This text names no
-  patch on purpose: a patch number written here goes stale within weeks (DV-2), so the patch is always read from the notes
-  at triage (11.12.5 is an example of a patch whose notes say "do not upgrade to this version"); the next LTS, 11.18, is planned for December 2026. Check the source of truth at triage, never memory, and grep the chosen patch's notes for "do not upgrade to this version" (NR2-1) and run `mxversion.py --check <version>` / `--pick` against `playbooks/patch-windows.tsv`:
+- Target version (LTS-1, recommended target): the recommended target is the latest released LTS, Mendix 11.18 (released
+  2026-12-18), at its newest patch that has release notes, recorded as a full version (`mxversion.py`). The previous LTS,
+  11.12 at its newest patch, is a valid alternative final rung. The target is one question at triage (`targetpick.py`,
+  steps/triage.md item 2) with a recommendation from evidence: 11.12 when the app uses client-certificate authentication
+  (11.16.0 to 11.18.0 do not send the certificate, "do not upgrade until a fixed version", `patch-windows.tsv` PW8), when a
+  module the app needs is not ready for 11.18, or when customer policy says so; 11.18 otherwise. Attended: asked as a
+  decision (decide.md), recorded in DECISIONS.md. Interview mode auto: the recommendation, recorded ASSUMED. A reasoned
+  11.12 pick is valid, never INVALID. This text names no patch on purpose: a patch number written here goes stale within
+  weeks (DV-2), so the patch is always read from the notes at triage (11.12.5 is an example of a patch whose notes say
+  "do not upgrade to this version"). Check the source of truth at triage, never memory, and grep the chosen patch's notes for "do not upgrade to this version" (NR2-1) and run `mxversion.py --check <version>` / `--pick` against `playbooks/patch-windows.tsv`:
   https://docs.mendix.com/releasenotes/studio-pro/lts-mts/ and the release notes of that minor. Paths: 9.x to 10.24 to
-  11.12; 10.x to 10.24 to 11.12; 11.x below 11.12 one rung to 11.12. An app already on a newer non-LTS 11.x (11.15) is
-  parked until the next LTS, never downgraded. Another target (MTS, non-LTS) only when the user asks for it by name. A
-  run that picked a non-LTS target on its own is INVALID for the scorecard.
+  11.18; 10.x to 10.24 to 11.18; 11.x up to 11.12 one rung to 11.18 (each path ends on 11.12 instead when that was picked). An app
+  already on a non-LTS 11.13 to 11.17 goes one rung to 11.18 (these used to be parked), never down to 11.12; with client
+  certificates it stays where it is until a fixed 11.18 patch. Another target (MTS, non-LTS) only when the user asks for
+  it by name. A run that picked a non-LTS target on its own, or 11.12 with no recorded reason, is INVALID for the
+  scorecard.
 - Version path: an 11.x source needs no 10.24 rung: one rung straight to the target, see the 11-to-11 playbook (pre-convert
   pass optional, convert, `mx update-widgets`, post-convert pass). 10.x goes to 10.24 first, then to 11. Each rung (10.12 to 10.24, 10.24 to 11.y) is a full pass through
   steps 3 to 6 with its own verdict. Within a rung on 10.x: modules to the newest version that fits the CURRENT
@@ -111,6 +119,8 @@ rung whether the app can be judged, what the customer must supply, and the best 
   10.24 (save it as `$W/localedits-post.md`); read its rows with `convertnoise.py` (NS-10) beside it: a row that the
   convert's known rewrites explain is the convert's, any other element is a person's edit and the module stays LOCAL.
 - Record FULL versions (10.24.16.96987): `python3 $B/mxversion.py <toolset | runtime | app.mpr | app.mda>`.
+  11.18.0 has no build number anywhere (the CDN, the runtime manifest and a converted MPR all say 11.18.0): there
+  3 parts is the full version.
 - Never touch the frozen baseline DB; every run AND every snapshot gets its own `createdb -T X_frozen ...` copy (a
   start writes to the database, so a second snapshot on the same copy compares the app with itself after a start).
 - Never judge data safety by `$ID`; the runtime maps tables and columns by `GUID`. Use idcheck.py.

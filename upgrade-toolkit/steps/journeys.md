@@ -417,6 +417,7 @@ Every run of run_journeys.py prints, under `journeys:`, and stores in summary.js
   whose line holds is listed `BASELINE DEFECT <class>` and counts PASS*; a line whose check fails is printed `evidence refused` and the FAIL stands.
 
   | UNREACHABLE | `<plan row> UNREACHABLE actions.json [<Module>=<add-on file or folder> ...] [model=<old .mpr>] # note` | for a `skipped`/`todo` plan row only (B4T2-14): the file is the `--actions` file itself; its action has `no-click-path (no entry point reaches it` (a `non-click caller` is reachable: refused); every protected module its `unknown` says "may open it" is given, contains its own name, and names none of the documents on the way to the page: host, via_pages and their whole readable caller chain in the OLD model (`model=`, else actions.json `model`) |
+  | REMOVED | `<journey> REMOVED approved.txt # decision` | with `--compare` only (TCDX, P-30): the journey PASSed on the old app, FAILs now, and a line of approved.txt with a `# reason` matches its page (`act-<Module>.<Page>.<widget>` → `Module.Page`): a decision took the page out (a module replaced, a page retired). Prints `REMOVED`, counts `r PASS* (page removed on purpose, approved list checked)`, never a REGRESSION. No matching line, or one without a reason: stays REGRESSION with the refusal |
 
   A line with another class or no evidence exits 2. Evidenced: `BASELINE DEFECT <CLASS> (<detail>)`, PASS*, and
   `defects: n failing on the baseline: k with evidence (FIXTURE a, ...) = k PASS*, m without (INVALID)`.

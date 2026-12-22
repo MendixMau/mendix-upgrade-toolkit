@@ -1,0 +1,1 @@
+{"from": "va-base.json", "ops": [["set", "modules/1/entities/1/access/0/default", "ReadOnly"]]}

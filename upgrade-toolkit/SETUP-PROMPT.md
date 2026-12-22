@@ -42,7 +42,7 @@ Upgrade my Mendix app with the upgrade toolkit, unattended, until the gate says 
 
 **Inputs**
 - App: `<git URL of the app, or path to the folder holding the .mpr>`
-- Target Mendix version: `<version; default = latest LTS (as of 2026-11 Mendix 11.12): give 11.12 and triage picks the newest patch from the release notes; a full version only if you want a specific patch. Another version only if asked by name>`
+- Target Mendix version: `<version; default = the latest LTS, Mendix 11.18 since 2026-12-18, or the previous LTS 11.12 when the app uses client certificates (11.18.0 does not send them), a module is not ready for 11.18, or policy says so. Setup fetches the toolset for this version, so when the app is at hand run `upgrade-toolkit/bin/targetpick.py --source <old version> --app <app folder>` first and use its recommendation; triage asks again (item 2) and a different answer means a second setup run. Give 11.18 or 11.12 and triage picks the newest patch from the release notes; a full version only if you want a specific patch. Another version only if asked by name>`
 - Test or sandbox systems for the external APIs the app calls: `<e.g. App A test URL, or none>`
 - Systems that cannot be stood in locally (excluded, listed in the verdict): `<e.g. Teamcenter, or none>`
 

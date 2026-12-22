@@ -257,7 +257,7 @@ def main():
                 inner = glob.glob(os.path.join(d, "**", "*.mpr"), recursive=True)
                 if inner:
                     names |= {u.get("Name") for u in units(inner[0]) if u.get("$Type") in ("Projects$ModuleImpl", "Projects$Module")}
-        except (OSError, zipfile.BadZipFile, sqlite3.Error):
+        except (OSError, zipfile.BadZipFile, sqlite3.Error, ValueError, SystemExit):  # an add-on's inner project.mpr need not be SQLite
             pass
         for n in names:
             if n:
