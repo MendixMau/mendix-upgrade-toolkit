@@ -52,7 +52,7 @@ TAG = "[planloss]"   # on every line apply writes: only these are ever taken awa
 NAME = "linked module updates: "
 UNSEEN = "module updates whose screens could not be fully compared"
 OWN = "module update that replaces changes made in the app: "   # an UNSEEN module with recorded changes: a question of its own, by name
-AGAIN = "again afterwards"   # the OWN answer that also asks the agent to put the changes back after the update
+AGAIN = "again afterwards"   # the OWN answer that also asks the agent to put the changes back after the update; heldreplays.py holds the gate until that is done
 NOBODY = "nobody answered whether its update may replace changes made in the app"   # the reason on a kept line; buildowner.py reads it
 
 

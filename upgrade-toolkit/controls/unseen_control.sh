@@ -4,6 +4,7 @@
 # pipeline's OWN functions report, apply and build the update step's switches.
 #   ExcelImporter, Encryption   package made in 9.6 / 9.12: too old to import into 10      NanoflowCommons   package not to be had
 #   CommunityCommons            package made in 9.24: mxcli checks that one itself
+#   THEME=1: a changed theme file is recorded in ExcelImporter
 #   WORDS: the option of an answer must also hold these words
 #   OWN=1: the app also has a microflow, a constant and an entity of its own in ExcelImporter, so that module has a question of its own
 #   CASE  report [TARGET]           what the report prints (TARGET 9.24.1: no major step, so only the missing package is left)
@@ -22,6 +23,8 @@
 #         items [WHY]               every module item and module update line of PROPOSAL.md; WHY: ExcelImporter is in kept.txt for that reason
 #         record                    signed without an answer: the lines in DECISIONS.md, then "update" by Owner
 #         again                     keep, a release at the build stop, keep again
+#         held WORDS [STEP] [go]    ExcelImporter's own question answered with the update option that holds WORDS (OWN=1); STEP commit: the module was updated,
+#                                   none: only an earlier upgrade did; go: then the person says the changes may go
 #         edits FILE                what planloss.py and proposal.py call the app's own edits in the entries of FILE (a localedits.json)
 set -u
 here=$(cd "$(dirname "$0")" && pwd); B=$(cd "${B:-$here/../bin}" && pwd); PL=$B/cloud/upgrade-pipeline.sh; case_=${1:?case}; shift
@@ -86,13 +89,25 @@ state() {
 case "$case_" in
   report) TARGET=${1:-$TARGET}; plan_loss_report; cat "$WORK/planloss.out"; exit ;;
 esac
+[ -z "${THEME:-}" ] || python3 - "$WORK/localedits.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+next(e for e in d if e["name"] == "ExcelImporter").setdefault("files", []).append({"change": "CHANGED", "kind": "theme", "path": "themesource/excelimporter/web/main.scss"})
+json.dump(d, open(sys.argv[1], "w"))
+PY
 plan_loss_report > /dev/null
 case "$case_" in
-  items) [ $# = 0 ] || printf 'ExcelImporter skipped by --skip: %s\n' "$1" > "$WORK/kept.txt"; prop; grep '^- \[P-[0-9]*\] module: \|^- module update \|^Signing\|accepts the rec' "$WORK/PROPOSAL.md" ;;
+  items) [ $# = 0 ] || printf 'ExcelImporter skipped by --skip: %s\n' "$1" > "$WORK/kept.txt"; prop; grep '^- \[P-[0-9]*\] module: \|themesource edits$\|^- module update \|^Signing\|accepts the rec' "$WORK/PROPOSAL.md" ;;
   record) prop; sed 's/^Status: open$/Signed-off: Jan de Vries 2026-10-15/' "$WORK/PROPOSAL.md" > "$T/p.md"; mv "$T/p.md" "$WORK/PROPOSAL.md"; prop; cat "$T/prop.out" "$WORK/DECISIONS.md"
     python3 "$B/steps.py" show --work "$WORK" 2> /dev/null | grep -i "$Q\|replaces changes" ; yes update Owner; state; opens; prop; grep -A5 "$Q" "$WORK/PROPOSAL.md" | grep answer: ;;
   again) prop --unattended; yes keep Owner > /dev/null; for m in Encryption ExcelImporter NanoflowCommons; do echo "-$m # [item:stop:build:1] by Ana via chat: yes" >> "$WORK/step-keep.txt"; done
     dec apply > /dev/null; state | sed 's/^/released: /'; dec add --item "$(pid)" --choice rec --by Owner --source chat; dec apply > "$T/apply.out"; cat "$T/apply.out"; state ;;
+  held) Q='module update that replaces'; g() { git -C "$APP" -c user.name=c -c user.email=c@c "$@"; }; eval "$(fn set_again)"; echo "$APP" > "$WORK/state/app-dir"
+    st() { g commit -q --allow-empty -m "step: ExcelImporter $1 (stepupdate, idcheck PASS)"; }; g init -q; st 9.0.0
+    g commit -q --allow-empty -m original -m 'Upgrade-Change: config run-start'; WORDS=$1; prop --unattended; yes update Owner > /dev/null; plan_loss_apply > /dev/null
+    [ "$2" != commit ] || st 10.0.0; echo "Other exit 1: x (log: y)" > "$WORK/replay-held.txt"; set_again; set_again gate; sed 's/^/held: /' "$WORK/replay-held.txt"
+    python3 "$B/brief.py" --work "$WORK" | grep -A1 '^Broken'
+    [ "${3:-}" != go ] || { dec add --item "$(pid)" --choice "$(python3 -c 'import json,sys; sys.path.insert(0, sys.argv[1]); import cockpitpage as c; print(next(o["key"] for i in c.build_model(sys.argv[2])["items"] if i["id"] == sys.argv[3] for o in i["options"] if "of the app go" in o["label"]))' "$B" "$WORK" "$(pid)")" --by Owner --source chat; dec apply > /dev/null; set_again; sed 's/^/then held: /' "$WORK/replay-held.txt"; } ;;
   item) prop; sed -n '/module: module update.* \(whose\|that replaces\)/,/answer:/p' "$WORK/PROPOSAL.md" ;;
   pending) prop; [ $# = 0 ] || Q=$1; dec pending | sed -n "/^$(pid)  /,/^\$/p" ;;
   page) prop --unattended; [ $# = 0 ] || Q=$1; python3 "$B/cockpitpage.py" --work "$WORK" --out "$T/p.html" --standalone > /dev/null

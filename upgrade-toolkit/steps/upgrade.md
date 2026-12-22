@@ -68,7 +68,9 @@ Goal: reach the target version with every step proven not to change a runtime id
      only which widgets a page has and what they point at is compared; texts, styling, data filters, attribute bindings and visibility are not. Those modules, and any other
      nobody could compare, are asked about before the updates (#387, triage.md item 4): a person's "update" reaches this step as `--accept-unsaved <Module>:screens`,
      which never covers screen edits the report lists. After an answer "set the changes again afterwards" put them back by hand before the gate: `planloss.py apply`
-     prints them ("SET AGAIN after the update of <Module>"), and `.stepupdate/unsaved.txt` lists them. Without an "update" answer the step stops (unattended: keeps the module) and prints the other changes the report records there. One summary line names what was replaced that way. List the
+     prints them ("SET AGAIN after the update of <Module>"), and `$W/replay-held.txt` holds a line `<Module> set-again: ...` with all of them. The gate stops (exit 13) until
+     `$W/replay-held-ack.txt` closes it for that module (`bin/heldreplays.py`): `<Module> set again in commit <sha>`, a commit after the update, or a person's word, `<Module> may go, by
+     NAME via chat`. Never write "may go" yourself. Lines of failed or held replays close the same way, with `<Module>: <reason>`; an ack counts for the module it names only. Without an "update" answer the step stops (unattended: keeps the module) and prints the other changes the report records there. One summary line names what was replaced that way. List the
      edits for a hand replay (localedits report of the previous commit) and get the owner's yes to that list first (decide.md, changes the
      update cannot save); only then rerun with `--accept-unsaved <Module>`: the step commits and the summary lists it under "UNSAVED (replay by hand)". When the TARGET package itself was made before 9.18 it
      cannot be imported on 10.x: stepupdate prints "SKIP", reverts, and records the module in `.stepupdate/kept.txt`

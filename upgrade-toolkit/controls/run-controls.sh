@@ -2058,6 +2058,19 @@ ctl replay-hold-dirty-tree-stops-catch 13 '^STOP 13: replay of Mod failed \(exit
 ctl replay-hold-cleared-on-success-pass 0 '^commit: replay: Mod$' '^held: Other exit 1' '!^held: Mod' '^mpr: replayed$' -- $RH ok
 ctl replay-hold-gate-stops-catch 13 '^STOP 13: upgrade complete except held replays' '!gate went through' -- $RH gate
 ctl replay-hold-gate-ack-pass 0 '^gate went through$' '!^STOP' -- $RH gate-ack
+# #395 review: an ack counts for the module it names only, and changes a person asked to set again hold the gate until a commit or a person closes them
+ctl replay-hold-ack-other-module-catch 13 '^STOP 13: upgrade complete except held replays' '!gate went through' -- $RH gate-ack-other
+ctl replay-hold-unreadable-stops-catch 13 '^STOP 13: heldreplays.py failed' '!gate went through' -- $RH broken
+ctl set-again-not-done-stops-catch 13 '^STOP 13: upgrade complete except changes that must be set again' '!gate went through' '^Mod set-again: microflow OwnFlow: made in the app; constant OwnUrl' "close it with 'Mod set again in commit <sha>'" '^summary: .*NOT PASSED, changes of the app are still missing' '^summary:     Mod set-again: ' '!summary: gate PASS' -- $RH again
+ctl set-again-commit-closes-pass 0 '^gate went through$' '!^STOP' -- $RH again 'Mod set again in commit SHA'
+ctl set-again-ack-other-module-catch 13 '^STOP 13: upgrade complete except changes that must be set again' '!gate went through' 'open: replay-held-ack.txt has no line that starts with Mod \(an ack counts for the module it names only\)' -- $RH again 'Other set again in commit SHA'
+ctl set-again-old-commit-catch 13 '^STOP 13: upgrade complete except changes that must be set again' '!gate went through' 'is not after the update of Mod' -- $RH again 'Mod set again in commit SHA' old
+ctl set-again-update-commit-catch 13 '^STOP 13: upgrade complete except changes that must be set again' '!gate went through' 'is not after the update of Mod' -- $RH again 'Mod set again in commit SHA' step
+ctl set-again-docs-commit-catch 13 '^STOP 13: upgrade complete except changes that must be set again' '!gate went through' "changes nothing in the model or the app's files" -- $RH again 'Mod set again in commit SHA' docs
+ctl set-again-copied-line-catch 13 '^STOP 13: upgrade complete except changes that must be set again' '!gate went through' "names neither a commit nor a person's word" -- $RH again 'Mod set-again: microflow OwnFlow: made in the app'
+ctl set-again-person-lets-go-pass 0 '^gate went through$' '!^STOP' -- $RH again 'Mod may go, by Jan de Vries via chat: not used any more'
+ctl set-again-agent-lets-go-catch 13 '^STOP 13: upgrade complete except changes that must be set again' '!gate went through' "only a person can say the changes may go, not 'Claude'" -- $RH again 'Mod may go, by Claude via chat'
+ctl set-again-in-summary-catch 0 '^summary:     Mod set-again: microflow OwnFlow' '^summary:         closed by: Mod set again in commit [0-9a-f]+$' -- $RH summary 'Mod set again in commit SHA'
 # scenario D: a run-once data move is proven by count (target after >= source on the baseline)
 DM="bash $B/../controls/datamove_control.sh"
 ctl datamove-moved-pass 0 '^MOVED MendixSSO.AuthRequest.Nonce -> MendixSSO_Ext.AuthRequestExt.Nonce: 5 before, 5 after$' '^datamove: 1 of 1 moves proven$' -- $DM moved
@@ -12731,6 +12744,7 @@ ctl planloss-unseen-recorded-change-asks-again-catch 0 '^before: switch: Encrypt
 ctl planloss-unseen-own-change-asks-again-catch 0 '^before: switch: ExcelImporter:screens$' 'STALE module update that replaces changes made in the app: ExcelImporter' '!^accept-unsaved' '^still open: 1$' -- $UNO edited Owner own
 # #395 review: one question per module (no older "update and carry the edits over" item beside it), both update answers, the last answer counts
 ctl planloss-unseen-one-question-per-module-catch 0 'replaces changes made in the app: ExcelImporter$' '!^- \[P-[0-9]+\] module: (ExcelImporter|Encryption|NanoflowCommons)$' '^- module update ExcelImporter .*only when the question about its screens' -- $UNO items
+ctl planloss-unseen-theme-file-one-question-catch 0 'replaces changes made in the app: ExcelImporter$' '!themesource edits' -- env THEME=1 $UNC items
 ctl planloss-unseen-one-question-kept-unanswered-catch 0 'replaces changes made in the app: ExcelImporter$' '!^- \[P-[0-9]+\] module: ExcelImporter$' -- $UNO items 'nobody answered whether its update may replace changes made in the app'
 ctl planloss-unseen-failed-update-is-asked-pass 0 '^- \[P-[0-9]+\] module: ExcelImporter$' -- $UNO items 'stepcheck: 3 new errors'
 ctl planloss-unseen-own-set-again-catch 0 'SET AGAIN after the update of ExcelImporter, asked by Owner via chat: constant OwnUrl: made in the app; entity OwnRows: made in the app; microflow OwnFlow' '^switch: ExcelImporter:screens$' '^still open: 0$' -- $UNO answer-own update Owner
@@ -12740,6 +12754,10 @@ ctl planloss-unseen-signoff-leaves-open-catch 0 'whose screens could not be full
 ctl planloss-unseen-signing-exception-shown-catch 0 'accepts the recommendation of that item, except for P-[0-9]+, P-[0-9]+: ' -- $UNO items
 ctl build-owner-screens-line-without-person-said-catch 0 "^NOTE: accept-unsaved\.txt: not used, no person's answer: 'ExcelImporter list=screens:[0-9a-f]{8} # editroute'\. Expected: 'ExcelImporter list=screens:[0-9a-f]{8} # by NAME via chat'" -- $UNC line editroute
 ctl build-owner-screens-line-with-person-quiet-pass 0 '!not used' -- $UNC line 'by Owner via chat: yes'
+ctl planloss-unseen-set-again-held-catch 0 '^NOTE: SET AGAIN: 1 updated module' '^held: ExcelImporter set-again: constant OwnUrl: made in the app; entity OwnRows: made in the app; microflow OwnFlow: made in the app$' '^held: Other exit 1' 'Changes of the app are still missing in ExcelImporter,' -- $UNO held 'again afterwards' commit
+ctl planloss-unseen-set-again-not-updated-pass 0 '^held: Other exit 1' '!set-again: ' -- $UNO held 'again afterwards' none
+ctl planloss-unseen-changes-go-not-held-pass 0 '^held: Other exit 1' '!set-again: ' -- $UNO held 'of the app go' commit
+ctl planloss-unseen-set-again-then-go-pass 0 '^held: ExcelImporter set-again: ' '^then held: Other exit 1' '!then held: ExcelImporter' -- $UNO held 'again afterwards' commit go
 ctl build-owner-screens-yes-changed-report-catch 0 '^ExcelImporter:screens$' '!Encryption' -- $UNC stale-line
 ctl build-owner-screens-yes-person-pass 0 '^accepted: ExcelImporter:screens$' -- $UNC line 'by Owner via chat: yes'
 ctl build-owner-screens-yes-agent-catch 0 '^accepted: $' -- $UNC line 'by Claude via chat: yes'

@@ -6,6 +6,11 @@
 #   ok       the replay succeeds after an earlier run held it (the held line goes)
 #   gate     step_gate with a held replay: stop 13
 #   gate-ack the same with replay-held-ack.txt: the gate goes through
+#   gate-ack-other   the ack names another module: still a stop
+#   again ACK [commit]   Mod was updated on "set the changes again afterwards" (unseen_control.sh covers that part); ACK is the ack line, SHA in it
+#            becomes the sha of: a commit after the update (default), the one before it (old), one that changes no app file (docs), the update (step)
+#   summary          the ack closes it: what SUMMARY.md says
+#   broken           heldreplays.py cannot run: a stop, never a pass
 set -euo pipefail
 P=$(cd "$(dirname "$0")/../bin/cloud" && pwd)/upgrade-pipeline.sh
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
@@ -25,10 +30,14 @@ nj_flush() { [ -z "$Q" ] || { echo "EXIT $Q"; exit "$Q"; }; }
 nj_park() { nj_flush; }   # Interview mode is not auto here: a parkable stop stops
 parked_any() { false; }
 commit_app() { git_app add -A; git_app commit -qm "$1"; echo "commit: $1"; }
-write_summary() { :; }
+REAL=$(cd "$(dirname "$P")/.." && pwd); printf 'import os, sys\nos.execv(sys.executable, [sys.executable, "%s"] + sys.argv[1:])\n' "$REAL/heldreplays.py" > "$B/heldreplays.py"
+SOURCE=10.24 TARGET=11.18 LOG=$T/log; say() { echo "say: $*"; }; record_grade() { :; }; brief_say() { :; }; handover_notes() { :; }
+if [ "$1" = summary ]; then eval "$(sed -n '/^write_summary() {/,/^}/p' "$P")"; else write_summary() { :; }; fi
+eval "$(sed -n '/^set_again() {/,/^}/p' "$P")"
 record_runlog() { :; }
 case "$1" in
   fail|dirty) mxcli_run() { echo half > "$MPR"; echo unit > "$APP/new.unit"; echo "MDL081 refused" >&2; return 3; } ;;
+  again|summary) say() { :; } ;;
   *) mxcli_run() { echo replayed > "$MPR"; } ;;
 esac
 eval "$(sed -n '/^replay_edits() {/,/^}/p' "$P")"
@@ -36,8 +45,19 @@ eval "$(sed -n '/^step_gate() {/,/^}/p' "$P")"
 case "$1" in
   dirty) echo stray > "$APP/stray.txt"; replay_edits ;;
   ok) echo "Mod exit 3: old (log: x)" > "$WORK/replay-held.txt"; echo "Other exit 1: y (log: z)" >> "$WORK/replay-held.txt"; replay_edits ;;
-  gate|gate-ack) echo 'Mod exit 3: r (log: l)' > "$WORK/replay-held.txt"; : > "$WORK/release-impact.md"; printf '#!/bin/sh\n' > "$B/release_impact.py"
-        [ "$1" = gate ] || echo 'Mod exit 3: accepted, the page edit is redone by hand' > "$WORK/replay-held-ack.txt"
+  again|summary) shift; : > "$WORK/release-impact.md"; printf '#!/bin/sh\n' > "$B/release_impact.py"; ack=${1:-}
+        old=$(git_app rev-parse HEAD); echo new > "$MPR"; git_app commit -qam "step: Mod 2.0.0 (stepupdate, idcheck PASS)"; step=$(git_app rev-parse HEAD)
+        case "${2:-}" in docs) echo x > "$APP/README.md" ;; *) echo back > "$MPR" ;; esac
+        git_app add -A; git_app commit -qm "set the changes of Mod again"; case "${2:-}" in old) sha=$old ;; step) sha=$step ;; *) sha=$(git_app rev-parse --short HEAD) ;; esac
+        echo 'Mod set-again: microflow OwnFlow: made in the app; constant OwnUrl: made in the app' > "$WORK/replay-held.txt"
+        nj_file() { echo "STOP $1: $2"; cat "$3"; Q=$1; }
+        [ -z "$ack" ] || printf '%s\n' "$ack" | sed "s/SHA/$sha/" > "$WORK/replay-held-ack.txt"
+        echo 'gate PASS, of an earlier run' > "$WORK/SUMMARY.md"; trap 'sed "s/^/summary: /" "$WORK/SUMMARY.md"; rm -rf "$T"' EXIT
+        step_gate; echo "gate went through"; exit ;;
+  broken) echo 'Mod exit 3: r (log: l)' > "$WORK/replay-held.txt"; echo 'Mod: ok' > "$WORK/replay-held-ack.txt"; : > "$WORK/release-impact.md"; printf '#!/bin/sh\n' > "$B/release_impact.py"; echo 'raise SystemExit("no")' > "$B/heldreplays.py"; step_gate; echo "gate went through"; exit 0 ;;
+  gate|gate-ack|gate-ack-other) echo 'Mod exit 3: r (log: l)' > "$WORK/replay-held.txt"; : > "$WORK/release-impact.md"; printf '#!/bin/sh\n' > "$B/release_impact.py"
+        [ "$1" != gate-ack-other ] || echo 'Other exit 1: accepted' > "$WORK/replay-held-ack.txt"
+        [ "$1" != gate-ack ] || echo 'Mod exit 3: accepted, the page edit is redone by hand' > "$WORK/replay-held-ack.txt"
         step_gate; echo "gate went through"; exit 0 ;;
   *) replay_edits ;;
 esac

@@ -2293,6 +2293,15 @@ assoc_unreplayed() {
   done
 }
 
+# A person answered "update and set the changes again afterwards" (planloss.py): once the module is updated, every change is a line
+# "<Module> set-again: ..." in replay-held.txt (set_again gate: brought up to date without the note), and the gate stops 13 until it is closed (bin/heldreplays.py).
+set_again() {
+  [ "$DRY" != 1 ] || return 0
+  python3 "$B/heldreplays.py" setagain --work "$WORK" --app "$APP" > "$WORK/set-again.out" 2>&1 \
+    || { note "heldreplays.py setagain failed: changes to set again are not listed, see $WORK/set-again.out"; return 1; }
+  [ "${1:-}" = gate ] || [ "$(grep -c . "$WORK/set-again.out")" = 0 ] || note "SET AGAIN: $(grep -c . "$WORK/set-again.out") updated module(s) have changes of the app to set again; the gate stops until that is done ($WORK/replay-held.txt)"
+}
+
 # Cold WM1: editroute held both Atlas layouts for a person (edit-routes.json held[]) inside a replay that itself ran fine,
 # so nothing stopped; every page lost the app's shell and only the screens caught it. A held element is a local edit that
 # is NOT in the app, like a failed replay: it goes in replay-held.txt (as "<module> held: ...") and the gate stops 13.
@@ -2400,6 +2409,7 @@ step_update() {
   kept_owner_assocs
   replay_edits
   held_routes
+  set_again || true   # the gate asks again, and stops when it still cannot tell
   if [ "$DRY" != 1 ] && [ -s "$WORK/edit-routes.json" ]; then   # did each route work, here and across runs (route ledger)
     local sl="${UPG_ROUTE_LEDGER:-${UPG_CACHE:-$HOME/.cache/upgrade-toolkit}/route-ledger.tsv}"; mkdir -p "$(dirname "$sl")"
     python3 "$B/editroute.py" score --work "$WORK" --app "$APP" --plan "$WORK/plan.txt" --ledger "$sl" > "$WORK/editroute-score.out" 2>&1 || true
@@ -3413,10 +3423,25 @@ step_gate() {
     nj_park
   fi
   # held replays: the module is updated but its local edits are not back (replay_edits)
-  if [ "$DRY" != 1 ] && [ -s "$WORK/replay-held.txt" ] && [ ! -f "$WORK/replay-held-ack.txt" ]; then
-    nj_meta info; nj_file 13 "upgrade complete except held replays (the local edits of these modules are NOT in the app)" "$WORK/replay-held.txt" 40
-    nj_meta person "The upgrade is complete except held replays: their local edits are NOT in the app. What should we do?" "" "fix|Fix the replay and rerun from upgrade|Its log is named per line." "ack|Acknowledge the loss in writing|Copy replay-held.txt to replay-held-ack.txt with a reason per line."; nj_add 13 "Decision" "Fix the replay (its log is named per line) and rerun --from upgrade, or acknowledge the loss in writing: copy $WORK/replay-held.txt to $WORK/replay-held-ack.txt with a reason per line."
-    nj_park
+  if [ "$DRY" != 1 ]; then
+    local hrc=0 ho="$WORK/replay-held-open.txt"
+    if set_again gate; then python3 "$B/heldreplays.py" open --work "$WORK" --app "$APP" > "$ho" 2> "$WORK/heldreplays.err" || hrc=$?
+    else hrc=1; cp "$WORK/set-again.out" "$WORK/heldreplays.err"; fi
+    if [ "$hrc" != 0 ] && [ "$hrc" != 3 ]; then
+      nj_meta agent; nj_file 13 "heldreplays.py failed (exit $hrc): it is unknown whether changes of the app are still missing" "$WORK/heldreplays.err" 20; nj_park
+    elif [ "$hrc" = 3 ]; then
+      # also over the SUMMARY.md of an earlier pass
+      { printf '# Pipeline result %s -> %s: NOT PASSED, changes of the app are still missing\n\n' "$SOURCE" "$TARGET"; sed 's/^/    /' "$ho"; } > "$WORK/SUMMARY.md"
+      if grep -qvE '^[^ ]+ set-again: |^    open: ' "$ho"; then
+        nj_meta info; nj_file 13 "upgrade complete except held replays (the local edits of these modules are NOT in the app)" "$ho" 40
+        nj_meta person "The upgrade is complete except held replays: their local edits are NOT in the app. What should we do?" "" "fix|Fix the replay and rerun from upgrade|Its log is named per line." "ack|Acknowledge the loss in writing|Write <Module>: <reason> in replay-held-ack.txt, one line per module."; nj_add 13 "Decision" "Fix the replay (its log is named per line) and rerun --from upgrade, or acknowledge the loss in writing: write one line per module, <Module>: <reason>, in $WORK/replay-held-ack.txt. An ack counts for the module it names only."
+      fi
+      if grep -qE '^[^ ]+ set-again: ' "$ho"; then
+        nj_meta agent; nj_file 13 "upgrade complete except changes that must be set again (a person asked for it, and they are NOT in the app)" "$ho" 40 '^[^ ]+ set-again: |^    open: '
+        nj_meta agent; nj_add 13 "What to do" "Set every change on the list again (the commit before the module's update still has it), commit it, write '<Module> set again in commit <sha>' in $WORK/replay-held-ack.txt, then rerun --from build. Only a person can say that they may go: '<Module> may go, by NAME via chat'."
+      fi
+      nj_park
+    else rm -f "$ho"; fi
   fi
   handover_notes || true
   parked_any || write_summary   # auto: a parked item is never a PASS; park_finish asks them at the end
@@ -3443,7 +3468,10 @@ write_summary() {
     printf 'No judgment stop remained. Evidence (all under %s):\n' "$WORK"
     printf -- '- build: check-*.log, build-%s.log, quick start log logs/runtime-new.log\n- gate: gate-summary.md (one row per rung)\n- identity: idcheck.md, idcheck-total.md\n- constants: constants.md\n- data: diff.md (before.json, after.json)\n- start log: logdiff.md\n- smoke walk: smoke-after.json, shotdiff-smoke.md\n- journeys: e2e-after/, journeys-after.out\n- release impact: release-impact.md (check clean)\n\n' "$TARGET"
     if [ -s "$WORK/kept.txt" ]; then printf 'upgrade complete except kept modules (acknowledged): see kept.txt\n\n'; fi
-    if [ -s "$WORK/replay-held.txt" ]; then printf 'local edits NOT replayed (acknowledged): see replay-held-ack.txt\n\n'; fi
+    if [ -s "$WORK/replay-held.txt" ]; then
+      printf 'local edits the update replaced (replay-held.txt, replay-held-ack.txt):\n'
+      { python3 "$B/heldreplays.py" open --work "$WORK" --app "$APP" || true; python3 "$B/heldreplays.py" closed --work "$WORK" --app "$APP" || true; } 2>&1 | sed 's/^/    /'; printf '\n'
+    fi
     case "$(python3 "$B/proposal.py" --status --work "$WORK" 2> /dev/null)" in
       signed|none) ;;
       *) printf 'proposal not signed: %s/PROPOSAL.md has no Signed-off line (unattended run); the verdict is not an owner-approved upgrade.\n\n' "$WORK" ;;

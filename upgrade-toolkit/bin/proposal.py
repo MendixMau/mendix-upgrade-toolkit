@@ -910,7 +910,7 @@ class Facts:
                       rec,
                       "L" if stranded else "M", "data loss if a RED edit is replaced" if m in self.red else "behaviour of local edits is lost on update")
         for m, rows in sorted(self.files.items()):
-            if any(x.get("kind") == "theme" for x in rows):
+            if any(x.get("kind") == "theme" for x in rows) and m not in getattr(self, "one_question", ()):   # its files are on that question's list
                 self.add3("theme", f"{m} themesource edits", f"localedits.json FILES-EDITED rows of {m} in themesource/",
                           "keep module styling and replay | adopt the package styling | hand to a named person",
                           "replay the edits after the update (UI-only edits are replayed by the pipeline)", "S", "look only")

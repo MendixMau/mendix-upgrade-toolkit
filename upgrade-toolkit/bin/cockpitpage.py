@@ -632,7 +632,7 @@ LINKED_SAYS = {"update all": "The rows and values of everything on the list are 
 
 UNSEEN_WHY = ("For these modules the run could only compare which widgets a page has and what they point at, or not even that. An update puts the package's "
               "screens in place, so a text, style, filter or visibility setting someone changed in the app would go without a warning.")
-OWN_WHY = ("The run recorded these changes in the module, and the update replaces them; it copies only theme, JavaScript and Java files first. It could not fully compare the module's screens "
+OWN_WHY = ("The run recorded these changes in the module, and the update replaces them; it copies only theme, JavaScript and Java files first, and changed files of those kinds are asked about again before they are replaced. It could not fully compare the module's screens "
            "either, so screen changes that are not listed here can go too.")
 UNSEEN_SAYS = {"update": "The package's screens replace the app's. A text, style, filter or visibility setting changed there goes; the commit before the update still has it.",
                "keep": "Nothing in the module changes, as without an answer. It misses the Marketplace fixes and may not run on the new Mendix version; then the build stops and asks you."}

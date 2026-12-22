@@ -13,6 +13,7 @@ is missing gives a grey "not yet", never a pass. Words for the owner come from o
 """
 import datetime, html, json, os, re
 
+import heldreplays
 import cockpitpage as cp
 import steps as stp
 
@@ -1816,6 +1817,9 @@ def brief(work, model, rows, g, tl):
         sc = (f"{scr} {'screen' if scr == 1 else 'screens'} changed and {'waits' if scr == 1 else 'wait'} for your look"
               + (f" ({scl} had content where the new screen is empty, open those first)" if scl else "") + ".")
         broken = ("bad" if broken[0] == "bad" else "wait", ("Nothing counted as broken. " if broken[0] != "bad" else broken[1] + " ") + sc)
+    gone = sorted({ln.split()[0] for ln, _why in heldreplays.open_lines(work)})
+    if gone:   # updated modules whose changes of the app are not back: first, so the terminal brief never cuts it off
+        broken = ("bad" if broken[0] == "bad" else "wait", f"Changes of the app are still missing in {', '.join(gone[:3])}{', ...' if len(gone) > 3 else ''} after the update (replay-held.txt). {broken[1]}")
     if unm is None:
         if reg is not None:
             unmeasured = ""
