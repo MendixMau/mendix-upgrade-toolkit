@@ -1,0 +1,1 @@
+P-6 | own documents use targets WorkflowCommons 4.13.0 drops | module | carrier = System.Workflow, publisher snippet where the own one was a copy. [RA-14, tried once, playbooks/rearchitecture.md] | unattended: recommendation taken, nobody asked | - | ASSUMED (unattended) | closes by: a person signs PROPOSAL.md section 6
