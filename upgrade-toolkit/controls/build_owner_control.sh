@@ -16,6 +16,7 @@
 #         unsaved-bare       the full list, and the line editroute's FILES route writes in accept-unsaved.txt (no list hash)
 #         unsaved-uncounted  a list, and no localedits.json to compare it with;  forced-listed   all 3 settings listed
 #         answered-unsaved-listed, answered-unsaved-listed-changed   the yes to the list of 6; then a line is added to the list
+#         answered-forced-listed-other   the yes to 3 settings, then the update would lose screen changes instead
 #         logic, unknown, drop, answered-*   kept for a logic edit, for files nobody can compare, for a cut in the number of files
 #         answered-rekept    skipped, answered "update", then kept again by the person
 #         answered-both      files, answered by a person, with editroute's own line for the module after it
@@ -23,7 +24,7 @@
 #         only, answered-only   files, with the run started with --only build
 #         many-data, long-data   data with 20 and with 60 stored elements
 #         mxbuild-held, mxbuild-free   a failed mxbuild whose javac error does / does not sit in a held module
-#   VIEW  brief (default) | pending | stop | writes [KEY [NAME]] | card | args | serve GITNAME [NAME] | click GITNAME [NAME [DIR]] | ledger NAME (a row put in decisions.json by hand, then apply) | keeps | png DIR
+#   VIEW  brief (default) | pending | stop | stop-text (all of it) | writes [KEY [NAME]] | card | args | serve GITNAME [NAME] | click GITNAME [NAME [DIR]] | ledger NAME (a row put in decisions.json by hand, then apply) | keeps | png DIR
 set -u
 here=$(cd "$(dirname "$0")" && pwd); B=$(cd "$here/.." && pwd)/bin; F=$here/fixtures/cockpit/build-stop; PL=$B/cloud/upgrade-pipeline.sh
 case_=${1:?case}; view=${2:-brief}
@@ -50,7 +51,7 @@ case "$case_" in
       unsaved-short) printf "$six" | sed -n 1,2p > "$L"; echo "$yes1" > "$WORK/force-ui.txt" ;;
       unsaved-uncounted) printf "$six" | sed -n 1,3p > "$L"; rm "$WORK/localedits.json" ;;
       forced-short) echo 'constant Atlas_Core.LogoUrl: own address' > "$L"; echo "$yes1" > "$WORK/force-ui.txt" ;;
-      forced-listed) printf 'constant Atlas_Core.A: 1\nconstant Atlas_Core.B: 2\nconstant Atlas_Core.C: 3\n' > "$L" ;;
+      *forced-listed*) printf 'constant Atlas_Core.A: 1\nconstant Atlas_Core.B: 2\nconstant Atlas_Core.C: 3\n' > "$L" ;;
     esac ;;
   *logic|*unknown|*drop)   # the other lines stepupdate writes for a module it kept
     w='local edits refuse the update'; r='real logic edit: microflow Atlas_Core.ACT_Open (move it to Atlas_Core_Ext, then update)'
@@ -82,12 +83,15 @@ case "$case_" in answered-*)
   dec add --item "$id" --choice update --by Ana --source chat > /dev/null; dec apply > /dev/null
   [ "$case_" != answered-both ] || echo "Atlas_Core # editroute REPLAY" >> "$WORK/force-ui.txt"
   [ "$case_" != answered-rekept ] || echo "Atlas_Core # [item:stop:update:3] by Ana via chat: Keep" >> "$WORK/step-keep.txt"
+  [ "$case_" != answered-forced-listed-other ] || { rm "$WORK/localedits.json"; w='UNSAVED: no-baseline route saved 0 of its UI edits'
+    sed -i.b "s/^Atlas_Core .*/Atlas_Core $w/" "$APP/.stepupdate/kept.txt"; sed -i.b "s/^ROUTE Atlas_Core .*/ROUTE Atlas_Core HOLD: $w/" "$WORK/editroute.out"; }
   [ "$case_" != answered-unsaved-listed-changed ] || echo "snippet Atlas_Core.NewOne: found later" >> "$L"
   stop "$blk" ;;
 esac
 case "$view" in
   brief) python3 "$B/brief.py" --work "$WORK" | sed -n '1,/^$/p' | tr '\n' ' ' | sed 's/   */ /g'; echo ;;
   pending) dec pending ;;
+  stop-text) cat "$WORK/NEEDS-JUDGMENT.md" ;;
   stop) sed -n '/^    pipeline/p;/^## /p;/^owner:/p;/^unsure:/p' "$WORK/NEEDS-JUDGMENT.md" ;;
   writes) dec add --item "$(dec pending | sed -n 's/^\(stop:build:[^ ]*\) .*/\1/p' | head -1)" --choice "${3:-update}" --by "${4:-Ana}" --source chat; echo "add: exit $?"; dec apply; for f in approved.txt force-ui.txt accept-unsaved.txt accept-drop.txt update-chosen.txt step-keep.txt; do [ ! -f "$WORK/$f" ] || sed "s/^/$f: /" "$WORK/$f"; done ;;
   ledger) id=$(dec pending | sed -n 's/^\(stop:build:[^ ]*\) .*/\1/p' | head -1)

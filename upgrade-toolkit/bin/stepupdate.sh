@@ -73,8 +73,9 @@
 #   changed "$var: value;" lines of SCSS files are appended to theme/web/custom-variables.scss when that file exists
 #   (REPLAYED-VARS), and the module is listed in the summary. Edited Java user code = logic edit: keep the module. Not
 #   comparable (installed package not cached or unreadable): the update may go ahead only when it replaced no saved file;
-#   otherwise STOP (FILES-UNKNOWN), or --accept-unsaved <Module> after you have the saved copies. --accept-files <Module> accepts
-#   only this one: never an update that discards model edits saved nowhere (UNSAVED, UNSAVED-FORCED).
+#   otherwise STOP (FILES-UNKNOWN), or --accept-files <Module> after you have compared the saved copies. It accepts only this one:
+#   never an update that discards model edits saved nowhere. Those take --accept-unsaved <Module>:ui (UNSAVED) or <Module>:settings
+#   (UNSAVED-FORCED); --accept-unsaved <Module> alone accepts all three.
 #   The plan line's content id goes along as --cid <Module>=<id> (B4N1-4: an 11.x MPR records none, so every module with
 #   files was FILES-UNKNOWN).
 # Tool and network errors are never a verdict on the module (batch 1: T1-11..13, T3-7, T4-1/2, T6-6, T7-13, T8-10/11/21):
@@ -587,7 +588,7 @@ PY
       echo "   UNSAVED: $mod updated through --no-baseline and saved 0 files; its UI edits (localedits, --force-ui) are NOT saved"
       echo "   and the update has discarded them. Replay them by hand from the localedits report of the previous commit."
       case "$acceptun" in
-        *",$mod,"*) rec unsaved.txt "$mod" "$mod $ver no-baseline route saved 0 files (--accept-unsaved): replay its UI edits by hand"
+        *",$mod,"*|*",$mod:ui,"*) rec unsaved.txt "$mod" "$mod $ver no-baseline route saved 0 files (--accept-unsaved): replay its UI edits by hand"
                     echo "   accepted (--accept-unsaved $mod): committing; listed in .stepupdate/unsaved.txt";;
         *) keep "$mod" "UNSAVED: no-baseline route saved 0 of its UI edits" && continue
            echo "STOP: $mod would lose its UI edits unsaved ($log). Keep the module (git checkout -- . && git clean -fd), or rerun"
@@ -616,7 +617,7 @@ PY
       echo "   UNSAVED-FORCED: the forced update of $mod replaced $nlost locally changed element(s) that were saved nowhere (constants), whatever else it saved."
       echo "   Their values were reset by the update."
       case "$acceptun" in
-        *",$mod,"*) rec unsaved.txt "$mod" "$mod $ver --force replaced $nlost element(s) it did not save (--accept-unsaved): set them again by hand"
+        *",$mod,"*|*",$mod:settings,"*) rec unsaved.txt "$mod" "$mod $ver --force replaced $nlost element(s) it did not save (--accept-unsaved): set them again by hand"
                     echo "   accepted (--accept-unsaved $mod): committing; listed in .stepupdate/unsaved.txt";;
         *) keep "$mod" "FORCED-UNSAVED: --force replaced $nlost element(s) and did not save them" && continue
            echo "STOP: $mod would lose $nlost element(s) unsaved ($log). Keep the module (git checkout -- . && git clean -fd), or note the values"
@@ -674,7 +675,7 @@ PY
                         echo "   accepted ($how $mod): committing; the saved copies are in $st/saved/$mod";;
             *) keep "$mod" "FILES-UNKNOWN: update replaced $nov theme/javascript/java file(s), unproven unedited" && continue
                echo "STOP: $mod lost $nov file(s) that cannot be shown unedited ($log). Compare them with the saved copies in $st/saved/$mod,"
-               echo "      or rerun with --accept-unsaved $mod. Nothing committed."; exit 2;;
+               echo "      or rerun with --accept-files $mod. Nothing committed."; exit 2;;
           esac
         else echo "   files: installed package not comparable, but the update replaced none of the files of $mod"; fi;;
     esac

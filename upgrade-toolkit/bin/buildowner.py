@@ -17,10 +17,10 @@ Reads only what the run recorded, and names no module itself:
                                           an update a person already chose is not asked again; update-chosen.txt: the agent's work comes first
   unsaved-edits-<Module>.txt              one line per change of the app that the update cannot save, written by the agent. Fewer lines than
                                           the run recorded (the kept line's count, localedits.json) = not asked yet. The yes carries the list's
-                                          hash (accept-unsaved.txt: "<Module> list=<hash>"), so it does not hold for another list
+                                          hash (accept-unsaved.txt: "<Module> list=<ui|settings>:<hash>"), so it holds for no other list and no other loss
 
   buildowner.py --work W --accepted list|files   the modules accept-unsaved.txt accepts now, one per line, for run_stepupdate:
-     list    lines with the hash of the list as it is now -> stepupdate --accept-unsaved
+     list    lines with the hash of the list as it is now, as <Module>:<kind of loss> -> stepupdate --accept-unsaved
      files   lines without a hash (editroute's FILES route, a yes about files) -> --accept-files: copies are saved, so no yes to a list
 
 A held module blocks the build when (a) an open error sits in it that no repair row covers, or (b) an open error sits in an updated
@@ -126,18 +126,18 @@ def list_hash(edits):
 
 
 def accepted(work, kind):
-    """The modules accept-unsaved.txt accepts, by kind: "list" (a yes to a list of changes, for that list only) or "files" (no list)."""
+    """The modules accept-unsaved.txt accepts, by kind: "files" (no list), or "list": <Module>:ui or <Module>:settings, a yes to a list
+    of changes, for that list and that loss only (UNSAVED or FORCED-UNSAVED)."""
     out = []
     for ln in rd(os.path.join(work, "accept-unsaved.txt")).splitlines():
         w = ln.split("#")[0].split()
         h = next((x[5:] for x in w[1:] if x.startswith("list=")), None)
-        if w and w[0] not in out and (h is None if kind == "files" else h == list_hash(unsaved_list(work, w[0]))):
-            out.append(w[0])
-    return out
-
-
-def takes_files(work, mod):
-    return mod in accepted(work, "files") or mod in accepted(work, "list")   # stepupdate takes either for files
+        if not w or (h is None) != (kind == "files"):
+            continue
+        loss, _, digest = (h or "").partition(":")
+        if h is None or digest == list_hash(unsaved_list(work, w[0])):
+            out.append(f"{w[0]}:{loss}" if h else w[0])
+    return list(dict.fromkeys(out))
 
 
 def recorded_edits(work, mod):
@@ -206,7 +206,7 @@ def question(mod, needs, new, why, route, app, work):
         files, held = ["force-ui.txt"], "the app has its own changes in its style or script files"
         does = "The changed files are saved first; the agent puts your changes back on the new version. The look may shift a little"
     elif "FILES-DROP" in text:
-        if by_person(work, "accept-drop.txt", mod) and takes_files(work, mod):
+        if by_person(work, "accept-drop.txt", mod) and mod in accepted(work, "files"):
             return None, again
         m = re.search(r"files from (\d+) to (\d+)", text)
         n = f" from {m.group(1)} to {m.group(2)}" if m else ""
@@ -227,7 +227,7 @@ def question(mod, needs, new, why, route, app, work):
             does = f"The agent first {first}, then updates {mod}"
         if by_person(work, files[0], mod):
             return None, f"You chose to update {mod}; the agent first {first}, then runs the update step again"
-    if all(by_person(work, f, mod) and (f != "accept-unsaved.txt" or takes_files(work, mod)) for f in files):
+    if all(by_person(work, f, mod) and (f != "accept-unsaved.txt" or mod in accepted(work, "files")) for f in files):
         return None, again
     rows = [f"Q\tShould {mod} be updated? {who}, which was kept because {held}.", "R\tupdate",
             f"O\tupdate|Update {mod}{to} and carry your changes over|{does}", replan, hand]
@@ -254,7 +254,8 @@ def unsaved(mod, who, to, text, why, work, again, replan, hand):
             return None, (f"The list in {name} misses {short} of the {total} changes the run recorded in {mod}"
                           + (f" ({', '.join(f'{known[x]} {x}'.strip() for x in gone[:8])}{' and more' if len(gone) > 8 else ''})" if gone else "")
                           + "; the agent completes it before you are asked")
-    if mod in accepted(work, "list"):
+    loss = "settings" if n else "ui"
+    if f"{mod}:{loss}" in accepted(work, "list"):
         return None, again
     if edits:
         rows = [f"Q\tMay the update of {mod}{to} overwrite {len(edits)} {'change' if len(edits) == 1 else 'changes'} of your own? {who}.",
@@ -262,7 +263,7 @@ def unsaved(mod, who, to, text, why, work, again, replan, hand):
                 + ("" if total else " The run did not record how many there are, so this is the agent's own list."),
                 f"O\tupdate|Yes, update {mod}; the agent puts them back by hand|The update overwrites everything listed; the agent then sets each one again from the list",
                 replan, hand]
-        rows += [f"W\tupdate|force-ui.txt|{mod}", f"W\tupdate|accept-unsaved.txt|{mod} list={list_hash(edits)}"]
+        rows += [f"W\tupdate|force-ui.txt|{mod}", f"W\tupdate|accept-unsaved.txt|{mod} list={loss}:{list_hash(edits)}"]
         return rows + [f"B\tThe update cannot save {what}. A yes covers every item listed here."] + [f"B\t- {e.lstrip('- ')}" for e in edits], None
     if by_person(work, "force-ui.txt", mod):
         return None, f"You chose to update {mod}; the agent first has to list {what} in {name}, then asks whether they may be overwritten"

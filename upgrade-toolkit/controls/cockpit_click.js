@@ -4,7 +4,7 @@
 const { chromium } = (() => { for (const m of [process.env.PLAYWRIGHT_DIR, "playwright"]) { try { if (m) return require(m); } catch (_) {} } return {}; })();
 const [url, copy, name, dir] = process.argv.slice(2);
 (async () => {
-  let b; try { b = await chromium.launch({ executablePath: process.env.PW_EXECUTABLE || undefined }); } catch (_) { console.log("SKIP no browser"); return; }
+  let b; try { b = await chromium.launch({ args: ['--use-mock-keychain', '--password-store=basic'], executablePath: process.env.PW_EXECUTABLE || undefined }); } catch (_) { console.log("SKIP no browser"); return; }
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const p = await ctx.newPage(), shot = async n => { if (dir) await p.screenshot({ path: `${dir}/${n}.png` }); };
   const card = p.locator("dialog.qdlg[open] .qcard"), field = card.locator("input.byname"), msg = card.locator("[data-qmsg]");

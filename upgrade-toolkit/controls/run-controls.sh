@@ -4320,6 +4320,10 @@ ctl stepupdate-unsaved-catch 2 'UNSAVED: NoBaseUi updated through --no-baseline 
 newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-unattended-catch 1 'KEPT: NoBaseUi .*UNSAVED' 'kept: NoBaseUi UNSAVED' -- bash $B/stepupdate.sh $S/nbu $S/nbu.plan --force-ui NoBaseUi --unattended
 newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-accept-settings-no-yes-pass 2 'STOP: NoBaseUi would lose its UI edits' 'Nothing committed' -- bash $B/stepupdate.sh $S/nbu $S/nbu.plan --force-ui NoBaseUi --accept-unsaved NoBaseUi:settings
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-accept-ui-catch 0 'accepted \(--accept-unsaved NoBaseUi\)' 'committed' -- bash $B/stepupdate.sh $S/nbu $S/nbu.plan --force-ui NoBaseUi --accept-unsaved NoBaseUi:ui
+newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-accept-files-no-yes-catch 2 'STOP: NoBaseUi would lose its UI edits' 'Nothing committed' -- bash $B/stepupdate.sh $S/nbu $S/nbu.plan --force-ui NoBaseUi --accept-files NoBaseUi
 newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-accept-pass 0 'accepted \(--accept-unsaved NoBaseUi\)' 'committed' 'UNSAVED \(replay by hand\): NoBaseUi 1.0' -- bash $B/stepupdate.sh $S/nbu $S/nbu.plan --force-ui NoBaseUi --accept-unsaved NoBaseUi
@@ -11520,8 +11524,11 @@ ctl stepupdate-forced-nothing-saved-stop-catch 2 'UNSAVED-FORCED: the forced upd
 newapp fa2 '111349 10.6.2 MendixSSO\n'
 ctl stepupdate-forced-nothing-saved-unattended-catch 1 'KEPT: MendixSSO .*FORCED-UNSAVED' 'kept: MendixSSO FORCED-UNSAVED' '!committed [0-9a-f]{7}' -- env UPG_UPDATE_CMD="$FLG" FAKE_REFUSE=$L28/update-refused-constants.log FAKE_FORCE=$L28/update-force-constants-unsaved.log FAKE_FORCE_RC=0 FAKE_OK=$M/step1-adds/App.mpr bash -c "bash $B/stepupdate.sh $S/fa2 $S/fa2.plan --force-ui MendixSSO --unattended; rc=\$?; cat $S/fa2/.stepupdate/kept.txt | sed 's/^/kept: /'; exit \$rc"
 newapp fa3 '111349 10.6.2 MendixSSO\n'
+ctl stepupdate-forced-accept-ui-no-yes-pass 1 'KEPT: MendixSSO .*FORCED-UNSAVED' '!committed [0-9a-f]{7}' -- env UPG_UPDATE_CMD="$FLG" FAKE_REFUSE=$L28/update-refused-constants.log FAKE_FORCE=$L28/update-force-constants-unsaved.log FAKE_FORCE_RC=0 FAKE_OK=$M/step1-adds/App.mpr bash $B/stepupdate.sh $S/fa3 $S/fa3.plan --force-ui MendixSSO --accept-unsaved MendixSSO:ui --unattended
 ctl stepupdate-forced-accept-files-no-yes-catch 1 'KEPT: MendixSSO .*FORCED-UNSAVED' '!committed [0-9a-f]{7}' -- env UPG_UPDATE_CMD="$FLG" FAKE_REFUSE=$L28/update-refused-constants.log FAKE_FORCE=$L28/update-force-constants-unsaved.log FAKE_FORCE_RC=0 FAKE_OK=$M/step1-adds/App.mpr bash $B/stepupdate.sh $S/fa3 $S/fa3.plan --force-ui MendixSSO --accept-files MendixSSO --unattended
 ctl stepupdate-forced-nothing-saved-accept-pass 0 'accepted \(--accept-unsaved MendixSSO\)' 'committed [0-9a-f]{7}' 'UNSAVED \(replay by hand\): MendixSSO' -- env UPG_UPDATE_CMD="$FLG" FAKE_REFUSE=$L28/update-refused-constants.log FAKE_FORCE=$L28/update-force-constants-unsaved.log FAKE_FORCE_RC=0 FAKE_OK=$M/step1-adds/App.mpr bash $B/stepupdate.sh $S/fa3 $S/fa3.plan --force-ui MendixSSO --accept-unsaved MendixSSO
+newapp fa3 '111349 10.6.2 MendixSSO\n'
+ctl stepupdate-forced-accept-settings-catch 0 'accepted \(--accept-unsaved MendixSSO\)' 'committed [0-9a-f]{7}' 'UNSAVED \(replay by hand\): MendixSSO' -- env UPG_UPDATE_CMD="$FLG" FAKE_REFUSE=$L28/update-refused-constants.log FAKE_FORCE=$L28/update-force-constants-unsaved.log FAKE_FORCE_RC=0 FAKE_OK=$M/step1-adds/App.mpr bash $B/stepupdate.sh $S/fa3 $S/fa3.plan --force-ui MendixSSO --accept-unsaved MendixSSO:settings
 # review of GF-48: one element saved is no reason to ignore the ones that were not (a page saved, two constants lost), and a JAR_DEPENDENCY
 # row ("not evidence of an edit" in the log itself) is no loss at all
 newapp fa4 '111349 10.6.2 MendixSSO\n'
@@ -11920,9 +11927,11 @@ ctl build-owner-unsaved-short-list-not-asked-catch 0 'misses 5 of the 6 changes 
 ctl build-owner-forced-short-list-not-asked-catch 0 'misses 2 of the 3 changes the run recorded in Atlas_Core;' '!^owner: person' -- bash $TK/$BOC forced-short stop
 ctl build-owner-forced-full-list-asks-pass 0 'overwrite 3 changes of your own\?' '^      - constant Atlas_Core.C: 3$' -- bash $TK/$BOC forced-listed pending
 ctl build-owner-unsaved-uncounted-said-catch 0 'The run did not record how many there are' -- bash $TK/$BOC unsaved-uncounted card
-ctl build-owner-listed-yes-carries-hash-catch 0 '^accept-unsaved.txt: Atlas_Core list=[0-9a-f]{12} # ' -- bash $TK/$BOC unsaved-listed writes
-ctl build-owner-listed-yes-passed-pass 0 '^args: --accept-unsaved Atlas_Core$' -- bash $TK/$BOC answered-unsaved-listed args
+ctl build-owner-listed-yes-carries-hash-catch 0 '^accept-unsaved.txt: Atlas_Core list=ui:[0-9a-f]{12} # ' -- bash $TK/$BOC unsaved-listed writes
+ctl build-owner-listed-yes-passed-pass 0 '^args: --accept-unsaved Atlas_Core:ui$' -- bash $TK/$BOC answered-unsaved-listed args
 ctl build-owner-listed-yes-not-asked-again-pass 0 'already approved' '!waiting for' -- bash $TK/$BOC answered-unsaved-listed
+ctl build-owner-yes-to-settings-not-to-screens-catch 0 '^args: --accept-unsaved Atlas_Core:settings$' -- bash $TK/$BOC answered-forced-listed-other args
+ctl build-owner-other-loss-asks-again-catch 0 'overwrite 3 changes of your own\?' "cannot save the app's own screen changes" '!already approved' -- bash $TK/$BOC answered-forced-listed-other stop-text
 ctl build-owner-changed-list-asks-again-catch 0 'overwrite 7 changes of your own\?' -- bash $TK/$BOC answered-unsaved-listed-changed pending
 ctl build-owner-changed-list-yes-not-passed-catch 0 '^args: none$' -- bash $TK/$BOC answered-unsaved-listed-changed args
 # editroute's FILES line has no list hash: the pipeline still passes it for the files, and it is no yes to a list of unsaved changes
