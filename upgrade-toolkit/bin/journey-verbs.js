@@ -162,13 +162,18 @@ async function topmost(page, widget, near, unassigned) {
 // button that deletes. a.signOut: {"texts": [captions]} = the shown element with that name AND one of the captions; {"texts": []}
 // = an icon without text; {"opens": true} = the menu item that opens the way to it. Anything but exactly one match stops the step
 // and nothing is clicked. The chosen element is marked, so a page that redraws before the click cannot swap in a namesake.
+// the texts that say sign out: the same list as SIGN_OUT_SAYS in impact_map.py
+const SIGN_OUT_SAYS = String.raw`^\s*(?:sign\s*-?\s*out|log\s*-?\s*(?:out|off)|afmelden|uitloggen|abmelden|ausloggen|(?:se\s+)?d[ée]connecter|d[ée]connexion|cerrar\s+sesi[óo]n|terminar\s+sess[ãa]o|disconnetti(?:ti)?|wyloguj(?:\s+si[ęe])?|logga\s+ut|logg\s+ut|log\s+ud|kirjaudu\s+ulos)\s*[.!]?\s*$`;
 function signOutPick(els, o) { // runs in the page
   const shown = els.filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden');
   const own = shown.filter((e) => !shown.some((x) => x !== e && x.contains(e)));
   const norm = (t) => String(t || '').replace(/[\uE000-\uF8FF]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
   const says = (e) => [e.innerText, e.textContent, e.getAttribute('title'), e.getAttribute('aria-label')].map(norm).filter(Boolean);
   const want = (o.texts || []).map(norm);
-  const hit = o.opens ? own : want.length ? own.filter((e) => says(e).some((t) => want.includes(t))) : own.length === 1 ? own.filter((e) => !norm(e.textContent)) : own;
+  // an icon: no text, and a tooltip or aria-label (its own or of the icon in it) only when that says sign out
+  const icon = (e) => !norm(e.textContent) && [e, ...e.querySelectorAll('[title],[aria-label],[alt]')]
+    .flatMap((x) => ['title', 'aria-label', 'alt'].map((k) => norm(x.getAttribute(k)))).filter(Boolean).every((t) => new RegExp(o.says, 'i').test(t));
+  const hit = o.opens ? own : want.length ? own.filter((e) => says(e).some((t) => want.includes(t))) : own.length === 1 ? own.filter(icon) : own;
   if (hit.length === 1) hit[0].setAttribute('data-upg-signout', o.mark);
   return { hits: hit.length, shown: own.map((e) => says(e)[0] || '(no text)').slice(0, 5) };
 }
@@ -177,12 +182,12 @@ async function signOut(page, a) {
   const mark = `m${Date.now()}${Math.random().toString(36).slice(2, 8)}`;
   let r = { hits: 0, shown: [] };
   for (const end = Date.now() + (a.waitMs || 8000); ;) {
-    r = await page.locator(`.mx-name-${a.widget}`).evaluateAll(signOutPick, { ...a.signOut, mark }).catch((e) => ({ hits: 0, shown: [], err: String(e.message).split('\n')[0] }));
+    r = await page.locator(`.mx-name-${a.widget}`).evaluateAll(signOutPick, { ...a.signOut, mark, says: SIGN_OUT_SAYS }).catch((e) => ({ hits: 0, shown: [], err: String(e.message).split('\n')[0] }));
     if (r.hits === 1) return page.locator(`[data-upg-signout="${mark}"]`);
     if (r.hits > 1 || Date.now() >= end) break;
     await page.waitForTimeout(250);
   }
-  const want = a.signOut.opens ? 'one menu item' : (a.signOut.texts || []).length ? `one element that says "${a.signOut.texts.join('" or "')}"` : 'one icon without text';
+  const want = a.signOut.opens ? 'one menu item' : (a.signOut.texts || []).length ? `one element that says "${a.signOut.texts.join('" or "')}"` : 'one icon without text, or with a tooltip that says sign out';
   throw new Error(`sign-out: nothing clicked. .mx-name-${a.widget} should be ${want}, but ${r.hits > 1 ? r.hits + ' match' : 'none matches'}; ` +
     `on screen with that name: ${r.shown.join(' | ') || 'nothing'}${r.err ? ' (' + r.err + ')' : ''}. Write the sign-out journey by hand (steps/journeys.md)`);
 }
@@ -797,4 +802,4 @@ async function rendered(page, a) {
   return said;
 }
 
-module.exports = { signOut, signOutPick, openDialog, dateAs, field, fields, upload, SEED_FILE, DIALOG, ROWS, ANY_ROW, topmost, ack, cover, pageWidget, toggle, select, combo, row, tab, item, menuitem, menu, confirm, reached, rendered, watch: R.watch };
+module.exports = { signOut, signOutPick, SIGN_OUT_SAYS, openDialog, dateAs, field, fields, upload, SEED_FILE, DIALOG, ROWS, ANY_ROW, topmost, ack, cover, pageWidget, toggle, select, combo, row, tab, item, menuitem, menu, confirm, reached, rendered, watch: R.watch };

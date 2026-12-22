@@ -2397,7 +2397,7 @@ def anonymous_todo(role, js, procs, empty, verdicts, work):
     w = work or "<run folder>"
     own = {j: s["verdict"] for j, s in js.items() if s.get("role") == role and j != f"anonymous-{role}"}
     if procs:
-        weak = [j for j in own if j in empty]
+        weak = [j for j in own if j in empty] if any(verdicts.get(p) == "PASS" for p in procs) else []   # else the verdict is the reason
         return (f"journey {', '.join(weak)} checks nothing of its page: give a step a ui.ready of the page's own widget or a textPresent" if weak
                 else "process " + ", ".join(f"{p} is {verdicts.get(p)}" for p in procs) + ": read why its journey did not PASS; it is not to be accepted")
     good = sorted(j for j, v in own.items() if v == "PASS")
@@ -2419,7 +2419,7 @@ def anonymous_check(summary, pcov, plan_p, empty=(), work=None):
         return None
     js, legs = summary["journeys"], (pcov or {}).get("legs") or {}
     procs = [pid for pid, ls in legs.items() if any((js.get(l) or {}).get("role") == role for l in ls)]
-    passed = [pid for pid in procs if pcov["verdicts"].get(pid) == "PASS" and not set(legs[pid]) & set(empty)]
+    passed = [pid for pid in procs if pcov["verdicts"].get(pid) == "PASS" and any((js.get(l) or {}).get("role") == role and l not in empty for l in legs[pid])]
     key = f"anonymous-{role}"
     if key in js:
         js[key] = ({"role": role, "verdict": "PASS", "closed_by": passed[0], "why": f"anonymous process {passed[0]} PASS"}

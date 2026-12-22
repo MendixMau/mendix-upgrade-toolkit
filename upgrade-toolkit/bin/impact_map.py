@@ -245,6 +245,15 @@ SIGN_OUT_NAME = re.compile(r"(sign|log)_?(out|off)", re.I)
 # the same as whole words of the name, for an element a journey CLICKS: "ACT_DialogOffer_Delete" and "LogOutput" match the wide
 # pattern above. any_sign_out keeps the wide one: its hits only refuse a NO-SIGNOUT line.
 SIGN_OUT_WORD = re.compile(r"(?:(?<![A-Za-z])[sl]|[SL])(?:ign|og)_?(?:[Oo]ut|[Oo]ff)(?![a-z])|(?<![A-Za-z])(?:SIGN|LOG)_?(?:OUT|OFF)(?![A-Z])")
+# a caption that says sign out, for an element a journey CLICKS. "Sign off" is not in it: an approval reads the same.
+# journey-verbs.js holds the same list for an icon's tooltip (control signout-says-lists-equal).
+SIGN_OUT_SAYS = re.compile(r"^\s*(?:sign\s*-?\s*out|log\s*-?\s*(?:out|off)|afmelden|uitloggen|abmelden|ausloggen|(?:se\s+)?d[ée]connecter|d[ée]connexion|cerrar\s+sesi[óo]n|terminar\s+sess[ãa]o|disconnetti(?:ti)?|wyloguj(?:\s+si[ęe])?|logga\s+ut|logg\s+ut|log\s+ud|kirjaudu\s+ulos)\s*[.!]?\s*$", re.I)
+# a flow named as a plain sign-out and nothing else: neutral words around it only. ACT_LogoutAllUsers, ACT_ForceLogout and
+# ACT_SignOff_Invoice are no plain sign-out; ssologout, ACT_Logout, OIDC_Logout and SignOutUser are.
+SIGN_OUT_PLAIN = re.compile(
+    r"^(?!(?i:all|no)_)(?:[A-Z]{1,5}\d?_|(?i:act|ivk|mf|nf|nan|sub|js|ja|btn|button|on|click|do|execute|perform|handle|call|start|trigger|sso|oidc|saml2?|oauth2?|openid|"
+    r"mendix|keycloak|entra(?:id)?|azure(?:ad)?|okta|auth0|user|account|current|session|app|custom|my|nav|menu|portal|web|mobile|native)_?)*"
+    r"(?i:sign_?out|log_?(?:out|off))(?:_?(?i:current|user|account|flow|action|microflow|nanoflow|button|app|sso|oidc|saml2?|\d+))*$")
 
 
 def _qns(x):
@@ -268,7 +277,7 @@ def _sign_out_flow(m, action, depth=3, name=SIGN_OUT_NAME):
     frontier, seen = _qns(action), set()
     for _ in range(depth + 1):
         for q in frontier:
-            if name.search(q.rsplit(".", 1)[-1]):
+            if name.search(q.rsplit(".", 1)[-1]) and not (name is SIGN_OUT_PLAIN and q in m.docs and m.docs[q].type not in FLOW_TYPES):
                 return q
         seen |= set(frontier)
         frontier = [r for q in frontier if q in m.docs and m.docs[q].type in FLOW_TYPES for r in sorted(m.refs(q))
@@ -297,30 +306,41 @@ def _types(x):
             yield from _types(v)
 
 
-def _sign_out_kind(m, caption, action, click=False):
+def _says_sign_out(texts):
+    return any(SIGN_OUT_SAYS.match(t) for t in texts or [])
+
+
+def _sign_out_kind(m, caption, action, click=None):
     """(by, detail) when a menu item or button signs out, else None. by: "action" (the platform SignOut action),
     "flow" (it calls a flow named like sign-out, B4T2-4), "caption" (its caption reads Sign out / Log out / Logout,
     B4T2-4). flow and caption are inferred: the journey's own check (login page shown, role menu gone) FAILs loudly
     when the inference is wrong, it is never a PASS by itself.
-    click: for an element a journey will click. The flow's name must hold sign-out as a word, and a flow that deletes
-    objects counts only behind a sign-out caption: "Close my account" that deletes and then logs out is no sign-out."""
+    click: the caption in every language ([] for an icon), for an element a journey will click. A caption that says sign out is
+    enough. Any other caption, or none, counts only when the flow it calls directly is named as a plain sign-out and nothing it
+    calls deletes: "Log out all users", "Reset password" and "Close my account" can all reach a logout flow."""
     t = (action or {}).get("$Type") or ""
     if "SignOut" in t:
         return "action", t
-    f = _sign_out_flow(m, action, name=SIGN_OUT_WORD if click else SIGN_OUT_NAME) if action else None
-    if f and click and not (caption and SIGN_OUT_TEXT.match(caption)) and _deletes(m, action):
-        f = None
+    says = _says_sign_out(click) if click is not None else bool(caption and SIGN_OUT_TEXT.match(caption))
+    if click is None:
+        f = _sign_out_flow(m, action) if action else None
+    elif says:
+        f = _sign_out_flow(m, action, depth=0, name=SIGN_OUT_PLAIN) or _sign_out_flow(m, action, name=SIGN_OUT_WORD)
+    else:
+        f = _sign_out_flow(m, action, depth=0, name=SIGN_OUT_PLAIN)
+        f = None if f and _deletes(m, action) else f
     if f:
         return "flow", f"{t.split('$')[-1] or 'action'} reaches {f}"
-    if caption and SIGN_OUT_TEXT.match(caption):
+    if says:
+        caption = caption or next(x for x in click if SIGN_OUT_SAYS.match(x))
         return "caption", f"caption {caption!r}, {t.split('$')[-1] or 'no action'}"
     return None
 
 
-def _layout_menus(m, page_qn):
-    """(menu widget, items or None, source text) for every menu widget the page's layouts render."""
+def _layout_menus(m, page_qn, docs=None):
+    """(menu widget, items or None, source text) for every menu widget the page's layouts (or docs) render."""
     nav = None
-    for q in layout_closure(m, page_qn):
+    for q in layout_closure(m, page_qn) if docs is None else docs:
         for w in m.widgets(q):
             if not NAV_TYPES.search(w.get("$Type", "")):
                 continue
@@ -355,12 +375,13 @@ def layout_sign_out(m, page_qn):
 def layout_sign_outs(m, page_qn):
     """Every sign-out layout_sign_out can answer with, the surest first. Each also says where it is ("doc") and "texts": its caption
     in every language, [] for an icon, None for a caption with a parameter (what it shows is not known)."""
-    hits, rank = [], {"action": 0, "flow": 1, "caption": 2}
+    # a caption that says sign out goes before a flow that is only named like one
+    hits, rank = [], lambda h: 0 if h["by"] == "action" else 2 if h["by"] == "caption" else 1 if _says_sign_out(h["texts"]) else 3
     usable = lambda ts: None if any("{" in t for t in ts) else sorted(set(ts))
     for q, w, items, what in _layout_menus(m, page_qn):
         texts = {}
         for p, kind, idx, a in (_menu_items(items, texts=texts) if items else []):
-            k = _sign_out_kind(m, p[-1] if p else "", a, click=True)
+            k = _sign_out_kind(m, p[-1] if p else "", a, click=texts[idx])
             if k:
                 hits.append({"path": list(p), "widget": w["Name"], "clicks": _clicks(w["Name"], idx), "by": k[0], "detail": k[1],
                              "doc": q, "texts": usable(texts[idx])})
@@ -368,10 +389,10 @@ def layout_sign_outs(m, page_qn):
         for w in m.widgets(q):
             if NAV_TYPES.search(w.get("$Type", "")) or not isinstance(w.get("Action"), dict):
                 continue
-            k = _sign_out_kind(m, text_of(w.get("Caption")) if w.get("Caption") else "", w["Action"], click=True)
+            k = _sign_out_kind(m, text_of(w.get("Caption")) if w.get("Caption") else "", w["Action"], click=_button_texts(w))
             if k:
                 hits.append({"button": w["Name"], "by": k[0], "detail": k[1], "doc": q, "texts": usable(_button_texts(w))})
-    return sorted(hits, key=lambda h: rank[h["by"]])
+    return sorted(hits, key=rank)
 
 
 def _button_texts(w):
@@ -388,11 +409,11 @@ def _on_screen(m, page_qn, depth=6):
 
 
 def caption_twice(m, page_qn, path):
-    """The caption of a menu path that another item of the page's menus has too with another action, else
+    """The caption of a menu path that another menu item on the page (layouts, page body, snippets) has too with another action, else
     None (one menu drawn twice, sidebar and top bar, is no doubt). Mendix draws no document name, and the
     engine clicks the first item with the caption: "Leave" can sign out in one menu and file a leave request in another."""
     seen = {}
-    for q, w, items, what in _layout_menus(m, page_qn):
+    for q, w, items, what in _layout_menus(m, page_qn, _on_screen(m, page_qn)):
         for p, kind, idx, a in (_menu_items(items) if items else []):
             seen.setdefault(p[-1].strip() if p else "", set()).add((kind, tuple(sorted(set(_qns(a))))))
     return next((c for c in path if len(seen.get(c.strip(), ())) > 1), None)

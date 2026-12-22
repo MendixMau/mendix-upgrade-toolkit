@@ -16,7 +16,7 @@ const PAGE = (layout, page) => `<body><script>var log = []</script><div class="m
 const DEL = btn('actionButton2', 'Delete all orders'), OUT = btn('actionButton2', 'Sign out');
 
 (async () => {
-  const browser = await chromium.launch({ args: ['--use-mock-keychain', '--password-store=basic'] });
+  const browser = await chromium.launch(require('../bin/pwlaunch.js').pwLaunchOpts());
   const run = async (name, html, acts, between) => {
     const page = await browser.newPage();
     await page.setContent(html);
@@ -42,6 +42,10 @@ const DEL = btn('actionButton2', 'Delete all orders'), OUT = btn('actionButton2'
   await run('two sign-outs on screen', PAGE(OUT, OUT), text);
   await run('other language, icon glyph and capitals', PAGE(btn('actionButton2', '<span>\uE012</span> AFMELDEN', 'Afmelden'), DEL), text);
   await run('icon sign-out alone', PAGE(btn('actionButton2', '<i>\uE012</i>', 'icon'), ''), icon);
+  const TIP = (attr) => `<button class="btn mx-button mx-name-actionButton2" ${attr} onclick="log.push('icon')"><i>\uE012</i></button>`;
+  await run('icon with a sign-out tooltip', PAGE(TIP('title="Uitloggen"'), ''), icon);
+  await run('icon with another tooltip', PAGE(TIP('title="Delete all orders"'), ''), icon);
+  await run('icon with another aria-label', PAGE(TIP('aria-label="Log out all users"'), ''), icon);
   await run('icon expected, a button with text on screen', PAGE('', DEL), icon);
   await run('icon expected, two on screen', PAGE(btn('actionButton2', '', 'icon'), DEL), icon);
   await run('page redrawn before the click', PAGE(OUT, DEL), text, () => { document.querySelector('header').innerHTML = ''; });

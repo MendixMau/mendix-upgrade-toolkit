@@ -23,7 +23,7 @@ const A = { widget: 'scheduler1', data: true, timeoutMs: 2500 };
 (async () => {
   let fail = 0;
   const check = (name, ok, detail) => { if (!ok) fail++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${detail}`); };
-  const browser = await chromium.launch({ args: ['--use-mock-keychain', '--password-store=basic'] });
+  const browser = await chromium.launch(require('../bin/pwlaunch.js').pwLaunchOpts());
   const open = async f => { const ctx = await browser.newContext(); const page = await ctx.newPage(); R.watch(page); await page.goto(url(f)); return page; };
   let p, r;
   p = await open('scheduler-broken.html'); r = await R.check(p, A);

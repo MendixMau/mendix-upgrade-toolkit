@@ -1,6 +1,6 @@
 {
  "version": "10.24.16.96987",
- "_why": "PT1: a sign-out step may click only the sign-out. Popup: the sign-out button sits in a Pop-up menu of a layout snippet and a page button that deletes has the same name. Icon: the sign-out button has no caption and a page button has its name. Bar: an icon-only menu bar item, and the page has a menu bar of the same name. Dup: two menu items are called Leave, one signs out. Twice: one menu is drawn by two menu bars, no doubt. Offer: the layout button calls ACT_DialogOffer_Delete (no sign-out). Close: a button deletes the account and then logs out. Plain: a captioned layout button with no namesake. Shapes: CaptionTemplate and CustomWidget as a 10.x model writes them.",
+ "_why": "PT1: a sign-out step may click only the sign-out. Popup: the sign-out button sits in a Pop-up menu of a layout snippet and a page button that deletes has the same name. Icon: the sign-out button has no caption and a page button has its name. Bar: an icon-only menu bar item, and the page has a menu bar of the same name. Dup: two menu items are called Leave, one signs out. Twice: one menu is drawn by two menu bars, no doubt. Offer: the layout button calls ACT_DialogOffer_Delete (no sign-out). Close: a button deletes the account and then logs out. Plain: a captioned layout button with no namesake. Shapes: CaptionTemplate and CustomWidget as a 10.x model writes them. AllUsers: \"Log out all users\" above the real \"Log out\". AllOnly, Approve, Reset, BlankAll: a flow whose name or sub-flow holds logout or signoff, no sign-out. Sso, BlankSso: ssologout called directly. Body: a menu bar in the page body has a second Leave.",
  "security": {
   "user_roles": {
    "Popup": [
@@ -26,6 +26,30 @@
    ],
    "Twice": [
     "Shop.Twice"
+   ],
+   "AllUsers": [
+    "Shop.AllUsers"
+   ],
+   "AllOnly": [
+    "Shop.AllOnly"
+   ],
+   "Approve": [
+    "Shop.Approve"
+   ],
+   "Reset": [
+    "Shop.Reset"
+   ],
+   "BlankAll": [
+    "Shop.BlankAll"
+   ],
+   "Sso": [
+    "Shop.Sso"
+   ],
+   "BlankSso": [
+    "Shop.BlankSso"
+   ],
+   "Body": [
+    "Shop.Body"
    ]
   }
  },
@@ -282,6 +306,102 @@
        }
       }
      ]
+    },
+    {
+     "name": "Layout_AllUsers",
+     "named": [
+      {
+       "type": "MenuBar",
+       "name": "menuBar2",
+       "source": {
+        "menu": "Shop.AllUsers_Menu"
+       }
+      }
+     ]
+    },
+    {
+     "name": "Layout_AllOnly",
+     "named": [
+      {
+       "type": "MenuBar",
+       "name": "menuBar2",
+       "source": {
+        "menu": "Shop.AllOnly_Menu"
+       }
+      }
+     ]
+    },
+    {
+     "name": "Layout_Approve",
+     "named": [
+      {
+       "type": "MenuBar",
+       "name": "menuBar2",
+       "source": {
+        "menu": "Shop.Approve_Menu"
+       }
+      }
+     ]
+    },
+    {
+     "name": "Layout_Reset",
+     "named": [
+      {
+       "type": "MenuBar",
+       "name": "menuBar2",
+       "source": {
+        "menu": "Shop.Reset_Menu"
+       }
+      }
+     ]
+    },
+    {
+     "name": "Layout_BlankAll",
+     "named": [
+      {
+       "type": "MenuBar",
+       "name": "menuBar2",
+       "source": {
+        "menu": "Shop.BlankAll_Menu"
+       }
+      }
+     ]
+    },
+    {
+     "name": "Layout_Sso",
+     "named": [
+      {
+       "type": "MenuBar",
+       "name": "menuBar2",
+       "source": {
+        "menu": "Shop.Sso_Menu"
+       }
+      }
+     ]
+    },
+    {
+     "name": "Layout_BlankSso",
+     "named": [
+      {
+       "type": "MenuBar",
+       "name": "menuBar2",
+       "source": {
+        "menu": "Shop.BlankSso_Menu"
+       }
+      }
+     ]
+    },
+    {
+     "name": "Layout_Body",
+     "named": [
+      {
+       "type": "MenuBar",
+       "name": "menuBar2",
+       "source": {
+        "menu": "Shop.Body_Menu"
+       }
+      }
+     ]
     }
    ],
    "menus": [
@@ -323,6 +443,82 @@
       {
        "caption": "Leave",
        "microflow": "Shop.ACT_Order_DeleteAll"
+      }
+     ]
+    },
+    {
+     "name": "AllUsers_Menu",
+     "items": [
+      {
+       "caption": "Log out all users",
+       "microflow": "Shop.ACT_LogoutAllUsers"
+      },
+      {
+       "caption": "Log out",
+       "microflow": "Shop.ACT_User_Leave"
+      }
+     ]
+    },
+    {
+     "name": "AllOnly_Menu",
+     "items": [
+      {
+       "caption": "Log out all users",
+       "microflow": "Shop.ACT_LogoutAllUsers"
+      }
+     ]
+    },
+    {
+     "name": "Approve_Menu",
+     "items": [
+      {
+       "caption": "Approve invoice",
+       "microflow": "Shop.ACT_SignOff_Invoice"
+      }
+     ]
+    },
+    {
+     "name": "Reset_Menu",
+     "items": [
+      {
+       "caption": "Reset password",
+       "microflow": "Shop.ACT_ResetPassword"
+      }
+     ]
+    },
+    {
+     "name": "BlankAll_Menu",
+     "items": [
+      {
+       "caption": " ",
+       "microflow": "Shop.ACT_LogoutAllUsers"
+      }
+     ]
+    },
+    {
+     "name": "Sso_Menu",
+     "items": [
+      {
+       "caption": "Leave",
+       "microflow": "Shop.ssologout"
+      }
+     ]
+    },
+    {
+     "name": "BlankSso_Menu",
+     "items": [
+      {
+       "caption": " ",
+       "microflow": "Shop.ssologout"
+      }
+     ]
+    },
+    {
+     "name": "Body_Menu",
+     "items": [
+      {
+       "caption": "Leave",
+       "signout": true
       }
      ]
     }
@@ -532,6 +728,117 @@
        "pageTitle1"
       ]
      ]
+    },
+    {
+     "name": "Home_AllUsers",
+     "layout": "Shop.Layout_AllUsers",
+     "allowed": [
+      "Shop.AllUsers"
+     ],
+     "named": [
+      [
+       "Title",
+       "pageTitle1"
+      ]
+     ]
+    },
+    {
+     "name": "Home_AllOnly",
+     "layout": "Shop.Layout_AllOnly",
+     "allowed": [
+      "Shop.AllOnly"
+     ],
+     "named": [
+      [
+       "Title",
+       "pageTitle1"
+      ]
+     ]
+    },
+    {
+     "name": "Home_Approve",
+     "layout": "Shop.Layout_Approve",
+     "allowed": [
+      "Shop.Approve"
+     ],
+     "named": [
+      [
+       "Title",
+       "pageTitle1"
+      ]
+     ]
+    },
+    {
+     "name": "Home_Reset",
+     "layout": "Shop.Layout_Reset",
+     "allowed": [
+      "Shop.Reset"
+     ],
+     "named": [
+      [
+       "Title",
+       "pageTitle1"
+      ]
+     ]
+    },
+    {
+     "name": "Home_BlankAll",
+     "layout": "Shop.Layout_BlankAll",
+     "allowed": [
+      "Shop.BlankAll"
+     ],
+     "named": [
+      [
+       "Title",
+       "pageTitle1"
+      ]
+     ]
+    },
+    {
+     "name": "Home_Sso",
+     "layout": "Shop.Layout_Sso",
+     "allowed": [
+      "Shop.Sso"
+     ],
+     "named": [
+      [
+       "Title",
+       "pageTitle1"
+      ]
+     ]
+    },
+    {
+     "name": "Home_BlankSso",
+     "layout": "Shop.Layout_BlankSso",
+     "allowed": [
+      "Shop.BlankSso"
+     ],
+     "named": [
+      [
+       "Title",
+       "pageTitle1"
+      ]
+     ]
+    },
+    {
+     "name": "Home_Body",
+     "layout": "Shop.Layout_Body",
+     "allowed": [
+      "Shop.Body"
+     ],
+     "named": [
+      [
+       "Title",
+       "pageTitle1"
+      ],
+      {
+       "type": "MenuBar",
+       "name": "menuBar7",
+       "source": {
+        "menu": "Shop.Request_Menu"
+       }
+      }
+     ]
     }
    ],
    "docs": [
@@ -716,6 +1023,36 @@
      "refs": {
       "Page": "Shop.Login"
      }
+    },
+    {
+     "type": "Microflows$Microflow",
+     "name": "ACT_LogoutAllUsers"
+    },
+    {
+     "type": "Microflows$Microflow",
+     "name": "ACT_SignOff_Invoice"
+    },
+    {
+     "type": "Microflows$Microflow",
+     "name": "ACT_User_Leave",
+     "refs": {
+      "Microflow": "Shop.SUB_Logout"
+     }
+    },
+    {
+     "type": "Microflows$Microflow",
+     "name": "ACT_ResetPassword",
+     "refs": {
+      "Microflow": "Shop.SUB_Logout"
+     }
+    },
+    {
+     "type": "Microflows$Microflow",
+     "name": "SUB_Logout"
+    },
+    {
+     "type": "Microflows$Microflow",
+     "name": "ssologout"
     }
    ]
   }

@@ -13,7 +13,15 @@
    "Offer",
    "Close",
    "Plain",
-   "Twice"
+   "Twice",
+   "AllUsers",
+   "AllOnly",
+   "Approve",
+   "Reset",
+   "BlankAll",
+   "Sso",
+   "BlankSso",
+   "Body"
   ]
  },
  "roles": {
@@ -117,6 +125,118 @@
   },
   "Twice": {
    "home_page": "Shop.Home_Twice",
+   "home_microflow": "",
+   "landing": {
+    "widget": "pageTitle1",
+    "type": "Forms$Title",
+    "generic_name": true
+   },
+   "menu_visible": [],
+   "menu_hidden": [],
+   "sign_out_item": null,
+   "is_admin": false,
+   "is_guest": false
+  },
+  "AllUsers": {
+   "home_page": "Shop.Home_AllUsers",
+   "home_microflow": "",
+   "landing": {
+    "widget": "pageTitle1",
+    "type": "Forms$Title",
+    "generic_name": true
+   },
+   "menu_visible": [],
+   "menu_hidden": [],
+   "sign_out_item": null,
+   "is_admin": false,
+   "is_guest": false
+  },
+  "AllOnly": {
+   "home_page": "Shop.Home_AllOnly",
+   "home_microflow": "",
+   "landing": {
+    "widget": "pageTitle1",
+    "type": "Forms$Title",
+    "generic_name": true
+   },
+   "menu_visible": [],
+   "menu_hidden": [],
+   "sign_out_item": null,
+   "is_admin": false,
+   "is_guest": false
+  },
+  "Approve": {
+   "home_page": "Shop.Home_Approve",
+   "home_microflow": "",
+   "landing": {
+    "widget": "pageTitle1",
+    "type": "Forms$Title",
+    "generic_name": true
+   },
+   "menu_visible": [],
+   "menu_hidden": [],
+   "sign_out_item": null,
+   "is_admin": false,
+   "is_guest": false
+  },
+  "Reset": {
+   "home_page": "Shop.Home_Reset",
+   "home_microflow": "",
+   "landing": {
+    "widget": "pageTitle1",
+    "type": "Forms$Title",
+    "generic_name": true
+   },
+   "menu_visible": [],
+   "menu_hidden": [],
+   "sign_out_item": null,
+   "is_admin": false,
+   "is_guest": false
+  },
+  "BlankAll": {
+   "home_page": "Shop.Home_BlankAll",
+   "home_microflow": "",
+   "landing": {
+    "widget": "pageTitle1",
+    "type": "Forms$Title",
+    "generic_name": true
+   },
+   "menu_visible": [],
+   "menu_hidden": [],
+   "sign_out_item": null,
+   "is_admin": false,
+   "is_guest": false
+  },
+  "Sso": {
+   "home_page": "Shop.Home_Sso",
+   "home_microflow": "",
+   "landing": {
+    "widget": "pageTitle1",
+    "type": "Forms$Title",
+    "generic_name": true
+   },
+   "menu_visible": [],
+   "menu_hidden": [],
+   "sign_out_item": null,
+   "is_admin": false,
+   "is_guest": false
+  },
+  "BlankSso": {
+   "home_page": "Shop.Home_BlankSso",
+   "home_microflow": "",
+   "landing": {
+    "widget": "pageTitle1",
+    "type": "Forms$Title",
+    "generic_name": true
+   },
+   "menu_visible": [],
+   "menu_hidden": [],
+   "sign_out_item": null,
+   "is_admin": false,
+   "is_guest": false
+  },
+  "Body": {
+   "home_page": "Shop.Home_Body",
    "home_microflow": "",
    "landing": {
     "widget": "pageTitle1",

@@ -54,7 +54,7 @@ const check = (name, ok, detail) => { if (!ok) fail++; console.log(`${ok ? 'ok  
   let pw = null;
   for (const d of [process.env.PLAYWRIGHT_DIR, '/opt/node-tools/node_modules/playwright', 'playwright'].filter(Boolean)) { try { pw = require(d); break; } catch (e) { /* next */ } }
   let browser = null;
-  try { if (pw) browser = await pw.chromium.launch({ args: ['--use-mock-keychain', '--password-store=basic'] }); } catch (e) { browser = null; }
+  try { if (pw) browser = await pw.chromium.launch(require('../bin/pwlaunch.js').pwLaunchOpts()); } catch (e) { browser = null; }
   if (browser) {
     const page = await browser.newPage();
     const CASES = [
