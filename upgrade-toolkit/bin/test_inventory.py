@@ -25,6 +25,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mxversion import addons as addon_files, below  # noqa: E402  one reader of add-on versions (T2-2)
 from odataconn import catalog_refs  # noqa: E402  OData connector modules count as consumed OData (T3F-11)
+import extdocs  # noqa: E402  documents a Studio Pro extension made, against the add-ons that provide it (LV-7)
 
 SENSITIVE = ("pdfbox", "guava", "commons-", "jackson", "bcprov", "httpclient", "poi", "log4j", "slf4j", "xmlbeans")
 SIDE_EFFECT = re.compile(r"(?i)delete|remove|clear|purge|stop|start|reset|cancel|kill|drop|send|trigger|run|execute|"
@@ -175,6 +176,11 @@ def main():
     inv["jar_files"] = jar_files(a.project)
     # add-on modules (modules/*.mxmodule) are not in the catalog; each is listed with the Studio Pro version that built it (T2-2)
     inv["addons"] = [{"file": f, "built_with": v, "blocks_11": below(v, 10, 21)} for f, v in addon_files(a.project)]
+    # LV-7: agents (Agent Editor) and other extension documents are invisible to mx check; their add-on must be committed
+    try:
+        inv["extension_docs"] = extdocs.report(a.project)
+    except Exception as e:  # noqa: BLE001  an unreadable model is said in the row, never a crash of the inventory
+        inv["extension_docs"] = {"_error": str(e), "documents": 0, "extensions": []}
     probes, flagged = [], []
     for r in inv["published_rest"]:
         if "_error" in r: continue
@@ -206,6 +212,9 @@ def main():
         ("Pluggable widgets", f"{len(inv['pluggable_widgets'])} types", "page renders with no console error; visual diff on the pages that use the widget", "auto render; visual review human"),
         ("Jar dependencies", f"{len(jf['userlib'])} userlib + {len(jf['vendorlib'])} vendorlib files ({len(inv['jars'])} managed in the catalog); {len(jf['duplicates'])} duplicated by artifact identity, present BEFORE the upgrade{(': ' + '; '.join(jf['duplicates'][:4])) if jf['duplicates'] else ''}; upgrade-sensitive: {', '.join(jf['sensitive'][:8]) or 'none'}", "userlib/vendorlib diff; duplicate jars by artifact (bin/repair/jardedupe.py); runtime start log has no ClassNotFound/NoSuchMethod", "auto"),
         ("Add-on modules (.mxmodule)", f"{len(inv['addons'])}{(': ' + '; '.join(x['file'] + ' built with ' + (x['built_with'] or 'UNKNOWN') for x in inv['addons'])) if inv['addons'] else ''}{('; BLOCKS MENDIX 11 (built before 10.21): ' + ', '.join(x['file'] for x in inv['addons'] if x['blocks_11'])) if any(x['blocks_11'] for x in inv['addons']) else ''}", "mx check on each rung; a vendor binary cannot be reopened, so one built before 10.21 needs a newer vendor build (playbook 10-to-11, blocker 9); idcheck old vs new", "auto check; vendor build human"),
+        ("Studio Pro extension documents", (f"UNKNOWN ({inv['extension_docs']['_error']})" if "_error" in inv["extension_docs"] else
+                                            f"{inv['extension_docs']['documents']}" + "".join(f"; {x['status']} {x['extension']}: {x['documents']} ({', '.join(x['types'])})" for x in inv["extension_docs"]["extensions"])),
+         "commit every add-on that provides them (bin/extdocs.py: UNPROVIDED / NOT COMMITTED); mx check and mxbuild do not load extensions and say 0, so a person opens the converted copy once in the target Studio Pro (trust, Extensions Overview, Errors pane)", "auto provider check; Studio Pro look human"),
         ("Marketplace modules", str(len(inv["modules"]["marketplace"])), "mxcli marketplace diff per module BEFORE updating (local edits get overwritten); after: module version table", "auto"),
         ("Workflows / business events", f"{len(inv['workflows'])} / {len(inv['business_events'])}", "in-flight workflow instances survive; event contract unchanged", "auto data rung + human"),
     ]
