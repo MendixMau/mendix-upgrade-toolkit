@@ -112,6 +112,14 @@ open(sys.argv[2] + "/ca-allow.txt", "w").write(regaccept.data_line(*m.groups()) 
 PY
     for v in a b; do python3 "$B/diff.py" "$T/cb.json" "$T/after-$v.json" --allow "$T/ca-allow.txt" --md "$T/o.md" > /dev/null 2>&1; echo "$v: $(grep -E '^- (FAIL|PASS\*) http' "$T/o.md")"; done ;;
   names) printf 'db.entity.Shop.Order rows 5000 -> 4990 # the table was cleaned\n' > "$W/allow.txt"; diffstep; show; sed -n '/^Accepted regressions/,/^$/p' "$W/gate-summary.md" ;;
+  close-number) # an accept of 40 rows left does not close the row that says 4 (heal runs before the new final check)
+    world "$MSG" 2 40; yes_ "Ana Jansen" > /dev/null; diffstep; world "$MSG" 2 4; echo "open: $(python3 "$B/heal.py" writes --work "$W" | grep '^accept|allow')" ;;
+  options) # the stop says what its accept covers
+    python3 - "$W/heal.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["rows"].append({"id": "data:db.attr.Shop.X.y", "check": "db.attr.Shop.X.y", "class": "likely-real", "evidence": "values differ", "result": "open"}); json.dump(d, open(sys.argv[1], "w"))
+PY
+    diffstep; grep '^option: accept' "$W/NEEDS-JUDGMENT.md" ;;
   card) show_ids; ( cd "$T" && python3 "$B/cockpitpage.py" --work "$W" --out "$T/out.html" > /dev/null ); echo "on the page: $(grep -c "actions completed .mx-name-image2 is covered" "$T/out.html" | sed 's/^[1-9].*/yes/')" ;;
   list) yes_ "Ana Jansen" > /dev/null; diffstep; sed -n '/^Accepted regressions/,/^$/p' "$W/gate-summary.md"
     ( set +u; eval "$(fns write_summary)"; say() { :; }; record_grade() { :; }; DRY=0 WORK=$W SOURCE=10.24.0 TARGET=11.18.0; write_summary ); echo "in SUMMARY.md: $(sed -n '/^Accepted regressions/,/^$/p' "$W/SUMMARY.md" | grep -c '^- ')" ;;
