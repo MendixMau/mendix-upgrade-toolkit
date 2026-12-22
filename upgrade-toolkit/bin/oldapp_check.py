@@ -37,8 +37,9 @@ Stopping early (a sequential test, fixed before the walk; nothing here depends o
   nothing about their share e of the set, and the bar is moved for it: over the bar needs a share above bar/(1-e) (all of them
   pass), fine needs one under (bar-e)/(1-e) (all of them fail). A path that could not start is left out of the failures, and counts
   against fine.
-  The sample runs without the paths it left out. A path that needs a record only another path makes can fail here and pass in the
-  full walk.
+  The sample runs without the paths it left out. A path that needs a record another path makes (_path_needs, _needs: a row in a
+  list, an open task) can fail here and pass in the full walk. So a NO must also hold with those counted as passed, and a broken first
+  step with those left out. When it holds only with them: NEEDS DATA, a warning, no stop (exit 0).
 
 Causes (one per failing path, from its first not-PASS line; the words are the engine's own):
   no-data     a list the path clicks into is empty, or a drop-down has no option          owner: test data
@@ -70,6 +71,7 @@ LOOKS, ALPHA_EARLY, ALPHA_ALL = 4, 0.012, 0.025   # ALPHA_EARLY is shared by the
 RUNNER = ("run_journeys.py", "settle.js", "journey-verbs.js", "widgetrender.js", "loginreveal.js", "pgdata.js", "pgmap.py", "smoke_users.py", "setup_sql.py", "runapp.py")
 MIN_SAMPLE = 10   # fewer walked paths than this: too few to stop a run on
 
+INFRA = re.compile(r"(?:page|context|browser)[^:]{0,40} has been closed|net::err_", re.I)   # the browser or the connection went away: the path was not walked
 CAUSES = (   # (key, test on the lower-cased line, plain words, who brings what)
     ("login", lambda t, j: "login fail" in t or "username or password" in t or "no test user" in t or "could not sign in" in t,
      "the role's test user could not sign in, or the role has none", "roles"),
@@ -95,10 +97,12 @@ WHO = {k: b for k, _, _, b in CAUSES}
 WHO["other"] = "toolkit"
 SETUP = ("login", "not-run")   # the path itself was never walked; a role that cannot log in is the always-on login journey's stop
 BRING = {   # what the owner brings, per group, in the words the stop shows
-    "test data": "test data the old app works on: a copy of a test database or the publisher's demo data (steps/baseline.md, "
-                 "route a), or confirmed key-user processes that create the records (route c)",
-    "roles": "a test user per role that holds the records these paths need (the role that sees the button), or a line that says "
-             "which role uses the page",
+    "test data": "rows the old app works on. A few rows: SQL in {work}/test-setup.sql, then rerun with --from basewalk. A whole "
+                 "database: load it in the container {pg} under its own name, run `docker exec {pg} dropdb -U mendix {frozen}` yourself, "
+                 "then rerun with --from baseline --seed-from YOUR_DATABASE; without that drop the kept database is used again. "
+                 "Confirmed key-user processes help here only with JOURNEY_BAR=processes",
+    "roles": "records the role's test user holds (the role that sees the button): SQL in {work}/test-setup-users.sql, which runs after the "
+             "test users are made, then rerun with --from basewalk",
     "routes": "the guest and sign-out routes: confirm the anonymous process, or write the NO-SIGNOUT line for an app without "
               "sign-out (baseline-evidence.txt, steps/journeys.md)",
 }
@@ -153,6 +157,8 @@ def cause_of(jid, s):
     lines = [str(x) for x in (s.get("not_pass") or [])] or [str(s.get("why") or s.get("verdict") or "")]
     first = lines[0]
     t = " ".join(lines).lower()
+    if INFRA.search(first):
+        return "not-run", first
     for k, test, _, _ in CAUSES:
         if test(t, jid):
             return k, first
@@ -193,12 +199,23 @@ def judge(summary, sample, bar, plan=None, look=0):
     e = 0.0 if last or not plan else plan["late_share"]
     sure_over = share > bar if not sample else bool(n) and (bar / (1 - e) if e < 1 - bar else 1) < 1 and tail_up(k, n, bar / (1 - e)) <= al
     kb, nb = k + len(blocked), n + len(blocked)   # a path behind a broken first step would fail too: left out of "over", counted against "fine"
+    needs = set((plan or {}).get("needs") or [])
+    kn, bn = sum(j in needs for j in fails), sum(j in needs for j in blocked)   # may fail only because the path that creates the record was left out
+    if sample:
+        over_all, sure_over = sure_over, bool(n) and bar / (1 - e) < 1 and tail_up(k - kn, n, bar / (1 - e)) <= al
+    else:
+        over_all = sure_over
+    # sure only with those paths: walk on while the others alone may still get there, else say it now
+    data_only = sample and over_all and not sure_over and (last or (k - kn) / n <= bar / (1 - e))
     sure_fine = sample and bool(n) and e < bar and 1 - tail_up(kb + 1, nb, (bar - e) / (1 - e)) <= al
-    if sample and planned >= MIN_SAMPLE and 2 * len(blocked) > planned:
+    entry_all = sample and planned >= MIN_SAMPLE and 2 * len(blocked) > planned
+    if entry_all and 2 * (len(blocked) - bn) > planned:
         verdict = "ENTRY BROKEN"
+    elif entry_all and not sure_over:
+        verdict = "NEEDS DATA"
     elif sample and total >= MIN_SAMPLE and (2 * len(unm) > planned or len(unm) == total):   # nothing at all ran: more looks only cost time
         verdict = "NOT MEASURED"
-    elif sample and not last and not (n >= MIN_SAMPLE and (sure_over or sure_fine)):
+    elif sample and not last and not (n >= MIN_SAMPLE and (sure_over or sure_fine or data_only)):
         verdict = "GO ON"
     elif n == 0:
         verdict = "NOT JUDGED"
@@ -206,6 +223,8 @@ def judge(summary, sample, bar, plan=None, look=0):
         verdict = "TOO FEW"
     elif sure_over:
         verdict = "CANNOT JUDGE"
+    elif data_only:
+        verdict = "NEEDS DATA"   # sample only: over the bar only with the paths that need a record another path may create
     elif share > bar:
         verdict = "LIKELY NOT"   # sample only: above the bar, but not surely
     else:
@@ -229,7 +248,7 @@ def judge(summary, sample, bar, plan=None, look=0):
         e["blocked"] += 1
     why = collections.Counter(cause_of(j, s)[1][:160] for j, s in unm.items())
     return {"verdict": verdict, "sample": sample, "unit": unit, "failed": k, "of": n, "share": round(share, 3),
-            "bar": bar, "look": look + 1, "looks": len(looks), "planned": planned, "early": bool(sample and not last), "total": total, "blocked": len(blocked), "not_measured": len(unm),
+            "bar": bar, "look": look + 1, "looks": len(looks), "planned": planned, "early": bool(sample and not last), "total": total, "need_record": kn, "blocked": len(blocked), "blocked_need_record": bn, "entry_broken": entry_all, "not_measured": len(unm),
             "entry": [{"role": r, "step": s, **e} for (r, s), e in sorted(entry.items(), key=lambda x: -x[1]["blocked"])],
             "not_measured_why": dict(why.most_common(5)), "steps": dict(steps.most_common(3)),
             "paths_failing": len(fails), "causes": dict(causes.most_common()),
@@ -249,15 +268,24 @@ def headline(r):
         base += "; " + " and ".join(rest)
     if v == "GO ON":
         return f"NOT CLEAR YET after {r['total']} of {r['planned']} paths: {base}. The next look is walked."
+    rec = "a record (a row, an open task) that another path may create, and the sample does not walk all of those"
+    if v == "NEEDS DATA":
+        lead = (f"{r['blocked']} of a sample of {r['total']} click paths could not start on the unchanged old app, but {r['blocked_need_record']} of them need {rec}"
+                if r["entry_broken"] else
+                f"{base}. But {r['need_record']} of the {r['failed']} failing paths need {rec}; without them {r['failed'] - r['need_record']} of {r['of']} fail, which is not surely over the bar")
+        return (f"WARNING, NOT SURE: {lead}. A healthy app can look like this too, so the run goes on; the full walk in the journeys step decides, and that takes "
+                "hours. Test data brought now avoids a journeys check without a verdict." + (f" Said after {r['total']} of {r['planned']} paths." if r["early"] else ""))
     if v == "ENTRY BROKEN":
-        return (f"NO: {r['blocked']} of a sample of {r['total']} click paths could not start on the unchanged old app, because the first step of their role fails: "
+        return (f"NO, very likely: {r['blocked']} of a sample of {r['total']} click paths could not start on the unchanged old app, because the first step of their role fails: "
                 + "; ".join(f"{x['role']}, {x['step']} ({x['blocked']} paths)" for x in r["entry"][:5])
-                + ". The journeys check would have too little to compare whatever the upgrade does, so the run stops here, before any change to the app.")
+                + ". The journeys check would very likely have too little to compare whatever the upgrade does, so the run stops here, before any change to the app.")
     if v == "NOT MEASURED":
         return (f"NOT MEASURED: {r['not_measured']} of a sample of {r['total']} click paths did not run for a set-up reason (listed below), which says nothing "
                 "about the old app. Fix the set-up; the full set in the journeys step decides.")
     if v == "CANNOT JUDGE":
-        return ("NO: the old app cannot pass its own tests. " + base + ". The journeys check would say INVALID whatever the upgrade "
+        sure = "NO, very likely: the old app cannot pass its own tests. " if r["sample"] else "NO: the old app cannot pass its own tests. "
+        more = (f". {r['need_record']} of the failing paths need{'s' if r['need_record'] == 1 else ''} {rec}; the others alone are already over the bar" if r["need_record"] else "")
+        return (sure + base + more + ". The journeys check would " + ("very likely " if r["sample"] else "") + "say INVALID whatever the upgrade "
                 + ("does, so the run stops here, before any change to the app."
                    + (f" Clear after {r['total']} of {r['planned']} paths." if r["early"] else "") if r["sample"] else
                    "does: the gate will call it not measured, not a verdict on the upgrade."))
@@ -271,7 +299,8 @@ def headline(r):
     return "YES: " + base + "." + (f" Clear after {r['total']} of {r['planned']} paths." if r["early"] else "")
 
 
-def md(r, src):
+def md(r, src, names=None):
+    names = {"work": "$W", "pg": "mig-pg", "frozen": "<X>_frozen", **{k: v for k, v in (names or {}).items() if v}}
     out = ["# Can the old app pass its own tests?", "", headline(r), "", f"Read from: `{src}`", ""]
     if r["entry"]:
         out += ["## Paths that could not start", "", "Open this page as this role in the old app: what the path looks for is not there.", ""]
@@ -292,7 +321,7 @@ def md(r, src):
         if owner:
             out += ["## What the owner must bring", ""]
             for g, n in owner:
-                out.append(f"- **{g.capitalize()}** ({n} {'path' if n == 1 else 'paths'}): {BRING[g]}.")
+                out.append(f"- **{g.capitalize()}** ({n} {'path' if n == 1 else 'paths'}): {BRING[g].format(**names)}.")
             out.append("")
         if r["groups"].get("toolkit"):
             tk = r["groups"]["toolkit"]
@@ -337,7 +366,9 @@ def make_plan(gen_dir, n):
     # an early look holds no path that deletes: such a look joins the last one
     m = min(k - 1, early // size)
     looks = looks[:m] + [order[m * size:]]
-    return {"n": len(ids), "of": len(files), "late_share": round(len(late) / len(files), 4) if files else 0.0, "looks": [x for x in looks if x]}
+    # _path_needs, _needs (gen_journeys.py): a row in a list, a workflow instance or an open task must be there already
+    needs = [j for j in order if any(d.get("_path_needs") or d.get("_needs") for d in (json.loads(f.read_text() or "{}") for f in files[j]))]
+    return {"needs": needs, "n": len(ids), "of": len(files), "late_share": round(len(late) / len(files), 4) if files else 0.0, "looks": [x for x in looks if x]}
 
 
 def sha(*parts):
@@ -398,7 +429,7 @@ def cmd_inputs(a):
 def cmd_keep(a):
     """Only a result about the app is kept: a walk that mostly did not run is walked again next time."""
     v = json.load(open(a.check)).get("verdict")
-    if v not in ("CAN JUDGE", "CANNOT JUDGE", "LIKELY NOT", "ENTRY BROKEN"):
+    if v not in ("CAN JUDGE", "CANNOT JUDGE", "LIKELY NOT", "NEEDS DATA", "ENTRY BROKEN"):
         Path(a.store).unlink(missing_ok=True)
         print(f"not kept: {v}")
         return 0
@@ -455,6 +486,8 @@ def main():
     j.add_argument("--look", type=int, default=0)
     j.add_argument("--bar", type=float, default=DEFECT_MAX)
     j.add_argument("--md")
+    for x in ("--work", "--pg", "--frozen"):
+        j.add_argument(x, help="named in the owner's rerun commands")
     j.add_argument("--json")
     a = ap.parse_args()
     if a.cmd == "pick":
@@ -483,7 +516,7 @@ def main():
     for c, n in r["causes"].items():
         print(f"  cause {c} {n}: {WORDS[c]} ({'toolkit' if WHO[c] == 'toolkit' else 'owner: ' + WHO[c]})")
     if a.md:
-        Path(a.md).write_text(md(r, src) + "\n")
+        Path(a.md).write_text(md(r, src, {"work": a.work, "pg": a.pg, "frozen": a.frozen}) + "\n")
     if a.json:
         Path(a.json).write_text(json.dumps(r, indent=1) + "\n")
     return {"CANNOT JUDGE": 3, "ENTRY BROKEN": 4, "GO ON": 5}.get(r["verdict"], 0)

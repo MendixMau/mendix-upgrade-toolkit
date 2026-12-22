@@ -157,7 +157,8 @@ copy's converted model.
    The always-on summary has no denominator (RD-5), so the pipeline measures the share itself at the end of basewalk: a
    sample of 60 generated action paths on the old app, judged by `oldapp_check.py` (steps/journeys.md, "Can the old app pass
    its own click paths?"). When the old app cannot pass, the run stops before propose with the cause of each failing path
-   and what the owner must bring (test data, test users per role, guest and sign-out routes), in `$W/oldapp-check.md`.
+   and what the owner must bring (test data, test users per role, guest and sign-out routes), in `$W/oldapp-check.md`. New data
+   reaches the check only after the owner drops X_frozen, or through `test-setup.sql` (the commands are in that section).
 
 Output: X_frozen, `$W/before.json`, the old start log, `$W/smoke-before.json`, `$W/journeys-base/` summary, `$W/oldapp-check.md`
 (the old-app sample), `$W/readiness.md` (re-checked).

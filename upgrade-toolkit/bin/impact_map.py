@@ -253,7 +253,7 @@ SIGN_OUT_SAYS = re.compile(r"^\s*(?:sign\s*-?\s*out|log\s*-?\s*(?:out|off)|afmel
 # short name, not a word that changes what it does (FORCE_Logout, ACT_ALL_Logout). The counts are bounds: one name can be split in
 # many ways, and without them a long chain of prefixes takes minutes.
 SIGN_OUT_PLAIN = re.compile(
-    r"^(?!(?:[A-Za-z0-9]+_)*(?i:all|no|not|any|every|other|others|force|forced|kill)_)(?:[A-Z]{1,5}\d?_|(?i:act|ivk|mf|nf|nan|sub|js|ja|btn|button|on|click|do|execute|perform|handle|call|start|trigger|sso|oidc|saml2?|oauth2?|openid|"
+    r"^(?!(?:[A-Za-z0-9]+_)*(?i:all|no|not|any|every|other|others|force|forced|kill|kick|bulk|users|sessions?)_)(?:[A-Z]{1,5}\d?_|(?i:act|ivk|mf|nf|nan|sub|js|ja|btn|button|on|click|do|execute|perform|handle|call|start|trigger|sso|oidc|saml2?|oauth2?|openid|"
     r"mendix|keycloak|entra(?:id)?|azure(?:ad)?|okta|auth0|user|account|current|session|app|custom|my|nav|menu|portal|web|mobile|native)_?){0,6}"
     r"(?i:sign_?out|log_?(?:out|off))(?:_?(?i:current|user|account|flow|action|microflow|nanoflow|button|app|sso|oidc|saml2?|\d+(?!\d))){0,4}$")
 

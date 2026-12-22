@@ -134,11 +134,13 @@ and when the next generator fixes land (ranked below).
 
 ## Checked on a real run (Purchase Request, 10.24 to 11.18)
 
-That run had no sample. Its journeys step found, after convert, update and build, that 74 of 114 actions fail on the old app, with 23
+(The stop described here is from before the NEEDS DATA rule, see the end.) That run had no sample. Its journeys step found, after convert, update and build, that 74 of 114 actions fail on the old app, with 23
 more not walked. Replaying `pick` and `judge` on the stored old-app results gives the stop at basewalk: 39 of 52 sampled paths fail
 (75%), 8 more could not start. 23 of the 39 break at the same step (`WorkflowDefinition_View`) and 11 at the task inbox, so two pages without
 the workflow data they need explain most of it. The 60 results are in `controls/fixtures/journeys/oldapp-sample-purchase-request.json`.
 
 Time, calculated from that run's own per-path times (18 s per path on average): the whole sample in one go takes 29 minutes. With the looks
-the answer is clear after the first 15 paths, about 7 minutes. App start not included, in both numbers; no real basewalk has
-measured it. The shorter wait between role runs (10 s instead of 50) is part of the saving and has not run on a real app either.
+the walk ends after the first 15 paths, about 7 minutes. App start not included, in both numbers; no real basewalk has
+measured it. The answer there is now a warning, not a stop: all 39 failing paths need a record that another path may create (10 of 10 in
+the first look). The full walk of that run failed on the old app too, so here the warning comes at basewalk and the
+verdict still comes after the build. The shorter wait between role runs (10 s instead of 50) is part of the saving and has not run on a real app either.

@@ -137,6 +137,35 @@ print("sizes", *map(len, p["looks"]), "late share", p["late_share"], "same paths
 print("deletes before the last look", sum(1 for x in p["looks"][:-1] for j in x if re.search(r"0\.b$", j)))
 EOF
     ;;
+  needs)           # FAIL NEED LOOK: look LOOK of 4, FAIL paths failing, the first NEED of them need a record another path may create
+    for c in "12 12 0" "12 2 0" "12 6 0" "12 0 0" "30 20 3" "30 1 3"; do set -- $c
+      python3 - "$@" "$T" << 'EOF'
+import json, sys
+f, need, look = map(int, sys.argv[1:4]); t = sys.argv[4]; n = 15 * (look + 1)
+js = {f"act-A.P{i}.b": {"role": "Clerk", "verdict": "FAIL" if i < f else "PASS", "not_pass": ['FAIL open A.P: reached ".mx-name-b" never appeared'] if i < f else []} for i in range(n)}
+json.dump({"journeys": js}, open(t + "/s.json", "w"))
+json.dump({"looks": [["x"] * 15] * 4, "late_share": 0.0, "needs": [f"act-A.P{i}.b" for i in range(need)]}, open(t + "/p.json", "w"))
+EOF
+      o=$($OC judge "$T/s.json" --sample --plan "$T/p.json" --look "$3"); rc=$?; echo "$c: rc $rc $(echo "$o" | head -n 1)"; done ;;
+  needs-entry)     # 57 paths behind a broken first step: all of them need a record (an empty task list), then none does
+    for m in all none; do python3 - "$T" $m << 'EOF'
+import json, sys
+t, m = sys.argv[1:3]; line = 'FAIL role home Shop.Inbox: reached ".mx-name-container2" never appeared'
+js = {f"act-A.P{i}.b": {"role": "Approver", "verdict": "FAIL", "not_pass": [line]} for i in range(3)}
+js.update({f"act-B.P{i}.b": {"role": "Approver", "verdict": "INVALID", "blocked_by_entry": {"step": "role home Shop.Inbox", "probes": [], "failure": line}} for i in range(57)})
+json.dump({"journeys": js}, open(t + "/s.json", "w")); json.dump({"looks": [["x"] * 60], "late_share": 0.0, "needs": list(js) if m == "all" else []}, open(t + "/p.json", "w"))
+EOF
+      o=$($OC judge "$T/s.json" --sample --plan "$T/p.json" --look 0); rc=$?; echo "$m: rc $rc $(echo "$o" | head -n 1)"; done ;;
+  infra)           # 30 PASS, 20 paths whose browser or connection went away: never walked. A real failure with such a line after it counts
+    python3 - > "$T/s.json" << 'EOF'
+import json
+js = {f"act-A.P{i}.b": {"verdict": "PASS"} for i in range(30)}
+js.update({f"act-B.P{i}.b": {"verdict": "FAIL", "not_pass": ["FAIL open B.P: locator.click: Target page, context or browser has been closed"]} for i in range(10)})
+js.update({f"act-C.P{i}.b": {"verdict": "FAIL", "not_pass": ["FAIL role home C.P: page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:8080/"]} for i in range(10)})
+js["act-D.P1.b"] = {"verdict": "FAIL", "not_pass": ['FAIL open D.P1: reached ".mx-name-b" never appeared', "FAIL x: Target page, context or browser has been closed"]}
+print(json.dumps({"journeys": js}))
+EOF
+    $OC judge "$T/s.json" --sample ;;
   sample-dir)      # a run_journeys work dir (<work>/<label>/summary.json) is read too
     mkdir -p "$T/e2e/oldapp"; summary 20 18 > "$T/e2e/oldapp/summary.json"; $OC judge "$T/e2e" --sample ;;
   causes)          # one line per cause, the owner groups, the toolkit's own paths apart
@@ -176,36 +205,82 @@ EOF
     W=$T/w; FB=$T/bin; mkdir -p "$W/state" "$FB"; ln -sf "$B/oldapp_check.py" "$B/run_journeys.py" "$B/journeys_progress.py" "$FB/"
     echo old > "$W/old.mda"; echo data > "$W/dump"; : > "$W/text"; printf 'before\t8\t320\n' > "$W/state/journeys-pace.tsv"
     : > "$W/original.mpr"; echo '{}' > "$W/users.json"; : > "$W/calls.txt"
-    printf '#!/bin/bash\necho "gen $*" >> %s/calls.txt\nfor r in Clerk Manager; do mkdir -p "$5/journeys/$r"; for i in $(seq 1 20); do cat %s/text > "$5/journeys/$r/act-Shop.$r$i.b.journey.json" 2>/dev/null; done; done\n' "$W" "$W" > "$FB/gen_journeys.py"
+    printf '#!/bin/bash\n[ ! -e "$(dirname "$0")/gen-fails" ] || exit 1\necho "gen $*" >> %s/calls.txt\nfor r in Clerk Manager; do mkdir -p "$5/journeys/$r"; for i in $(seq 1 20); do cat %s/text > "$5/journeys/$r/act-Shop.$r$i.b.journey.json" 2>/dev/null; done; done\n' "$W" "$W" > "$FB/gen_journeys.py"
     printf '#!/bin/bash\necho "inventory" >> %s/calls.txt\necho "{}" > "$3"\n' "$W" > "$FB/action_inventory.py"
-    fail=0; case "$case_" in pipe-stop|pipe-park|pipe-bar) fail=30 ;; pipe-entry) fail=3 ;; pipe-pass|pipe-reuse|pipe-changed) fail=2 ;; pipe-reuse-stop) fail=30 ;; esac
+    fail=0; case "$case_" in pipe-stop|pipe-park|pipe-bar) fail=30 ;; pipe-entry) fail=3 ;; pipe-pass|pipe-reuse|pipe-changed|pipe-standin|pipe-fault-*) fail=2 ;; pipe-reuse-stop|pipe-needs) fail=30 ;; esac
+    [ "$case_" != pipe-needs ] || echo '{"_path_needs": ["a row in ListView l1"]}' > "$W/text"
     runs="oldapp_sample '$W/old.mda' Clerk,Manager; echo 'went on'"
     case "$case_" in
       pipe-reuse) runs="$runs; echo '== again'; $runs" ;;
+      pipe-standin)   # UPG_STANDIN=1: the same stand-in as the journeys step, part of what the stored result depends on
+        runs="export UPG_STANDIN=1; $runs; echo '== again'; $runs; echo '== recorded answer'; mkdir '$W/apimock-recorded'; echo '{}' > '$W/apimock-recorded/a.json'; $runs; echo '== off'; unset UPG_STANDIN; $runs" ;;
+      pipe-fault-app) runs="NJ_CODE=11; echo 'always-on row' > '$T/nj'; app_up() { die4 'the old app did not start'; }; $runs; echo \"queued \$NJ_CODE \$(cat '$T/nj')\"" ;;
+      pipe-fault-gen) : > "$FB/gen-fails"; runs="NJ_CODE=11; echo 'always-on row' > '$T/nj'; $runs; echo \"queued \$NJ_CODE \$(cat '$T/nj')\"" ;;
+      pipe-route) runs=". '$T/route.sh'" ;;
       pipe-reuse-stop) runs="( $runs ) || true; echo '== again'; $runs" ;;
       pipe-changed)   # one input at a time, the last rerun with nothing changed
         runs="$runs; for x in old.mda:1 text:2 dump:3 users.json:4 env-values.json:5 none:6; do echo \"== \${x%:*}\"; [ \$x = none:6 ] || echo '{}' >> '$W/'\${x%:*}; $runs; done" ;;
     esac
     # the stub walker: the --only ids, FAIL for the first $fail of them, written where run_journeys.py writes its summary
+    # pipe-route: a database is a file with its rows, NAME.state says up or dropped (or, with REALPG=<socket dir>, a real Postgres); on the
+    # owner's own database the paths pass
+    cat > "$T/route.sh" << 'EOF'
+if [ -n "${REALPG:-}" ]; then
+  docker() { shift 2; [ "$1" != -i ] || shift; PGHOST=$REALPG "$@"; }
+else
+  D=$WORK/dbs; mkdir -p "$D"
+  up() { [ "$(cat "$D/$1.state" 2> /dev/null)" = up ]; }
+  docker() {
+    shift 2; local c=$1 s n; shift; n=${*: -1}
+    case $c in
+      createdb) ! up "$n" || return 1; : > "$D/$n.c"; if [ "$3" = -T ]; then up "$4" || return 1; cat "$D/$4" > "$D/$n"; else : > "$D/$n"; fi; echo up > "$D/$n.state" ;;
+      dropdb) up "$n" || return 1; echo dropped > "$D/$n.state" ;;
+      sh) sha256sum < "$D/$n" ;;   # the dump of oldapp_inputs
+      psql) s=$n
+        case $s in "SELECT 1 FROM"*) s=${s#*\'}; ! up "${s%\'*}" || echo 1 ;;
+          "SELECT "*desc*) s=${s##*datname=\'}; s=${s%\'*}; ! up "$s" || cat "$D/$s.c" ;;
+          "COMMENT ON DATABASE"*) n=$(echo "$s" | cut -d' ' -f4); s=${s#*\'}; echo "${s%\'*}" > "$D/$n.c" ;; esac ;;
+    esac; }
+fi
+rows() { if [ -n "${REALPG:-}" ]; then docker exec pg psql -U mendix -d "$1" -tAqc "${2:-select v from t}"; elif [ -n "${2:-}" ]; then echo "$3" > "$D/$1"; else cat "$D/$1"; fi; }
+RUNP=/runs/a; OLD_MDA=$WORK/old.mda; SEED_FROM=; APP=/x; printf '#!/bin/bash\n' > "$B/diskcheck.sh"; chmod +x "$B/diskcheck.sh"; : > "$B/startcheck.py"
+x() { case "$1" in docker) "$@" ;; esac; }
+mda_old() { echo "$OLD_MDA"; }; ports_gate() { :; }; pg_up() { :; }; baseline_twin() { :; }; todo_mutant_control() { :; }
+app_up() { echo "app_up $1 on $4" >> "$WORK/calls.txt"; if rows "$4" | grep -q own; then echo 0; else echo 30; fi > "$WORK/fail"; }
+drop_copy() { docker exec pg dropdb -U mendix "$1"; }
+for f in db_exists fresh_name copy_db db_stamp seed_copy run_db_fresh frozen_stamp frozen_owner step_baseline; do
+  eval "$(awk -v n="$f" 'index($0, n "() {") == 1 {p=1} p{print} p&&(/^}/ || (index($0, n "() {") == 1 && /}$/)){exit}' "$PIPE")"; done
+go() { ( oldapp_sample "$OLD_MDA" Clerk,Manager; echo 'went on' ) > "$WORK/go.txt" || true; { grep -E '^(NOTE: old-app sample|NJ_FLUSH|went on|DIE)' "$WORK/go.txt" || true; } | sed "s/^/$1: /"; }
+for d in x x_frozen own_data; do docker exec pg createdb -U mendix $d; rows $d "create table t(v text); insert into t values ('seed')" seed; done
+for d in x x_frozen; do docker exec pg psql -U mendix -qc "COMMENT ON DATABASE $d IS 'upgrade-toolkit run /runs/a'"; done
+rows own_data "update t set v='own'" own
+go first; cmd=$(grep -oE 'docker exec pg dropdb -U mendix [a-z_]+' "$WORK/go.txt" | head -n 1); echo "printed: $cmd"
+SEED_FROM=own_data; step_baseline > /dev/null; go kept-database
+eval "$cmd"; step_baseline > /dev/null; go after-drop
+echo "-- a row" > "$WORK/test-setup.sql"; go test-setup
+echo "own database still there: $(rows own_data)"
+EOF
     cat > "$FB/walk.py" << EOF
 import json, sys
 a = sys.argv; ids = a[a.index("--only") + 1].split(","); work = a[a.index("--work") + 1]; label = a[a.index("--label") + 1]
 import os; os.makedirs(f"{work}/{label}", exist_ok=True)
 base = sum(int(x.split()[1]) for x in open("$W/calls.txt") if x.startswith("walk ")) if "$case_" in ("pipe-stop", "pipe-entry", "pipe-pass") else 0   # the looks count on
-js = {j: {"verdict": "FAIL" if base + i < $fail else "PASS", "not_pass": ["FAIL open Shop.P: actions completed grid1: no row to click in .mx-name-grid1: the list is empty"] if base + i < $fail else []} for i, j in enumerate(ids)}
+import os
+fail = int(open("$W/fail").read()) if os.path.exists("$W/fail") else $fail
+js = {j: {"verdict": "FAIL" if base + i < fail else "PASS", "not_pass": ["FAIL open Shop.P: actions completed grid1: no row to click in .mx-name-grid1: the list is empty"] if base + i < fail else []} for i, j in enumerate(ids)}
 if "$case_" == "pipe-entry":
     js.update({j: {"role": "Clerk", "verdict": "INVALID", "blocked_by_entry": {"step": "role home Shop.Inbox", "failure": "FAIL role home Shop.Inbox: reached b never appeared"}} for i, j in enumerate(ids) if base + i >= 3})
 json.dump({"journeys": js}, open(f"{work}/{label}/summary.json", "w"))
 open("$W/calls.txt", "a").write(f"walk {len(ids)}\n")
-sys.exit(1 if $fail else 0)
+sys.exit(1 if fail else 0)
 EOF
     [ "$case_" != pipe-accepted ] || echo "go: owner chose it # [item:stop:basewalk] by someone via page: ok" > "$W/oldapp-accept.txt"
-    fn=$(sed -n '/^oldapp_sample() {/,/^}/p;/^oldapp_judge() {/,/^}/p;/^oldapp_inputs() {/,/^}/p' "$B/cloud/upgrade-pipeline.sh")
+    fn=$(sed -n '/^oldapp_sample() {/,/^}/p;/^oldapp_walk() {/,/^}/p;/^oldapp_judge() {/,/^}/p;/^oldapp_inputs() {/,/^}/p' "$B/cloud/upgrade-pipeline.sh")
     [ -n "$fn" ] || { echo "oldapp_sample not found in upgrade-pipeline.sh"; exit 2; }
     park=$(sed -n '/^interview_auto() {/,/^}/p;/^nj_park() {/,/^}/p' "$B/cloud/upgrade-pipeline.sh")   # the real ones
     im=; bar=; [ "$case_" != pipe-park ] || im=auto; [ "$case_" != pipe-bar ] || bar=processes
     env -u UPG_OLDAPP_SAMPLE JOURNEY_BAR="$bar" UPG_INTERVIEW_MODE="$im" ${OFF:+UPG_OLDAPP_SAMPLE=0} bash -c "
-      set -Eeuo pipefail; DRY=0; PGC=pg; docker() { cat '$W/dump'; }; nats_on() { false; }; WORK='$W'; B='$FB'; LOG='$T/log'; X=x; X_FROZEN=x_frozen; SOURCE=9.24.1; APP_PORT=1; ADMIN_PORT=2; M2EE_PASS=p; STEP=basewalk
+      set -Eeuo pipefail; DRY=0; PGC=pg; PIPE='$B/cloud/upgrade-pipeline.sh'; docker() { cat '$W/dump'; }; nats_on() { false; }; WORK='$W'; B='$FB'; LOG='$T/log'; X=x; X_FROZEN=x_frozen; SOURCE=9.24.1; APP_PORT=1; ADMIN_PORT=2; M2EE_PASS=p; STEP=basewalk
       say() { printf '%s\n' \"\$*\"; }; note() { echo \"NOTE: \$*\"; }; die4() { echo \"DIE: \$*\"; exit 4; }
       must() { \"\$@\" || die4 \"failed: \$*\"; }
       xo() { local o=\$1; shift; if [ \"\$2\" = '$FB/run_journeys.py' ]; then shift 2; python3 '$FB/walk.py' \"\$@\" > \"\$o\" 2>&1; else \"\$@\" > \"\$o\" 2>&1; fi; }
@@ -213,7 +288,7 @@ EOF
       scope_run() { SC=(); }; fixtures_start() { :; }; fresh_name() { echo \"\$1\"; }; copy_db() { :; }; fixture_db() { :; }
       app_up() { echo \"app_up \$1\" >> '$W/calls.txt'; }; app_down() { :; }; smoke_entity_args() { :; }; fixture_users_db() { :; }
       mark_used() { :; }; drop_copy() { echo \"drop \$1\" >> '$W/calls.txt'; }; login_path() { echo /login.html; }; psql_str() { echo psql; }
-      NJ_META=''; nj_meta() { echo \"NJ_META \$1 | \$2 | rec \$3\"; }; nj_writes() { echo \"NJ_WRITES \$*\"; }
+      NJ_META=''; nj_meta() { echo \"NJ_META \$1 | \$2 | rec \$3\"; shift 3 2> /dev/null || return 0; printf 'OPTION %s\n' \"\$@\"; }; heal_standin_start() { echo standin-start >> '$W/calls.txt'; }; heal_standin_stop() { echo standin-stop >> '$W/calls.txt'; }; nj_writes() { echo \"NJ_WRITES \$*\"; }
       NJ_CODE=0; NJ_TMP='$T/nj'; : > '$T/nj'
       nj_file() { NJ_CODE=\$1; echo \"NJ_FILE \$1 \$2\" | tee -a '$T/nj'; head -n 3 \"\$3\"; }; nj_flush() { echo 'NJ_FLUSH'; exit 11; }
       $park

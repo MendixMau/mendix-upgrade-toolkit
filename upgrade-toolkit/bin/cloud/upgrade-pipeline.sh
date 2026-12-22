@@ -1805,28 +1805,64 @@ The files and an example: steps/journeys.md, Guest access. Then $(rerun_cmd). Th
 # paths cannot start. Time: the paths are walked in up to 4 looks and the walk ends when the answer is clear; a rerun with the same old app, paths,
 # test data and users takes the stored result (state/oldapp-sample.json) and starts nothing.
 # UPG_OLDAPP_SAMPLE=N paths (default 60; 0 = off). The answer "go" (oldapp-accept.txt) goes on without the sample.
+# It is an optional check: a fault in it (generator, app start, disk) is a note, never the end of the run (oldapp_walk runs in a subshell).
 oldapp_sample() { # oldapp_sample OLD_MDA ROLES
-  local n=${UPG_OLDAPP_SAMPLE:-60} ids db rc=0 SC=() create=()
+  local n=${UPG_OLDAPP_SAMPLE:-60} rc=0
   [ "$n" != 0 ] || { note "old-app sample off (UPG_OLDAPP_SAMPLE=0): whether the old app passes its own click paths is first measured in the journeys step"; return 0; }
   if [ "$DRY" = 1 ]; then
     say "+ gen_journeys.py $WORK/impact-base.json --actions $WORK/actions.json --out-dir $WORK/journeys-pre; oldapp_check.py pick --n $n; the stored result when nothing changed, else per look: run_journeys.py --label look<i> --only <paths> --work $WORK/e2e-oldapp; oldapp_check.py judge --sample --look <i> (exit 5 = next look, 3 or 4 = stop 11)"
     return 0
   fi
   if grep -qE '^go([^[:alnum:]]|$)' "$WORK/oldapp-accept.txt" 2> /dev/null; then
-    note "old-app sample not walked: the owner chose to go on without a journeys verdict (oldapp-accept.txt); answer 'data' or remove the line to measure again"
+    note "old-app sample not walked: the owner chose to go on without a journeys verdict (oldapp-accept.txt): the full walk in the journeys step decides. To measure again, delete that file"
     return 0
   fi
   [ -f "$WORK/original.mpr" ] || { note "old-app sample not walked: no original.mpr to generate the click paths from"; return 0; }
+  rm -f "$WORK/oldapp-check.rc" "$WORK/oldapp-check.db"
+  ( oldapp_walk "$1" "$2" "$n" ) || rc=$?
+  if [ "$rc" != 0 ]; then
+    app_down oldjs; [ -z "${UPG_STANDIN:-}" ] || heal_standin_stop
+    [ ! -s "$WORK/oldapp-check.db" ] || drop_copy "$(cat "$WORK/oldapp-check.db")"
+    say "old-app sample: NOT MEASURED, a fault in this optional check (exit $rc, see $LOG). The run goes on."
+    note "old-app sample NOT MEASURED: a fault in this optional check (exit $rc, log: $LOG); whether the old app passes its own click paths is first measured in the journeys step"
+    return 0
+  fi
+  [ -s "$WORK/oldapp-check.rc" ] || return 0   # nothing to judge, the walk said why
+  rc=$(cat "$WORK/oldapp-check.rc")
+  say "$(head -n 1 "$WORK/oldapp-check.out")"
+  local q title
+  case "$rc" in
+    0) note "$(head -n 1 "$WORK/oldapp-check.out") ($WORK/oldapp-check.md)"; return 0 ;;
+    3) title="The old app very likely cannot pass its own tests (a sample of its click paths, before any change)"
+       q="The unchanged old app already fails too many of its own click paths, so the upgrade very likely gets no journeys verdict. What should we do?" ;;
+    4) title="Most click paths cannot start on the old app: the first step of a role fails (a sample, before any change)"
+       q="Most click paths cannot start on the unchanged old app, because the first page of a role lacks what they click. What should we do?" ;;
+    *) note "oldapp_check.py exit $rc: the old-app sample is not judged (see $WORK/oldapp-check.out)"; return 0 ;;
+  esac
+  # B5-3: with the confirmed key-user processes as the bar the generated paths do not block at the gate, so here they only warn
+  if [ "${JOURNEY_BAR:-}" = processes ] || grep -qE '^[[:space:]]*JOURNEY_BAR=.?processes' "$WORK/gate.conf" 2> /dev/null; then
+    note "WARNING, no stop (JOURNEY_BAR=processes: the confirmed key-user processes decide): $(head -n 1 "$WORK/oldapp-check.out") ($WORK/oldapp-check.md)"; return 0
+  fi
+  local od="data|Bring what the old app needs, then rerun|Rows: put them in $WORK/test-setup.sql and rerun with --from basewalk. A whole database: load it in the container $PGC under its own name, run (you, the toolkit never does): docker exec $PGC dropdb -U mendix $X_FROZEN   and rerun with --from baseline --seed-from YOUR_DATABASE. Without that drop the kept database is used again and this stop comes back. Nothing in the app has changed yet."
+  local og="go|Go on without this check|Step basewalk runs again first, without this sample. The full walk of all click paths in the journeys step still runs and decides, and it takes hours; when the old app fails it too, the end result is INVALID at best. Build, data, screens and the rest are checked either way."
+  nj_meta person "$q" "data" "$od" "$og"; nj_writes "go|oldapp-accept.txt|go: go on without the old-app sample; the full walk in the journeys step decides"
+  nj_file 11 "$title" "$WORK/oldapp-check.md" 60
+  nj_park   # Interview mode auto: parked with the always-on items, the run goes on
+}
+oldapp_walk() { # oldapp_walk OLD_MDA ROLES N: walk the sample or take the stored result; the judge's exit code goes to oldapp-check.rc
+  local n=$3 ids db rc=0 SC=() create=() si=()
+  [ -z "${UPG_STANDIN:-}" ] || si=(--standin)   # the journeys step's own set-up: the same stand-in APIs, the same generated paths
   { [ -s "$WORK/actions.json" ] && [ "$WORK/actions.json" -nt "$B/action_inventory.py" ]; } \
     || must python3 "$B/action_inventory.py" "$WORK/original.mpr" --out "$WORK/actions.json"
   scope_run
   [ ! -f "$WORK/create-spec.json" ] || create=(--create "$WORK/create-spec.json")
   rm -rf "$WORK/journeys-pre"
   must python3 "$B/gen_journeys.py" "$WORK/impact-base.json" --actions "$WORK/actions.json" --out-dir "$WORK/journeys-pre" --roles-with-users "$2" \
-    --users "$WORK/users.json" --data-rung ${create[@]+"${create[@]}"} ${SC[@]+"${SC[@]}"}
+    --users "$WORK/users.json" --data-rung ${create[@]+"${create[@]}"} ${si[@]+"${si[@]}"} ${SC[@]+"${SC[@]}"}
   local plan="$WORK/journeys-pre/looks.json" store="$WORK/state/oldapp-sample.json" i=0 same est t0 min walked jr=2
   ids=$(python3 "$B/oldapp_check.py" pick "$WORK/journeys-pre" --n "$n" --plan "$plan") || die4 "oldapp_check.py pick failed"
   [ -n "$ids" ] || { note "old-app sample: no action journey was generated, nothing to sample"; return 0; }
+  say "old-app sample: taking a fingerprint of the test database $X_FROZEN, to see whether a stored result still holds (a large database takes minutes)"
   same=$(oldapp_inputs "$1" "$2" "$plan" "$store") || same="NEW"
   if [ "${same%% *}" = SAME ]; then
     i=$(find "$WORK/e2e-oldapp" -mindepth 2 -maxdepth 2 -name summary.json 2> /dev/null | wc -l) || i=0
@@ -1842,7 +1878,8 @@ oldapp_sample() { # oldapp_sample OLD_MDA ROLES
     say "old-app sample: $est. It ends as soon as the answer is clear."
     rm -rf "$WORK/e2e-oldapp" "$store"
     t0=$(date +%s); fixtures_start
-    db=$(fresh_name "${X}_smoke_jsample"); copy_db "$X_FROZEN" "$db"; fixture_db "$db"
+    [ "${#si[@]}" = 0 ] || heal_standin_start
+    db=$(fresh_name "${X}_smoke_jsample"); echo "$db" > "$WORK/oldapp-check.db"; copy_db "$X_FROZEN" "$db"; fixture_db "$db"
     app_up oldjs "$1" "$SOURCE" "$db" || die4 "old app did not start for the old-app sample (log: $LOG)"
     must python3 "$B/smoke_users.py" "$db" $(smoke_entity_args) --roles "$2" --sole-target --apply
     fixture_users_db "$db"
@@ -1863,6 +1900,7 @@ oldapp_sample() { # oldapp_sample OLD_MDA ROLES
     done
     rm -f "$WORK/oldapp-sample.look"
     app_down oldjs
+    [ "${#si[@]}" = 0 ] || heal_standin_stop
     mark_used "$db" journeys; drop_copy "$db"   # failures on the old app are what is measured here: the copy is not kept
     [ "$jr" != 2 ] || { note "old-app sample: run_journeys.py exit 2 (could not start), not judged: $WORK/oldapp-sample.out"; return 0; }
     min=$(( ($(date +%s) - t0 + 30) / 60 ))
@@ -1870,29 +1908,11 @@ oldapp_sample() { # oldapp_sample OLD_MDA ROLES
     say "old-app sample: took $min min for $walked paths, the app start included (expected: $est)"
     case "$rc" in 0|3|4) python3 "$B/oldapp_check.py" keep --store "$store" --check "$WORK/oldapp-check.json" --walked "$walked" --minutes "$min" > /dev/null || true ;; esac
   fi
-  say "$(head -n 1 "$WORK/oldapp-check.out")"
-  local q title
-  case "$rc" in
-    0) note "$(head -n 1 "$WORK/oldapp-check.out") ($WORK/oldapp-check.md)"; return 0 ;;
-    3) title="The old app cannot pass its own tests (a sample of its click paths, before any change)"
-       q="The unchanged old app already fails too many of its own click paths, so the upgrade cannot get a journeys verdict. What should we do?" ;;
-    4) title="Most click paths cannot start on the old app: the first step of a role fails (a sample, before any change)"
-       q="Most click paths cannot start on the unchanged old app, because the first page of a role lacks what they click. What should we do?" ;;
-    *) note "oldapp_check.py exit $rc: the old-app sample is not judged (see $WORK/oldapp-check.out)"; return 0 ;;
-  esac
-  # B5-3: with the confirmed key-user processes as the bar the generated paths do not block at the gate, so here they only warn
-  if [ "${JOURNEY_BAR:-}" = processes ] || grep -qE '^[[:space:]]*JOURNEY_BAR=.?processes' "$WORK/gate.conf" 2> /dev/null; then
-    note "WARNING, no stop (JOURNEY_BAR=processes: the confirmed key-user processes decide): $(head -n 1 "$WORK/oldapp-check.out") ($WORK/oldapp-check.md)"; return 0
-  fi
-  local od="data|Bring what the old app needs, then rerun from the baseline|The test data, test users per role or guest routes listed below; nothing in the app has changed yet. Rerun with --from baseline after new data, --from basewalk after users or routes."
-  local og="go|Go on without a journeys verdict|The run upgrades and checks build, data, screens and the rest; the journeys check stays not measured, so the end result is INVALID at best."
-  nj_meta person "$q" "data" "$od" "$og"; nj_writes "go|oldapp-accept.txt|go: the old app fails its own click paths above the bar; journeys not measured"
-  nj_file 11 "$title" "$WORK/oldapp-check.md" 60
-  nj_park   # Interview mode auto: parked with the always-on items, the run goes on
+  echo "$rc" > "$WORK/oldapp-check.rc"
 }
 
 oldapp_judge() { # oldapp_judge PLAN LOOK: judge what is walked so far (exit 5 = not clear yet, walk the next look)
-  xo "$WORK/oldapp-check.out" python3 "$B/oldapp_check.py" judge "$WORK/e2e-oldapp" --sample --plan "$1" --look "$2" --md "$WORK/oldapp-check.md" --json "$WORK/oldapp-check.json"
+  xo "$WORK/oldapp-check.out" python3 "$B/oldapp_check.py" judge "$WORK/e2e-oldapp" --sample --plan "$1" --look "$2" --frozen "$X_FROZEN" --pg "$PGC" --work "$WORK" --md "$WORK/oldapp-check.md" --json "$WORK/oldapp-check.json"
 }
 oldapp_inputs() { # oldapp_inputs OLD_MDA ROLES PLAN STORE: SAME ..., CHANGED <what> or NEW; everything the walk's result depends on
   # the frozen database by its content: it can be filled again under the same name. A dump that fails is never "the same"
@@ -1900,9 +1920,13 @@ oldapp_inputs() { # oldapp_inputs OLD_MDA ROLES PLAN STORE: SAME ..., CHANGED <w
   dump=$(docker exec "$PGC" sh -c '{ pg_dump -U mendix "$1" || echo "failed $(date) $$"; } | grep -v "^.\(un\)\{0,1\}restrict " | sha256sum' _ "$X_FROZEN" 2> /dev/null) || dump="failed $(date) $$"
   for f in test-setup.sql test-setup-users.sql; do q+=(--file "the test data=$WORK/$f"); done
   [ ! -d "$WORK/demo-files" ] || q+=(--dir "the test data=$WORK/demo-files")
-  for f in env-values.json apimock/overrides.json natsfixture/overrides.json; do q+=(--file "the app settings=$WORK/$f"); done
-  for f in heal-standin heal-nats; do [ ! -f "$WORK/state/$f" ] || q+=(--text "the app settings=$f"); done
-  ! nats_on || q+=(--text "the app settings=test broker")
+  q+=(--file "the app settings=$WORK/env-values.json")
+  ! nats_on || q+=(--text "the app settings=test broker" --file "the app settings=$B/natsfixture.py")
+  # the stand-in's own files are written while it serves: hash what decides its answers, never overrides.json
+  if [ -n "${UPG_STANDIN:-}" ]; then
+    q+=(--text "the stand-in APIs=on" --file "the stand-in APIs=$B/apimock.py" --file "the stand-in APIs=$WORK/apimock-classify.txt")
+    [ ! -d "$WORK/apimock-recorded" ] || q+=(--dir "the stand-in APIs=$WORK/apimock-recorded")
+  fi
   python3 "$B/oldapp_check.py" inputs --plan "$3" --gen "$WORK/journeys-pre" --store "$4" --file "the old app=$1" --text "the old app=$SOURCE" \
     --text "the test data=$dump" --file "the test users=$WORK/users.json" --text "the test users=$2 $(login_path)" "${q[@]}"
 }
