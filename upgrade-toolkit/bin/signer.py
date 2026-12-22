@@ -15,7 +15,7 @@ MARKER = re.compile(r"(?:sub)?agents?|assistants?|(?:chat)?bots?|unattended|assu
 NO_NAME = set("the claude ai a i auto code desktop pro opus sonnet haiku fable anthropic openai gemini cursor model "
               "ci cd root admin administrator system user runner ubuntu service server script pipeline workflow job build github gitlab actions "
               "lead main helper worker reviewer builder tool task process autopilot autonomous headless scheduled scheduler cron batch daemon robot "
-              "noreply default recommended by yes me self person test example first last sh py "
+              "noreply reply default recommended by yes me self person test example first last sh py "
               "mendix upgrade cockpit cloud session run nobody none no one unknown anonymous someone somebody na n null nil tbd todo your name".split())
 HOWTO = ("type your name, the person who answered (first and last name). An agent, a tool or an unattended run cannot give this answer; "
          "if your own name is refused, sign with another part of it")
