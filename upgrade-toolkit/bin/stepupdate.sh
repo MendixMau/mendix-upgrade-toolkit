@@ -55,9 +55,10 @@
 # UNSAVED (E7-1, #381): a module that only updated through the --no-baseline retry saved nothing, on --force-ui or not (the
 #   update has no baseline to tell an edit from the package). When the --localedits report lists UI edits in it, or cannot tell
 #   (bin/uiedits.py: no report or entry, package not readable, mxcli diff failed), the step is not committed: STOP
-#   (exit 2), or with --unattended the module is kept. No stop when the report shows there are none, when it was made without mxcli
-#   diff and lists nothing (a 9.x model has none: the modules are named in one summary line), or when this run installed the
-#   module itself before the convert (convertmade.sh). --accept-unsaved Mod commits it anyway; the module is then listed
+#   (exit 2), or with --unattended the module is kept. No stop when the report shows there are none, or when this run installed the
+#   module itself before the convert (convertmade.sh). A report made without mxcli diff that lists nothing (every module of a 9.x
+#   model, #387): with --unattended kept too, unless --accept-unsaved Mod:screens carries a person's yes to planloss.py's one
+#   question (it never covers edits the report lists); attended no stop. What went that way is one summary line. --accept-unsaved Mod commits it anyway; the module is then listed
 #   in .stepupdate/unsaved.txt and in the summary, and its UI edits must be replayed by hand from the localedits report of
 #   the previous commit.
 # The closing "no-baseline" lines list only the modules this invocation retried (no-baseline.txt itself keeps the
@@ -603,7 +604,7 @@ PY
       fi
       # :screens is the one question's yes (#387): it covers what nobody could see, never edits the report lists
       case "${uiv%% *}$acceptun" in
-        *",$mod,"*|*",$mod:ui,"*|UNKNOWN*",$mod:screens,"*) rec unsaved.txt "$mod" "$mod $ver no-baseline route saved 0 files (--accept-unsaved): replay its UI edits by hand"
+        *",$mod,"*|*",$mod:ui,"*|UNKNOWN*",$mod:screens,"*) rec unsaved.txt "$mod" "$mod $ver no-baseline route saved 0 files (--accept-unsaved): $([ "${uiv%% *}" = LISTED ] && echo "replay its UI edits by hand" || echo "if it had UI edits, replay them by hand")"
                     echo "   accepted (--accept-unsaved $mod): committing; listed in .stepupdate/unsaved.txt";;
         *) keep "$mod" "UNSAVED: no-baseline route saved 0 of its UI edits" && continue
            echo "STOP: $mod would lose its UI edits unsaved$iff ($log). Keep the module (git checkout -- . && git clean -fd), or rerun"

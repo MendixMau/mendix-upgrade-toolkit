@@ -10399,7 +10399,7 @@ ctl proposal-planloss-outside-group-one-line-catch 0 '^Stored data that other pl
 cp -R "$PL/cache-part" "$PL/cache-late"; cp -R "$PR/pl0" "$PR/late"; rm -f "$PR/late/planloss.json"; cp "$PL/old/App.mpr" "$PR/late/original.mpr"; cp "$PL/plan.txt" "$PR/late/"; echo '[]' > "$PR/late/localedits.json"
 { sed -n '/^plan_loss_report() {/,/^}/p' "${PIPE:-$B/cloud/upgrade-pipeline.sh}"; printf '%s\n' 'note() { echo "NOTE: $*"; }' 'xo() { local o=$1; shift; echo RUN; "$@" > "$o" 2>&1; }' 'plan_loss_report; grep -h "^GROUP" "$WORK/planloss.out"' \
   'cp "$FROM" "$UPG_CACHE/"; plan_loss_report; grep -h "^GROUP" "$WORK/planloss.out"; echo third; plan_loss_report'; } > "$PR/late.sh"
-ctl planloss-report-again-when-package-arrives-catch 0 '^GROUP .*=Atlas_Core,Atlas_Web_Content$' '^GROUP .*=Atlas_Core,Atlas_Web_Content,WorkflowCommons$' -- env DRY=0 B=$B WORK=$PR/late APP=$PL/app3 UPG_CACHE=$PL/cache-late FROM=$PL/cache/117066-4.13.0.mpk bash -uo pipefail $PR/late.sh
+ctl planloss-report-again-when-package-arrives-catch 0 '^GROUP .*=Atlas_Core,Atlas_Web_Content$' '^GROUP .*=Atlas_Core,Atlas_Web_Content,WorkflowCommons$' -- env DRY=0 TARGET=10.24.16 B=$B WORK=$PR/late APP=$PL/app3 UPG_CACHE=$PL/cache-late FROM=$PL/cache/117066-4.13.0.mpk bash -uo pipefail $PR/late.sh
 # a report rerun after the first update (the app has the new Atlas_Core and a step commit) keeps the group and its list: the approval stands
 cp -R "$PL/app3" "$PL/app5"; bash $PL/report.sh $PL w5 app5 cache > "$PL/w5.first"; cp "$PL/app4/themesource/atlas_core/web/design-properties.json" "$PL/app5/themesource/atlas_core/web/"
 ( cd "$PL/app5" && git init -q . && git add -A && git -c user.name=ctl -c user.email=ctl@example.invalid commit -qm 'step: Atlas_Core 4.8.0' ) > /dev/null 2>&1
