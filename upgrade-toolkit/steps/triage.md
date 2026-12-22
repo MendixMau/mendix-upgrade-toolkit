@@ -82,6 +82,12 @@ The brain's practice and pitfall notes are shown for you: every stop in `$W/NEED
    `python3 $B/planorder.py app/ $W/plan.txt` lists each pair in the wrong order and `--write` reorders the plan.
    So LAST holds for a target with no planned owner; with a planned owner the target goes before that owner and the two rules agree (`modplan.py --app` applies only the pair rule; use `--last` for the rest).
    Own callers of dropped targets (GF-39): the pipeline also runs `crosscalls.py app/ --kept '' --own --plan-file $W/plan.txt` at propose (`$W/owngone.out`); `proposal.py` makes each planned module with GONE rows a section-3 item before the sign-off.
+   Linked updates and data they drop (11.18 field run): at triage and propose the pipeline runs `planloss.py report` (`$W/planloss.json`). Planned
+   modules whose new versions need each other (a package's pages use design properties only another planned package brings) are one section-3
+   item when one of them loses stored data or holds local edits. It names every element whose data goes, under a list id. With a loss the
+   convert waits for a named person; only their answer for that list id is written to approved.txt (or, for keep, step-keep.txt) by
+   `planloss.py apply` before the updates. A loss in a module linked to no other is still asked at its own update step.
+   Answers the convert will wait for are printed at the end of triage (`proposal.py --ahead`, `$W/answers-needed.txt`), before the baseline: ask for them then.
    Callers of the OLD API (T5-15, T5F-4): a module that stays kept (stranded, edited, refused) keeps calling the API it
    was built against. Once the plan and the kept/stranded list exist: `python3 $B/crosscalls.py app/ --kept <A,B> --planned <C,D>`
    (or `--kept-file .stepupdate/kept.txt --plan-file $W/plan.txt`; `--kept ''` when nothing stays). A `CAP <P> at <newest

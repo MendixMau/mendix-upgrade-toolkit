@@ -368,6 +368,21 @@ class Facts:
                       f"change the own documents to the replacement the {pm} release notes name before the update, or hold {pm}",
                       "S", f"each is CE1613 at the build ({total} target(s)); mx check on the old model does not see it")
 
+    def planloss(self):
+        """11.18 field run (T11, T16): planloss.py report (planloss.json). Planned updates whose new versions need each other, where one
+        loses stored data or holds local edits, are ONE item naming the dependency and every element whose data goes. With a loss the
+        recommendation is a named person, so the convert waits (GH-97); planloss.py apply reads only a person's answer."""
+        import planloss
+        d = planloss.load(self.W)
+        if d is None:
+            return
+        self.measured.append("planloss.json")
+        for g in d.get("groups") or []:
+            self.add3(*planloss.item(g))
+            self.items3[-1]["no_ra"] = True   # fixed options: the evidence names WorkflowCommons, which RA-14 claimed, and its options approve nothing
+        for n in d.get("notes") or []:
+            self.not_measured.append(("planloss.py", n.replace("NOTE ", "", 1)))
+
     def tcconnector(self):
         """TCU-2: tcconnector.py --json (tcconnector.json). The app's own use of the Teamcenter connector (entities that specialize
         its entities, attributes, microflows, roles, BO mapping strings) compared with the target package. Findings only: one section-3
@@ -789,7 +804,7 @@ class Facts:
 
     def build(self):
         self.versions(); self.repairmap(); self.plans(); self.keptmods(); self.strandedmods(); self.localedits()
-        self.release(); self.absent(); self.owngone(); self.tcconnector(); self.keptvend(); self.keptstyle(); self.replacements(); self.javaapi_rows(); self.dojo(); self.sizes_and_actions(); self.apimock()
+        self.release(); self.absent(); self.owngone(); self.planloss(); self.tcconnector(); self.keptvend(); self.keptstyle(); self.replacements(); self.javaapi_rows(); self.dojo(); self.sizes_and_actions(); self.apimock()
         for tool, why in NOT_BEFORE_CONVERT:
             self.not_measured.append((tool, why))
         # modules that are decisions, never "done by the toolkit"
@@ -1443,6 +1458,7 @@ def main():
     ap.add_argument("--unattended", action="store_true")
     ap.add_argument("--ra-file", help="re-architecture catalogue to read (default playbooks/rearchitecture.md)")
     ap.add_argument("--status", action="store_true")
+    ap.add_argument("--ahead", action="store_true", help="with what triage measured so far: list the items that will hold the convert until a person answers; writes nothing; exit 1 when any")
     ap.add_argument("--handoffs", action="store_true", help="list the section-3 'hand to a named person' items nobody has answered; exit 1 when any")
     a = ap.parse_args()
     a.work = os.path.abspath(a.work)
@@ -1462,6 +1478,11 @@ def main():
         return 2
     F = Facts(a)
     F.build()
+    if a.ahead:   # same rule as open_handoffs: a recommendation "hand to a named person" is never taken by an unattended run
+        hold = [it for it in F.items3 if HANDOFF.search(it["rec"])]
+        for it in hold:
+            print(f"{it['kind']}: {it['name']}\n  options: {it['options']}\n  why: {it['evidence']}")
+        return 1 if hold else 0
     ids_for(F.items3, a.work)
     reanswer(F.items3, a.work)
     sids = write_steps(F, a.work) if os.path.isdir(a.work) else {}

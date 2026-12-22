@@ -9563,7 +9563,7 @@ ctl pipeline-commit-app-trailers-catch 0 '^convert 11\.12\.6$' '^Changed-By: too
 # The work folders are built by the REAL triage tools over fixture models (localedits.py, replacement_check.py,
 # dojo_report.py, release_impact.py), so the parsers in bin/proposal.py read real output; plan.txt, kept.txt and stranded.md
 # are written by hand because a person or the triage skill writes them. Each must-catch has a must-pass next to it.
-if [ -z "$only" ] || printf '%s\n' proposal-x pipeline-propose-x gate-proposal-x gm12-proposal-x gm21-proposal-x gh217-x mc11-proposal-x gf-proposal-x gf23-x gf24-x gf25-x gf27-x gf30-x gf32-x tcu2-x | grep -Eq "$only"; then
+if [ -z "$only" ] || printf '%s\n' proposal-x planloss-x proposal-planloss-x proposal-ahead-x pipeline-planloss-x pipeline-answers-ahead-x pipeline-propose-x gate-proposal-x gm12-proposal-x gm21-proposal-x gh217-x mc11-proposal-x gf-proposal-x gf23-x gf24-x gf25-x gf27-x gf30-x gf32-x tcu2-x | grep -Eq "$only"; then
 PR=$T/proposal; rm -rf $PR; mkdir -p $PR
 for m in dojo-react replace-wc3 local-edit pkg-administration replace-snippet replace-oidc2 replace-java-m2ee-old; do model $m > /dev/null; done
 # mkw NAME [kept]: work folder $PR/NAME with the triage outputs; with "kept" DataWidgets is on kept.txt
@@ -9610,6 +9610,104 @@ bash $PR/prop.sh $PR/fd11 --original $M/fd-files/App.mpr --source 11.0.0 > /dev/
 ctl proposal-file-documents-blocker-catch 0 '^- \[P-[0-9]+\] data: BLOCKER: pre-5\.12 file documents in each environment.s database' 'FileDocument specializations: Shop\.Attachment, Shop\.Photo' 'which databases do the app.s environments' 'select count\(\*\) from "system\$filedocument" where __uuid__ is null' '!to be confirmed on a real database' 'in Postgres syntax' 'file document rows with no uuid \(it does not filter hascontents\)' 'recommendation: I cannot read an environment.s database: hand to a named person; the convert waits for their answer' 'the convert goes ahead' 'as the 11\.0 release note describes' 'first created on Mendix 5\.12 or later' '!local file system' '!10\.x only' -- bash $PR/sec.sh $PR/fd 3
 ctl proposal-file-documents-no-entities-pass 0 '!BLOCKER' '!file documents' -- bash $PR/sec.sh $PR/fdclean 3
 ctl proposal-file-documents-already-on-11-pass 0 '!BLOCKER' -- bash $PR/sec.sh $PR/fd11 3
+# planloss.py, 11.18 field run T11/T16/T1: planned updates that need each other and the stored data they drop are ONE question before the first
+# update. The model is the field case in small: WorkflowCommons 4.13.0's pages use a design property only Atlas_Core 4.8.0 has, and the
+# new Atlas_Web_Content / WorkflowCommons no longer store an entity / an attribute (names and the property file's shape as captured there)
+PL=$PR/planloss; mkdir -p "$PL/cache" "$PL/cache-part" "$PL/app3/themesource/atlas_core/web" "$PL/app4/themesource/atlas_core/web"
+python3 - "$PL" <<'PY'
+import json, sys
+T = sys.argv[1]
+dp = lambda *names: json.dumps({"DivContainer": [{"name": n, "type": "Toggle", "class": "x"} for n in names]})
+page = lambda k: [{"type": "Forms$Page", "name": "P", "data": {"Appearance": {"DesignProperties": [{"$Type": "Forms$DesignPropertyValue", "Key": k}, {"$Type": "Forms$DesignPropertyValue", "Key": k}]}}}]
+core = lambda v: {"name": "Atlas_Core", "appstore": [117187, v]}
+web = lambda v, p: {"name": "Atlas_Web_Content", "appstore": [117183, v], "entities": [{"name": "LoginContext", "persistent": p, "attributes": [{"name": "Username"}]}], "docs": page("Align content (deprecated)") if not p else []}
+wfc = lambda v, a, k: {"name": "WorkflowCommons", "appstore": [117066, v], "entities": [{"name": "Configuration", "attributes": [{"name": n} for n in a]}], "docs": page(k)}
+sso = lambda v, a: {"name": "MendixSSO", "appstore": [111349, v], "entities": [{"name": "AuthRequest", "attributes": [{"name": n} for n in a]}]}
+S = {"old": [core("3.14.4"), web("3.6.0", True), wfc("3.12.0", ["Name", "ShowKeyMigration"], "Spacing top"), sso("4.2.0", ["State", "Nonce"])],
+     "core": [core("4.8.0")], "web": [web("4.4.0", False)], "wfc": [wfc("4.13.0", ["Name"], "Align content (deprecated)")], "sso": [sso("10.7.0", ["State"])]}
+for k, v in S.items():
+    json.dump({"modules": v}, open(f"{T}/{k}.json", "w"))
+open(T + "/app3/themesource/atlas_core/web/design-properties.json", "w").write(dp("Spacing top"))
+for f in ("/app4/themesource/atlas_core/web/design-properties.json", "/dp4.json"):
+    open(T + f, "w", encoding="utf-8").write("\ufeff" + dp("Spacing top", "Align content (deprecated)"))
+open(T + "/plan.txt", "w").write("117187 4.8.0 Atlas_Core\n117183 4.4.0 Atlas_Web_Content\n117066 4.13.0 WorkflowCommons\n111349 10.7.0 MendixSSO\n")
+PY
+for k in old core web wfc sso; do python3 "$here/lib/mkmodel.py" "$PL/$k.json" "$PL/$k" > /dev/null; done
+python3 - "$PL" <<'PY'
+import sys, zipfile
+T = sys.argv[1]
+for k, n in (("core", "117187-4.8.0"), ("web", "117183-4.4.0"), ("wfc", "117066-4.13.0"), ("sso", "111349-10.7.0")):
+    for c in ("cache", "cache-part"):
+        if c == "cache-part" and k == "wfc":
+            continue
+        with zipfile.ZipFile(f"{T}/{c}/{n}.mpk", "w") as z:
+            z.write(f"{T}/{k}/App.mpr", "App.mpr")
+            if k == "core":
+                z.write(T + "/dp4.json", "themesource/atlas_core/web/design-properties.json")
+PY
+cat > "$PL/report.sh" <<'SH'
+#!/bin/bash
+# report.sh PL WORK APP CACHE: one planloss report into PL/WORK
+mkdir -p "$1/$2"; echo '[]' > "$1/$2/localedits.json"
+python3 "$B/planloss.py" report --work "$1/$2" --original "$1/old/App.mpr" --app "$1/$3" --plan-file "$1/plan.txt" --cache "$1/$4"
+SH
+cat > "$PL/answer.sh" <<'SH'
+#!/bin/bash
+# answer.sh PR FROM NAME ITEM OPTION SIGNER STATUS: a copy of work FROM with one DECISIONS.md line for the item, then apply; prints both files
+cp -R "$1/$2" "$1/$3"; grep -v 'linked module updates' "$1/$2/DECISIONS.md" > "$1/$3/DECISIONS.md"
+echo "$4 | linked module updates: Atlas_Core, Atlas_Web_Content, WorkflowCommons | data | $5 | by $6 via chat | $6 | $7 | closes by: x" >> "$1/$3/DECISIONS.md"
+python3 "$B/planloss.py" apply --work "$1/$3"; r=$?
+for f in approved.txt step-keep.txt; do [ ! -f "$1/$3/$f" ] || sed "s/^/$f: /" "$1/$3/$f"; done
+exit $r
+SH
+ctl planloss-linked-group-catch 1 "^NEEDS WorkflowCommons 4\.13\.0 -> Atlas_Core 4\.8\.0: 2 use\(s\) of 1 design property the app.s Atlas_Core does not have: 'Align content \(deprecated\)' x2" \
+  '^LOSS Atlas_Web_Content 4\.4\.0: PERSISTENCE_LOST entity Atlas_Web_Content\.LoginContext$' '^LOSS WorkflowCommons 4\.13\.0: REMOVED attribute WorkflowCommons\.Configuration\.ShowKeyMigration$' \
+  '^GROUP list=[0-9a-f]{8} modules=Atlas_Core,Atlas_Web_Content,WorkflowCommons$' '!LoginContext\.Username' '!Spacing top' -- bash $PL/report.sh $PL w app3 cache
+ctl planloss-property-already-there-pass 0 '0 linked group' '!^NEEDS' '!^GROUP' -- bash $PL/report.sh $PL w4 app4 cache
+ctl planloss-package-not-cached-said-catch 1 '^NOTE WorkflowCommons 4\.13\.0: NOT CHECKED' '^GROUP list=[0-9a-f]{8} modules=Atlas_Core,Atlas_Web_Content$' '^planloss: 3 of 4 planned' -- bash $PL/report.sh $PL wpart app3 cache-part
+ctl planloss-unreadable-original-invalid 2 'NOT CHECKED' -- python3 $B/planloss.py report --work $PL/w4 --original $PL/none.mpr --app $PL/app3 --plan-file $PL/plan.txt --cache $PL/cache
+# the plan item: every element named, a person must answer (the convert waits), and no catalogue entry replaces its options (RA-14 did)
+cp -R "$PR/plain" "$PR/pl0"; for f in DECISIONS.md PROPOSAL.md; do : > "$PR/pl0/$f"; done
+cp "$PL/w/planloss.json" "$PR/pl0/" 2> /dev/null; cp -R "$PR/pl0" "$PR/pl1"; bash $PR/prop.sh $PR/pl1 --unattended > /dev/null
+ctl proposal-planloss-one-question-catch 0 '^- \[P-[0-9]+\] data: linked module updates: Atlas_Core, Atlas_Web_Content, WorkflowCommons$' 'entity Atlas_Web_Content\.LoginContext \(no longer stored\); attribute WorkflowCommons\.Configuration\.ShowKeyMigration \(removed\)' \
+  'options: update all 3 together and approve the loss of list [0-9a-f]{8} \(2 elements\) \| keep all 3' '!MendixSSO\.AuthRequest' -- sh -c "bash $PR/sec.sh $PR/pl1 3 | sed -n '/linked module updates/,/answer:/p'"
+ctl proposal-planloss-holds-convert-catch 1 '^P-[0-9]+ data: linked module updates' -- python3 $B/proposal.py --handoffs --work $PR/pl1
+ctl planloss-apply-unattended-approves-nothing-catch 0 '^ASSUMED: 1$' '^files: 0$' -- sh -c "echo ASSUMED: \$(grep -c 'linked module updates.*ASSUMED' $PR/pl1/DECISIONS.md); python3 $B/planloss.py apply --work $PR/pl1; echo files: \$(ls $PR/pl1 | grep -cE '^(approved|step-keep)\.txt$')"
+PLI=$(sed -n 's/^\(P-[0-9]*\) | linked module updates.*/\1/p' "$PR/pl1/DECISIONS.md" | head -1)
+PLL=$(python3 -c "import json; print(json.load(open('$PL/w/planloss.json'))['groups'][0]['list'])" 2> /dev/null)
+PLA="bash $PL/answer.sh $PR pl1"; PLY="update all 3 together and approve the loss of list $PLL (2 elements)"
+ctl planloss-apply-owner-approves-exact-list-catch 0 "^approved\.txt: PERSISTENCE_LOST entity Atlas_Web_Content\.LoginContext # approved by Owner before the update, list $PLL$" '^approved\.txt: REMOVED attribute WorkflowCommons\.Configuration\.ShowKeyMigration # ' '!MendixSSO' '!step-keep' -- $PLA pl2 "$PLI" "$PLY" Owner DECIDED
+ctl planloss-apply-twice-adds-nothing-pass 0 '^2$' '!APPLIED' -- sh -c "python3 $B/planloss.py apply --work $PR/pl2; grep -c . $PR/pl2/approved.txt"
+ctl proposal-planloss-answer-releases-pass 1 '^P-[0-9]+ module: PDFReader$' '!linked module updates' -- python3 $B/proposal.py --handoffs --work $PR/pl2
+ctl planloss-apply-other-list-stale-catch 1 '^STALE linked module updates.* answer of Owner is for another list' '!^approved\.txt' -- $PLA pl3 "$PLI" "update all 3 together and approve the loss of list 00000000 (2 elements)" Owner DECIDED
+ctl planloss-apply-agent-signer-approves-nothing-catch 0 '!^approved\.txt' -- $PLA pl4 "$PLI" "$PLY" agent DECIDED
+ctl planloss-apply-assumed-named-approves-nothing-catch 0 '!^approved\.txt' -- $PLA pl5 "$PLI" "$PLY" Owner ASSUMED
+ctl planloss-apply-keep-catch 0 '^step-keep\.txt: Atlas_Core # kept by Owner' '^step-keep\.txt: WorkflowCommons # ' '!^approved\.txt' -- $PLA pl6 "$PLI" "keep all 3 at their installed versions" Owner DECIDED
+# only local edits, no data loss: still one question, but its recommendation is the update and nothing waits for a person
+cp -R "$PR/pl0" "$PR/pl7"
+python3 - "$PR/pl7/planloss.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+for m in d["groups"][0]["modules"]:
+    m["loss"], m["edited"] = [], m["name"] == "Atlas_Core"
+json.dump(d, open(sys.argv[1], "w"))
+PY
+bash $PR/prop.sh $PR/pl7 --unattended > /dev/null
+ctl proposal-planloss-no-loss-recommends-update-pass 0 'LOCAL EDITS in Atlas_Core' 'recommendation: update all 3 together' '!approve' -- sh -c "bash $PR/sec.sh $PR/pl7 3 | sed -n '/linked module updates/,/answer:/p'"
+ctl proposal-planloss-no-loss-holds-nothing-pass 1 '^P-[0-9]+ module: PDFReader$' '!linked module updates' -- python3 $B/proposal.py --handoffs --work $PR/pl7
+# T1: what will hold the convert is said from triage's own facts, and writes nothing; an app without file documents is not asked about them (PDFReader is the fixture's own hand-off)
+cp -R "$PR/pl0" "$PR/ah"
+ctl proposal-ahead-lists-blockers-catch 1 '^data: BLOCKER: pre-5\.12 file documents' '^data: linked module updates: ' -- bash $PR/prop.sh $PR/ah --original $M/fd-files/App.mpr --unattended --ahead
+ctl proposal-ahead-writes-nothing-pass 0 '^bytes 0$' -- sh -c "echo bytes \$(cat $PR/ah/PROPOSAL.md $PR/ah/DECISIONS.md | wc -c | tr -d ' ')"
+ctl proposal-ahead-only-what-applies-pass 1 '^module: PDFReader$' '!^data: ' -- bash $PR/prop.sh $PR/fdclean --original $M/facts-clean/App.mpr --unattended --ahead
+# the pipeline's real functions: said at the end of triage; the report runs at triage and propose, the answer is read before every update pass
+PLP=${PIPE:-$B/cloud/upgrade-pipeline.sh}
+{ sed -n '/^answers_ahead() {/,/^}/p;/^proposal_args() {/,/^}/p' "$PLP"
+  printf '%s\n' 'say() { echo "SAY: $*"; }' 'note() { echo "NOTE: $*"; }' 'interview_unattended() { return 0; }' 'answers_ahead'; } > "$PR/ahead-fn.sh"
+cp "$M/fd-files/App.mpr" "$PR/ah/original.mpr"
+ctl pipeline-answers-ahead-said-catch 0 '^SAY: ANSWER NEEDED FROM A PERSON before the convert, also in an unattended run: 3 item' '^SAY:   data: BLOCKER: pre-5\.12' '^NOTE: 3 item\(s\) will hold the convert' -- env DRY=0 B=$B WORK=$PR/ah APP=$PL/app3 SOURCE=10.24.26 TARGET=11.18.0 TARGET2= bash -euo pipefail $PR/ahead-fn.sh
+for f in step_triage step_propose run_stepupdate; do sed -n "/^$f() {/,/^}/p" "$PLP" | grep -E '^  (own_gone_report|plan_loss_report|plan_loss_apply|answers_ahead|nj_flush)$' | tr -d ' ' | tr '\n' ' ' | sed "s/^/$f: /"; echo; done > "$PR/planloss-order.txt"
+ctl pipeline-planloss-wired-catch 0 '^step_triage: .*plan_loss_report answers_ahead nj_flush $' '^step_propose: own_gone_report plan_loss_report $' '^run_stepupdate: plan_loss_apply $' -- cat $PR/planloss-order.txt
 # re-architecture catalogue (playbooks/rearchitecture.md): a section-3 item that fits RA-1's match gets the RA options and cites the id; a non-matching item does not
 mkw ra kept; python3 - "$PR/ra/dojo-react.md" <<'PY'
 import re, sys
