@@ -13635,16 +13635,28 @@ ctl feedback-dry-run-in-report-pass 0 '^Dry run of the send, now:$' 'press Send 
 # 6. the triage workflow: a stand-in gh, the labelling block of the workflow file run as written
 WF=$TK/../.github/workflows/triage.yml; TRI=$T/triage; mkdir -p $TRI/bin
 awk '/# --- triage begin/{f=1;next}/# --- triage end/{f=0}f' $WF | sed 's/^ \{10\}//' > $TRI/label.sh
-printf '#!/bin/bash\nif [ "$1" = api ]; then cat "$TRI_FILES"; exit 0; fi\necho "gh $*" >> "$TRI_LOG"\n' > $TRI/bin/gh; chmod +x $TRI/bin/gh
+printf '#!/bin/bash\ncase "$*" in api*/issues/7/events*) printf "%%s" "${TRI_GONE:-}"; exit 0 ;; api*) cat "$TRI_FILES"; exit 0 ;; esac\necho "gh $*" >> "$TRI_LOG"\n' > $TRI/bin/gh; chmod +x $TRI/bin/gh
 tri() { : > $TRI/log; printf '%s\n' "${TRI_F:-README.md}" > $TRI/files; env PATH=$TRI/bin:$PATH TRI_LOG=$TRI/log TRI_FILES=$TRI/files GH_REPO=o/r NUMBER=7 "$@" bash $TRI/label.sh; cat $TRI/log; }
-ctl triage-issue-title-prefix-catch 0 '^gh issue edit 7 --add-label learning$' '!needs-triage' -- tri KIND=issues 'TITLE=[Learning] a lesson' LABELS=
-ctl triage-issue-template-label-catch 0 '^gh issue edit 7 --add-label bug$' '!needs-triage' -- tri KIND=issues 'TITLE=Run stopped' LABELS=help,Bug
-ctl triage-issue-unknown-needs-triage-pass 0 '^gh issue edit 7 --add-label needs-triage$' '!add-label (bug|learning|feature)' -- tri KIND=issues 'TITLE=hello' LABELS=
-TRI_F=upgrade-toolkit/contrib/inbox/2026-01-02-X-note.md ctl triage-pr-inbox-catch 0 '^gh pr edit 7 --add-label contrib-inbox$' -- tri KIND=pull_request_target 'TITLE=learnings: 1 draft' LABELS=
-ctl triage-pr-other-files-pass 0 '!contrib-inbox' '!needs-triage' -- tri KIND=pull_request_target 'TITLE=fix a thing' LABELS=
+ctl triage-issue-title-prefix-catch 0 '^gh issue edit 7 --add-label learning$' '!needs-triage' -- tri KIND=issue 'TITLE=[Learning] a lesson' LABELS=
+ctl triage-issue-template-label-catch 0 '^gh issue edit 7 --add-label bug$' '!needs-triage' -- tri KIND=issue 'TITLE=Run stopped' LABELS=help,Bug
+ctl triage-issue-unknown-needs-triage-pass 0 '^gh issue edit 7 --add-label needs-triage$' '!add-label (bug|learning|feature)' -- tri KIND=issue 'TITLE=hello' LABELS=
+TRI_F=upgrade-toolkit/contrib/inbox/2026-01-02-X-note.md ctl triage-pr-inbox-catch 0 '^gh pr edit 7 --add-label contrib-inbox$' -- tri KIND=pr 'TITLE=learnings: 1 draft' LABELS=
+TRI_F=upgrade-toolkit/contrib/inbox/2026-01-02-X-note.md ctl triage-pr-removed-label-stays-removed-catch 0 '^#7: contrib-inbox was removed by hand, not added again$' '^gh pr edit 7 --add-label bug$' '!add-label contrib-inbox' -- tri KIND=pr 'TITLE=[bug] 1 draft' LABELS= TRI_GONE=contrib-inbox
+ctl triage-pr-other-files-pass 0 '!contrib-inbox' '!needs-triage' -- tri KIND=pr 'TITLE=fix a thing' LABELS=
 printf 'jobs:\n  x:\n    steps:\n      - uses: actions/checkout@v4\n' > $TRI/bad.yml
 ctl triage-workflow-unpinned-action-catch 0 'checkout@v4' -- sh -c "grep -E '^[[:space:]-]*uses:' $TRI/bad.yml | grep -vE '@[0-9a-f]{40}( |\$)'"
 ctl triage-workflow-pinned-and-tokenless-pass 0 '^ok$' -- sh -c "! { grep -E '^[[:space:]-]*uses:' $WF | grep -vE '@[0-9a-f]{40}( |\$)'; grep -E 'secrets\.' $WF; } | grep . && echo ok"
+# 7. the thank-you: the script of the workflow file as written, with a stand-in GitHub
+THK="node $here/thank_reporters_control.js $TK/../.github/workflows/thank-reporters.yml"
+if command -v node > /dev/null; then
+  ctl thank-closed-issue-pass 0 '^POST #10 PR#1 @rita$' '^posted: 1$' -- $THK closed
+  ctl thank-once-per-issue-two-prs-catch 0 '^POST #10 PR#2 @rita$' '^posted: 1$' -- $THK two-prs
+  ctl thank-once-per-issue-list-lag-catch 0 '^posted: 1$' -- $THK two-prs-lag
+  ctl thank-already-by-bot-for-other-pr-catch 0 '^#10: already thanked$' '^posted: 0$' -- $THK thanked-bot
+  ctl thank-already-by-owner-catch 0 '^#10: already thanked$' '^posted: 0$' -- $THK thanked-owner
+  ctl thank-marker-by-someone-else-pass 0 '^posted: 1$' -- $THK marker-by-other
+  ctl thank-open-issue-skipped-catch 0 '^#10: not closed, skipped$' '^#11: not closed, skipped$' '^posted: 0$' -- $THK open
+fi
 
 # apidirect names its database copy so smoke_users accepts it (the old name _apid_<side> was refused: "not a copy")
 ctl apidirect-db-name-refused-catch 2 'REFUSED upg_t_apid_old: not a copy' -- python3 $B/smoke_users.py upg_t_apid_old --roles Administrator --container no-such-ctr
