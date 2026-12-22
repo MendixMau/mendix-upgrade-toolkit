@@ -43,14 +43,25 @@ def manifest(jar):
     return None
 
 
+RELEASE = r"[0-9]{1,4}(?:\.[0-9]{1,9}){2,3}"        # 11.18.0 or 10.24.16.96987, the whole string (re.fullmatch)
+TAG = r"-[0-9A-Za-z]{1,16}(?:\.[0-9A-Za-z]{1,16}){0,3}"   # -rc.5
+MANIFEST_MAX = 4 * 1024 * 1024   # the largest real one read so far is 89 KB
+
+
 def manifest_model_version(z):
     """"model-version" of the package's own manifest.json, or None. In every 11.x package read so far that has both, it is the
-    version its project.mpr names."""
+    version its project.mpr names. The package is not ours: any failure to read or parse it is "no version", a manifest that
+    unpacks to more than MANIFEST_MAX is not read, and only a whole version string is taken (planbuild.py writes it into plan.txt)."""
     try:
-        v = json.loads(z.read("manifest.json"))["model-version"]
-    except (KeyError, TypeError, ValueError):
+        i = z.getinfo("manifest.json")
+        # deflate and stored only: zipfile unpacks the other methods without a limit
+        if i.file_size > MANIFEST_MAX or i.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            return None
+        with z.open(i) as f:
+            v = json.loads(f.read(MANIFEST_MAX))["model-version"]
+        return v if re.fullmatch(RELEASE + f"(?:{TAG})?", v) else None
+    except Exception:   # missing, encrypted, corrupt, nested too deep, no JSON, no such key, no string
         return None
-    return v if isinstance(v, str) and re.match(r"^\d+\.\d+\.\d+", v) else None
 
 
 def mxmodule_version(path):
@@ -182,8 +193,9 @@ def hits(v, uses=(), path=WINDOWS):
 
 
 def pick(minor, available, uses=(), path=WINDOWS):
-    """Newest available patch of major.minor outside every window; else the newest not refused; else None."""
-    mine = sorted((v for v in available if v.startswith(minor + ".") and not prerelease(v)), key=vkey, reverse=True)
+    """Newest available patch of major.minor outside every window; else the newest not refused; else None. Only a plain release
+    version counts: a release candidate in any spelling (11.18.0-rc.5, 11.18.0rc5) is never picked."""
+    mine = sorted((v for v in map(str.strip, available) if v.startswith(minor + ".") and re.fullmatch(RELEASE, v)), key=vkey, reverse=True)
     clean = [v for v in mine if not hits(v, uses, path)]
     ok = [v for v in mine if all(lv != "REFUSE" for lv, _ in hits(v, uses, path))]
     return (clean or ok or [None])[0]
@@ -216,8 +228,10 @@ def cli(a):
             return bad(f"'{a[1]}' has no three-part x.y.z version")
         found = hits(a[1], uses)
         say(a[1], found)
-        if prerelease(a[1]):
-            print(f"WARN {a[1]}: pre-release build ({prerelease(a[1])}), not a release: never an upgrade target (SKILL.md LTS-1)")
+        if not re.fullmatch(RELEASE, a[1].strip()):
+            tag = prerelease(a[1])
+            what = f"pre-release build ({tag}), not a release" if tag else "not a plain release version (x.y.z or x.y.z.build)"
+            print(f"WARN {a[1]}: {what}: never an upgrade target (SKILL.md LTS-1)")
         elif not found:
             print(f"OK {a[1]}: in no window of playbooks/patch-windows.tsv")
         return 1 if any(lv == "REFUSE" for lv, _ in found) else 0
@@ -228,7 +242,7 @@ def cli(a):
             return bad("--pick needs a major.minor such as 10.24")
         got = pick(a[1], [v for v in a[a.index("--available") + 1].split(",") if v], uses)
         if not got:
-            print(f"mxversion: no usable {a[1]} patch among the available ones (every one is refused or a pre-release, or none was given)", file=sys.stderr); return 2
+            print(f"mxversion: no usable {a[1]} patch among the available ones (every one is refused or a pre-release or no x.y.z version, or none was given)", file=sys.stderr); return 2
         say(got, hits(got, uses))
         print(got)
         return 0
