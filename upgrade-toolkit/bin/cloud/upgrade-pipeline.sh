@@ -1782,6 +1782,9 @@ step_basewalk() {
   mark_used "$db" journeys; drop_copy_if "$rc" "$db"
   if [ "$rc" != 0 ]; then
     nj_meta agent; nj_file 11 "Always-on journeys are not all PASS on the OLD app (exit $rc): fix the journey, drop it, or write the todo" "$WORK/journeys-base.out" 40 'FAIL|INVALID|todo|skipped|INFO'
+    local guest; guest=$(sed -n 's/^guest role //p' "$WORK/journeys-base.out" 2> /dev/null | head -n 1)
+    [ -z "$guest" ] || { nj_meta agent; nj_add 11 "Guest access is on: a visitor's journey is owed" "Guest role $guest
+The files and an example: steps/journeys.md, Guest access. Then $(rerun_cmd). There is no switch that accepts this row."; }
     nj_meta info; nj_add 11 "Plan items" "plan: $WORK/journeys-base/plan.json (skipped, todo, not_browser). An MFA journey needs a user with an MFA type (users.json \`_mfa\`); this script cannot create one."
     nj_park
   fi
