@@ -37,6 +37,21 @@ dec() { python3 "$B/decisions.py" "$@" --work "$W"; }
 asked() { dec pending | grep -oE '^(regression|stop):[^ ]*' | sort | tr '\n' ' '; }
 item() { dec pending | grep -oE "^$1[^ ]*" | head -n 1; }
 yes_() { local i; for i in $(dec pending | grep -oE '^regression:[^ ]*'); do dec add --item "$i" --choice "${2:-accept}" --by "$1" --source chat --reason "the new home page is on purpose"; done; }
+accept_() { if [ "$1" = withdrawn ]; then dec pending | grep -oE '^regression:[^ ]*' > "$T/ids"; yes_ "Ana Jansen" > /dev/null; else dec add --item stop:diff:2 --choice accept --by "Ana Jansen" --source chat --reason "on purpose" > /dev/null; fi; }
+show_ids() { dec pending | sed -n '/^regression:/,/^    fix/p' | grep -E '^regression:|^      - '; }
+# many WORD: the journey fails 8 checks and the last one says WORD, through run_journeys.py's own summary fields
+many() { python3 - "$W" "$B" "$1" <<'PY'
+import json, sys
+sys.path.insert(0, sys.argv[2])
+import regaccept
+p = sys.argv[1] + "/e2e-after/after/summary.json"; d = json.load(open(p)); s = d["journeys"]["act-Shop.Home.image2"]
+msgs = [f"FAIL text row {n} of Shop.Home is missing" for n in range(7)] + [f"FAIL text {sys.argv[3]}"]
+s.update(regaccept.stored(msgs, s["role"]))
+if sys.argv[3] == "old-run":   # a summary from before the hash of all: 6 messages, nothing says there were more
+    s.pop("not_pass_n"); s.pop("not_pass_fp")
+json.dump(d, open(p, "w"))
+PY
+  python3 "$B/heal.py" plan --work "$W" --round 1 > /dev/null; python3 "$B/heal.py" finalize --work "$W"; }
 show() { echo "rung journeys: $(grep -E '^\| [0-9]+ \| journeys ' "$W/gate-summary.md" | cut -d'|' -f4 | tr -d ' ')"; echo "rung data: $(grep -E '^\| [0-9]+ \| data ' "$W/gate-summary.md" | cut -d'|' -f4 | tr -d ' ')"
   [ -z "${DBG:-}" ] || cat "$W/journeys.out" "$W/data.out"
   grep -E '^  (FAIL|INVALID|ACCEPTED|decision)|^journeys: ' "$W/journeys.out"; grep -E '^- (FAIL|PASS\*) db\.' "$W/diff.md"; echo "heal open: $(python3 "$B/heal.py" writes --work "$W" 2> /dev/null | grep -c '^accept|')"; }
@@ -53,15 +68,51 @@ json.dump([{"item": i, "choice": "accept", "by": "agent (auto)", "at": "2026-12-
 PY
     diffstep; grep -c REFUSED "$T/apply.out" | sed 's/^/refused by apply: /'; ls "$W" | grep -cE '^(allow|regression-decisions)\.txt$' | sed 's/^/files written: /'
     python3 -I -c "import sys; sys.path.insert(0, '$B'); import json, regaccept; print(regaccept.journey_line(json.load(open('$W/e2e-after/after/summary.json'))['journeys'], 'act-Shop.Home.image2', 'accepted') + ' # by agent (auto) via chat: fine')" > "$W/regression-decisions.txt"
-    diffstep; show; yes_ "agent (auto)" fix | sed 's/^/fix by an agent: /' ;;
+    diffstep; show; yes_ "agent (auto)" fix | sed 's/^/fix by an agent: /'; echo "still asked: $(asked)" ;;
   other-message) yes_ "Ana Jansen" > /dev/null; diffstep; world "$OTHER" 2 4990; diffstep; show; echo "asked again: $(asked | grep -c regression:)" ;;
   other-step) yes_ "Ana Jansen" > /dev/null; diffstep; world "$MSG" 3 4990; diffstep; show ;;
   invalid) yes_ "Ana Jansen" > /dev/null; diffstep; world INVALID 1 4990; diffstep; show ;;
   bigger-loss) yes_ "Ana Jansen" > /dev/null; diffstep; world "$MSG" 2 12; diffstep; show; echo "asked again: $(asked | grep -c regression:)" ;;
   wide) printf 'journey:act-Shop.Home.* accepted # [item:regression:overlay] by Ana Jansen via page: ok\n' > "$W/regression-decisions.txt"; diffstep; show ;;
-  withdrawn) yes_ "Ana Jansen" > /dev/null; diffstep; echo "accepted first: $(grep -c '^  ACCEPTED' "$W/journeys.out")"
-    # the person takes the answer back: the ledger rows and their lines go
-    rm -f "$W/decisions.json" "$W/regression-decisions.txt" "$W/allow.txt"; diffstep; show; echo "asked again: $(asked | grep -c regression:)" ;;
+  withdrawn|withdrawn-stop) # the person takes the accept back with "fix", through decisions.py only (the ledger stays as it is)
+    accept_ "$case_"; diffstep; echo "accepted first: $(grep -c '^  ACCEPTED' "$W/journeys.out")"
+    [ "$case_" = withdrawn ] && ids=$(cat "$T/ids") || ids=stop:diff:2
+    for i in $ids; do dec add --item "$i" --choice fix --by "agent (auto)" --source chat 2>&1 | cut -c1-60; dec add --item "$i" --choice fix --by "Ben de Wit" --source chat; done
+    diffstep; grep 'taken back' "$T/apply.out"; show; diffstep; show | sed 's/^/again: /'; ls "$W" | grep -cE '^(allow|regression-decisions)\.txt$' | sed 's/^/accept files left: /' ;;
+  withdrawn-both) # accepted on the card and at the stop: one "fix" on the cards takes both back
+    accept_ withdrawn; accept_ withdrawn-stop; diffstep; echo "accepted first: $(grep -c '^  ACCEPTED' "$W/journeys.out")"
+    for i in $(cat "$T/ids"); do dec add --item "$i" --choice fix --by "Ben de Wit" --source chat > /dev/null; done; diffstep; diffstep; show ;;
+  old-click) # an older "fix" in the page's export never undoes a newer accept
+    accept_ withdrawn; diffstep; printf '{"decisions":[{"item":"%s","choice":"fix","by":"Ben de Wit","at":"2026-01-02T00:00:00Z","source":"page"}],"signoffs":[]}' "$(grep overlay "$T/ids")" > "$T/e.json"
+    dec import --json "$T/e.json" 2>&1 | cut -c1-120; diffstep; show ;;
+  agent-fix) # an agent's "fix" and "repair" do not close the question for the person, also not when the loss grows
+    for i in $(dec pending | grep -oE '^regression:[^ ]*') stop:diff:2; do dec add --item "$i" --choice fix --by "agent (auto)" --source chat > /dev/null; done; dec add --item stop:diff:1 --choice repair --by "agent (auto)" --source chat > /dev/null
+    diffstep; echo "same failure: $(asked)"; world "$MSG" 2 12; diffstep; echo "grown loss: $(asked)" ;;
+  person-fix) yes_ "Ana Jansen" fix > /dev/null; diffstep; echo "cards asked again: $(asked | grep -o regression: | wc -l | tr -d ' ')" ;;
+  seventh) # 8 failing checks, the first 6 the same: another 8th is another failure
+    many "one"; diffstep; show_ids; yes_ "Ana Jansen" > /dev/null; diffstep; show | grep -E 'rung journeys|ACCEPTED|FAIL '; many "two"; diffstep; show | grep -E 'rung journeys|ACCEPTED|FAIL ' ;;
+  six-old-run) many "old-run"; diffstep; show_ids; yes_ "Ana Jansen" > /dev/null 2>&1; diffstep; show ;;
+  contract) # 8 lost REST operations; accepting them does not accept 8 others with the same first 6
+    for v in a b; do python3 - "$here/fixtures/snaps/before.json" "$T" $v <<'PY'
+import copy, json, sys
+b = json.load(open(sys.argv[1])); ops = {f"/rest/shop/v1/r{i}": {"get": {"responses": ["200"], "params": []}} for i in range(9)}
+b["http"] = {"/rest-doc/shop/swagger.json": {"status": 200, "contract": ops}}; a = copy.deepcopy(b)
+gone = [f"/rest/shop/v1/r{i}" for i in ([0, 1, 2, 3, 4, 5, 6, 7] if sys.argv[3] == "a" else [0, 1, 2, 3, 4, 5, 6, 8])]
+for p in gone: del a["http"]["/rest-doc/shop/swagger.json"]["contract"][p]
+json.dump(b, open(sys.argv[2] + "/cb.json", "w")); json.dump(a, open(f"{sys.argv[2]}/c{sys.argv[3]}.json", "w"))
+PY
+    done
+    python3 "$B/diff.py" "$T/cb.json" "$T/ca.json" --md "$T/ca.md" > /dev/null 2>&1
+    python3 - "$B" "$T" <<'PY'
+import re, sys
+sys.path.insert(0, sys.argv[1])
+import regaccept
+m = re.search(r"^- FAIL (http\S+): (.*)$", open(sys.argv[2] + "/ca.md").read(), re.M)
+open(sys.argv[2] + "/ca-allow.txt", "w").write(regaccept.data_line(*m.groups()) + " # [item:x] by Ana Jansen via chat: these are retired\n")
+PY
+    for v in a b; do python3 "$B/diff.py" "$T/cb.json" "$T/c$v.json" --allow "$T/ca-allow.txt" --md "$T/o.md" > /dev/null 2>&1; echo "$v: $(grep -E '^- (FAIL|PASS\*) http' "$T/o.md")"; done ;;
+  names) printf 'db.entity.Shop.Order rows 5000 -> 4990 # the table was cleaned\n' > "$W/allow.txt"; diffstep; show; sed -n '/^Accepted regressions/,/^$/p' "$W/gate-summary.md" ;;
+  card) show_ids; ( cd "$T" && python3 "$B/cockpitpage.py" --work "$W" --out "$T/out.html" > /dev/null ); echo "on the page: $(grep -c "actions completed .mx-name-image2 is covered" "$T/out.html" | sed 's/^[1-9].*/yes/')" ;;
   list) yes_ "Ana Jansen" > /dev/null; diffstep; sed -n '/^Accepted regressions/,/^$/p' "$W/gate-summary.md"
     ( set +u; eval "$(fns write_summary)"; say() { :; }; record_grade() { :; }; DRY=0 WORK=$W SOURCE=10.24.0 TARGET=11.18.0; write_summary ); echo "in SUMMARY.md: $(sed -n '/^Accepted regressions/,/^$/p' "$W/SUMMARY.md" | grep -c '^- ')" ;;
   stop-accept) # the answer at the stop that names every regression counts; the unchanged question of the final check is not asked under a new number

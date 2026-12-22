@@ -778,15 +778,20 @@ def build_model(work):
         # pipeline asked again, but the page still hid the button)
         if it["kind"] == "signoff" and it["decided"] and it["decided"].get("plan_hash") not in (None, it.get("plan_hash")):
             it["decided"] = None
-        if it["kind"] == "regression" and not it["decided"]:   # "fix" accepts nothing, so it stands when another path of the group breaks
-            fam = f"regression:{it['group']}"
-            was = [r for r in ledger if re.sub(r"\.[0-9a-f]{8}$", "", str(r.get("item"))) == fam]
-            it["decided"] = was[-1] if was and was[-1].get("choice") == "fix" else None
+        # an earlier answer only stands when a person gave it: an agent's "fix" or "repair" records what it does, it does not close the question
+        person = lambda r: signer.is_person(r.get("by"), r.get("source"))
+        if it["kind"] == "regression":
+            if it["decided"] and not person(it["decided"]):
+                it["decided"], it["reopened"] = None, True
+            fam = f"regression:{it['group']}"   # "fix" accepts nothing, so it stands when another path of the group breaks
+            was = [r for r in ledger if re.sub(r"\.[0-9a-f]{8}$", "", str(r.get("item"))) == fam and not r.get("confirms")]
+            if not it["decided"] and was and was[-1].get("choice") == "fix" and person(was[-1]):
+                it["decided"] = was[-1]
         if it.get("q") and not it["decided"]:   # the same stop, unchanged, after an answer that writes nothing: the answer stands, it is not asked again
             base = re.sub(r"\.\d+$", "", it["id"])
             was = [r for r in ledger if re.sub(r"\.\d+$", "", str(r.get("item"))) == base and r.get("q") == it["q"] and not r.get("confirms")]
             opt = next((o for o in it["options"] if was and o["key"] == was[-1].get("choice")), None)
-            it["decided"] = was[-1] if opt and not opt.get("writes") else None
+            it["decided"] = was[-1] if opt and not opt.get("writes") and person(was[-1]) else None
         items.append(it)
 
     sumj = (rj(os.path.join(work, "e2e-after", "after", "summary.json")) or {}).get("journeys", {})
@@ -794,6 +799,7 @@ def build_model(work):
         sfx, acc, says = regression_accept(e, sumj)
         add({"id": f"regression:{e['key']}{sfx}", "group": e["key"], "signer": "accept,old-wrong", "kind": "regression", "dot": "bad", "title": e["title"], "step": "diff",
              "meta": e["meta"], "problem": e["problem"], "tech": e["ids"],
+             "list": [regaccept.named(r, sumj) + ("" if regaccept.write_for(r, sumj, "accepted") else " | no measured failure: an answer does not cover it") for r in e["rows"]],
              "rec": "fix", "rec_text": e["rec_text"],
              "options": [{"key": "fix", "label": "Fix the app", "causes": "The row stays open until the new app passes it."},
                          {"key": "accept", "label": "Accept the change as intended", "causes": says, "writes": acc["accepted"]},

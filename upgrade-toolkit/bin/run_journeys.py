@@ -123,6 +123,8 @@ decide the exit; the journeys line counts it apart.
 import argparse, collections, json, os, re, shlex, shutil, subprocess, sys, time, types
 from pathlib import Path
 
+import regaccept  # a regression a person accepted in writing
+
 TOOLKIT_E2E = Path(os.environ.get("TOOLKIT_E2E", Path(__file__).resolve().parent.parent / "vendor" / "e2e")).expanduser()
 ENGINE = ["journey-runner.js", "helpers.js", "config.js", "otel.js"]
 NODE_PATH = os.environ.get("PLAYWRIGHT_NODE_PATH", str(Path("~/mendix-playwright/node_modules").expanduser()))
@@ -2020,7 +2022,7 @@ def main():
                 # a journey whose last step never ran is not a PASS even if every recorded check passed
                 complete = len(w["steps"]) == len(read_journey(f)["steps"])
                 v = verdict([c["verdict"] for c in checks] + ([] if complete else ["INVALID"]))
-                summary["journeys"][jid] = {"role": role, "verdict": v, "checks": len(checks), "not_pass": failed[:6], **({"not_pass_n": len(failed)} if len(failed) > 6 else {}),
+                summary["journeys"][jid] = {"role": role, "verdict": v, "checks": len(checks), **regaccept.stored(failed, role),
                                             "shots": [s["shot"]["file"] for s in w["steps"] if s.get("shot")],
                                             "effects": effects_of(w),
                                             "windows": [{"n": s.get("n"), "t0": s.get("t0"), "t1": s.get("t1"),
@@ -2112,7 +2114,6 @@ def main():
         before_all_cmp = json.load(open(cmp_summary))
         before = before_all_cmp.get("journeys", {})
         import fnmatch
-        import regaccept
         acc_ok, acc_bad = regaccept.read(a.accept) if a.accept else ({}, [])
         for j, s in summary["journeys"].items():
             b = before.get(j, {}).get("verdict")
@@ -2265,6 +2266,8 @@ def main():
         tag += f" effect {s['effect'][:120]}" if s.get("effect", "PASS").split()[0] not in ("PASS",) else ""
         tag += f" [UNREACHABLE refused, {s['unreachable_refused'][:300]}]" if s.get("unreachable_refused") else ""
         what = s.get("unreachable") or ('; '.join(s.get('not_pass', [])) or s.get('why', ''))[:150]
+        if s.get("not_pass_n", 0) > 6:
+            what += f" ({s['not_pass_n']} in all)"
         tag += f" [evidence refused, {s['evidence_refused'][:300]}]" if s.get("evidence_refused") else ""
         tag += shown_tag(s)
         tag += f" [DESTRUCTIVE({s['destructive']})]" if s.get("destructive") else ""

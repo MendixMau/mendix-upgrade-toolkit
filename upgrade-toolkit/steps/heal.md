@@ -39,7 +39,9 @@ listed as "needs a decision": check production configurations with an empty or w
 
 - Heal the test, never the app. The heal step never accepts a row that may be a real defect: it becomes one NEEDS-JUDGMENT item
   (exit 12 from the diff step) with options and a recommendation (`heal.py nj`). A person's "accept" or "old behaviour was wrong" there covers
-  every regression the question lists, for exactly what failed now (`heal.py writes`; journeys go to `regression-decisions.txt`, data and log rows to `allow.txt`). The stop's page starts with the brain's
+  every regression the question lists, for exactly what failed now (`heal.py writes`; journeys go to `regression-decisions.txt`, data and log rows to `allow.txt`).
+  Likely-real rows are not covered. Only a person can give that answer; a line written by hand in `allow.txt` still counts without one (start noise needs it),
+  and `gate-summary.md` lists an accepted loss without a name as `no person's name on this accept`. The stop's page starts with the brain's
   matching notes (`brain notes:`, top 3, path + title, or `brain notes: none matched`; nothing without a brain): read them first.
 - At most 2 rounds. Round 2 only runs when round 1 changed something; a row whose heal already ran is not healed again
   (it becomes likely-real if it still fails). A round that changes nothing stops the loop.

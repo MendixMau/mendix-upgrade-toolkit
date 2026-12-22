@@ -213,6 +213,7 @@ journey and failure, written by `decisions.py apply` from a person's answer in t
 name and reason and counts as PASS*, not as a regression. The same journey failing at another step or with another message is a
 `REGRESSION` again and a new question. An INVALID or not walked journey is never accepted. An older line for a whole page
 (`journey:act-<page>.* accepted`) or a line without a person's name accepts nothing and prints as `decision not used`: answer again.
+To take an accept back: `decisions.py add --item <the id in the [item:...] tag> --choice fix --by NAME --source chat`, `apply`, then the diff step.
 A screen REVIEW of the same journey is still its own decision (`--shot-accept`).
 
 Verdicts (printed as `journeys: N PASS, N FAIL, N INVALID[, k PASS* (baseline defect)][, u PASS* (unreachable in the

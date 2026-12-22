@@ -668,7 +668,7 @@ def finalize(W):
         if "open_class" in x:   # closed by an earlier diff.md: judged again on this one (an answer withdrawn, or a bigger loss)
             x["class"], x["result"] = x.pop("open_class"), x.pop("open_result")
         # diff.md of the run before can still be here (the heal step runs before the gate): an accept of a smaller loss closes nothing
-        if x["class"] in OPEN_CLASSES and x.get("check") in acc and x["check"] not in still and any(d.startswith(x.get("detail") or "") for d in acc[x["check"]]):
+        if x["class"] in OPEN_CLASSES and x.get("check") in acc and x["check"] not in still and (not x.get("detail") or x["detail"] in [d.split(" (accepted: ")[0] for d in acc[x["check"]]]):
             x["open_class"], x["open_result"] = x["class"], x["result"]
             x["class"], x["result"] = "accepted", "accepted in writing: gate row is PASS* (allow file)"
     # #392: the same for a journey: a person accepted exactly this failure in regression-decisions.txt (bin/regaccept.py). Only a journey
@@ -740,7 +740,8 @@ OPTIONS = {
 
 
 def nj_text(W):
-    res = jload(Path(W) / "heal.json")
+    W = Path(W)
+    res = jload(W / "heal.json")
     if not res:
         return ""
     groups = {}
@@ -754,9 +755,13 @@ def nj_text(W):
             continue
         opts, rec = OPTIONS[cls]
         out.append(f"{cls}: {len(rows)} row(s) the heal step could not explain away\n")
-        out += [f"- `{x['id']}`: {x['evidence'][:240]} (result: {x['result']})" for x in rows[:12]]
-        if len(rows) > 12:   # an answer covers them all, so every one is named
-            out += [f"- `{x['id']}`" for x in rows[12:]] if cls == "real-regression" else [f"- ... and {len(rows) - 12} more in heal.json"]
+        if cls == "real-regression":   # an answer covers them all, so every one is named with what failed
+            js = jload(W / "e2e-after/after/summary.json", {"journeys": {}})["journeys"]
+            out += [f"- `{x['id']}`: {regaccept.named(x, js).split(': ', 1)[1]} (result: {x['result']})" + ("" if regaccept.write_for(x, js, "accepted") else " | no measured failure: an answer does not cover it") for x in rows]
+        else:
+            out += [f"- `{x['id']}`: {x['evidence'][:240]} (result: {x['result']})" for x in rows[:12]]
+            if len(rows) > 12:
+                out.append(f"- ... and {len(rows) - 12} more in heal.json")
         out.append(f"\nOptions: {opts}.\nRecommendation: {rec}.\n")
     return "\n".join(out)
 
