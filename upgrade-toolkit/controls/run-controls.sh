@@ -4555,7 +4555,14 @@ ctl stepupdate-unsaved-not-forced-diff-failed-catch 1 'mxcli diff failed, so wha
 newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-not-forced-unverified-catch 1 'its answer is not complete and does not say what is missing' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/le-unver.json
 # a 9.x source: mxcli diff cannot run on the model, so this is every module on the route: no stop per module, one line in the summary.
-# #387: unattended they are replaced only on a person's yes to the one question before the updates (<Module>:screens)
+# #387: they are replaced only on a person's yes to the question before the updates (<Module>:screens), attended too
+python3 -c 'import json, sys; e = json.load(open(sys.argv[1])); e[0]["logic"] = [{"change": "ADDED", "kind": "microflow", "name": e[0]["name"] + ".OwnFlow", "detail": ""}]; json.dump(e, open(sys.argv[2], "w"))' $V/le-nodiff.json $V/le-nodiff-own.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-9x-attended-stops-catch 2 'STOP: NoBaseUi would lose its UI edits unsaved, if it has any' '--accept-unsaved NoBaseUi:screens' 'Nothing committed' '!committed [0-9a-f]{7}' -- nbu --localedits $V/le-nodiff.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-9x-attended-recorded-named-catch 2 'REPLACED, a change of the app: microflow OwnFlow: made in the app' 'and the changes listed above' -- nbu --localedits $V/le-nodiff-own.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-9x-recorded-kept-in-list-catch 0 'UNSAVED \(replay by hand\): NoBaseUi 1.0 .*set again by hand: microflow OwnFlow: made in the app' -- nbu --localedits $V/le-nodiff-own.json --accept-unsaved NoBaseUi:screens
 newapp nbu '1 1.0 NoBaseUi\n2 1.0 NoBaseUiTwo\n'
 ctl stepupdate-unsaved-9x-no-yes-kept-catch 1 'KEPT: NoBaseUi .*screens were not fully compared' 'KEPT: NoBaseUiTwo ' '!committed [0-9a-f]{7}' -- nbu --unattended --localedits $V/le-nodiff.json
 newapp nbu '1 1.0 NoBaseUi\n2 1.0 NoBaseUiTwo\n'
@@ -12471,22 +12478,39 @@ mkdir -p $TP/w0; python3 $B/proposal.py --work $TP/w0 --source 10.24.13 --target
 ctl proposal-testing-plan-no-inventory-says-so-pass 0 'external calls: not measured \(no apimock-inventory\.json\)' 'action count not measured' -- cat $TP/w0/PROPOSAL.md
 
 
-# #387: one question for all modules whose screens could not be fully compared, before the first update
-UNC="bash $here/unseen_control.sh"
-ctl planloss-unseen-only-unusable-packages-catch 0 '^UNSEEN list=[0-9a-f]{8} modules=Encryption,ExcelImporter,NanoflowCommons$' '^NOTE: .*screens of 3 module\(s\) could not be fully compared; one question' -- $UNC report
-ctl planloss-unseen-same-major-only-missing-catch 0 '^UNSEEN list=[0-9a-f]{8} modules=NanoflowCommons$' -- $UNC report 9.24.1
-ctl planloss-unseen-one-item-catch 0 'options: update all 3, the package replaces any screen change \(list [0-9a-f]{8}\) \| keep all 3 at their installed versions until' 'recommendation: keep all 3' 'ExcelImporter 9\.0\.0 to 10\.0\.0 \(its installed package was made in Mendix 9\.6, too old to import into 10\.24\)' '!CommunityCommons' '!hand to a named' -- $UNC item
-ctl planloss-unseen-pending-catch 0 '^      - NanoflowCommons 6\.0\.0 -> 10\.0\.0: its installed package could not be read$' '^    o1-[0-9a-f]{8}: update all 3' 'keep only some: .*--choice o1-[0-9a-f]{8} --keep A,B' -- $UNC pending
-ctl planloss-unseen-page-catch 0 '^modules listed: 3$' 'the run does not wait for it May 3 module updates replace screen changes the run could not see\?' 'say which in chat' '^cockpitcheck: nothing about it$' -- $UNC page
+# #387: one question for all modules whose screens could not be fully compared, before the first update; one of its own where the run recorded changes
+UNC="bash $here/unseen_control.sh"; UNO="env OWN=1 $UNC"
+ctl planloss-unseen-only-unusable-packages-catch 0 '^UNSEEN list=[0-9a-f]{8} modules=Encryption,ExcelImporter,NanoflowCommons changes=0$' '^NOTE: .*screens of 3 module\(s\) could not be fully compared; 1 question' -- $UNC report
+ctl planloss-unseen-same-major-only-missing-catch 0 '^UNSEEN list=[0-9a-f]{8} modules=NanoflowCommons changes=0$' -- $UNC report 9.24.1
+ctl planloss-unseen-one-item-catch 0 "options: update all 3, the package's screens replace the app's \| keep all 3 as they are until you answer this question \(the build may stop and ask later\)$" 'recommendation: keep all 3' 'ExcelImporter 9\.0\.0 to 10\.0\.0 \(its Marketplace package is from Mendix 9\.6' '!CommunityCommons' '!hand to a named' '!\(list ' -- $UNC item
+ctl planloss-unseen-pending-catch 0 '^      - NanoflowCommons 6\.0\.0 -> 10\.0\.0: the run could not read its Marketplace package' '^    o1-[0-9a-f]{8}: update all 3' 'keep only some: .*--choice o1-[0-9a-f]{8} --keep A,B' 'keep all 3 as they are until you answer this question \(the build may stop and ask later\)$' '!\(list ' '!to import into' '!at their installed versions' -- $UNC pending
+ctl planloss-unseen-page-catch 0 '^modules listed: 3$' 'the run does not wait for it May 3 module updates replace screen changes the run could not see\? To keep only some of them, say which in chat' '!\(list ' '^cockpitcheck: nothing about it$' -- $UNC page
 ctl planloss-unseen-nobody-answers-kept-catch 0 'KEPT, 3 module\(s\) whose screens could not be fully compared, nobody answered whether they may be updated: Encryption, ExcelImporter, NanoflowCommons' '^convert waits for it: 0$' '^switch: Encryption,ExcelImporter,NanoflowCommons$' '^switch: Encryption=nobody answered' '!accept-unsaved' '!CommunityCommons' '!APPLIED' -- $UNC run
-ctl planloss-unseen-signed-plan-is-no-update-catch 0 '^switch: Encryption,ExcelImporter,NanoflowCommons$' '!accept-unsaved' -- $UNC signed
+ctl planloss-unseen-signed-plan-is-no-answer-catch 0 '^switch: Encryption=nobody answered' '^switch: Encryption,ExcelImporter,NanoflowCommons$' '!accept-unsaved' '!kept by' -- $UNC signed
 ctl planloss-unseen-update-all-catch 0 '^switch: Encryption:screens,ExcelImporter:screens,NanoflowCommons:screens$' '!step-keep' '!--skip' '^still open: 0$' -- $UNC answer update Owner
 ctl planloss-unseen-keep-all-catch 0 '^step-keep\.txt: Encryption # kept by Owner' '^switch: Encryption,ExcelImporter,NanoflowCommons$' '!accept-unsaved' '!nobody answered' '^still open: 0$' -- $UNC answer keep Owner
 ctl planloss-unseen-keep-named-catch 0 '^switch: ExcelImporter:screens$' '^switch: Encryption,NanoflowCommons$' '^still open: 0$' -- $UNC answer update Owner Encryption,NanoflowCommons
 ctl planloss-unseen-keep-name-not-listed-catch 0 'not in the list: CommunityCommons; it holds Encryption, ExcelImporter, NanoflowCommons' '^add: exit 2$' '!accept-unsaved' '^still open: 1$' -- $UNC answer update Owner Encryption,CommunityCommons
 ctl planloss-unseen-agent-cannot-answer-catch 0 "needs a person's own answer, not 'Claude'" '^add: exit 2$' '!accept-unsaved' '^still open: 1$' -- $UNC answer update Claude
 ctl planloss-unseen-other-list-asks-again-catch 0 'STALE module updates whose screens' '^switch: CommunityCommons,Encryption,ExcelImporter,NanoflowCommons$' '!accept-unsaved\.txt: ' '^convert waits for it: 0$' '^still open: 1$' -- $UNC changed Owner
-ctl planloss-unseen-build-stop-lets-one-go-catch 0 'Q.May the update of Encryption to 10\.0\.0 replace screen changes nobody could see\?.*nobody answered this before the update' '^switch: Encryption:screens$' '^switch: ExcelImporter,NanoflowCommons$' -- $UNC afterwards Ana
+ctl planloss-unseen-build-stop-one-question-catch 0 '^questions: 1$' 'Q.May the updates of Encryption, ExcelImporter and NanoflowCommons replace screen changes nobody could see\?.*nobody answered this before the update' '^switch: Encryption:screens,ExcelImporter:screens,NanoflowCommons:screens$' '!^switch: --skip' -- $UNC afterwards Ana
+ctl planloss-unseen-build-stop-after-keep-stays-released-catch 0 'which were kept on request' '^switch: Encryption:screens,ExcelImporter:screens,NanoflowCommons:screens$' '!^switch: --skip' '!Gone' -- $UNC afterwards Ana keep
+ctl planloss-unseen-own-not-in-all-catch 0 '^switch: Encryption:screens,NanoflowCommons:screens$' '^switch: ExcelImporter$' '!ExcelImporter:screens' -- $UNO answer update Owner
+ctl planloss-unseen-own-question-names-changes-catch 0 '^P-.*replaces changes made in the app: ExcelImporter' '^      - microflow OwnFlow: made in the app$' '^      - entity OwnRows: made in the app$' '^      - constant OwnUrl: made in the app$' '!keep only some' -- $UNO pending 'module update that replaces'
+ctl planloss-unseen-own-page-catch 0 '^modules listed: 3$' 'May the update of ExcelImporter replace 3 changes made in the app\?' '^cockpitcheck: nothing about it$' -- $UNO page 'module update that replaces'
+ctl planloss-unseen-own-yes-by-name-catch 0 '^switch: ExcelImporter:screens$' '^switch: Encryption,NanoflowCommons$' '^still open: 0$' -- $UNO answer-own update Owner
+ctl planloss-unseen-own-build-stop-catch 0 '^questions: 2$' 'May the update of ExcelImporter to 10\.0\.0 replace 3 changes made in the app\?' '^B.- microflow OwnFlow: made in the app$' '^switch: Encryption:screens,NanoflowCommons:screens$' '^switch: ExcelImporter$' -- $UNO afterwards Ana
+ctl planloss-unseen-recorded-change-asks-again-catch 0 '^before: switch: Encryption:screens,' 'STALE module updates whose screens' '!^accept-unsaved' '^still open: 1$' -- $UNC edited Owner
+ctl planloss-unseen-own-change-asks-again-catch 0 '^before: switch: ExcelImporter:screens$' 'STALE module update that replaces changes made in the app: ExcelImporter' '!^accept-unsaved' '^still open: 1$' -- $UNO edited Owner own
+ctl build-owner-screens-yes-changed-report-catch 0 '^ExcelImporter:screens$' '!Encryption' -- $UNC stale-line
+ctl build-owner-screens-yes-person-pass 0 '^accepted: ExcelImporter:screens$' -- $UNC line 'by Owner via chat: yes'
+ctl build-owner-screens-yes-agent-catch 0 '^accepted: $' -- $UNC line 'by Claude via chat: yes'
+ctl build-owner-screens-yes-unattended-catch 0 '^accepted: $' -- $UNC line 'by Owner via unattended: yes'
+ctl build-owner-screens-yes-no-name-catch 0 '^accepted: $' -- $UNC line 'editroute'
+ctl planloss-unseen-end-of-triage-catch 0 '^SAY: ANSWER WANTED FROM A PERSON .*Not answered = 3 module\(s\) stay old and the build may stop: Encryption, ExcelImporter, NanoflowCommons$' -- $UNC triage
+ctl planloss-unseen-end-of-triage-answered-pass 0 '!ANSWER WANTED' -- $UNC triage keep Owner
+ctl planloss-unseen-card-stays-after-update-catch 0 '^still open: 1$' '!^still open: 0$' -- $UNC ran
+ctl planloss-unseen-late-yes-reruns-catch 0 'RERUN: the update step already ran without this answer; .*--from update' '^still open: 0$' -- $UNC ran update Owner
 # the 11.18 field run's own entries: a row only mxcli diff lists is no edit (Atlas_Web_Content holds a real one)
 ctl planloss-edits-confirmed-only-catch 0 '^WorkflowCommons planloss: unedited proposal: unedited$' '^FeedbackModule planloss: unedited' '^Atlas_Web_Content planloss: edited proposal: edited$' -- $UNC edits $FX/unsaved/localedits.json
 ctl planloss-edits-confirmed-difference-catch 0 '^NoBaseUi planloss: edited proposal: edited$' -- $UNC edits $V/uc-sel/le.json
@@ -12522,6 +12546,7 @@ ctl build-owner-unsaved-listed-asks-catch 0 'overwrite 6 changes of your own\?' 
 ctl build-owner-unsaved-listed-writes-accept-catch 0 '^accept-unsaved.txt: Atlas_Core ' -- bash $TK/$BOC unsaved-listed writes
 ctl build-owner-forced-unsaved-names-settings-catch 0 "cannot save 3 settings of the app's own" '!screen changes' -- bash $TK/$BOC forced pending
 ctl build-owner-person-line-before-editroute-catch 0 'already approved' '!waiting for' -- bash $TK/$BOC answered-both
+ctl build-owner-unsaved-list-yes-agent-catch 0 '^args: none$' -- bash $TK/$BOC unsaved-agent args
 ctl build-owner-skip-released-catch 0 '^kept: MendixSSO$' '!^kept: -?Atlas_Core' -- bash $TK/$BOC answered-skipped keeps
 ctl build-owner-skip-not-asked-again-catch 0 'already approved' '!waiting for' -- bash $TK/$BOC answered-skipped
 ctl build-owner-pending-lists-all-20-catch 0 'May 20 fields be deleted' 'OldSetting1$' 'OldSetting20$' -- bash $TK/$BOC many-data pending

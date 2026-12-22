@@ -39,7 +39,8 @@ import argparse, fnmatch, hashlib, json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import idcheck  # noqa: E402
-import planloss  # noqa: E402  the one question about screens that could not be fully compared
+import planloss  # noqa: E402  the question about screens that could not be fully compared
+import signer  # noqa: E402  who counts as a person
 import uiedits  # noqa: E402
 
 THEME_CODE = "CE6083"   # "Design property X is not supported by your theme"
@@ -130,28 +131,39 @@ def list_hash(edits):
 
 
 def unseen(work):
-    """({module: why}, list id) of the one question about screens that could not be fully compared (planloss.py)."""
-    u = (planloss.load(work) or {}).get("unseen") or {"modules": [], "list": ""}
-    ok = u["modules"] and planloss.unseen_id(u) == u["list"]
-    return ({m["name"]: m["why"] for m in u["modules"]}, u["list"]) if ok else ({}, "")
+    """{module: (its row, list id)} of the questions about screens that could not be fully compared (planloss.py), as they stand now: a
+    module whose report records other changes than the question named is not in it."""
+    out, report = {}, os.path.join(work, "localedits.json")
+    for u in (planloss.load(work) or {}).get("unseen") or []:
+        if planloss.unseen_id(u["modules"]) == u["list"]:
+            for m in u["modules"]:
+                e = uiedits.entry(report, m["name"])
+                if e is not None and uiedits.changes(e) == m["changes"]:
+                    out[m["name"]] = (m, u["list"])
+    return out
+
+
+def person_line(ln):
+    """A line of accept-unsaved.txt carries a person's answer: "by NAME via chat|page" (decisions.py apply), or the lines planloss.py wrote
+    from DECISIONS.md, which it checked and writes anew before every update."""
+    m = re.search(r"\bby (.+?) via (\S+?)(?=:|\s|$)", ln)
+    if m:
+        return signer.is_person(*m.groups())
+    m = re.search(r"# approved by (.+?) before the update ", ln)
+    return bool(m) and planloss.TAG in ln and signer.is_name(m.group(1))
 
 
 def accepted(work, kind):
-    """The modules accept-unsaved.txt accepts, by kind: "files" (no list), or "list": <Module>:ui or <Module>:settings, a yes to a list
-    of changes, for that list and that loss only (UNSAVED or FORCED-UNSAVED)."""
-    out = []
+    """The modules accept-unsaved.txt accepts, by kind: "files" (no list), or "list": <Module>:ui, :settings or :screens, a person's yes to
+    a list of changes, for that list and that loss only (UNSAVED or FORCED-UNSAVED)."""
+    out, scr = [], unseen(work)
     for ln in rd(os.path.join(work, "accept-unsaved.txt")).splitlines():
         w = ln.split("#")[0].split()
         h = next((x[5:] for x in w[1:] if x.startswith("list=")), None)
-        if not w or (h is None) != (kind == "files"):
+        if not w or (h is None) != (kind == "files") or h is not None and not person_line(ln):
             continue
         loss, _, digest = (h or "").partition(":")
-        if loss == "screens":
-            ms, uid = unseen(work)
-            if w[0] not in ms or digest != uid:
-                continue
-            out.append(f"{w[0]}:screens")
-        elif h is None or digest == list_hash(unsaved_list(work, w[0])):
+        if h is None or digest == (scr.get(w[0], ({}, None))[1] if loss == "screens" else list_hash(unsaved_list(work, w[0]))):
             out.append(f"{w[0]}:{loss}" if h else w[0])
     return list(dict.fromkeys(out))
 
@@ -166,6 +178,28 @@ def recorded_edits(work, mod):
     rows += [(str(x).partition(" ")[2], str(x).partition(" ")[0].lower()) for x in (e.get("elements") or {}).get("modified") or []
              if str(x) not in uiedits.judged(e)[1]]
     return {n[len(mod) + 1:] if n.startswith(mod + ".") else n: k for n, k in rows if n and k != "jar_dependency"}
+
+
+def screens_question(mods, new, nobody):
+    """One question about held modules whose screens could not be fully compared (planloss.py): letting them go is the same yes as to the
+    question before the updates. MODS: [(row, list id, the updated module that needs it or "")]; one with recorded changes comes alone."""
+    names = [m["name"] for m, _u, _n in mods]
+    said, own, many = ", ".join(names[:-1]) + " and " * (len(names) > 1) + names[-1], mods[0][0]["changes"], len(names) > 1
+    needs = sorted({n for _m, _u, n in mods if n})
+    who = f"{'The new ' + ', '.join(needs) if needs and all(n for _m, _u, n in mods) else 'The new app'} does not build with the old {'ones' if many else said}"
+    what = f"replace {len(own)} {'change' if len(own) == 1 else 'changes'} made in the app" if own else "replace screen changes nobody could see"
+    rows = [f"Q\tMay the {'updates' if many else 'update'} of {said}{' to ' + new[names[0]] if not many and new.get(names[0]) else ''} {what}? {who}, which {'were' if many else 'was'} kept "
+            + ("because nobody answered this before the update." if nobody else "on request."),
+            "R\tnone:" + ("Only you know whether each of them still matters." if own else "The run could not fully compare the screens with the package; only you know whether the app changed them."),
+            f"O\tupdate|Yes, update {said if not many else 'all ' + str(len(names))}|" + ("Everything on the list goes, and any screen change the run could not see; the last commit still has it" if own else
+                                                 "The package's screens replace the app's. A text, style, filter or visibility setting changed in the app goes; the last commit still has it"),
+            f"O\treplan|Look for another way without {'these updates' if many else 'this update'}|The run stays stopped while the agent looks for other versions, or a replacement; the changed plan comes back for your approval",
+            "O\thand|Stop here, a person looks at it first|Nothing changes; the run stays stopped"]
+    for m, uid, _n in mods:
+        rows += [f"W\tupdate|step-keep.txt|-{m['name']}", f"W\tupdate|accept-unsaved.txt|{m['name']} list=screens:{uid}"]
+    if own:
+        rows += ["B\tThe update replaces these changes; it copies only theme, JavaScript and Java files first. A yes covers every item listed here, and any screen change the run could not see."] + [f"B\t- {x}" for x in own]
+    return rows + [f"B\t{'- ' if many else ''}{m['name']}: {m['why']}" for m, _u, _n in mods]
 
 
 def count_words(reds):
@@ -214,15 +248,6 @@ def question(mod, needs, new, why, route, app, work):
     if "skipped by --skip" in text:
         if released(work, mod):
             return None, again
-        ms, uid = unseen(work)
-        if mod in ms:   # its screens could not be fully compared: letting it go is the same yes as to the question before the updates
-            nobody = planloss.NOBODY in text
-            rows = [f"Q\tMay the update of {mod}{to} replace screen changes nobody could see? {who}, "
-                    + ("which was kept because nobody answered this before the update." if nobody else "which was kept on request."),
-                    "R\tnone:The run could not fully compare its screens with the package; only you know whether the app changed them.",
-                    f"O\tupdate|Yes, update {mod}|The package's screens replace the app's. A text, style, filter or visibility setting changed in the app goes; the last commit still has it", replan, hand,
-                    f"W\tupdate|step-keep.txt|-{mod}", f"W\tupdate|accept-unsaved.txt|{mod} list=screens:{uid}"]
-            return rows + [f"B\tWhy its screens could not be compared: {ms[mod]}"], None
         rows = [f"Q\t{who}, which was left at its version on request. What should we do?", "R\tnone:Someone chose to keep it; only you can change that.",
                 f"O\tupdate|Update {mod} after all|It comes off the keep list; the run then updates it and builds again", replan, hand, f"W\tupdate|step-keep.txt|-{mod}"]
         return rows + [f"B\tWhy it was kept: {why}"], None
@@ -349,6 +374,11 @@ def classify(work, app, check=None, build=None):
         elif mod == "-" and held and not (code in {c for c, m in errs if m != "-"}) and "[where]" not in text:
             notes.append("The check does not say which module the errors sit in, and some modules were kept at their old version")
     qs, again = [], False
+    scr = {m: x for m, x in unseen(work).items() if m in ask and "skipped by --skip" in held[m][0] and not released(work, m)}
+    plain = [m for m in scr if not scr[m][0]["changes"]]
+    for ms in ([plain] if plain else []) + [[m] for m in scr if m not in plain]:
+        qs += screens_question([(*scr[m], ask.pop(m)) for m in ms], new, all(planloss.NOBODY in held[m][0] for m in ms))
+        again = True
     for mod, needs in ask.items():
         rows, note = question(mod, needs, new, *held[mod], app, work)
         if rows:

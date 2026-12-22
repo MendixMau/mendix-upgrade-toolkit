@@ -1920,7 +1920,7 @@ plan_loss_report() {
   xo "$WORK/planloss.out" python3 "$B/planloss.py" report --work "$WORK" --original "$WORK/original.mpr" --app "$APP" "${pf[@]}" || rc=$?
   if [ "$rc" = 1 ] && grep -q '^GROUP ' "$WORK/planloss.out"; then note "planloss: $(grep -c '^GROUP ' "$WORK/planloss.out") group(s) of module updates that need each other are one question in section 3 of the proposal, see $WORK/planloss.out"
   elif [ "$rc" != 0 ]; then note "planloss.py exit $rc: linked updates and the data they drop NOT CHECKED before the update, see $WORK/planloss.out"; fi
-  ! grep -q '^UNSEEN ' "$WORK/planloss.out" || note "planloss: the screens of $(sed -n 's/^UNSEEN .*modules=//p' "$WORK/planloss.out" | tr ',' '\n' | grep -c .) module(s) could not be fully compared; one question in section 3 of the proposal, without an answer they stay at their version and the convert goes on"
+  ! grep -q '^UNSEEN ' "$WORK/planloss.out" || note "planloss: the screens of $(sed -n 's/^UNSEEN .*modules=\([^ ]*\).*/\1/p' "$WORK/planloss.out" | tr ',' '\n' | grep -c .) module(s) could not be fully compared; $(grep -c '^UNSEEN ' "$WORK/planloss.out") question(s) in section 3 of the proposal, without an answer they stay at their version and the convert goes on"
 }
 # A person's answer on that question, into approved.txt / step-keep.txt; an unattended line approves nothing (planloss.py apply).
 plan_loss_apply() {
@@ -1946,6 +1946,12 @@ answers_ahead() {
     note "$n item(s) will hold the convert until a person answers them; ask now, the answer is recorded on the P-n item once the proposal exists: $(grep -E '^[a-z]+: ' "$WORK/answers-needed.txt" | tr '\n' ';')"
   elif [ "$rc" != 0 ]; then note "proposal.py --ahead exit $rc: answers the convert will wait for not listed early, see $WORK/answers-needed.tmp"
   else rm -f "$WORK/answers-needed.tmp"; fi
+  # #387: these never hold the convert, so what silence means is said here, before the first update
+  local un; un=$(python3 "$B/planloss.py" open --work "$WORK" 2>> "${LOG:-/dev/null}" | paste -sd, - || true)
+  [ -n "$un" ] || return 0
+  n=$(printf '%s' "$un" | tr ',' '\n' | grep -c .)
+  say "ANSWER WANTED FROM A PERSON before the module updates: may the update of $n module(s) replace changes made in the app that the run lists or could not see? Not answered = $n module(s) stay old and the build may stop: ${un//,/, }"
+  note "may the update of ${un//,/, } replace changes made in the app that the run lists or could not see? Not answered = $n module(s) stay old and the build may stop; the convert does not wait for it"
 }
 
 # TCU-2: the app's own use of the Teamcenter connector against the plan's target package (static, no Teamcenter system). Findings go to the

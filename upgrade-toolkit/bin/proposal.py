@@ -388,9 +388,8 @@ class Facts:
         for g in d.get("groups") or []:
             self.add3(*planloss.item(g, d.get("notes") or []))
             self.items3[-1]["no_ra"] = True   # fixed options: the evidence names WorkflowCommons, which RA-14 claimed, and its options approve nothing
-        u = planloss.unseen_item(d)
-        if u:   # #387: one question for every module nothing could fully compare
-            self.unseen = {m["name"] for m in d["unseen"]["modules"]}
+        self.unseen = {m["name"] for u in d.get("unseen") or [] for m in u["modules"]}
+        for u in planloss.unseen_items(d):   # #387: one question for every module nothing could fully compare; its own where the run recorded changes
             self.add3(*u)
             self.items3[-1]["no_ra"] = True
         for n in d.get("notes") or []:
@@ -1123,7 +1122,7 @@ def open_handoffs(work):
         again = planloss.reopened(work, name, d) if d else ""
         if any(HANDOFF.search(o) for o in standing) and not (planloss.answered(d) if planloss.is_item(name) else answers_handoff(d)):
             out.append((f"{iid} {head}", planloss.covers(work, name)))
-        elif again and name != planloss.UNSEEN:   # that one never holds: without a valid answer its modules stay as they are
+        elif again and not planloss.is_unseen(name):   # that one never holds: without a valid answer its modules stay as they are
             out.append((f"{iid} {head} ({again})", planloss.covers(work, name)))
     return out
 
