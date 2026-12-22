@@ -42,6 +42,9 @@ already complete in the folder Playwright looks in (`PLAYWRIGHT_BROWSERS_PATH`, 
 installed (a newer `chromium-<rev>` in the Playwright cache), `export PW_EXECUTABLE=<its executable>` in `<run>/env.sh`, outside the setup
 block: the walks, the journeys and the doctor's probe then launch that one. Playwright only guarantees its pinned build (one field run, AGO1,
 launched 1.56.1 on a newer build); setup never picks a newer cached build by itself (issue #247).
+A cloud image is different: it brings its own Chromium in `/opt/pw-browsers`, not always the pinned build, and the download hosts can be
+blocked. There both setup scripts launch what is installed (`bin/pwfind.sh`: your own `PW_EXECUTABLE` first, then the pinned build, then the
+newest that launches), keep the answer in `<run>/env.sh` as `PW_EXECUTABLE`, and fail when nothing launches.
 
 **macOS notes (field report CR1).** Node 26 breaks Playwright 1.56.1 (it removed the recursive `rmdir` Playwright calls): put Node 22
 first on PATH (`brew install node@22`). Homebrew Python refuses `pip install` (an externally managed environment, PEP 668): setup sees that and

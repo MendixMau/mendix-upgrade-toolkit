@@ -162,18 +162,58 @@ path_check() { # from to
 }
 path_check "$SOURCE" "$TARGET"
 # patch windows (playbooks/patch-windows.tsv): a retracted or known-bad patch is refused; UPG_ALLOW_BAD_PATCH=1 goes on with a warning
-BAD_PATCH_NOTE=""
+BAD_PATCH_NOTE=""; CERT_USE=""; CERT_NOTE=""
+pw_check() { python3 "$(dirname "$SELF")/../mxversion.py" --check "$@" 2>&1; }
+# cert_use: does the app use client certificates (targetpick.py --detect, read-only)? Asked once, only when a window applies
+# to such an app (11.18.0, PW8). Sets CERT_USE to yes (the model shows it, or the owner said so), "possible: ..." (only
+# javasource names it, as the External Database Connector does in every app), "no: the owner's CONFIRMED answer ...", "not seen
+# ..." or "unknown: <why>". Only yes refuses; a check that did not run is unknown.
+cert_use() {
+  local o
+  [ -z "$CERT_USE" ] || return 0
+  o=$(python3 "$(dirname "$SELF")/../targetpick.py" --detect --app "${APP_ZIP:-$APP_DIR_ARG}" --work "$WORK" 2>&1) || true
+  CERT_USE=$(sed -n 's/^CLIENT-CERT //p' <<< "$o" | head -n 1)
+  [ -n "$CERT_USE" ] || CERT_USE="unknown: targetpick.py --detect failed: $(tail -n 1 <<< "$o")"
+  echo "upgrade-pipeline.sh: client-certificate use of the app: $CERT_USE"
+  sed -n 's/^  /  /p' <<< "$o"
+}
+# cert_hint TARGET: how to record the owner's "no", as a command that works when pasted: the run's own work folder (rung 2 reads the
+# answer there too), everything quoted
+cert_hint() {
+  local w=$WORK ans="'<11.18, 11.12 or stay>'"
+  [ "$(basename "$w")" != rung2 ] || w=$(dirname "$w")
+  case "$1" in 11.18.*) ans=11.18 ;; esac
+  printf '\nWhen the owner says the app uses no client certificates, record that answer (--answer is the line the owner picked: 11.18, 11.12 or stay, no other):\n  python3 %q --source %q --app %q --work %q --mode attended --client-cert no --answer %s --by '"'<name>'" \
+    "$(cd "$(dirname "$SELF")/.." && pwd)/targetpick.py" "$SOURCE" "${APP_ZIP:-$APP_DIR_ARG}" "$w" "$ans"
+}
 for v in "$TARGET" ${TARGET2:+"$TARGET2"}; do
-  if pw=$(python3 "$(dirname "$SELF")/../mxversion.py" --check "$v" 2>&1); then pw_rc=0; else pw_rc=$?; fi
+  cert_ref=0
+  if pw=$(pw_check "$v"); then pw_rc=0; else pw_rc=$?; fi
+  if [ "$pw_rc" -le 1 ] && grep -q '(applies if: client-certificate)' <<< "$pw"; then
+    cert_use
+    case "$CERT_USE" in
+      yes) cert_ref=1; if pw=$(pw_check "$v" --uses client-certificate); then pw_rc=0; else pw_rc=$?; fi ;;
+      *) CERT_NOTE="target $v is in a client-certificate patch window (patch-windows.tsv); client-certificate use of the app: $CERT_USE" ;;
+    esac
+  fi
   [ -z "$pw" ] || echo "$pw" | grep '^WARN' || true
   if [ "$pw_rc" -ne 0 ] && ! { [ "$pw_rc" -eq 1 ] && echo "$pw" | grep -q '^REFUSE'; }; then
     echo "upgrade-pipeline.sh: warning: patch-window check not run for $v (exit $pw_rc): $(echo "$pw" | tail -1)" >&2
   elif [ "$pw_rc" -ne 0 ]; then
     if [ "${UPG_ALLOW_BAD_PATCH:-}" = 1 ]; then echo "upgrade-pipeline.sh: warning: $v is in a patch window, going on (UPG_ALLOW_BAD_PATCH=1): $pw" >&2
       BAD_PATCH_NOTE="${BAD_PATCH_NOTE:+$BAD_PATCH_NOTE | }target $v is in a patch window and was taken by override (UPG_ALLOW_BAD_PATCH=1): $pw"
-    else usage_die "$pw"; fi
+    else usage_die "$pw
+To take it on purpose (the owner's decision, recorded in the run's notes): UPG_ALLOW_BAD_PATCH=1$([ "$cert_ref" = 0 ] || cert_hint "$v")"; fi
   fi
 done
+# the source is never refused: an app already on a bad patch must be able to leave it. It is only said, because the old app
+# then shows the defect in the baseline.
+if pw=$(pw_check "$SOURCE"); then :; fi
+if grep -q '(applies if: client-certificate)' <<< "$pw"; then
+  cert_use
+  [ "$CERT_USE" != yes ] || pw=$(pw_check "$SOURCE" --uses client-certificate) || true
+fi
+grep -E '^(WARN|REFUSE) ' <<< "$pw" | sed -E 's/^(WARN|REFUSE) /upgrade-pipeline.sh: note: the source is in a patch window (not refused: an app must be able to leave it): /' || true
 if [ -n "$TARGET2" ]; then
   [ "$(major "$TARGET2")" -ge 11 ] && [ "$(major "$TARGET")" -eq 10 ] && [ "$(minor "$TARGET")" -eq 24 ] ||
     usage_die "--target2 is the 11.x rung and --target must be 10.24.x"
@@ -304,6 +344,7 @@ must() { local rc=0; x "$@" || rc=$?; [ "$rc" = 0 ] || die4 "step '$STEP': comma
 note() { [ "$DRY" = 1 ] || printf '%s: %s\n' "$STEP" "$*" >> "$WORK/state/notes.txt"; }
 # BAD-PATCH-NOTE: the override is a decision a reader of the run must be able to see, not only a line on stderr
 if [ -n "$BAD_PATCH_NOTE" ]; then STEP=patch-window; note "$BAD_PATCH_NOTE"; STEP=""; fi
+if [ -n "$CERT_NOTE" ] && ! grep -qxF "patch-window: $CERT_NOTE" "$WORK/state/notes.txt" 2> /dev/null; then STEP=patch-window; note "$CERT_NOTE"; STEP=""; fi
 # END BAD-PATCH-NOTE
 need_tool() { # need_tool CMD  -> exit 3 when missing (dry-run: warn)
   command -v "$1" > /dev/null 2>&1 && return 0
@@ -372,8 +413,10 @@ rerun_cmd() { # the command that resumes at the current step: the run's own --fr
   local a=() skip=0 v pre="" e
   if [ "$(basename "$WORK")" = rung2 ]; then
     for e in RUN UPG_PHASE UPG_COCKPIT_OUT; do [ -z "${!e:-}" ] || pre+="$e=$(printf %q "${!e}") "; done
-    [ -z "$pre" ] || pre="env $pre"
   fi
+  # an override the run was launched with: without it the printed line is refused at the patch-window check
+  [ -z "${UPG_ALLOW_BAD_PATCH:-}" ] || pre+="UPG_ALLOW_BAD_PATCH=$(printf %q "$UPG_ALLOW_BAD_PATCH") "
+  [ -z "$pre" ] || pre="env $pre"
   for v in ${ARGS_ORIG[@]+"${ARGS_ORIG[@]}"}; do
     if [ "$skip" = 1 ]; then skip=0; continue; fi
     case "$v" in --from) skip=1; continue ;; --from=*) continue ;; esac
@@ -1509,9 +1552,18 @@ ports_gate() { # ports_gate NAME: GF-14: both host ports (8080+PORT_OFF app, 809
   x env "${RUNENV[@]}" python3 "$B/runapp.py" ports "$1" || rc=$?
   infra_rc "$rc" "$1"
 }
+pg_up() { # T2 (11.18 field run): start Postgres before the first database command; an environment fault is exit 3
+  local rc=0
+  x python3 "$B/runapp.py" pg || rc=$?
+  infra_rc "$rc" "Postgres"
+  [ "$rc" = 0 ] || die4 "step '$STEP': runapp.py pg failed (exit $rc) (log: $LOG)"
+}
 step_baseline() {
   local old rc=0 base probe keep line p code
   old=$(mda_old)
+  # before the first db_exists: on a fresh host there was no container ("No such container: mig-pg", exit 4 at createdb), and
+  # with a stopped one db_exists reads an existing frozen database as absent
+  pg_up
   # GF-14: a taken port used to show only after the 190 s build of the old app; check it first (the run's own old app is not a holder)
   if [ -z "$OLD_MDA" ] && ! db_exists "$X_FROZEN"; then ports_gate old; fi
   # DV-6: idempotent again here, because a run resumed (--from/--only baseline) on an app whose run start predates the exclude never passed it
