@@ -345,7 +345,7 @@ class Facts:
     def owngone(self):
         """GF-39: crosscalls.py --own output (owngone.out). An own document that uses a page, microflow or Java action the plan version of a
         module no longer has is CE1613 after the update; one section-3 item per planned module, naming each target and the own document.
-        Optional (an older run has none); a NOTE line (package not cached) is listed as not measured, never as clean."""
+        Optional (an older run has none); a NOTE line (package not read, with the reason) is listed as not measured, never as clean."""
         t = read(self.p("owngone.out"))
         if t is None:
             return
@@ -354,13 +354,13 @@ class Facts:
         for ln in t.splitlines():
             m = re.match(r"OWN (\S+) (\S*) -> (\S+): (\d+) target", ln)
             g = re.match(r"\s+GONE (.+?) (\S+) \(used by own (.+)\)", ln)
-            n = re.match(r"NOTE (\S+) (\S*) -> (\S+): .*NOT checked", ln)
+            n = re.match(r"NOTE (\S+) (\S*) -> (\S+): .*NOT checked(?:, (.+))?", ln)
             if m:
                 cur = (m.group(1), m.group(2), m.group(3)); by[cur] = []; cnt[cur] = int(m.group(4))
             elif g and cur:
                 by[cur].append((g.group(1), g.group(2), g.group(3)))
             elif n:
-                self.not_measured.append((f"crosscalls.py --own {n.group(1)} {n.group(3)}", "the plan version's package is not in the cache: own use of dropped targets not checked"))
+                self.not_measured.append((f"crosscalls.py --own {n.group(1)} {n.group(3)}", f"{n.group(4) or 'its package was not read'}: own use of dropped targets not checked"))
         for (pm, inst, pv), gone in sorted(by.items()):
             total = max(cnt.get((pm, inst, pv), 0), len(gone))   # the OWN header line states the count; rows are only the examples
             ex = "; ".join(f"{k} {tgt} used by own {src}" for k, tgt, src in gone[:12]) + (f"; and {total - min(len(gone), 12)} more, all in owngone.out" if total > min(len(gone), 12) else "")

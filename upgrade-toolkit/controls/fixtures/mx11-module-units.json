@@ -1,0 +1,55 @@
+{
+ "mendix_10_24_0": {
+  "$ID": {
+   "$binary": {
+    "base64": "DtlhesAAs0SjLrB5J0GfBA==",
+    "subType": "00"
+   }
+  },
+  "$Type": "Projects$ModuleImpl",
+  "AppStoreGuid": "1e040443-e40b-4950-a1fc-d2ffd1e7f591",
+  "AppStorePackageId": 23513,
+  "AppStoreVersion": "4.2.0",
+  "AppStoreVersionGuid": "1e040443-e40b-4950-a1fc-d2ffd1e7f591",
+  "FromAppStore": true,
+  "IsThemeModule": false,
+  "Name": "Administration",
+  "NewSortIndex": -0.5
+ },
+ "converted_11_18_0": {
+  "$ID": {
+   "$binary": {
+    "base64": "DtlhesAAs0SjLrB5J0GfBA==",
+    "subType": "00"
+   }
+  },
+  "$Type": "Projects$ModuleImpl",
+  "AppStoreGuid": "1e040443-e40b-4950-a1fc-d2ffd1e7f591",
+  "AppStorePackageIdString": "23513",
+  "AppStoreVersion": "4.2.0",
+  "AppStoreVersionGuid": "1e040443-e40b-4950-a1fc-d2ffd1e7f591",
+  "FromAppStore": true,
+  "IsThemeModule": false,
+  "Name": "Administration",
+  "NewSortIndex": -0.5,
+  "TestFolderName": ""
+ },
+ "module_import_11_18_0": {
+  "$ID": {
+   "$binary": {
+    "base64": "xEfA34Z24UeqSI+AQzRs4A==",
+    "subType": "00"
+   }
+  },
+  "$Type": "Projects$ModuleImpl",
+  "AppStoreGuid": "",
+  "AppStorePackageIdString": "",
+  "AppStoreVersion": "",
+  "AppStoreVersionGuid": "",
+  "FromAppStore": false,
+  "IsThemeModule": false,
+  "Name": "CommunityCommons",
+  "NewSortIndex": 3.0,
+  "TestFolderName": ""
+ }
+}

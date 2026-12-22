@@ -99,10 +99,10 @@ b = json.load(open(sys.argv[1])); ops = {f"/rest/shop/v1/r{i}": {"get": {"respon
 b["http"] = {"/rest-doc/shop/swagger.json": {"status": 200, "contract": ops}}; a = copy.deepcopy(b)
 gone = [f"/rest/shop/v1/r{i}" for i in ([0, 1, 2, 3, 4, 5, 6, 7] if sys.argv[3] == "a" else [0, 1, 2, 3, 4, 5, 6, 8])]
 for p in gone: del a["http"]["/rest-doc/shop/swagger.json"]["contract"][p]
-json.dump(b, open(sys.argv[2] + "/cb.json", "w")); json.dump(a, open(f"{sys.argv[2]}/c{sys.argv[3]}.json", "w"))
+json.dump(b, open(sys.argv[2] + "/cb.json", "w")); json.dump(a, open(f"{sys.argv[2]}/after-{sys.argv[3]}.json", "w"))
 PY
     done
-    python3 "$B/diff.py" "$T/cb.json" "$T/ca.json" --md "$T/ca.md" > /dev/null 2>&1
+    python3 "$B/diff.py" "$T/cb.json" "$T/after-a.json" --md "$T/ca.md" > /dev/null 2>&1
     python3 - "$B" "$T" <<'PY'
 import re, sys
 sys.path.insert(0, sys.argv[1])
@@ -110,7 +110,7 @@ import regaccept
 m = re.search(r"^- FAIL (http\S+): (.*)$", open(sys.argv[2] + "/ca.md").read(), re.M)
 open(sys.argv[2] + "/ca-allow.txt", "w").write(regaccept.data_line(*m.groups()) + " # [item:x] by Ana Jansen via chat: these are retired\n")
 PY
-    for v in a b; do python3 "$B/diff.py" "$T/cb.json" "$T/c$v.json" --allow "$T/ca-allow.txt" --md "$T/o.md" > /dev/null 2>&1; echo "$v: $(grep -E '^- (FAIL|PASS\*) http' "$T/o.md")"; done ;;
+    for v in a b; do python3 "$B/diff.py" "$T/cb.json" "$T/after-$v.json" --allow "$T/ca-allow.txt" --md "$T/o.md" > /dev/null 2>&1; echo "$v: $(grep -E '^- (FAIL|PASS\*) http' "$T/o.md")"; done ;;
   names) printf 'db.entity.Shop.Order rows 5000 -> 4990 # the table was cleaned\n' > "$W/allow.txt"; diffstep; show; sed -n '/^Accepted regressions/,/^$/p' "$W/gate-summary.md" ;;
   card) show_ids; ( cd "$T" && python3 "$B/cockpitpage.py" --work "$W" --out "$T/out.html" > /dev/null ); echo "on the page: $(grep -c "actions completed .mx-name-image2 is covered" "$T/out.html" | sed 's/^[1-9].*/yes/')" ;;
   list) yes_ "Ana Jansen" > /dev/null; diffstep; sed -n '/^Accepted regressions/,/^$/p' "$W/gate-summary.md"

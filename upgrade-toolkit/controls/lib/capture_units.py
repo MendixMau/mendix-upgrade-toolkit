@@ -66,7 +66,7 @@ def capture(a):
             t = pd.get("$Type", "")
             if t in ("Projects$Folder", "Projects$ModuleImpl", "Projects$Module"):
                 keep[cur] = (pc, pn, {k: pd[k] for k in ("$ID", "$Type", "Name", "AppStoreVersion", "FromAppStore",
-                                                         "AppStorePackageId") if k in pd})
+                                                         "AppStorePackageId", "AppStorePackageIdString") if k in pd})
                 if t != "Projects$Folder":
                     break
             cur = pc

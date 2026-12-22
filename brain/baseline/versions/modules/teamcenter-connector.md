@@ -24,6 +24,7 @@ Module, Mendix, Platform, [marketplace](https://marketplace.mendix.com/link/comp
 | 2412.0.0 | 2025-02-11 | 10.4.0 |
 | 2406.3.1 | 2026-05-22 | 10.24.8 |
 | 2406.3.0 | 2024-09-13 | 10.0.0 |
+| 3.7.1 | 2026-11-26 | 9.24.41 |
 | 3.7.0 | 2026-04-28 | 9.24.41 |
 
 | version | type | change | affected | replaced by |
@@ -35,6 +36,7 @@ Module, Mendix, Platform, [marketplace](https://marketplace.mendix.com/link/comp
 | 2606.1.0 | deprecation | Deprecated the task association; use actionableObject with PerformAction3. | task | actionableObject |
 | 2606.1.0 | breaking | ExpandPSOneLevel2 no longer creates FileDocuments when DownloadFiles is false. | ExpandPSOneLevel2 |  |
 | 2606.1.0 | breaking | Removed support for comma-separated lists of FMS URLs. | FMS URL configuration |  |
+| 2606.1.0 | breaking | The upload and download actions now throw an error when something goes wrong (FMS connection error, invalid input, incomplete data from Teamcenter) instead of failing silently. | UploadFiles, UploadTemporaryFiles, download actions |  |
 | 2606.0.1 | improvement | Upgraded to latest version of Studio Pro Design System for better alignment and accessibility. | Studio Pro Design System |  |
 | 2606.0.1 | fix | Fixed BOM component unable to retrieve Teamcenter information due to incorrect session cookie lookup on Mendix Cloud. | Connector, BOM component |  |
 | 2606.0.1 | fix | Fixed regression where Operation Mapping could no longer be supplied as JSON document. | Connector, Operation Mapping |  |

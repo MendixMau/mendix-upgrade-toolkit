@@ -78,7 +78,7 @@ def vkey(v):
 
 
 def owned_ends(model, module):
-    """[(association name, entity that has it as a member)] of one module. Mendix makes an association a member of the entity that owns
+    """[(association name, entity that has it as a member, its parent entity)] of one module. Mendix makes an association a member of the entity that owns
     it: the parent end, and with owner Both the child end too. An end outside the module is its qualified name."""
     dm = model.docs.get(f"{module}.$DomainModel")
     if not dm:
@@ -93,7 +93,7 @@ def owned_ends(model, module):
             if a.get("Owner") == "Both":
                 ends.append(a["Child"] if isinstance(a.get("Child"), str) else
                             byid.get(bytes(a["ChildPointer"])) if a.get("ChildPointer") is not None else None)
-            out += [(a["Name"], e) for e in dict.fromkeys(ends) if e]
+            out += [(a["Name"], e, ends[0]) for e in dict.fromkeys(ends) if e]
     return out
 
 
@@ -151,7 +151,7 @@ def conn_model(model, c):
     if ms:
         roles = {r.get("Name") for r in ms.data.get("ModuleRoles") or [] if isinstance(r, dict)}
     owned = {}
-    for n, e in owned_ends(model, c):
+    for n, e, _ in owned_ends(model, c):
         owned.setdefault(e.split(".", 1)[1], set()).add(n)
     return {"ents": ents, "assocs": assocs, "enums": enums, "docs": docs, "roles": roles, "owned": owned}
 
@@ -308,9 +308,7 @@ def main():
         print(f"tcconnector: target {target} is the installed version: nothing changes")
         return 0
     else:
-        # a model converted to Mendix 11 keeps the id as a string (AppStorePackageIdString), which mprmodel does not read
-        cid = model.modules[C].get("package_id") or next((d["AppStorePackageIdString"] for _, _, d in model.units.values()
-                                                          if d.get("Name") == C and d.get("AppStorePackageIdString")), 0)
+        cid = model.modules[C].get("package_id") or 0
         fetched = ""
         if cid and not os.path.isfile(os.path.join(a.cache, f"{cid}-{target}.mpk")) and not os.path.isfile(os.path.join(a.cache, f"{cid}-{target}", "project.mpr")):
             if a.no_download:
@@ -389,11 +387,13 @@ def main():
         # entity or its connector ancestors now has, and the installed connector's did not
         mine = [("attribute", qn, r, an["Name"]) for qn, r in sorted(specs.items()) for an in ownent[qn][1].get("Attributes") or []
                 if isinstance(an, dict) and an.get("Name")]
+        parents = {}
         for n in sorted(own):
-            for name, end in owned_ends(model, n):
+            for name, end, parent in owned_ends(model, n):
                 r = specs.get(end) or (end.split(".", 1)[1] if end.startswith(C + ".") else None)
                 if r:
                     mine.append(("association", end, r, f"{n}.{name}"))
+                    parents[f"{n}.{name}"] = parent
         cache = {}
         for kind, qn, r, name in mine:
             short = name.split(".")[-1]
@@ -408,7 +408,8 @@ def main():
                 add("CLASH", kind, f"{qn}.{name}", [qn], f"{C}.{r} now ships {name}: duplicate attribute name after the update")
             else:
                 add("CLASH", kind, f"{qn}.{name}" if kind == "attribute" else name, [qn],
-                    f"{C}.{cent} now has the {ckind} {short}: duplicate member name (CE0069) after the update")
+                    f"{C}.{cent} now has the {ckind} {short}: duplicate member name (CE0069) after the update"
+                    + (f"; own parent entity {parents[name]} (owner Both)" if below else ""))
     for label, pairs in maps:
         for typ, mod, ent in pairs:
             q = f"{mod}.{ent}"
