@@ -461,11 +461,29 @@ def mfa_journey(role, f, login, sign_out_path, reasons):
     return j, None
 
 
+def sign_out_menus(model, page, hit):
+    """(the Pop-up menus to open before the sign-out button is on screen, why not known). PT1: the button sat in a closed menu of a
+    layout snippet, and the click went to the page button of the same name, which was on screen."""
+    import impact_map as I
+    if not hit.get("button"):
+        return [], None
+    for q in I.layout_closure(model, page):
+        tabs, why = I.tab_path(model, q, hit["button"], host=hit["doc"], depth=6)
+        if why and "not found" in why:
+            continue
+        if why or any("menu" not in t for t in tabs):
+            return [], f"{hit['doc']}.{hit['button']}: " + (why or "it is on a tab page")
+        return [t["menu"] for t in tabs], None
+    return [], None
+
+
 def signout_journey(role, f, login):
     """Sign out from the role menu: the login page renders and the role menu is gone (E5b 6). A layout menu item with
     an empty caption on its path (T2R3-4: the App A icon-only user dropdown) is opened by clicking the rendered
     item names in turn (sign_out_clicks: menuBar2-0, menuBar2-0-1), as the T2R3 hand journey did."""
     path, button, clicks = f.get("sign_out_item"), f.get("sign_out_button"), f.get("sign_out_clicks")
+    # PT1: the runner clicks only an element that is this sign-out (journey-verbs.js signOut), never a namesake
+    texts = f.get("sign_out_texts") or []
     if not path and not button and not clicks:
         return None
     # a login page that folds the local form under a "Show alternative login" link (SITS) has no visible button or password field
@@ -474,10 +492,11 @@ def signout_journey(role, f, login):
     if path:
         acts = [{"do": "nav", "group": path[0] if len(path) > 1 else None, "item": path[-1], "settleMs": 5000, "label": "Sign out"}]
     elif clicks:
-        acts = [{"do": "click", "widget": w} for w in clicks[:-1]]
-        acts.append({"do": "click", "widget": clicks[-1], "settleMs": 5000, "label": "Sign out"})
+        acts = [{"do": "click", "widget": w, "signOut": {"opens": True}} for w in clicks[:-1]]
+        acts.append({"do": "click", "widget": clicks[-1], "settleMs": 5000, "label": "Sign out", "signOut": {"texts": texts}})
     else:
-        acts = [{"do": "click", "widget": button, "settleMs": 5000, "label": "Sign out"}]
+        acts = [{"do": "menu", "widget": w} for w in f.get("sign_out_menus") or []]
+        acts.append({"do": "click", "widget": button, "settleMs": 5000, "label": "Sign out", "signOut": {"texts": texts}})
     step = {"name": "sign out: login page shown, role menu gone", "actions": acts,
             "ui": {"ready": ready, **({"textAbsent": shown} if shown else {})}}
     j = journey("sign-out", f"Sign out as {role} returns to the login page", role, ["always-on: sign out"], [step],
@@ -1525,6 +1544,15 @@ def main():
         roles[r]["_closes"] = list(lj.get("closes") or [])   # a microflow home it proves (T4-8)
         roles[r]["_closes_not"] = lj.get("_closes_not")      # why it cannot, for the home todo (T6R-3b)
 
+    so_doubt = []   # PT1: a sign-out the model shows, but a click could hit another element
+    if model is not None:
+        import impact_map as I
+        for r in have:
+            path = (roles.get(r) or {}).get("sign_out_item")
+            twice = next(((p, c) for p in role_home_pages(model, roles[r]) if p in model.docs for c in [I.caption_twice(model, p, path)] if c), None) if path else None
+            if twice:
+                roles[r] = dict(roles[r], sign_out_item=None)
+                so_doubt.append(f"{r} home {twice[0]}: more than one menu item is called {twice[1]!r}")
     have = [r for r in have if r not in api_only]   # B2-3: no MFA probe, sign-out or menu journey as an API-only role
     if m.get("auth", {}).get("modules") and any(x in " ".join(m["auth"]["modules"]) for x in ("MFA", "GoogleAuth", "TOTP")):
         probe = a.mfa_probe_role or next((r for r in have if r in roles and not roles[r].get("is_admin")), None)
@@ -1546,12 +1574,22 @@ def main():
             if not pages:
                 so_why.append(f"{r}: no home page the model shows (home microflow {roles[r].get('home_microflow') or '?'})")
             for p in pages:
-                lso = I.layout_sign_out(model, p) if p in model.docs else None
+                lso = None
+                for hit in I.layout_sign_outs(model, p) if p in model.docs else []:
+                    doubt = next((d for x in pages if x in model.docs for d in [I.sign_out_doubt(model, x, hit)] if d), None)
+                    menus, tabs_why = sign_out_menus(model, p, hit)
+                    if doubt or tabs_why:
+                        so_doubt.append(f"{r} home {p}: {doubt or tabs_why}")
+                        continue
+                    lso = hit
+                    break
                 if lso:
                     # T2R3-4: a caption path with an empty caption (icon-only item) cannot be navigated by caption
                     # a blank caption (" ", cold rfq) is as icon-only as an empty one
                     named = lso.get("path") if lso.get("path") and all((c or "").strip() for c in lso["path"]) else None
-                    roles[r] = dict(roles[r], sign_out_item=named, sign_out_button=lso.get("button"),
+                    if named and any(I.caption_twice(model, x, named) for x in pages if x in model.docs):
+                        named = None   # another menu item has the caption: click this one by its place in its menu
+                    roles[r] = dict(roles[r], sign_out_item=named, sign_out_button=lso.get("button"), sign_out_texts=lso["texts"], sign_out_menus=menus,
                                     sign_out_clicks=None if named else lso.get("clicks"),
                                     _sign_out_from=f"layout of {p}" + (f", menu widget {lso['widget']}" if lso.get("widget") else ""),
                                     _sign_out_by=None if lso.get("by") == "action" else
@@ -1569,6 +1607,9 @@ def main():
             why += " (layouts not searched: model not loaded)"
         elif so_why:
             why += ". Layout menus looked at: " + "; ".join(dict.fromkeys(so_why))
+        if so_doubt:
+            why = ("a sign-out was found, but a click could hit another element, so none is clicked: " + "; ".join(dict.fromkeys(so_doubt))
+                   + ". Write the sign-out journey by hand (steps/journeys.md, Sign-out by hand)")
         plan["todo"].append({"id": "sign-out", "why": why})
 
     gen = None
