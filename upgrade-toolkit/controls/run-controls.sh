@@ -1970,7 +1970,8 @@ bad = [(v, n) for v, n in rows if signer.is_person(n.replace("\\u200b", "\u200b"
 ctl signer-source-only-chat-or-page-pass 0 '^True True False False$' -- python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from signer import is_person as p; print(p("Jan", "chat"), p("Jan", "page"), p("Jan", "auto"), p("Jan", None))' $B
 ctl targetpick-answer-by-refusal-says-how-catch 2 "'Claude Code' is refused: type your name" -- python3 $B/targetpick.py --source 10.24.28.1 --app $PWC/app --work $PWC/nop --mode attended --client-cert no --answer 11.18 --by 'Claude Code'
 ctl targetpick-answer-by-no-person-refused-catch 0 '^refused: 10 of 10$' '^ledger: none$' -- bash -c 'n=0; for b in agent Agent "agent " toolkit unattended auto Assumed Claude "agent (lab run)" "<name>"; do python3 $0/targetpick.py --source 10.24.28.1 --app $1/app --work $1/nop --mode attended --client-cert no --answer 11.18 --by "$b" > /dev/null 2>&1; [ $? != 2 ] || n=$((n+1)); done; echo "refused: $n of 10"; [ -e $1/nop/decisions.json ] && echo "ledger: rows" || echo "ledger: none"' $B $PWC
-ctl pipeline-patch-window-owner-no-by-agent-row-refused-catch 0 '^refused: 3 of 3$' -- bash -c "$(declare -f pwown); B=$B PWC=$PWC; n=0; for b in Agent unattended Claude; do rm -rf \$PWC/oag; cp -R \$PWC/ono \$PWC/oag; r=\$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[-1][\"reason\"])' \$PWC/oag/decisions.json); python3 \$B/decisions.py add --work \$PWC/oag --item S-1 --choice approve --by \$b --source chat --reason \"\$r\" > /dev/null; pwown \$PWC/oag app > /dev/null 2>&1; [ \$? != 2 ] || n=\$((n+1)); done; echo refused: \$n of 3"
+# decisions.py add refuses an agent's row after the owner's; one written around it (an older version, by hand) is refused by the pipeline
+ctl pipeline-patch-window-owner-no-by-agent-row-refused-catch 0 '^refused: 3 of 3$' '!^added$' -- bash -c "$(declare -f pwown); B=$B PWC=$PWC; n=0; for b in Agent unattended Claude; do rm -rf \$PWC/oag; cp -R \$PWC/ono \$PWC/oag; r=\$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[-1][\"reason\"])' \$PWC/oag/decisions.json); python3 \$B/decisions.py add --work \$PWC/oag --item S-1 --choice approve --by \$b --source chat --reason \"\$r\" > /dev/null 2>&1 && echo added; python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import decisions as d; w = sys.argv[2]; rows = d.load(w) + [dict(item=\"S-1\", choice=\"approve\", by=sys.argv[3], at=d.now(), source=\"chat\", reason=sys.argv[4])]; d.save(w, rows); d.sync_steps(w, rows)' \$B \$PWC/oag \$b \"\$r\"; pwown \$PWC/oag app > /dev/null 2>&1; [ \$? != 2 ] || n=\$((n+1)); done; echo refused: \$n of 3"
 # the printed command is run as it stands (only <name> filled in), from a rung-2 stop in a path with a space
 RP="$PWC/with space"; mkdir -p "$RP/rung2"; cp -R $PWC/app "$RP/app"
 rpown() { bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir "$RP/app" --source 10.24.28.1 --target 11.18.0 --work "$RP/rung2" --only fetch --dry-run; }
@@ -4273,6 +4274,8 @@ CNS=$T/cn-sass; mkdir -p $CNS; (cd $CNS && git init -q && echo v1 > App.mpr && g
 ctl convertnoise-deployment-sass-catch 0 '2 changed paths: 1 model, 0 noise, 1 regenerated, 0 WIDGET, 0 FOREIGN' 'verdict: PASS' -- python3 $B/convertnoise.py $CNS
 (cd $CNS && echo v3 > App.mpr && echo x > deployment/build.gradle && git add App.mpr deployment && git -c user.email=c@c -c user.name=ctl commit -qm "convert 2")
 ctl convertnoise-deployment-other-pass 1 'FOREIGN deployment/ \(1 path\)' 'verdict: REVIEW' -- python3 $B/convertnoise.py $CNS
+(cd $CNS && echo v4 > App.mpr && echo x > deployment/sass/own.scss && git add App.mpr deployment && git -c user.email=c@c -c user.name=ctl commit -qm "convert 3")
+ctl convertnoise-deployment-sass-other-catch 1 'FOREIGN deployment/ \(1 path\)' 'verdict: REVIEW' -- python3 $B/convertnoise.py $CNS
 ctl convertnoise-root-commit-catch 2 'no parent' -- python3 $B/convertnoise.py $S/cnok --rev HEAD~1
 newapp logic '1 1.0 LogicEdit\n'
 ctl stepupdate-logic-edits-catch 2 'local LOGIC edits \(MICROFLOW RULE' '!rerun with --force-ui' -- bash $B/stepupdate.sh $S/logic $S/logic.plan
@@ -7845,6 +7848,13 @@ if [ -f "$LAB/apps/app-d/work/original.mpr" ]; then
     -- python3 $RD $LAB/apps/app-d/work --app $LAB/apps/app-d/work/original.mpr --md $T/rd-app-d.md --json $T/rd-app-d.json
 else skip field-readiness-app-d-catch "no $LAB/apps/app-d"; fi
 
+# RA-6 (vendor theme edits) matched any item whose EVIDENCE names a themesource/ path: a replacements-row item (R20, 103 Glyphicons
+# on own pages, hits in themesource/<app>/web/*.scss) got the vendor-theme options and the hero-image recommendation (FSM cockpit
+# review). Like RA-16, the match now leaves replacements-row items (name "R<n> ...") alone; a module's themesource edits still match.
+ra6() { python3 -c "import sys; sys.path.insert(0, '$B'); import proposal; e = [x for x in proposal.load_ra('$TK/playbooks/rearchitecture.md') if x['id'] == 'RA-6'][0]; print('RA-6 claims' if e['rx'].search(sys.argv[1]) else 'RA-6 leaves it')" "$1"; }
+ctl proposal-ra6-replacement-row-path-pass 0 '^RA-6 leaves it$' -- ra6 'theme R20 Platform behaviour changes 9 to 10: legacy scheduled events,... replacements.md row R20 HIT: Forms$GlyphIcon: 103 in Asset.View (own); /\bglyphicon/ in themesource/app_specific/web/components/_buttons.scss (5)'
+ctl proposal-ra6-vendor-theme-edit-catch 0 '^RA-6 claims$' -- ra6 'theme BizzomateScheduler themesource edits localedits.json FILES-EDITED rows of BizzomateScheduler in themesource/'
+
 # --- field controls on the E1 / E5 evidence -------------------------------------------------------------------------------
 echo "== field controls ($LAB)"
 E1=$LAB/f1/runs/e1/app; E5=$LAB/e5/run/app; E1W=$LAB/f1/runs/e1/work; E5W=$LAB/e5/run/work
@@ -10365,7 +10375,7 @@ ctl pipeline-commit-app-trailers-catch 0 '^convert 11\.12\.6$' '^Changed-By: too
 # The work folders are built by the REAL triage tools over fixture models (localedits.py, replacement_check.py,
 # dojo_report.py, release_impact.py), so the parsers in bin/proposal.py read real output; plan.txt, kept.txt and stranded.md
 # are written by hand because a person or the triage skill writes them. Each must-catch has a must-pass next to it.
-if [ -z "$only" ] || printf '%s\n' proposal-x gh397-proposal-x gf39-x planloss-x proposal-planloss-x proposal-ahead-x pipeline-planloss-x pipeline-answers-ahead-x pipeline-propose-x gate-proposal-x gm12-proposal-x gm21-proposal-x gh217-x mc11-proposal-x gf-proposal-x gf23-x gf24-x gf25-x gf27-x gf30-x gf32-x tcu2-x extdocs-x oldapp-proposal-x | grep -Eq "$only"; then
+if [ -z "$only" ] || printf '%s\n' proposal-x gh397-proposal-x gf39-x planloss-x decisions-import-older-click-keeps-answer-catch decisions-import-click-without-time-keeps-answer-catch decisions-import-newer-click-replaces-answer-pass proposal-planloss-x proposal-ahead-x pipeline-planloss-x pipeline-answers-ahead-x pipeline-propose-x gate-proposal-x gm12-proposal-x gm21-proposal-x gh217-x mc11-proposal-x gf-proposal-x gf23-x gf24-x gf25-x gf27-x gf30-x gf32-x tcu2-x extdocs-x oldapp-proposal-x | grep -Eq "$only"; then
 PR=$T/proposal; rm -rf $PR; mkdir -p $PR
 for m in dojo-react replace-wc3 local-edit pkg-administration replace-snippet replace-oidc2 replace-java-m2ee-old; do model $m > /dev/null; done
 # mkw NAME [kept]: work folder $PR/NAME with the triage outputs; with "kept" DataWidgets is on kept.txt
@@ -10470,6 +10480,7 @@ ctl planloss-package-not-cached-said-catch 1 '^NOTE WorkflowCommons 4\.13\.0: NO
 ctl planloss-unreadable-original-invalid 2 'NOT CHECKED' -- python3 $B/planloss.py report --work $PL/w4 --original $PL/none.mpr --app $PL/app3 --plan-file $PL/plan.txt --cache $PL/cache
 # the plan item: every element named, a person must answer (the convert waits), and no catalogue entry replaces its options (RA-14 did)
 cp -R "$PR/plain" "$PR/pl0"; for f in DECISIONS.md PROPOSAL.md; do : > "$PR/pl0/$f"; done
+[ -f "$PL/w/planloss.json" ] || bash "$PL/report.sh" "$PL" w app3 cache > /dev/null 2>&1 || true   # made by a control that --only can skip
 cp "$PL/w/planloss.json" "$PR/pl0/" 2> /dev/null; cp -R "$PR/pl0" "$PR/pl1"; bash $PR/prop.sh $PR/pl1 --unattended > /dev/null
 ctl proposal-planloss-one-question-catch 0 '^- \[P-[0-9]+\] data: linked module updates: Atlas_Core, Atlas_Web_Content, WorkflowCommons$' 'entity Atlas_Web_Content\.LoginContext \(no longer stored\); attribute WorkflowCommons\.Configuration\.ShowKeyMigration \(removed\)' \
   'options: update all 3 together and approve the loss of list [0-9a-f]{8} \(2 elements\) \| keep all 3' '!MendixSSO\.AuthRequest' -- sh -c "bash $PR/sec.sh $PR/pl1 3 | sed -n '/linked module updates/,/answer:/p'"
@@ -10498,6 +10509,10 @@ for who in "$@"; do
     reason) echo "$I | linked module updates: Atlas_Core, Atlas_Web_Content, WorkflowCommons | data | $O | by $who via chat | Jan de Vries | DECIDED | closes by: x" >> "$W/DECISIONS.md" ;;
     add) python3 "$B/decisions.py" add --work "$W" --item "$I" --choice "$key" --by "$who" --source chat > /dev/null 2>&1; echo "add '$who': exit $?" ;;
     import) printf '{"decisions": [{"item": "%s", "choice": "%s", "by": "%s", "at": "2026-12-01T10:00:00Z"}]}' "$I" "$key" "$who" > "$W/in.json"; python3 "$B/decisions.py" import --work "$W" --json "$W/in.json" 2> /dev/null ;;
+    keep-then-*) keep=$(python3 "$B/decisions.py" pending --work "$W" | sed -n "/^$I  /,/^\$/p" | sed -n 's/^    \([a-z0-9]*\)[^:]*: keep all .*/\1/p')
+      python3 "$B/decisions.py" add --work "$W" --item "$I" --choice "$keep" --by Owner --source chat || echo "no keep option: '$keep'"
+      case "$HOW" in *older) at=2026-01-02T10:00:00Z ;; *newer) at=2099-01-02T10:00:00Z ;; *) at= ;; esac
+      printf '{"decisions": [{"item": "%s", "choice": "%s", "by": "%s", "at": "%s"}]}' "$I" "$key" "$who" "$at" > "$W/in.json"; python3 "$B/decisions.py" import --work "$W" --json "$W/in.json" 2>&1 ;;
     ledger) printf '[{"item": "%s", "choice": "%s", "by": "%s", "at": "2026-12-01T10:00:00Z", "source": "chat"}]' "$I" "$key" "$who" > "$W/decisions.json" ;;
   esac
   case "$HOW" in line|reason) ;; *) python3 "$B/decisions.py" apply --work "$W" > /dev/null 2>&1 ;; esac
@@ -10505,6 +10520,11 @@ for who in "$@"; do
   n=$(grep -c . "$W/approved.txt" 2> /dev/null); h=$(python3 "$B/proposal.py" --handoffs --work "$W" | grep -c 'linked module updates'); echo "$HOW '$who': approvals ${n:-0}, waits $h"
 done
 SH
+# an ordinary module question: the page's export never replaces a later "keep" with an older "update" (review of #398)
+PLN="bash $PL/names.sh $PR $PLI"
+ctl decisions-import-older-click-keeps-answer-catch 0 "^decisions: skipped 'o\S+' by Ana Jansen \(\S+\) for '$PLI': not later than the last answer, '\S+' by Owner via chat" "^keep-then-older 'Ana Jansen': approvals 0, waits 0$" -- $PLN "$PLY" keep-then-older "Ana Jansen"
+ctl decisions-import-click-without-time-keeps-answer-catch 0 "it has no usable time, and the last answer is '\S+' by Owner via chat" "^keep-then-notime 'Ana Jansen': approvals 0, waits 0$" -- $PLN "$PLY" keep-then-notime "Ana Jansen"
+ctl decisions-import-newer-click-replaces-answer-pass 0 'imported 1 row' "^keep-then-newer 'Ana Jansen': approvals [1-9]" -- $PLN "$PLY" keep-then-newer "Ana Jansen"
 NOBODIES=("the agent" auto unattended assumed claude "Claude Code" AI orchestrator); PEOPLE=("Jan de Vries" "Claude Monet" "Ai Weiwei" Owner "José Núñez" "Louis Botha")
 for h in line reason add import ledger; do
   ctl planloss-signer-$h-no-person-catch 0 "!approvals [1-9]" "!waits 0" "^$h 'the agent': approvals 0, waits 1$" "^$h 'orchestrator': approvals 0, waits 1$" "!exit 0" -- bash "$PL/names.sh" "$PR" "$PLI" "$PLY" $h "${NOBODIES[@]}"
@@ -13301,12 +13321,22 @@ ctl doctor-wsl2-clean-pass 0 'ok    platform +WSL2' '!wsl-path' '!wsl-memory' '!
 ctl doctor-slow-spawn-warns-pass 0 'WARN  spawn +[0-9]+ ms per process start' 'Defender exclusion' -- sh -c "env UPG_SPAWN_WARN_MS=-1 DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh; exit 0"
 ctl cockpit-flag-regenerates-only-pass 0 'COCKPIT\.html written' -- $CK cockpit-flag
 ctl decisions-add-last-wins-pass 0 'P-1 = o2 by Ana via chat' 'P-1 = rec by Ben via chat' '"by": "Ana"' '"by": "Ben"' -- $CK add
+# a person's answer always beats an agent's, whatever the time; what the run already did on the agent's answer is said (review of #398)
+ctl decisions-import-older-person-beats-agent-pass 0 "^decisions: Ana Jansen's answer 'rec' for P-1: replaces the agent's answer 'o2' by agent \(auto\) via chat \(.*\)$" '^P-1 .* by Ana Jansen via page' '!ATTENTION' -- $CK agent-then-person
+ctl decisions-import-person-after-update-made-says-so-catch 0 'ATTENTION: the update was already made \(Gridmod 3\.0\.0\); this answer alone does not change the app\. .*tag a backup first .*before the update step and rerun --from update$' '^P-1 .* by Ana Jansen via page' -- $CK agent-then-made
+ctl decisions-import-person-after-update-step-says-so-catch 0 "ATTENTION: the update step already ran with the agent's answer; this answer alone does not change the app" -- $CK agent-then-ran
+ctl decisions-import-person-same-as-agent-pass 0 "the update step already ran with the agent's answer, and this answer is the same" '^P-1 .* by Ana Jansen via page' '!ATTENTION' -- $CK agent-then-same
+ctl decisions-step-older-person-beats-agent-catch 0 '^S-1: rejected by Ana Jansen via page$' '^S-2: approved by Ana Jansen via page$' -- $CK step-person-older
+ctl decisions-step-older-person-keeps-sign-off-pass 0 '^S-3: approved by Ben de Wit via sign-off$' -- $CK step-person-older
+ctl decisions-agent-never-replaces-person-catch 0 "^decisions: not saved: P-1: a person answered, 'o2' by Ana Jansen" '^rc=2$' "^decisions: skipped 'rec' by agent \(auto\) .*an agent never replaces that" '^P-1 .* by Ana Jansen via chat' -- $CK person-then-agent
+ctl decisions-import-same-second-chat-stands-catch 0 "^decisions: skipped 'rec' by Ana Jansen \(\S+\.900Z\) for 'P-1': given in the same second as the answer in chat, 'o2' by Ben de Wit via chat .*the chat answer stands" '^P-1 .* by Ben de Wit via chat' -- $CK same-second
 ctl decisions-add-unknown-item-catch 2 'unknown item' -- $CK add-bad
 ctl decisions-signoff-chat-refused-catch 0 'sign the plan with the page button' 'rc=2' 'ledger untouched' -- $CK signoff-chat
 ctl decisions-signoff-chat-never-signs-pass 0 '^0$' -- $CK signoff-chat-apply
 ctl decisions-import-idempotent-pass 0 'imported 1 row' 'imported 0 row' '"by": "Cleo"' '"source": "page"' -- $CK import
 ctl decisions-apply-writes-by-who-via-what-catch 0 'by Ana via chat: intended' 'P-1 \| Gridmod \| module \| replace with the Marketplace equivalent.*DECIDED' -- $CK apply
-ctl decisions-apply-idempotent-pass 0 'same after second apply' '^1$' -- $CK apply-idem
+ctl decisions-apply-idempotent-pass 0 'same after second apply' '^2$' -- $CK apply-idem
+ctl cockpit-regression-words-for-group-pass 0 '^rows: 1 \| case: A layer covers two buttons$' '^words: True$' -- $CK group-words
 ctl decisions-apply-changed-answer-removes-line-pass 0 '^0$' -- $CK apply-change
 ctl decisions-signoff-page-writes-signed-off-catch 0 'Signed-off line written for Cleo Vos' '^Signed-off: Cleo Vos 2026-01-03$' '^1$' '^signed$' -- $CK signoff-page
 ctl decisions-signoff-stale-plan-ignored-pass 0 'sign-off ignored' '^0$' -- $CK signoff-stale
@@ -13918,6 +13948,48 @@ ctl term-brief-printed-at-stops-pass 0 '^nj_flush: 1$' '^park_finish: 1$' '^main
 ctl gate-open-zero-regressions-catch 0 'No regression was found\. 57 checks could not be measured yet and 4 still need a yes or no' 'We recommend: Hand the open lists to the owner' '!Repair the cause' -- $CK gate-open-0
 ctl gate-open-regressions-repair-pass 0 'The final check has open failures' 'We recommend: Repair the cause' '!No regression was found' -- $CK gate-open-3
 ctl gate-open-no-count-repair-pass 0 'The final check has open failures' 'We recommend: Repair the cause' -- $CK gate-open-none
+
+# accepting a regression counts (#392, field report CR1): a person's answer, for exactly that failure, through the real diff step, gate and heal
+RAC="bash $here/regaccept_control.sh"; ACJ='^  ACCEPTED act-Shop\.Home\.image2 '; ACD='^- PASS\* db\.entity\.Shop\.Order: rows 5000 -> 4990 \(accepted: \[item:regression:module-db'
+ctl accept-regression-person-catch 0 '^rung journeys: PASS\*$' '^rung data: PASS\*$' "$ACJ"'.*accepted as intended, by Ana Jansen: the new home page is on purpose' "$ACD"'.*by Ana Jansen via chat' '^journeys: 1 PASS, 0 FAIL, 0 INVALID, 1 PASS\* \(regression accepted in writing' '^heal open: 0$' '^asked again: 0$' '!^  FAIL' -- $RAC person
+ctl accept-regression-old-wrong-catch 0 '^rung journeys: PASS\*$' "$ACJ"'.*the old behaviour was wrong, by Ana Jansen' -- $RAC old-wrong
+ctl accept-regression-agent-refused-catch 0 "not saved: regression:module-db\S* needs a person's own answer" "not saved: regression:overlay\S* needs a person's own answer" "skipped row for 'regression:overlay\S*: it needs a person's own answer" '^refused by apply: 2$' '^files written: 0$' \
+  '^rung journeys: FAIL$' '^rung data: FAIL$' '^  FAIL +act-Shop\.Home\.image2 .*\[REGRESSION\]' 'decision not used: regression-decisions\.txt:1: act-Shop\.Home\.image2 was not accepted by a person' '^heal open: 2$' '^fix by an agent: decisions: regression:overlay\S* = fix' '^still asked: regression:module-db\S* regression:overlay' '!^  ACCEPTED' -- $RAC agent
+ctl accept-regression-other-message-stays-fail-catch 0 '^rung journeys: FAIL$' '^  FAIL +act-Shop\.Home\.image2 .*no error dialog.*\[REGRESSION\]' "$ACD" '^heal open: 1$' '^asked again: 1$' '!^  ACCEPTED' -- $RAC other-message
+ctl accept-regression-other-step-stays-fail-catch 0 '^rung journeys: FAIL$' '^  FAIL +act-Shop\.Home\.image2 .*\[REGRESSION\]' "$ACD" '!^  ACCEPTED' -- $RAC other-step
+ctl accept-regression-bigger-loss-stays-fail-catch 0 "$ACJ" '^rung data: FAIL$' '^- FAIL db\.entity\.Shop\.Order: rows 5000 -> 12$' '^heal open: 1$' '^asked again: 1$' -- $RAC bigger-loss
+ctl accept-regression-never-invalid-catch 0 "$ACD" '^  INVALID act-Shop\.Home\.image2 +journey not walked' '^journeys: 1 PASS, 0 FAIL, 1 INVALID$' '!^  ACCEPTED' -- $RAC invalid
+ctl accept-regression-old-wide-line-catch 0 '^rung journeys: FAIL$' '^  FAIL +act-Shop\.Home\.image2 .*\[REGRESSION\]' 'decision not used: regression-decisions\.txt:1: names no journey with its step and failure' '!^  ACCEPTED' -- $RAC wide
+# a person's "fix" takes the accept back, through decisions.py add and apply: the lines go, the ledger does not write them back, an agent's is refused
+RACB=('^accepted first: 1$' 'accept taken back by Ben de Wit' '^rung journeys: FAIL$' '^rung data: FAIL$' '^heal open: 2$' '^again: rung journeys: FAIL$' '^again: rung data: FAIL$' '^accept files left: 0$' '!^(again: )?  ACCEPTED' '! by agent')
+ctl accept-regression-withdrawn-reopens-catch 0 '^decisions: not saved: regression:overlay' "${RACB[@]}" -- $RAC withdrawn
+ctl accept-stop-withdrawn-reopens-catch 0 '^decisions: not saved: stop:diff:2' "${RACB[@]}" -- $RAC withdrawn-stop
+ctl accept-regression-withdrawn-both-ways-catch 0 '^accepted first: 1$' '^rung journeys: FAIL$' '^rung data: FAIL$' '^heal open: 2$' -- $RAC withdrawn-both
+ctl accept-regression-older-page-fix-keeps-accept-catch 0 'not saved: regression:overlay\S* was already answered' '^rung journeys: PASS\*$' "$ACJ" -- $RAC old-click
+ctl accept-agent-fix-keeps-question-open-catch 0 '^same failure: regression:module-db\S* regression:overlay\S* stop:diff:1\.2 stop:diff:2\.2 $' '^grown loss: regression:module-db\S* regression:overlay\S* stop:diff:1\.3 stop:diff:2\.3 $' -- $RAC agent-fix
+ctl accept-person-fix-stands-pass 0 '^cards asked again: 0$' -- $RAC person-fix
+ctl accept-regression-every-failing-check-catch 0 '\(8 failing checks in all\)' '^rung journeys: PASS\*$' '^rung journeys: FAIL$' "$ACJ" '^  FAIL +act-Shop\.Home\.image2 .*\(8 in all\) \[REGRESSION\]' -- $RAC seventh
+ctl accept-regression-old-run-unknown-rest-catch 0 'image2: .*no measured failure, an answer does not cover it: run the user paths again first' '^stop: run the user paths again first$' '^    fix \(recommended\)' '^rung journeys: FAIL$' '!^  ACCEPTED' \
+  '!^    (accept|old-wrong)' -- $RAC six-old-run
+# the page's export holds every click ever made: one that is not later than a person's "fix" never undoes it (review of #398)
+ctl accept-import-again-keeps-fix-catch 0 '^accepted first: 1$' '^reason kept: 1$' '^run the diff step first$' '^after fix: rung journeys: FAIL$' '^rung journeys: FAIL$' '!^  ACCEPTED' -- $RAC import-confirmed
+ctl accept-import-older-keeps-fix-catch 0 "^decisions: skipped 'accept' by Ana Jansen \(\S+\) for 'regression:overlay\S*: not later than the last answer, 'fix' by Ben de Wit" '^rung journeys: FAIL$' '!^  ACCEPTED' -- $RAC import-older
+ctl accept-import-no-time-keeps-fix-catch 0 "^decisions: skipped 'accept' .*it has no usable time, and the last answer is 'fix' by Ben de Wit" '^rung journeys: FAIL$' '!^  ACCEPTED' -- $RAC import-no-time
+ctl accept-import-same-answer-keeps-click-time-catch 0 '^click time kept: 1$' '^rung journeys: PASS\*$' "$ACJ" -- $RAC import-same
+ctl accept-import-newer-counts-pass 0 '^rung journeys: PASS\*$' "$ACJ" -- $RAC import-newer
+ctl accept-import-beats-agent-fix-pass 0 '^rung journeys: PASS\*$' "$ACJ" -- $RAC import-agent-fix
+ctl accept-card-fix-beats-stop-accept-catch 0 '^rung journeys: FAIL$' '^rung data: PASS\*$' '!^  ACCEPTED' -- $RAC stop-then-card-fix
+ctl accept-card-fix-names-stop-catch 2 'was not answered on its own card\. Regressions were accepted at stop:diff:2' -- $RAC card-after-stop
+ctl accept-hand-line-still-covers-said-catch 0 'this line in allow\.txt still accepts the same row, remove it too: db\.entity\.Shop\.\* # cleaned by hand' -- $RAC hand-line
+ctl accept-rest-operations-all-named-catch 0 '^a: - PASS\* http.*r5.*r6.*r7.*by Ana Jansen' '^b: - FAIL http.*r6.*r8' -- $RAC contract
+ctl accept-list-no-name-said-catch 0 '^- PASS\* db\.entity\.Shop\.Order' '^Accepted regressions \(1\).*0 accepted by a person, 1 by an allow\.txt line without' "^- data db\.entity\.Shop\.Order: .*no person's name on this accept\$" '!a person accepted each' -- $RAC names
+ctl accept-regression-close-number-stays-open-catch 0 '^open: accept\|allow\.txt\|db\.entity\.Shop\.Order rows 5000 -> 4$' -- $RAC close-number
+ctl accept-stop-options-say-what-they-cover-catch 0 '^option: accept\|Accept every regression under real-regression as intended\|.*The likely-real rows are not covered' '^option: accept\|Accept a row in writing.*This answer writes nothing by itself\..*allow\.txt yourself' -- $RAC options
+ctl accept-card-names-everything-catch 0 '^      - data:db\.entity\.Shop\.Order: rows 5000 -> 4990$' '^      - journey:act-Shop\.Home\.image2: .*covered by' '^on the page: yes$' -- $RAC card
+ctl accept-regression-listed-by-name-catch 0 '^Accepted regressions \(2\)' '^- journey act-Shop\.Home\.image2: accepted as intended, by Ana Jansen' '^- data db\.entity\.Shop\.Order: rows 5000 -> 4990 .*by Ana Jansen' '^in SUMMARY\.md: 2$' -- $RAC list
+ctl accept-stop-answer-counts-catch 0 "not saved: stop:diff:2 needs a person's own answer" '^rung journeys: PASS\*$' '^rung data: PASS\*$' "$ACJ"'.*by Ana Jansen: on purpose' '^heal open: 0$' '!^asked again:.*stop:diff:2' -- $RAC stop-accept
+ctl accept-stop-same-question-once-catch 0 '^after the same stop: .*stop:diff:2' '!^after the same stop: .*stop:diff:1' -- $RAC stop-same
+ctl accept-stop-changed-question-asked-pass 0 '^after another failure: .*stop:diff:2' -- $RAC stop-same
 # issue 21 (TBUD): `data <check> *` matched nothing and said nothing; now each such line is named, with the check it probably meant, and the page shows it
 ctl diff-allow-malformed-warns-catch 1 'WARNING allow line 1 matched nothing: data db\.attr\.Administration\.Account\.Email \*' 'did you mean db\.attr\.Administration\.Account\.Email\?' 'FAIL \| db\.attr\.Administration\.Account\.Email \| values changed' '## Allow lines that matched nothing' -- python3 $B/diff.py $T/sb.json $T/sa.json --allow $FX/allow/malformed.txt
 ctl diff-allow-all-matched-silent-pass 0 '!matched nothing' 'FAIL 0 \| REVIEW 0' -- python3 $B/diff.py $T/sb.json $T/sa.json --allow $FX/allow/narrow.txt

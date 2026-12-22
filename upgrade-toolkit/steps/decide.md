@@ -37,8 +37,10 @@ A build stop asks a person too when a module held at its old version is what kee
 stored data its update removes, or the app's own edits). When the recorded facts do not say who has to act, the stop carries an
 `unsure:` line and the page says so: find the cause, and ask if it is a person's choice.
 - **Only a person answers it.** An unattended run leaves this stop open and reports it: the recommendation is not taken, also not the one to
-  update a held module. The same goes for any option that writes `approved.txt`, `accept-unsaved.txt` or `accept-drop.txt`. `decisions.py add`, `import` and
+  update a held module. The same goes for any option that writes `approved.txt`, `accept-unsaved.txt` or `accept-drop.txt`, and for accepting a regression
+  (`accept`, `old`, `old-wrong`). An agent may record "fix", but the question stays open for the person. A person's "fix" after an accept takes the accept back, and an older accept from the page's export never undoes it. For every question, `import` skips a click that is not later than a person's last answer, and says so; in the same second the chat answer stands. A person's answer always replaces an agent's, whatever the time (the output says so, and for a module question of the plan also when the update already ran on the agent's), and an agent's never replaces a person's. `decisions.py add`, `import` and
   `apply` refuse an answer by an agent, the toolkit, or an unattended or assumed one (`bin/signer.py`). Never put a person's name on your own choice.
+  The tool cannot stop an agent from typing a real person's name or from editing `allow.txt` by hand; doing either to accept a regression is forbidden.
 - **Changes the update cannot save** take two answers. After the first one, write `$W/unsaved-edits-<Module>.txt`, one line per change (from
   `localedits.json` and the update's log: the element, and its value or what was changed), and rerun the build step. The stop then shows that
   list and asks whether those changes may be overwritten; only that answer writes `accept-unsaved.txt`. It is not asked while

@@ -509,7 +509,7 @@ def derive(work, model):
             c["steps"] = ([it["problem"]] if k == "regression" else []) + ["Pick one option in the decision box below.", "The pipeline applies your answer at its next step."]
         cells_ = {stg: c}
         if k in ("regression", "judgment") and stg == "test":
-            cells_["triage"], cells_["plan"] = late_cells(work, [it["id"].split(":", 1)[-1]])
+            cells_["triage"], cells_["plan"] = late_cells(work, [it.get("group") or it["id"].split(":", 1)[-1]])
         rows.append(row(it["id"], name, it.get("meta", ""), "golive" if k == "signoff" else "app", cells_,
                         tech=[it["id"]] + list(it.get("tech") or [])[:6], regression=(k == "regression" and not closed_by_gate)))
     if P["present"] and signed:
@@ -1336,6 +1336,12 @@ def build(work, model):
     items = cp.rj(os.path.join(work, "cockpit-items.json")) or {}
     if not isinstance(items, dict):
         items = {}
+    ids = {f"regression:{i['group']}": i["id"] for i in model.get("items") or [] if i.get("group")}   # the id carries a hash of the failure; words are written for the group
+
+    def named(d):
+        return {ids.get(k, k): v for k, v in d.items()} if isinstance(d, dict) else d
+    if "items" in items:
+        items["items"] = named(items["items"])
     merge_items(rows, chips, items, work)
     recs, err = stp.load(work)   # recs is None when steps.jsonl is missing or damaged: then the older inputs below are used as they were
     groups = list(GROUPS)
@@ -1347,7 +1353,8 @@ def build(work, model):
             recs, err = None, "a step record is incomplete"
             rows[:] = [r for r in rows if not r.get("fromSteps")]
     if recs is None:
-        merge_trail(rows, cp.rj(os.path.join(work, "cockpit-trail.json")) or {})
+        trail = cp.rj(os.path.join(work, "cockpit-trail.json")) or {}
+        merge_trail(rows, dict(trail, rows=named(trail["rows"])) if isinstance(trail, dict) and "rows" in trail else trail)
     kpi = items.get("kpi")
     if err:
         kpi = dict(kpi) if isinstance(kpi, dict) else {}
@@ -1858,7 +1865,7 @@ def brief(work, model, rows, g, tl):
             act["list"] = i.get("list") or []
             if i.get("asked") and i["id"].startswith("stop:"):   # a stop section written for a person: say the run waits and that nobody else can answer
                 act["time"] = "The run is paused until you answer. " + act["time"]
-            act["rec"] = ("We recommend: " + plainwords(rl)) if rl and len(i["options"]) > 1 else "No recommendation: this one is your call." + (f" {i['norec_why']}" if i.get("norec_why") else "")
+            act["rec"] = ("We recommend: " + plainwords(rl)) if rl and (len(i["options"]) > 1 or i["kind"] == "regression") else "No recommendation: this one is your call." + (f" {i['norec_why']}" if i.get("norec_why") else "")
             if i["kind"] == "signoff":
                 act["rec"] = "We recommend: approve, once the other answers are in."
         else:
@@ -2861,6 +2868,9 @@ def cases(work, model=None):
         if isinstance(c, dict):
             out[f] = _embed(work, c)
     for i in (model or {}).get("items") or []:
+        plain = case_id(f"regression:{i['group']}") if i.get("group") else ""
+        if plain in out:   # written for the group, under the id without its content hash
+            out[case_id(i["id"])] = out[plain]
         if i.get("kind") == "regression" and case_id(i["id"]) not in out:
             c = auto_case(work, i)
             if c:

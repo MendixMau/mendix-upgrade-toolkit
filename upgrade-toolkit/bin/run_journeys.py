@@ -88,7 +88,9 @@ for the create-save todo when every create action in the --actions inventory is 
 (check_no_create, BT-12). "<journey fnmatch> REMOVED approved.txt # decision" makes a journey that PASSed on the old app
 and FAILs on the new one REMOVED (PASS*, counted apart) when a reasoned line of approved.txt matches its page, because a
 decision took the page out (check_removed; TCDX: the DeepLink module replaced by microflow URLs); otherwise it stays a
-REGRESSION with the refusal.
+REGRESSION with the refusal. --accept regression-decisions.txt (#392, bin/regaccept.py): a REGRESSION a person accepted in
+writing, for that journey, step and message, is ACCEPTED (PASS*, counted apart, listed by name); another failure of the same
+journey stays a REGRESSION, an INVALID or not walked journey is never accepted, and summary.json keeps the FAIL.
 
 Processes (E2E-16, bin/process_journeys.py): when plan.json carries a "processes" set, the run prints and stores
 (summary.json "processes") "processes C confirmed · K compiled · I invalid · P pass [· B pass on baseline · R regression]
@@ -120,6 +122,8 @@ decide the exit; the journeys line counts it apart.
 """
 import argparse, collections, json, os, re, shlex, shutil, subprocess, sys, time, types
 from pathlib import Path
+
+import regaccept  # a regression a person accepted in writing
 
 TOOLKIT_E2E = Path(os.environ.get("TOOLKIT_E2E", Path(__file__).resolve().parent.parent / "vendor" / "e2e")).expanduser()
 ENGINE = ["journey-runner.js", "helpers.js", "config.js", "otel.js"]
@@ -1599,6 +1603,8 @@ def process_coverage(js, plan, before=None):
         vs = [(jj.get(l) or {}).get("verdict") for l in legs.get(pid) or []]
         if not vs or None in vs:
             return "INVALID"
+        if "ACCEPTED" in vs and all(v in ("PASS", "ACCEPTED") for v in vs):
+            return "PASS*"   # its broken leg was accepted by a person: not in the pass count, not an open regression
         return "PASS" if all(v == "PASS" for v in vs) else "FAIL" if "FAIL" in vs else "INVALID"
 
     now = {pid: one(pid, js) for pid in list(legs) + sorted(bad)}
@@ -1612,6 +1618,8 @@ def process_coverage(js, plan, before=None):
         res["baseline_pass"] = sum(1 for v in was.values() if v == "PASS")
         res["regression"] = sorted(pid for pid, v in was.items() if v == "PASS" and now.get(pid) == "FAIL")
         line += f" · {res['baseline_pass']} pass on baseline · {len(res['regression'])} regression"
+    star = sum(1 for v in now.values() if v == "PASS*")
+    line += f" · {star} PASS* (accepted regression)" if star else ""
     line += f" · {pr.get('draft', 0)} draft (not compiled)"
     if not res["confirmed"]:
         line += " (INVALID: no confirmed process; a human confirms the drafts)"
@@ -1687,6 +1695,7 @@ def main():
                     help=f"waiting single-target tasks per user the park step leaves unassigned, so 'Assign to me' has a "
                          f"target (default {PARK_KEEP}; 0 assigns every one, as before PR-P1)")
     ap.add_argument("--effect-accept", help="effect differences that are expected: '<journey> step<n> <Entity> # reason' (fnmatch)")
+    ap.add_argument("--accept", metavar="FILE", help="regression-decisions.txt: regressions a person accepted, one line per journey and failure (bin/regaccept.py)")
     ap.add_argument("--actions", help="actions.json of the OLD model (bin/action_inventory.py): the coverage denominator (E2E-11)")
     ap.add_argument("--no-actions", metavar="REASON",
                     help="no actions.json, on purpose: coverage is unknown and the rung is at best PASS* (E2E-11)")
@@ -2031,7 +2040,7 @@ def main():
                 # a journey whose last step never ran is not a PASS even if every recorded check passed
                 complete = len(w["steps"]) == len(read_journey(f)["steps"])
                 v = verdict([c["verdict"] for c in checks] + ([] if complete else ["INVALID"]))
-                summary["journeys"][jid] = {"role": role, "verdict": v, "checks": len(checks), "not_pass": failed[:6],
+                summary["journeys"][jid] = {"role": role, "verdict": v, "checks": len(checks), **regaccept.stored(failed, role),
                                             "shots": [s["shot"]["file"] for s in w["steps"] if s.get("shot")],
                                             "effects": effects_of(w),
                                             "windows": [{"n": s.get("n"), "t0": s.get("t0"), "t1": s.get("t1"),
@@ -2125,6 +2134,7 @@ def main():
         before_all_cmp = json.load(open(cmp_summary))
         before = before_all_cmp.get("journeys", {})
         import fnmatch
+        acc_ok, acc_bad = regaccept.read(a.accept) if a.accept else ({}, [])
         for j, s in summary["journeys"].items():
             b = before.get(j, {}).get("verdict")
             if s["verdict"] != "FAIL":  # INVALID stays INVALID: it says nothing about the upgrade
@@ -2143,6 +2153,11 @@ def main():
                 s["compare"] = "BASELINE NOT WALKED (blocked at its entry step on the old app)"
             else:
                 s["compare"] = f"BASELINE DEFECT (before {b})"
+        # after the loop above, so a plan row and the journey that closed it are both judged on the same stored FAIL
+        hits = {j: regaccept.match(acc_ok, summary["journeys"], j) for j, s in summary["journeys"].items() if s.get("compare") == "REGRESSION"}
+        for j, hit in hits.items():
+            if hit:
+                summary["journeys"][j].update(verdict="ACCEPTED", compare=regaccept.text(hit))
         # an anonymous role that landed on a Guest-access home on one run and on a sign-in form on the other changed what a
         # visitor sees; both PASS, so no verdict flips: say it (a note, not a failure)
         before_roles = before_all_cmp.get("roles", {})
@@ -2238,7 +2253,9 @@ def main():
         summary.pop("partial", None)
         if deferred_n and not summary.get("cap"):   # the time budget ran out mid-run
             summary["cap"] = {"budget_min": a.budget_min, "deferred": deferred_n}
-        write_summary(out, summary)
+        # the file keeps the FAIL: an answer that is withdrawn, or does not fit the next failure, must find it again
+        write_summary(out, dict(summary, journeys={j: dict(s, verdict="FAIL", compare="REGRESSION") if s["verdict"] == "ACCEPTED" else s
+                                                   for j, s in summary["journeys"].items()}))
     if deferred_n:
         print(f"deferred: {deferred_n} journeys NOT run (cap or time budget): INVALID \"deferred\" in summary.json; "
               f"--resume (no --max / --budget-min) runs them", file=sys.stderr)
@@ -2271,10 +2288,17 @@ def main():
         tag += f" effect {s['effect'][:120]}" if s.get("effect", "PASS").split()[0] not in ("PASS",) else ""
         tag += f" [UNREACHABLE refused, {s['unreachable_refused'][:300]}]" if s.get("unreachable_refused") else ""
         what = s.get("unreachable") or ('; '.join(s.get('not_pass', [])) or s.get('why', ''))[:150]
+        if s.get("not_pass_n", 0) > 6:
+            what += f" ({s['not_pass_n']} in all)"
         tag += f" [evidence refused, {s['evidence_refused'][:300]}]" if s.get("evidence_refused") else ""
         tag += shown_tag(s)
         tag += f" [DESTRUCTIVE({s['destructive']})]" if s.get("destructive") else ""
+        if s["verdict"] == "ACCEPTED":   # one line per name; the old failure and the reason must not read as an open FAIL or REVIEW
+            what, tag = regaccept.quiet(f"{s['compare']} [was: {what}]"), ""
         print(f"  {s['verdict']:7} {j:55} {what}{tag}")
+    if a.compare:
+        for w in acc_bad:
+            print(f"  decision not used: {regaccept.quiet(w)}")
     vs = [s["verdict"] for s in summary["journeys"].values()]
     ctl_bad = any(s.get("control_bad") for s in summary["roles"].values())
     for r, s in summary["roles"].items():
@@ -2289,7 +2313,7 @@ def main():
     else:
         fail = any(s["verdict"] == "FAIL" and not re.match(r"BASELINE DEFECT (FIXTURE|OLD-APP|FLAKY)\b", str(s.get("compare", "")))
                    for s in summary["journeys"].values())
-    counts = {v: vs.count(v) for v in ("PASS", "FAIL", "INVALID", "INFO", "NOT CHECKED", "UNREACHABLE", "REMOVED", "CONTAMINATED", "SKIPPED")}
+    counts = {v: vs.count(v) for v in ("PASS", "FAIL", "INVALID", "INFO", "NOT CHECKED", "UNREACHABLE", "REMOVED", "ACCEPTED", "CONTAMINATED", "SKIPPED")}
     # E2E-11: a baseline defect with checked evidence is PASS* (listed), not INVALID; without evidence it stays INVALID.
     # B4N1-13: the headline counts it as PASS* (baseline defect), not as FAIL next to "= N PASS*" two lines down;
     # an unevidenced FAIL stays FAIL
@@ -2302,6 +2326,7 @@ def main():
           + (f", {len(evid)} PASS* (baseline defect)" if evid else "")
           + (f", {counts['UNREACHABLE']} PASS* (unreachable in the OLD UI, evidence checked)" if counts["UNREACHABLE"] else "")
           + (f", {counts['REMOVED']} PASS* (page removed on purpose, approved list checked)" if counts["REMOVED"] else "")
+          + (f", {counts['ACCEPTED']} PASS* (regression accepted in writing by a person, listed by name)" if counts["ACCEPTED"] else "")
           + (f", {counts['SKIPPED']} SKIPPED (failed on the old app too, not run on the new one)" if counts["SKIPPED"] else "")
           + (f", {counts['NOT CHECKED']} NOT CHECKED (excluded: {a.exclude_systems})" if counts["NOT CHECKED"] else "")
           + (f", {counts['CONTAMINATED']} CONTAMINATED (login failed after a destructive journey on the same database)" if counts["CONTAMINATED"] else "")
@@ -2316,7 +2341,7 @@ def main():
         print(anon["line"])
         if anon["todo"]:
             print(f"guest role {anon['role']}, what to do: {anon['todo']}")
-    veff = ["PASS*" if j in evid or s["verdict"] == "UNREACHABLE" else s["verdict"] for j, s in summary["journeys"].items()]
+    veff = ["PASS*" if j in evid or s["verdict"] in ("UNREACHABLE", "ACCEPTED") else s["verdict"] for j, s in summary["journeys"].items()]
     ex = (1 if fail or ctl_bad else INVALID_ONLY if any(v not in ("PASS", "INFO", "PASS*", "NOT CHECKED", "SKIPPED") for v in veff)
           else EXCLUDED_ONLY if counts["NOT CHECKED"] else 0)
     if cov and a.compare:

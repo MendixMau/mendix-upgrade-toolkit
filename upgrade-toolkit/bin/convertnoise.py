@@ -17,7 +17,7 @@ the convert takes the rest with it, and a diff of the convert reads as one wall 
   regenerated  javasource/**, javascriptsource/** (action stubs and JSDoc the convert rewrites), userlib/**,
                vendorlib/** (jars the convert moves), theme-cache/** and **/_generated-exclusion-variables.scss
                (the convert regenerates both; MC-4: called FOREIGN on the 10.24 convert of a Mendix 10.12 app),
-               deployment/sass/** (the theme entry main.scss, written by the convert to 11.18.0; LV-5)
+               deployment/sass/main.scss (the theme entry, written by the convert to 11.18.0; LV-5)
   WIDGET       a widgets/*.mpk whose contents changed beyond appstore.id: a widget version step, not the convert
   FOREIGN      anything else (tool files, docs, tests, .gitignore): not made by mx convert
 WIDGET and FOREIGN paths belong in their own commits: commit the convert alone, then each other change.
@@ -60,7 +60,7 @@ def classify(path, old, new):
             if o == n:
                 return "noise"
         return "WIDGET"
-    if path.startswith(REGEN) or path.startswith(("theme-cache/", "deployment/sass/")) or os.path.basename(path) == GENERATED_THEME:
+    if path.startswith(REGEN) or path.startswith("theme-cache/") or path == "deployment/sass/main.scss" or os.path.basename(path) == GENERATED_THEME:
         return "regenerated"
     return "FOREIGN"
 

@@ -346,7 +346,7 @@ def main():
         if not ok_a: add(cid, "FAIL", f"status {rb['status']} -> {ra.get('status')} {ra.get('error', '')}"); continue
         if "contract" in rb:
             lost, gained = contract_diff(rb["contract"], ra.get("contract", {}))
-            if lost: add(cid, "FAIL", "contract lost: " + "; ".join(lost[:6]) + (f" (+{len(lost) - 6} more)" if len(lost) > 6 else ""))
+            if lost: add(cid, "FAIL", "contract lost: " + "; ".join(lost))   # every one: an accept covers this text, and "+3 more" would cover any three
             else: add(cid, "PASS", f"contract kept ({sum(len(o) for o in rb['contract'].values())} operations)" + (f"; added {gained[:6]}" if gained else ""))
         elif rb.get("shape") and ra.get("shape") != rb.get("shape"): add(cid, "FAIL", "JSON shape changed")
         else: add(cid, "PASS", f"status {rb['status']} -> {ra['status']}, {rb.get('bytes')} -> {ra.get('bytes')} bytes")

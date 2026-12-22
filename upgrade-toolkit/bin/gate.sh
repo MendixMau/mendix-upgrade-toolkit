@@ -22,6 +22,7 @@
 #              SMOKE_REPEAT: smokewalk --repeat N, every role walked N times; a step not PASS in every walk is listed (T6R-9)
 #              (T7R-12, T8R-8); walk SMOKE_BEFORE with the same N
 #   journeys   JOURNEYS_DIR JOURNEYS_BEFORE USERS PORT ADMIN_PORT ADMIN_PASS [PAUSE JOURNEY_SHOT_ACCEPT JOURNEYS_REJUDGE=1]
+#              [JOURNEY_ACCEPT]   regression-decisions.txt, run_journeys --accept: regressions a person accepted (bin/regaccept.py)
 #              [JOURNEY_PSQL JOURNEY_EFFECT_ACCEPT]   JOURNEY_PSQL = the new app's psql command, run_journeys --psql
 #              (E2E-9: the data rung and the effect record; unset, they are INVALID); a PGPASSWORD= in it is masked
 #              [ACTIONS | ACTIONS_WAIVE JOURNEY_EVIDENCE]   E2E-11: ACTIONS = the OLD model's actions.json (action_inventory.py),
@@ -120,11 +121,11 @@ RUNGS="build idcheck const data rest logdiff smoke layout journeys screens relea
 KEYS="WORK LABEL GATE_DIR BUILD_LOG OLD_MDA NEW_MDA APPROVED CONST_OVERRIDES CONST_ALLOW BEFORE_JSON AFTER_JSON ALLOW LOG_ALLOW
  REST_BEFORE REST_AFTER OLD_LOG NEW_LOG SMOKE_URL SMOKE_BEFORE SMOKE_PLAN SMOKE_APP_DIR SMOKE_BEFORE_SHOTS SMOKE_REPEAT SMOKE_LOGIN_PATH JOURNEYS_DIR
  JOURNEYS_BEFORE JOURNEYS_REJUDGE USERS PORT ADMIN_PORT ADMIN_PASS PAUSE SMOKE_SHOT_ACCEPT JOURNEY_SHOT_ACCEPT JOURNEY_PSQL LAYOUT_OLD LAYOUT_NEW LAYOUT_ACCEPT
- JOURNEY_EFFECT_ACCEPT ACTIONS ACTIONS_WAIVE JOURNEY_EVIDENCE JOURNEY_BAR RELEASE_IMPACT POST_CMD RUN APIMOCK APIDIRECT EXCLUDE_SYSTEMS WIDGETS_APP WIDGETS_WAIVE WIDGETS_RENDERED
+ JOURNEY_EFFECT_ACCEPT JOURNEY_ACCEPT ACTIONS ACTIONS_WAIVE JOURNEY_EVIDENCE JOURNEY_BAR RELEASE_IMPACT POST_CMD RUN APIMOCK APIDIRECT EXCLUDE_SYSTEMS WIDGETS_APP WIDGETS_WAIVE WIDGETS_RENDERED
  APP_REPO SMOKE_REJUDGE GATE_NOTES HEAL_JSON TRAIL_REQUIRED GATE_TIMEOUT PRE_build PRE_idcheck PRE_const PRE_data PRE_rest PRE_logdiff PRE_smoke PRE_journeys PRE_screens PRE_layout PRE_release PRE_apis PRE_widgets"
 PATHKEYS="WORK GATE_DIR BUILD_LOG OLD_MDA NEW_MDA APPROVED CONST_OVERRIDES CONST_ALLOW BEFORE_JSON AFTER_JSON ALLOW LOG_ALLOW
  REST_BEFORE REST_AFTER OLD_LOG NEW_LOG SMOKE_BEFORE SMOKE_PLAN SMOKE_APP_DIR SMOKE_BEFORE_SHOTS JOURNEYS_DIR JOURNEYS_BEFORE
- USERS SMOKE_SHOT_ACCEPT JOURNEY_SHOT_ACCEPT JOURNEY_EFFECT_ACCEPT LAYOUT_OLD LAYOUT_NEW LAYOUT_ACCEPT ACTIONS JOURNEY_EVIDENCE RELEASE_IMPACT APIMOCK APIDIRECT WIDGETS_APP WIDGETS_WAIVE WIDGETS_RENDERED APP_REPO GATE_NOTES HEAL_JSON"
+ USERS SMOKE_SHOT_ACCEPT JOURNEY_SHOT_ACCEPT JOURNEY_EFFECT_ACCEPT JOURNEY_ACCEPT LAYOUT_OLD LAYOUT_NEW LAYOUT_ACCEPT ACTIONS JOURNEY_EVIDENCE RELEASE_IMPACT APIMOCK APIDIRECT WIDGETS_APP WIDGETS_WAIVE WIDGETS_RENDERED APP_REPO GATE_NOTES HEAL_JSON"
 unset ENV_CONST_OVERRIDES; [ -z "${CONST_OVERRIDES+x}" ] || ENV_CONST_OVERRIDES=$CONST_OVERRIDES   # B4T2-12: the caller's own value, for runapp.py in PRE commands
 for k in $KEYS; do eval "V_$k="; done
 SMOKE_USERS=()
@@ -208,7 +209,7 @@ spec() {
       # SMOKE_REJUDGE (L55): judge the stored $G/smoke-after.json against SMOKE_BEFORE again, no browser (smokewalk.js --rejudge),
       # so a gate run with --only still carries the afterwalk's smoke verdict instead of "NOT RUN, not selected"
       if [ -n "$(get SMOKE_REJUDGE)" ]; then TRIG="SMOKE_BEFORE"; NEEDS="SMOKE_BEFORE:f"; OPTS="LOG_ALLOW:f"; fi;;
-    journeys) TRIG="JOURNEYS_DIR JOURNEYS_BEFORE"; NEEDS="JOURNEYS_DIR:d JOURNEYS_BEFORE:d:p"; OPTS="JOURNEY_SHOT_ACCEPT:f JOURNEY_EFFECT_ACCEPT:f ACTIONS:f JOURNEY_EVIDENCE:f"
+    journeys) TRIG="JOURNEYS_DIR JOURNEYS_BEFORE"; NEEDS="JOURNEYS_DIR:d JOURNEYS_BEFORE:d:p"; OPTS="JOURNEY_SHOT_ACCEPT:f JOURNEY_EFFECT_ACCEPT:f JOURNEY_ACCEPT:f ACTIONS:f JOURNEY_EVIDENCE:f"
       if [ -z "$(get JOURNEYS_REJUDGE)" ]; then NEEDS="$NEEDS USERS:f PORT:v ADMIN_PORT:v ADMIN_PASS:v"; fi;;
     screens) TRIG="SMOKE_BEFORE_SHOTS"; NEEDS="SMOKE_BEFORE_SHOTS:d"; OPTS="SMOKE_SHOT_ACCEPT:f";;
     layout) TRIG="LAYOUT_OLD LAYOUT_NEW"; NEEDS="LAYOUT_OLD:d LAYOUT_NEW:d:p"; OPTS="LAYOUT_ACCEPT:f";;
@@ -327,7 +328,7 @@ cmd_rung() {
     journeys)
       CMD=("$PY" "$B/run_journeys.py" "$V_JOURNEYS_DIR" --label after --work "$G/e2e-after")
       if [ -z "$V_JOURNEYS_REJUDGE" ]; then CMD+=(--port "$V_PORT" --admin-port "$V_ADMIN_PORT" --admin-pass "$V_ADMIN_PASS" --users "$V_USERS"); opt --pause "$V_PAUSE"; opt --psql "$V_JOURNEY_PSQL"; else CMD+=(--rejudge); fi
-      CMD+=(--compare "$V_JOURNEYS_BEFORE"); opt --shot-accept "$V_JOURNEY_SHOT_ACCEPT"; opt --effect-accept "$V_JOURNEY_EFFECT_ACCEPT"
+      CMD+=(--compare "$V_JOURNEYS_BEFORE"); opt --shot-accept "$V_JOURNEY_SHOT_ACCEPT"; opt --effect-accept "$V_JOURNEY_EFFECT_ACCEPT"; opt --accept "$V_JOURNEY_ACCEPT"
       opt --actions "$V_ACTIONS"; opt --no-actions "$V_ACTIONS_WAIVE"; opt --baseline-evidence "$V_JOURNEY_EVIDENCE"   # E2E-11
       opt --bar "$V_JOURNEY_BAR"   # B5-3
       [ -z "$V_APIMOCK" ] || { CMD+=(--apimock-log "$V_APIMOCK/requests.jsonl"); opt --exclude-systems "$V_EXCLUDE_SYSTEMS"; };;   # E2E-14
@@ -366,9 +367,10 @@ journeys_noted() {
   grep '^  coverage INVALID: ' "$f" 2>/dev/null | grep -Evq 'fail on the baseline|baseline defects without evidence' && return 1
   awk -v min="${JOURNEY_MEASURE_MIN:-20}" '/^journeys: / { l = $0
        p = match(l, /[0-9]+ PASS,/) ? substr(l, RSTART, RLENGTH) + 0 : 0
+       a = match(l, /[0-9]+ PASS\* \(regression accepted/) ? substr(l, RSTART, RLENGTH) + 0 : 0   # measured on both apps, then accepted
        t = p; s = l; while (match(s, /[0-9]+ (FAIL|INVALID|PASS\*|CONTAMINATED)/)) { t += substr(s, RSTART, RLENGTH) + 0; s = substr(s, RSTART + RLENGTH) }
        found = 1 }
-       END { exit !(found && t > 0 && p * 100 >= min * t) }' "$f" 2>/dev/null
+       END { exit !(found && t > 0 && (p + a) * 100 >= min * t) }' "$f" 2>/dev/null
 }
 verdict_of() { # RUNG RC OUTFILE -> prints verdict word
   local r=$1 rc=$2 f=$3
@@ -698,7 +700,7 @@ CHANGES_LINE=""
 ledger_app=$V_APP_REPO; [ -n "$ledger_app" ] || { [ -e "$V_WORK/app/.git" ] && ledger_app=$V_WORK/app; }
 if [ $dry = 0 ] && [ -n "$ledger_app" ] && [ -f "$here/changelog.py" ]; then
   acc=(); seen=" "
-  for k in ALLOW LOG_ALLOW CONST_ALLOW SMOKE_SHOT_ACCEPT JOURNEY_SHOT_ACCEPT JOURNEY_EFFECT_ACCEPT LAYOUT_ACCEPT APPROVED WIDGETS_WAIVE ACTIONS_WAIVE; do
+  for k in ALLOW LOG_ALLOW CONST_ALLOW SMOKE_SHOT_ACCEPT JOURNEY_SHOT_ACCEPT JOURNEY_EFFECT_ACCEPT JOURNEY_ACCEPT LAYOUT_ACCEPT APPROVED WIDGETS_WAIVE ACTIONS_WAIVE; do
     f=$(get $k); [ -n "$f" ] && [ -f "$f" ] || continue
     case "$seen" in *" $f "*) continue;; esac; seen="$seen$f "; acc+=(--accept "$k=$f")
   done
@@ -744,6 +746,8 @@ mkdir -p "$G" 2>/dev/null
   [ -n "$PROPOSAL_NOTE" ] && { echo "$PROPOSAL_NOTE"; echo; }
   [ -n "$MERGED" ] && { echo "Merged (--only $only): rungs$MERGED keep their row from the earlier summary; the overall verdict counts them."; echo; }
   table; echo
+  ACC_REG=$("$PY" "$here/regaccept.py" list "$G" 2>/dev/null) || ACC_REG="Accepted regressions: not listed (regaccept.py failed)"
+  [ -z "$ACC_REG" ] || { printf '%s\n' "$ACC_REG"; echo; }
   if [ "$UNREPL_N" -gt 0 ]; then
     echo "Unreplayable saved edits ($UNREPL_N, open for a person; module | document | reason; from \`$UNREPL_FILE\`):"
     printf '%s' "$UNREPL_LINES" | sed 's/^/- /'; echo

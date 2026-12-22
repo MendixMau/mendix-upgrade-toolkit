@@ -10,6 +10,14 @@ mkdir -p "$T/run/app"; (cd "$T/run/app" && git init -q && git config user.email 
        echo "$m" >> f.txt; git add f.txt; git commit -q -m "$m"; done)
 HASH=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 cnt() { grep -c "$@" || true; }
+# ovl: the walk result behind the two overlay regressions (a step and a message each), and the id of their question
+ovl() { python3 - "$W" <<'PY'
+import json, os, sys
+d = os.path.join(sys.argv[1], "e2e-after", "after"); os.makedirs(d, exist_ok=True)
+json.dump({"journeys": {f"act-Shop.Home.{b}Button": {"verdict": "FAIL", "not_pass": [f"FAIL click .mx-name-{b}Button: covered by .mx-underlay"], "windows": [{"n": 1, "ok": False}]}
+                        for b in ("menu", "logout")}}, open(os.path.join(d, "summary.json"), "w"))
+PY
+  OV=$(dec pending | grep -oE '^regression:overlay[^ ]*'); }
 # BSD sed (macOS) takes the script after a bare -i as the backup suffix: 5 cockpit controls FAILed on every Mac (2026-11-19)
 sedi() { sed -i.sedi "$1" "$2" && rm -f "$2.sedi"; }
 ck() { python3 "$B/cockpitpage.py" --work "$W" --out "$T/out.html"; }
@@ -186,6 +194,10 @@ PY
             echo '{"u_1":"Cleo"}' > "$T/n.json"; dec import --json "$T/e.json" --names "$T/n.json"; echo "S-1: $(stapp S-1)"; echo "S-3: $(stapp S-3)"
             cp "$W/steps.jsonl" "$T/before"; dec import --json "$T/e.json" --names "$T/n.json"; cmp "$T/before" "$W/steps.jsonl" && echo "steps file unchanged by the second import"
             echo "ledger rows: $(grep -c '"item"' "$W/decisions.json")"; echo "S-2: $(stapp S-2)" ;;
+  step-person-older) mkst   # an agent approves the step, then a person's older reject comes in with the page's export; the same through the P-n alias, and against a person's sign-off
+            for i in S-1 P-2; do dec add --item $i --choice $([ $i = S-1 ] && echo approve || echo rec) --by "agent (auto)" --source chat > /dev/null; done; st approve --id S-3 --state approved --by "Ben de Wit" --source sign-off > /dev/null
+            echo '{"decisions":[{"item":"S-1","choice":"reject","by":"Ana Jansen","at":"2026-01-02T00:00:00Z"},{"item":"P-2","choice":"rec","by":"Ana Jansen","at":"2026-01-02T00:00:00Z"},{"item":"S-3","choice":"reject","by":"Ana Jansen","at":"2026-01-02T00:00:00Z"}]}' > "$T/e.json"
+            dec import --json "$T/e.json"; for i in S-1 S-2 S-3; do echo "$i: $(stapp $i)"; done ;;
   step-assumed-yields) mkst; st approve --id S-3 --state assumed --by agent --source unattended >/dev/null; dec add --item S-3 --choice approve --by Ana --source page; echo "S-3: $(stapp S-3)" ;;
   step-unknown) mkst; dec add --item S-9 --choice approve --by Ana --source chat; echo "rc=$?"; test ! -f "$W/decisions.json" && echo "ledger untouched" ;;
   step-bad-choice) mkst; dec add --item S-3 --choice o1 --by Ana --source chat; echo "rc=$?"; echo "S-3: $(stapp S-3)" ;;
@@ -424,15 +436,33 @@ PY
   nohard)   ck >/dev/null; ! grep -Eq 'HTMLSnippet|run2' "$T/out.html" && echo "no hard-coded run names" ;;
   pattern)  ck >/dev/null; for p in 'claude.use\("db"\)' 'claude.use\("user"\)' 'collection\("decisions"\).doc\(it.id\).set' 'collection\("signoffs"\).doc\(await user.id\(\)\).set' 'collection\("decisions"\).onSnapshot'; do grep -Eq "$p" "$T/out.html" && echo "has $p" | tr -d '\\'; done; ! grep -q 'window.claude.db' "$T/out.html" && echo "never reads window.claude.db" ;;
   add)      dec add --item P-1 --choice o2 --by Ana --source chat && dec add --item P-1 --choice rec --by Ben --source chat && cat "$W/decisions.json" ;;
+  agent-then-*) # the agent answers a module question, then an older click of a person comes in with the page's export: the person's answer counts
+            old=$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S.250Z"))'); c=rec
+            dec add --item P-1 --choice o2 --by "agent (auto)" --source chat > /dev/null; sleep 1.1
+            case $case_ in *-made) (cd "$T/run/app" && echo x >> f.txt && git commit -q -am "step: Gridmod 3.0.0 (stepupdate, idcheck PASS)") ;; *-same) c=o2; mkdir -p "$W/state"; echo done > "$W/state/update.done" ;; *-ran) mkdir -p "$W/state"; echo done > "$W/state/update.done" ;; esac
+            echo '{"decisions":[{"item":"P-1","choice":"'$c'","by":"Ana Jansen","at":"'$old'"}]}' > "$T/e.json"; dec import --json "$T/e.json" 2>&1; dec apply > /dev/null; grep '^P-1 ' "$W/DECISIONS.md" ;;
+  person-then-agent) dec add --item P-1 --choice o2 --by "Ana Jansen" --source chat > /dev/null; dec add --item P-1 --choice rec --by "agent (auto)" --source chat 2>&1; echo "rc=$?"
+            echo '{"decisions":[{"item":"P-1","choice":"rec","by":"agent (auto)","at":"2099-01-02T00:00:00Z"}]}' > "$T/e.json"; dec import --json "$T/e.json" 2>&1; dec apply > /dev/null; grep '^P-1 ' "$W/DECISIONS.md" ;;
+  same-second) dec add --item P-1 --choice o2 --by "Ben de Wit" --source chat > /dev/null; at=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[-1]["at"].replace("Z", ".900Z"))' "$W/decisions.json")
+            echo '{"decisions":[{"item":"P-1","choice":"rec","by":"Ana Jansen","at":"'$at'"}]}' > "$T/e.json"; dec import --json "$T/e.json" 2>&1; dec apply > /dev/null; grep '^P-1 ' "$W/DECISIONS.md" ;;
   add-bad)  dec add --item nope --choice x --by Ana --source chat ;;
   signoff-chat) dec add --item signoff --choice sign --by Ana --source chat; echo "rc=$?"; test ! -f "$W/decisions.json" && echo "ledger untouched" ;;
   signoff-chat-apply) dec add --item signoff --choice sign --by Ana --source chat >/dev/null 2>&1; dec apply; cnt '^Signed-off:' "$W/PROPOSAL.md" ;;
-  import)   echo '{"decisions":[{"item":"regression:overlay","choice":"accept","by":"u_1","at":"2026-01-02T00:00:00Z","source":"page"}],"signoffs":[]}' > "$T/e.json"
+  import)   ovl; echo '{"decisions":[{"item":"'"$OV"'","choice":"accept","by":"u_1","at":"2026-01-02T00:00:00Z","source":"page"}],"signoffs":[]}' > "$T/e.json"
             echo '{"u_1":"Cleo"}' > "$T/n.json"; dec import --json "$T/e.json" --names "$T/n.json" && dec import --json "$T/e.json" --names "$T/n.json" && cat "$W/decisions.json" ;;
-  apply)    dec add --item P-1 --choice o2 --by Ana --source chat >/dev/null; dec add --item regression:overlay --choice accept --by Ana --source chat --reason "intended" >/dev/null
+  apply)    ovl; dec add --item P-1 --choice o2 --by Ana --source chat >/dev/null; dec add --item "$OV" --choice accept --by Ana --source chat --reason "intended" >/dev/null
             dec apply; echo ---; grep '^P-1' "$W/DECISIONS.md"; cat "$W/regression-decisions.txt" ;;
-  apply-idem) dec add --item regression:overlay --choice accept --by Ana --source chat >/dev/null; dec apply >/dev/null; cp "$W/regression-decisions.txt" "$T/a"; dec apply >/dev/null; cmp "$T/a" "$W/regression-decisions.txt" && echo "same after second apply"; cnt 'item:regression:overlay' "$W/regression-decisions.txt" ;;
-  apply-change) dec add --item regression:overlay --choice accept --by Ana --source chat >/dev/null; dec apply >/dev/null; dec add --item regression:overlay --choice fix --by Ana --source chat >/dev/null; dec apply >/dev/null; { [ -f "$W/regression-decisions.txt" ] && cnt 'Shop.Home' "$W/regression-decisions.txt" || echo 0; } ;;  # the file goes with its last line
+  apply-idem) ovl; dec add --item "$OV" --choice accept --by Ana --source chat >/dev/null; dec apply >/dev/null; cp "$W/regression-decisions.txt" "$T/a"; dec apply >/dev/null; cmp "$T/a" "$W/regression-decisions.txt" && echo "same after second apply"; cnt 'item:regression:overlay' "$W/regression-decisions.txt" ;;
+  apply-change) ovl; dec add --item "$OV" --choice accept --by Ana --source chat >/dev/null; dec apply >/dev/null; dec add --item "$OV" --choice fix --by Ana --source chat >/dev/null; dec apply >/dev/null; { [ -f "$W/regression-decisions.txt" ] && cnt 'Shop.Home' "$W/regression-decisions.txt" || echo 0; } ;;  # the file goes with its last line
+  group-words) ovl; cp "$here/fixtures/cockpit/items.json" "$W/cockpit-items.json"; mkdir -p "$W/cases"; echo '{"headline": "A layer covers two buttons"}' > "$W/cases/regression_overlay.json"
+            python3 - "$B" "$W" "$OV" <<'PY'
+import sys; sys.path.insert(0, sys.argv[1])
+import cockpitpage, cockpitmatrix
+w, i = sys.argv[2:4]; M = cockpitmatrix.build(w, cockpitpage.build_model(w))
+print("rows:", len([r for r in M["rows"] if r["id"].startswith("regression:overlay")]), "| case:", (M["cases"].get(cockpitmatrix.case_id(i)) or {}).get("headline"))
+print("words:", "Triage lists layers that cover buttons." in str(next(r for r in M["rows"] if r["id"] == i)))
+PY
+            ;;
   signoff-page) echo "{\"signoffs\":[{\"id\":\"u_1\",\"plan\":\"$HASH\",\"at\":\"2026-01-03T08:00:00Z\",\"source\":\"page\"}]}" > "$T/e.json"; echo '{"u_1":"Cleo Vos"}' > "$T/n.json"
             dec import --json "$T/e.json" --names "$T/n.json" >/dev/null; dec apply; dec apply >/dev/null; grep '^Signed-off:' "$W/PROPOSAL.md"; cnt '^Signed-off:' "$W/PROPOSAL.md"; python3 "$B/proposal.py" --status --work "$W" ;;
   signoff-stale) echo '{"signoffs":[{"id":"u_1","plan":"bbbb","at":"2026-01-03T08:00:00Z","source":"page"}]}' > "$T/e.json"; echo '{"u_1":"Cleo"}' > "$T/n.json"
