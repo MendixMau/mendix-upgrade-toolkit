@@ -11881,7 +11881,7 @@ ctl build-owner-changed-list-asks-again-catch 0 'overwrite 7 changes of your own
 ctl build-owner-changed-list-yes-not-passed-catch 0 '^args: none$' -- bash $TK/$BOC answered-unsaved-listed-changed args
 # editroute's FILES line has no list hash: the pipeline still passes it for the files, and it is no yes to a list of unsaved changes
 ctl build-owner-files-line-still-passed-pass 0 '^args: .*--accept-(files|unsaved) Atlas_Core$' -- bash $TK/$BOC unsaved-bare args
-ctl build-owner-files-line-no-yes-to-list-catch 0 'overwrite 6 changes of your own\?' -- bash $TK/$BOC unsaved-bare pending
+ctl build-owner-files-line-no-yes-to-list-pass 0 'overwrite 6 changes of your own\?' -- bash $TK/$BOC unsaved-bare pending
 ctl build-owner-files-line-not-as-unsaved-catch 0 '^args: --accept-files Atlas_Core$' '!--accept-unsaved' -- bash $TK/$BOC unsaved-bare args
 # an answer is recorded where the rerun reads it: these three wrote nothing, or something the pipeline never passed, and came back
 ctl build-owner-logic-answer-recorded-catch 0 'You chose to update Atlas_Core; the agent first moves that logic into a module .*Atlas_Core_Ext' '--from update$' '!^owner: person' -- bash $TK/$BOC answered-logic stop

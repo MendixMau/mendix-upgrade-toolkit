@@ -139,9 +139,9 @@ bin=$(cd "$(dirname "$0")" && pwd)
 # steptrailer KIND: a newline and "Upgrade-Step: S-n" when the run keeps step records (UPG_STEPS_WORK = its work folder) and a step fits this
 # kind of commit, else nothing (STEP-RECORDS-PLAN.md slice 5; bin/changelog.py reads it)
 steptrailer() { local t; t=$(python3 "$bin/steps.py" trailer --kind "$1" 2> /dev/null); [ -z "$t" ] || printf '\n%s' "$t"; }
+acceptfiles=","
 app=$(cd "$1" && pwd); plan=$2; shift 2
 approved=""; baseline=""; dry=0; portjava=","; forceui=","; saved=""; from=""; skipm=","; skipr=""; unattended=0; fallback=1; acceptun=","; acceptdrop=","; convmade=1; ledits=""; chkacc=""; apptotal=""
-acceptfiles=","
 while [ $# -gt 0 ]; do
   case "$1" in
     --approved) approved=$2; shift 2;;
