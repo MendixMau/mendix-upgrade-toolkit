@@ -447,6 +447,10 @@ class Facts:
                                       "and no build shows their errors"))
             return
         self.measured.append("extdocs.json")
+        if read(self.p("extdocs-recheck.out")) is not None:
+            self.not_measured.append(("extdocs.py", "the last re-check failed (see extdocs-recheck.out): the items on documents a Studio Pro extension made come from the earlier check"))
+        if any(x.get("git_unknown") for x in exts):
+            self.not_measured.append(("extdocs.py", "git could not be asked in the last check (see extdocs.out): the add-on an earlier check found not committed stays an item"))
         some = lambda xs, sep: sep.join(xs[:5]) + (f"{sep}and {len(xs) - 5} more, all in extdocs.out" if len(xs) > 5 else "")
         unseen = "Studio Pro shows an error on them; mx check, the build and the gate do not"
         for ext, status, n, names, src, gaps in rows:
@@ -463,7 +467,7 @@ class Facts:
                 self.add3("extension", f"the add-on for the {ext} documents is not committed",
                           f"{n} made by the Studio Pro extension {ext} ({some(names, ', ')}) need {', '.join(src)}, which git does not track (extdocs.out)",
                           f"{fix} | leave it out of git, each clone installs the add-on itself | hand to a named person", fix, "S",
-                          "a clean clone lacks the add-on: Studio Pro shows an error there; mx check, the build and the gate do not")
+                          "a clean clone lacks the add-on: Studio Pro shows an error there; mx check, the build and the gate do not. Commit first, rerun, then sign: signing first means signing twice")
             if gaps:
                 fix = "open each document in Studio Pro with the extension loaded and pick the missing reference again"
                 self.add3("extension", f"{ext} documents miss a reference",

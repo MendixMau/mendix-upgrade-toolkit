@@ -10835,7 +10835,7 @@ ctl extdocs-triage-add-file-exact-catch 0 'git add -f modules/AgentEditor\.mxmod
 ctl extdocs-triage-add-folder-no-force-catch 0 'git add extensions/agent-editor/, and a person looks at what \.gitignore keeps out' '!add -f' -- extshow lv7-folder
 mkdir -p $T/ext-git; printf '#!/bin/sh\necho "fatal: eigenaar van de map klopt niet" >&2\nexit 128\n' > $T/ext-git/git; chmod +x $T/ext-git/git
 ctl extdocs-git-refuses-unknown-catch 0 '^PROVIDED extension agent-editor: .*, git unknown$' '!NOT COMMITTED' -- env PATH=$T/ext-git:$PATH python3 $B/extdocs.py $XG
-ctl extdocs-odd-json-catch 0 '^ok$' -- python3 -c "import sys, json; sys.path.insert(0,'$B'); import extdocs as x; g=[x.agent_gaps(json.dumps(j)) for j in ({'tools': 5}, {'tools': ['a']}, {'tools': [{'name': 't', 'toolType': 'Microflow', 'document': 'M.t'}]}, {'entity': 'M.In'}, [1])]; print('ok' if g[0] and g[1] and g[2] == ['tool t has no document id'] and g[4] else g)"
+ctl extdocs-odd-json-catch 0 '^ok$' -- python3 -c "import sys, json; sys.path.insert(0,'$B'); import extdocs as x; g=[x.agent_gaps(json.dumps(j)) for j in ({'tools': 5}, {'tools': ['a']}, {'tools': [{'name': 't', 'toolType': 'Microflow', 'document': 'M.t'}]}, {'entity': 'M.In'}, [1])]; print('ok' if g[0] and g[1] and g[2] == ['tool t has no document id'] and g[3] and g[4] else g)"
 XE=$T/ext-encrypted; mkextapp $XE agent; mkdir -p $XE/modules; mkextaddon $XE/modules/AgentEditor.mxmodule ext; mkextaddon $XE/modules/Locked.mxmodule ext
 python3 -c "import sys; p=sys.argv[1]; b=bytearray(open(p,'rb').read())
 for sig, off in ((b'PK\x03\x04', 6), (b'PK\x01\x02', 8)):
@@ -10847,6 +10847,16 @@ XX=$T/ext-excluded; mkextapp $XX excluded; extrun lv7-excluded $XX
 ctl extdocs-all-excluded-said-catch 0 '^SAY:   UNPROVIDED .*, all excluded from the project' '1 document\(s\), all excluded from the project, made by' -- extshow lv7-excluded
 ctl extdocs-propose-wired-catch 0 '^  ext_docs_report' -- sh -c "sed -n '/^step_propose() {/,/^}/p' ${PIPE:-$B/cloud/upgrade-pipeline.sh}"
 extrun lv7-gone $XG; git -C $XG add -f modules/AgentEditor.mxmodule; git -C $XG -c user.name=c -c user.email=c@c commit -qm addon; extrun lv7-gone $XG
+# a re-check that gives no result keeps the finding and a person's hold: the check fails (a second .mpr), or git cannot be asked
+exthold() { # exthold NAME APP: the finding of the first check and a person's hold on it
+  extrun $1 $2; local p; p=$(grep -oE '^- \[P-[0-9]+\] extension: the add-on' $PR/$1/PROPOSAL.md | grep -oE 'P-[0-9]+' | head -n 1)
+  echo "$p | extension: the add-on | extension | hand to a named person | the team commits it | Tester | CONFIRMED | closes by: x" >> $PR/$1/DECISIONS.md
+  bash $PR/prop.sh $PR/$1 > /dev/null 2>&1 || true; }
+XH=$T/ext-hold; cp -r $XF $XH; exthold lv7-hold-err $XH; cp $XH/App.mpr $XH/Second.mpr; extrun lv7-hold-err $XH
+ctl extdocs-recheck-failed-keeps-hold-catch 1 '^NOTE: extdocs\.py exit 2: the re-check .*FAILED' '^- \[P-[0-9]+\] extension: .* is not committed$' 'extdocs\.py.*the last re-check failed' '^P-[0-9]+ extension: the add-on' -- bash -c "sed -n p $PR/lv7-hold-err/fn.txt $PR/lv7-hold-err/PROPOSAL.md; python3 $B/proposal.py --handoffs --work $PR/lv7-hold-err"
+exthold lv7-hold-git $XF; (export PATH=$T/ext-git:$PATH; extrun lv7-hold-git $XF)
+ctl extdocs-recheck-git-unknown-keeps-hold-catch 1 '^SAY:   NOT COMMITTED .*git could not be asked this time' '^- \[P-[0-9]+\] extension: .* is not committed$' 'extdocs\.py.*git could not be asked in the last check' '^P-[0-9]+ extension: the add-on' -- bash -c "sed -n p $PR/lv7-hold-git/fn.txt $PR/lv7-hold-git/PROPOSAL.md; python3 $B/proposal.py --handoffs --work $PR/lv7-hold-git"
+ctl extdocs-commit-then-sign-said-catch 0 'Commit first, rerun, then sign' -- extshow lv7-nc
 ctl extdocs-item-gone-after-commit-pass 0 '!^SAY' '!\] extension:' '^## 5' -- extshow lv7-gone
 ctl extdocs-triage-dry-catch 0 '^SAY: \+ extdocs\.py /a/app --json /w/extdocs\.json$' -- env B=$B WORK=/w APP=/a/app DRY=1 bash $PR/extfn.sh
 ctl extdocs-triage-wired-catch 0 '^  ext_docs_report$' -- sh -c "sed -n '/^step_triage() {/,/^}/p' ${PIPE:-$B/cloud/upgrade-pipeline.sh}"

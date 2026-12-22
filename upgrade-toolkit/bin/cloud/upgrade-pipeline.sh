@@ -1536,12 +1536,17 @@ Put each Marketplace module on $WORK/plan.txt (newest version for $TARGET); a mo
 }
 
 # LV-7: documents a Studio Pro extension made (agents) that Studio Pro will show as errors while mx check and mxbuild say 0. Each finding
-# is one item in section 3 of the proposal (extdocs.json); no JSON is "not checked", never clean (a crash also exits 1). Fresh each time.
+# is one item in section 3 of the proposal (extdocs.json); no JSON is "not checked", never clean (a crash also exits 1).
+# A re-check that gives no result keeps the earlier findings, and with them a person's hold; extdocs-recheck.out says so in the proposal.
 ext_docs_report() {
   [ "$DRY" != 1 ] || { say "+ extdocs.py $APP --json $WORK/extdocs.json"; return 0; }
-  local rc=0 n
-  rm -f "$WORK/extdocs.json"
-  xo "$WORK/extdocs.out" python3 "$B/extdocs.py" "$APP" --json "$WORK/extdocs.json" || rc=$?
+  local rc=0 n new="$WORK/extdocs-recheck"
+  rm -f "$new.json" "$new.out"
+  xo "$new.out" python3 "$B/extdocs.py" "$APP" --json "$new.json" --previous "$WORK/extdocs.json" || rc=$?
+  if [ ! -s "$new.json" ] && [ -s "$WORK/extdocs.json" ]; then
+    note "extdocs.py exit $rc: the re-check of the documents a Studio Pro extension made FAILED, the findings of the earlier check stay in the proposal, see $new.out"; return 0
+  fi
+  mv -f "$new.out" "$WORK/extdocs.out"; [ ! -s "$new.json" ] || mv -f "$new.json" "$WORK/extdocs.json"
   if [ ! -s "$WORK/extdocs.json" ]; then note "extdocs.py exit $rc: documents of a Studio Pro extension (agents) NOT CHECKED, see $WORK/extdocs.out"
   elif [ "$rc" = 1 ]; then
     n=$(grep -cE '^(UNPROVIDED|NOT COMMITTED|BROKEN) ' "$WORK/extdocs.out" || true)

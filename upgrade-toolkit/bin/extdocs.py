@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """extdocs.py: documents a Studio Pro EXTENSION made (agents of the Agent Editor, ...) against the extensions the app carries.
 
-  extdocs.py <project dir> [--json out.json]
+  extdocs.py <project dir> [--json out.json] [--previous earlier.json]
 
 An extension document is a unit of type CustomBlobDocuments$CustomBlobDocument. Its metadata names the extension that
 made it ("CreatedByExtension": "extension/agent-editor") and its type ("CustomDocumentType": "agenteditor.agent"). Only
@@ -16,7 +16,8 @@ committed and a clean clone lacked it (FEEDBACK LV-7). So this check reads the m
   UNPROVIDED      documents of an extension no add-on and no extensions/<name>/ folder provides: Studio Pro shows them
                   as unknown type. Get the add-on (Marketplace, same version as the team uses) before the upgrade.
   NOT COMMITTED   the add-on that provides them exists here but git does not track it: a clean clone, a CI build or a
-                  colleague lacks it. Commit modules/<X>.mxmodule.
+                  colleague lacks it. Commit modules/<X>.mxmodule. With --previous an earlier NOT COMMITTED stays when git
+                  cannot be asked this time: only git that knows the file clears it.
   PROVIDED        every document has its extension; the add-on and its version are listed.
   BROKEN          an Agent Editor agent whose JSON lacks what the extension needs: a microflow tool or the context entity
                   without a document id, or a model without a model version (selectedModel). Studio Pro shows
@@ -74,6 +75,8 @@ def agent_gaps(contents):
     e = j.get("entity")
     if isinstance(e, dict) and (e.get("qualifiedName") or e.get("documentId") is not None) and not e.get("documentId"):
         gaps.append(f"context entity {e.get('qualifiedName') or '?'} has no document id")
+    elif e and not isinstance(e, dict):
+        gaps.append("its context entity is not in a shape this check knows")
     if j.get("model") and not j.get("selectedModel"):
         gaps.append("model set but no model version (selectedModel; Studio Pro AE018)")
     return gaps
@@ -103,7 +106,15 @@ def tracked(project, rel):
     return {0: True, 1: False}.get(r.returncode)   # 1 = git looked and does not know the file; anything else (128: no repository, dubious ownership) = git did not look
 
 
-def report(project):
+def not_committed_before(path):
+    """The extensions an earlier report (--previous) calls NOT COMMITTED; none without a readable one."""
+    try:
+        return {x["extension"] for x in json.load(open(path))["extensions"] if x["status"] == "NOT COMMITTED"} if path else set()
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()
+
+
+def report(project, before=()):
     mprs = sorted(f for f in os.listdir(project) if f.endswith(".mpr"))
     if len(mprs) != 1:
         raise ValueError(f"{project}: expected exactly one .mpr, found {len(mprs)}")
@@ -130,7 +141,10 @@ def report(project):
         ps = providers.get(e, [])
         status = ("UNPROVIDED" if not ps else
                   "NOT COMMITTED" if all(t is False for _s, _v, t in ps) else "PROVIDED")
-        rows.append({"extension": e or "(unnamed)", "documents": len(ds), "types": types, "status": status,
+        # git could not be asked now: that does not take back what it said before
+        kept = status == "PROVIDED" and (e or "(unnamed)") in before and not any(t is True for _s, _v, t in ps)
+        status = "NOT COMMITTED" if kept else status
+        rows.append({"git_unknown": kept, "extension": e or "(unnamed)", "documents": len(ds), "types": types, "status": status,
                      "providers": [{"source": s, "built_with": v, "tracked": t} for s, v, t in ps],
                      "all_excluded": all(d["excluded"] for d in ds),
                      "names": [d["name"] for d in ds],
@@ -150,7 +164,7 @@ def lines(r):
                        f"shows these as unknown type while mx check says 0. Install the add-on (same version the team uses) first")
         elif x["status"] == "NOT COMMITTED":
             out.append(f"{head}: provided by {src}; a clean clone lacks it, so Studio Pro shows unknown type there. "
-                       f"Commit the add-on before the upgrade")
+                       f"Commit the add-on before the upgrade" + (" (an earlier check found this; git could not be asked this time)" if x["git_unknown"] else ""))
         else:
             out.append(f"{head}: provided by {src}")
     for f in r["unreadable_addons"] if r["documents"] else []:
@@ -173,9 +187,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("project")
     ap.add_argument("--json")
+    ap.add_argument("--previous", help="the --json of an earlier run: its NOT COMMITTED stays while git cannot be asked")
     a = ap.parse_args()
     try:
-        r = report(a.project)
+        r = report(a.project, not_committed_before(a.previous))
     except (OSError, ValueError, sqlite3.Error, zipfile.BadZipFile) as e:
         print(f"extdocs: {e}", file=sys.stderr)
         return 2
