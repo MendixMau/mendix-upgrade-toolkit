@@ -2227,15 +2227,16 @@ import json, struct, subprocess, sys, zipfile
 tool, d = sys.argv[1:3]
 good = json.dumps({"model-version": "11.12.4"}).encode()
 ver = lambda v: json.dumps({"model-version": v}).encode()
-def entry(z, off):   # the manifest.json entry in the central directory and its local header, at the same field
-    c = z.rindex(b"PK\x01\x02")
+MPR = sys.argv[3] == "project"   # damage project.mpr (the first entry), else manifest.json (the last one)
+def entry(z, off):   # the damaged entry in the central directory and its local header, at the same field
+    c = (z.index if MPR else z.rindex)(b"PK\x01\x02")
     return (c + off + 2, struct.unpack("<I", z[c + 42:c + 46])[0] + off)
 def flag(z):
     for o in entry(z, 6): z[o] |= 1
 def method(z):
     for o in entry(z, 8): z[o:o + 2] = b"\x63\x00"
 def corrupt(z):
-    o = entry(z, 0)[1] + 30 + len("manifest.json"); z[o:o + 6] = b"\xff" * 6
+    o = entry(z, 0)[1] + 30 + len("project.mpr" if MPR else "manifest.json"); z[o:o + 6] = b"\xff" * 6
 CASES = {   # group: name: (manifest, change to the zip bytes, wanted version or None)
  "unreadable": {"deep": (b"[" * 200000, None, None), "encrypted": (good, flag, None), "method-99": (good, method, None),
                 "corrupt": (good, corrupt, None), "not-utf8": (b"\xff\xfe\x00{", None, None), "empty": (b"", None, None),
@@ -2245,6 +2246,7 @@ CASES = {   # group: name: (manifest, change to the zip bytes, wanted version or
           "long": (ver("11.12.4" + "A" * 2000000), None, None), "digits": (ver("11.12." + "9" * 5000), None, None),
           "other-digits": (ver("11.12.\u0664"), None, None), "five-parts": (ver("11.12.4.5.6"), None, None),
           "long-tag": (ver("11.12.4-" + "a" * 5000), None, None)},
+ "project": {"encrypted": (good, flag, None), "method-99": (good, method, None), "corrupt": (good, corrupt, None)},
  "size": {"20-mb": (good + b" " * 20000000, None, None)},
  "good": {"three": (good, None, "11.12.4"), "four": (ver("10.24.16.96987"), None, "10.24.16.96987"), "tag": (ver("11.18.0-rc.5"), None, "11.18.0-rc.5"),
           "1-mb": (good + b" " * 1000000, None, "11.12.4")},
@@ -2265,6 +2267,7 @@ PY
 ctl mxversion-mxmodule-manifest-unreadable-catch 0 '^0 bad of 7$' -- python3 $A11/bad.py $B/mxversion.py $A11 unreadable
 ctl mxversion-mxmodule-manifest-text-catch 0 '^0 bad of 9$' -- python3 $A11/bad.py $B/mxversion.py $A11 text
 ctl mxversion-mxmodule-manifest-size-catch 0 '^0 bad of 1$' -- python3 $A11/bad.py $B/mxversion.py $A11 size
+ctl mxversion-mxmodule-project-unreadable-catch 0 '^0 bad of 3$' -- python3 $A11/bad.py $B/mxversion.py $A11 project
 ctl mxversion-mxmodule-manifest-good-pass 0 '^0 bad of 4$' -- python3 $A11/bad.py $B/mxversion.py $A11 good
 # RM-3: stepcheck-run finds a toolset unpacked under its full name (mxbuild-10.24.0.73019); the short name is still tried first
 SC=$T/sc; mkdir -p $SC/bin $SC/tools/mxbuild-10.24.0.73019/modeler $SC/tools/mxbuild-10.24.9/modeler $SC/tools/mxbuild-10.24.5 $SC/tools/mxbuild-10.24.5.81000/modeler $SC/app
@@ -3921,6 +3924,10 @@ newapp() {  # newapp NAME 'plan lines': fresh git app under $S/NAME with an untr
   printf "$2" > $S/$1.plan
 }
 export UPG_UPDATE_CMD="bash $FX/bin/fake-update.sh $S {module} {mpr}"
+# #381: a step on the --no-baseline route commits only when a localedits report shows no UI edits. le_as FIXTURE_MODULE NAME...: the
+# 11.18 field run's own entry of that module (fixtures/unsaved), under the names the fake updates use
+le_as() { python3 -c 'import json, sys; e = next(x for x in json.load(open(sys.argv[1])) if x["name"] == sys.argv[2]); print(json.dumps([dict(e, name=n) for n in sys.argv[3:]]))' $FX/unsaved/localedits.json "$@"; }
+LEC=$T/le-clean.json; le_as Administration Administration OldBase Gone Old11Base NanoflowCommons TaskQueueHelpers > $LEC
 export GIT_AUTHOR_NAME=ctl GIT_AUTHOR_EMAIL=c@c GIT_COMMITTER_NAME=ctl GIT_COMMITTER_EMAIL=c@c
 newapp ui '1 1.0 UiEdit\n'
 ctl stepupdate-ui-edits-catch 2 'local UI edits only \(LAYOUT PAGE' 'rerun with --force-ui UiEdit' 'STOP: update of UiEdit refused for local edits' -- bash $B/stepupdate.sh $S/ui $S/ui.plan
@@ -4068,13 +4075,20 @@ rm -rf $S/cnt; mkdir -p $S/cnt/theme-cache/web $S/cnt/themesource/atlas_core/web
 ctl convertnoise-theme-generated-pass 0 '4 changed paths: 1 model, 0 noise, 3 regenerated, 0 WIDGET, 0 FOREIGN' 'verdict: PASS' -- python3 $B/convertnoise.py $S/cnt
 (cd $S/cnt && echo c > themesource/atlas_core/web/_custom.scss && git add -A && git -c user.email=c@c -c user.name=ctl commit -qm "convert 2")
 ctl convertnoise-theme-own-scss-catch 1 'FOREIGN themesource/ \(1 path\)' 'verdict: REVIEW' -- python3 $B/convertnoise.py $S/cnt
+# LV-5: mx convert 11.18.0 writes deployment/sass/main.scss (the lines are those of a real convert of a blank 10.24.0 app); any other deployment/ file stays FOREIGN
+CNS=$T/cn-sass; mkdir -p $CNS; (cd $CNS && git init -q && echo v1 > App.mpr && git add App.mpr && git -c user.email=c@c -c user.name=ctl commit -qm "original 10.24.0" && echo v2 > App.mpr && mkdir -p deployment/sass
+  printf '@use "../../theme/web/custom-variables.scss" as module0;\n@use "../../themesource/administration/web/main.scss" as module1;\n' > deployment/sass/main.scss
+  git add App.mpr deployment && git -c user.email=c@c -c user.name=ctl commit -qm "convert to 11.18.0")
+ctl convertnoise-deployment-sass-catch 0 '2 changed paths: 1 model, 0 noise, 1 regenerated, 0 WIDGET, 0 FOREIGN' 'verdict: PASS' -- python3 $B/convertnoise.py $CNS
+(cd $CNS && echo v3 > App.mpr && echo x > deployment/build.gradle && git add App.mpr deployment && git -c user.email=c@c -c user.name=ctl commit -qm "convert 2")
+ctl convertnoise-deployment-other-pass 1 'FOREIGN deployment/ \(1 path\)' 'verdict: REVIEW' -- python3 $B/convertnoise.py $CNS
 ctl convertnoise-root-commit-catch 2 'no parent' -- python3 $B/convertnoise.py $S/cnok --rev HEAD~1
 newapp logic '1 1.0 LogicEdit\n'
 ctl stepupdate-logic-edits-catch 2 'local LOGIC edits \(MICROFLOW RULE' '!rerun with --force-ui' -- bash $B/stepupdate.sh $S/logic $S/logic.plan
 newapp nb '1 1.0 OldBase\n2 1.0 Gone\n'
-ctl stepupdate-no-baseline-pass 0 'OldBase cannot serve as the local-edit baseline \(range from 9.18.0' 'WARNING: local edits in OldBase are unproven' 'Gone cannot serve .*expected redirect' 'no-baseline \(local edits unproven\): Gone' -- bash $B/stepupdate.sh $S/nb $S/nb.plan
+ctl stepupdate-no-baseline-pass 0 'OldBase cannot serve as the local-edit baseline \(range from 9.18.0' 'WARNING: local edits in OldBase are unproven' 'Gone cannot serve .*expected redirect' 'no-baseline \(local edits unproven\): Gone' -- bash $B/stepupdate.sh $S/nb $S/nb.plan --localedits $LEC
 # N1-5: a second pass that never touches Gone must not report Gone in its closing summary
-newapp nbs '1 1.0 Gone\n'; bash $B/stepupdate.sh $S/nbs $S/nbs.plan > /dev/null 2>&1; printf '1 1.0 Fine\n' > $S/nbs2.plan
+newapp nbs '1 1.0 Gone\n'; bash $B/stepupdate.sh $S/nbs $S/nbs.plan --localedits $LEC > /dev/null 2>&1; printf '1 1.0 Fine\n' > $S/nbs2.plan
 ctl stepupdate-no-baseline-stale-catch 0 'step 1: Fine' 'committed' '!no-baseline \(local edits unproven\)' -- bash $B/stepupdate.sh $S/nbs $S/nbs2.plan
 newapp nf '1 1.0 OldBase\n'
 ctl stepupdate-no-fallback-catch 2 'STOP: update of OldBase failed' '!retry with --no-baseline' -- bash $B/stepupdate.sh $S/nf $S/nf.plan --no-fallback
@@ -4398,7 +4412,7 @@ ctl pipeline-auto-hard-stop-still-stops-catch 0 'needs judgment \(exit 13\)' '!P
 # a step that runs again parks afresh: the gate rerun after the acks leaves nothing parked and reaches the PASS summary
 ctl pipeline-auto-rerun-clears-pass 0 'PASS    gate' '!PARKED' '!parked item' -- bash -c "cp $NJ/ga/kept.txt $NJ/ga/kept-ack.txt; printf '## Studio Pro\n\n| 1 | 11.15 | behaviour | x | not relevant: control fixture |\n' > $NJ/ga/release-impact.md; MXCLI= bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/ga --only gate"
 newapp o11b '1 1.0 Old11Base\n'
-ctl stepupdate-pre1021-baseline-pass 0 'installed Old11Base cannot serve as the local-edit baseline \(range from 10.21.0 to 10.24.99\)' 'committed' '!SKIP' -- bash $B/stepupdate.sh $S/o11b $S/o11b.plan --unattended
+ctl stepupdate-pre1021-baseline-pass 0 'installed Old11Base cannot serve as the local-edit baseline \(range from 10.21.0 to 10.24.99\)' 'committed' '!SKIP' -- bash $B/stepupdate.sh $S/o11b $S/o11b.plan --localedits $LEC --unattended
 # --- GF small pipeline fixes (field run GF): GF-12, 15, 29, 40, 41, 43, 46, 52 ---
 # GF-12: the triage stop and idcheck --xmod say where the targets go when an owner is on the plan too (planorder.py refuses "last" then)
 # behaviour: the triage stop's own nj_file line is cut out of the pipeline (PIPE=<file> runs it against another copy) and run with a stub that prints the title it is given
@@ -4483,12 +4497,83 @@ newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-accept-pass 0 'accepted \(--accept-unsaved NoBaseUi\)' 'committed' 'UNSAVED \(replay by hand\): NoBaseUi 1.0' -- bash $B/stepupdate.sh $S/nbu $S/nbu.plan --force-ui NoBaseUi --accept-unsaved NoBaseUi
 # cold CMM 2026-11-17: a module forced for another route (XASSOC) whose localedits list no UI edit loses nothing when the
 # --no-baseline route saves 0 files: committed, not KEPT as UNSAVED; one whose localedits list UI edits is still kept
-printf '[{"name": "NoBaseUi", "domain": [], "ui": [], "logic": [], "files": []}]' > $V/le-noui.json
+le_as Administration NoBaseUi > $V/le-noui.json   # #381: with the element comparison, as the run records it
 printf '[{"name": "NoBaseUi", "domain": [], "ui": [{"change": "CHANGED", "kind": "page", "name": "NoBaseUi.P"}], "logic": [], "files": []}]' > $V/le-ui.json
 newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-no-ui-edits-catch 0 'lists no UI edits in NoBaseUi: nothing to save' 'committed' '!KEPT' '!UNSAVED' -- bash $B/stepupdate.sh $S/nbu $S/nbu.plan --force-ui NoBaseUi --unattended --localedits $V/le-noui.json
 newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-ui-edits-listed-pass 1 'KEPT: NoBaseUi .*UNSAVED' '!nothing to save' -- bash $B/stepupdate.sh $S/nbu $S/nbu.plan --force-ui NoBaseUi --unattended --localedits $V/le-ui.json
+# #381: the same check for a module that is NOT on --force-ui; the entries are the 11.18 field run's own
+nbu() { bash $B/stepupdate.sh $S/nbu $S/nbu.plan "$@"; }
+le_as WorkflowCommons NoBaseUi > $V/le-snip.json; le_as NanoflowCommons NoBaseUi > $V/le-unread.json; le_as Atlas_Web_Content NoBaseUi > $V/le-tpl.json
+# localedits.py without --mxcli-diff (a 9.x model): the same entry without the element comparison
+le_as Administration NoBaseUi NoBaseUiTwo > $V/le-2.json
+python3 -c 'import json, sys; e = json.load(open(sys.argv[1])); [(x.pop("elements"), x.pop("elements_error"), x.update(contents_compared=False)) for x in e]; json.dump(e, open(sys.argv[2], "w"))' $V/le-2.json $V/le-nodiff.json
+python3 -c 'import json, sys; e = json.load(open(sys.argv[1])); f = json.loads(json.dumps(e)); e[0].update(elements=None, elements_error="rc=1"); f[0]["elements"]["verified"] = False; json.dump(e, open(sys.argv[2], "w")); json.dump(f, open(sys.argv[3], "w"))' $V/le-noui.json $V/le-difffail.json $V/le-unver.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-not-forced-listed-catch 1 'its UI edits are NOT saved: localedits lists 1: PAGE P$' 'kept: NoBaseUi UNSAVED: no-baseline route saved 0 of its UI edits' '!committed [0-9a-f]{7}' -- nbu --unattended --localedits $V/le-ui.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-not-forced-attended-catch 2 'STOP: NoBaseUi would lose its UI edits' 'Nothing committed' -- nbu --localedits $V/le-ui.json
+# review of #383: what mxcli diff alone lists is no edit until the package comparison says so. The run's own documents, untouched and
+# with an edit planted in the app's copy (controls/uicompare_control.py)
+UC="python3 $here/uicompare_control.py"
+for uc in wc:WorkflowCommons fb:FeedbackModule 'cap:WorkflowCommons caption' 'cls:WorkflowCommons class Snip_Workflow_MoreActions' 'wid:FeedbackModule widget' \
+    ac:Atlas_Core 'siz:Atlas_Core size' 'txt:WorkflowCommons text Snip_WorkflowDashboard_TaskNumbers' 'new:WorkflowCommons newprop Snip_WorkflowDashboard_TaskNumbers'; do
+  rm -rf $V/uc-${uc%%:*}; bash -c "$UC $V/uc-${uc%%:*} ${uc#*:}" > $V/uc-${uc%%:*}.txt 2>&1
+done
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-diff-noise-snippets-commits-pass 0 'committed [0-9a-f]{7}' '!KEPT' '!UNSAVED' -- nbu --unattended --localedits $V/uc-wc/le.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-diff-noise-said-catch 0 '8 that mxcli diff lists were set aside, equal to the package .*Snip_TaskDashboard_Numbers.*does not see a widget value set back to its default, a widget.s default text removed' -- nbu --unattended --localedits $V/uc-wc/le.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-diff-noise-pages-commits-pass 0 'committed [0-9a-f]{7}' '!KEPT' '!UNSAVED' -- nbu --unattended --localedits $V/uc-fb/le.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-planted-caption-catch 1 'localedits lists 1: SNIPPET Snip_DashboardContext_Timeline$' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/uc-cap/le.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-planted-class-catch 1 'localedits lists 1: SNIPPET Snip_Workflow_MoreActions$' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/uc-cls/le.json
+# second review of #383: three edits the comparison set aside as equal
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-planted-region-size-catch 1 'localedits lists 1: LAYOUT Phone_Sidebar$' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/uc-siz/le.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-planted-text-removed-catch 1 'localedits lists 1: SNIPPET Snip_WorkflowDashboard_TaskNumbers$' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/uc-txt/le.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-planted-new-property-catch 1 'localedits lists 1: SNIPPET Snip_WorkflowDashboard_TaskNumbers$' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/uc-new/le.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-diff-noise-layout-commits-pass 0 'committed [0-9a-f]{7}' '!KEPT' '!UNSAVED' -- nbu --unattended --localedits $V/uc-ac/le.json
+ctl localedits-mxdiff-equal-said-catch 0 'mxcli diff: 8 modified.*, 8 of them equal to the package' -- cat $V/uc-wc.txt
+ctl localedits-page-content-catch 0 'ui +CHANGED +page +FeedbackModule\.PopupFailure +content differs from the package; local: .*Own' -- cat $V/uc-wid.txt
+ctl localedits-page-content-pass 0 'UI edits \(pages, layouts\): 0' -- cat $V/uc-fb.txt
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-not-forced-not-checked-catch 1 'lists 8 UI element\(s\) and nothing shows whether they are edits: .*the report is older than that comparison' 'KEPT: NoBaseUi .*UNSAVED' '!NOT saved' -- nbu --unattended --localedits $V/le-snip.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-not-forced-unread-catch 1 'nothing shows whether it had UI edits: localedits could not read the installed package .*6\.0\.0' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/le-unread.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-not-forced-diff-failed-catch 1 'mxcli diff failed, so what is inside its pages was not compared \(rc=1\)' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/le-difffail.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-not-forced-unverified-catch 1 'its answer is not complete and does not say what is missing' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/le-unver.json
+# a 9.x source: mxcli diff cannot run on the model, so this is every module on the route: no stop per module, one line in the summary
+newapp nbu '1 1.0 NoBaseUi\n2 1.0 NoBaseUiTwo\n'
+ctl stepupdate-unsaved-not-forced-9x-commits-pass 0 'committed [0-9a-f]{7}' '!KEPT' '!UNSAVED' -- nbu --unattended --localedits $V/le-nodiff.json
+newapp nbu '1 1.0 NoBaseUi\n2 1.0 NoBaseUiTwo\n'
+ctl stepupdate-unsaved-9x-one-line-catch 0 '^1:   screens not fully compared .*only which widgets a page has and what they point at was compared; texts, styling, data filters, attribute bindings and visibility were not\): NoBaseUi NoBaseUiTwo$' -- bash -c "$(declare -f nbu); B=$B; S=$S; nbu --unattended --localedits $V/le-nodiff.json | grep 'not fully compared' | uniq -c | sed 's/^ *//; s/ /:/'"
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-not-forced-no-entry-catch 1 'has no entry for NoBaseUi' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $LEC
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-not-forced-no-report-catch 2 'localedits not given' 'STOP: NoBaseUi would lose its UI edits unsaved, if it has any' -- nbu
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-not-forced-accept-ui-catch 0 'accepted \(--accept-unsaved NoBaseUi\)' 'committed [0-9a-f]{7}' 'UNSAVED \(replay by hand\): NoBaseUi 1.0' -- nbu --localedits $V/le-ui.json --accept-unsaved NoBaseUi:ui
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-not-forced-accept-files-no-yes-catch 2 'STOP: NoBaseUi would lose its UI edits' 'Nothing committed' -- nbu --localedits $V/le-ui.json --accept-files NoBaseUi
+# no new stop where nothing can be lost
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-not-forced-clean-commits-pass 0 'committed [0-9a-f]{7}' '!KEPT' '!UNSAVED' -- nbu --unattended --localedits $V/le-noui.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-not-forced-templates-unread-commits-pass 0 'committed [0-9a-f]{7}' '!KEPT' '!UNSAVED' -- nbu --unattended --localedits $V/le-tpl.json
+newapp nbu '1 1.0 NoBaseUi\n'; (cd $S/nbu; git commit -q --allow-empty -m 'step: NoBaseUi 0.9 (stepupdate, idcheck PASS)'; git commit -q --allow-empty -m 'convert 11.18.0')
+ctl stepupdate-unsaved-not-forced-own-install-commits-pass 0 'committed [0-9a-f]{7}' '!KEPT' '!UNSAVED' -- nbu --unattended --localedits $V/le-ui.json
+newapp nbu '1 1.0 NoBaseUi\n'; (cd $S/nbu; git commit -q --allow-empty -m 'step: NoBaseUi 0.9 (stepupdate, idcheck PASS)'; git commit -q --allow-empty -m 'convert 11.18.0'
+  echo x > replayed.txt; git add replayed.txt; git commit -qm 'replay: NoBaseUi edits')
+ctl stepupdate-unsaved-not-forced-replayed-kept-catch 1 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/le-ui.json
 mkdir -p $V/pwle; echo '[]' > $V/pwle/localedits.json
 ctl pipeline-dry-stepupdate-localedits-catch 0 'stepupdate\.sh .* --unattended.* --localedits .*/pwle/localedits\.json' -- bash $B/cloud/upgrade-pipeline.sh --app-dir $V/papp --source 10.24.26.1 --target 11.15.0.1 --work $V/pwle --only update --dry-run
 # cold CMM 2026-11-17: the mx check text names only the element ("at Action button 'actionButton1'", on many pages); the
@@ -4702,17 +4787,17 @@ newapp_th e3 $TH/vars-edit.scss 'export const a = 2;'
 rm -rf $S/e3/theme/web/custom-variables.scss; (cd $S/e3 && git add -A . && git -c user.email=c@c -c user.name=ctl commit -qm nocustom)
 ctl stepupdate-files-no-custom-variables-catch 0 'FILES-OVERWRITTEN themesource/administration/web/_variables\.scss' 'theme/web/custom-variables\.scss does not exist: variables NOT replayed' '!REPLAYED-VARS' -- thstep bash $B/stepupdate.sh $S/e3 $S/e3.plan --force-ui Administration --accept-unsaved Administration
 newapp_th e4 $TH/vars-same.scss
-ctl stepupdate-files-unproven-catch 2 'FILES-UNKNOWN: Administration has theme/JavaScript/Java files but they cannot be compared' 'FILES-OVERWRITTEN themesource/administration/web/_variables\.scss' 'FILES-UNKNOWN: the update replaced [0-9]+ file\(s\)' 'STOP: Administration lost [0-9]+ file\(s\) that cannot be shown unedited' '!committed [0-9a-f]{7}' -- env UPG_CACHE_TH=$TH/empty bash -c "$(declare -f thstep); thstep bash $B/stepupdate.sh $S/e4 $S/e4.plan"
+ctl stepupdate-files-unproven-catch 2 'FILES-UNKNOWN: Administration has theme/JavaScript/Java files but they cannot be compared' 'FILES-OVERWRITTEN themesource/administration/web/_variables\.scss' 'FILES-UNKNOWN: the update replaced [0-9]+ file\(s\)' 'STOP: Administration lost [0-9]+ file\(s\) that cannot be shown unedited' '!committed [0-9a-f]{7}' -- env UPG_CACHE_TH=$TH/empty bash -c "$(declare -f thstep); thstep bash $B/stepupdate.sh $S/e4 $S/e4.plan --localedits $LEC"
 newapp_th e5 $TH/vars-same.scss
-ctl stepupdate-files-clean-pass 0 'files: [0-9]+ file\(s\) of Administration changed by the new package itself' 'committed' '!FILES-OVERWRITTEN' '!FILES-EDITED' '!FILES-UNKNOWN' -- thstep bash $B/stepupdate.sh $S/e5 $S/e5.plan
+ctl stepupdate-files-clean-pass 0 'files: [0-9]+ file\(s\) of Administration changed by the new package itself' 'committed' '!FILES-OVERWRITTEN' '!FILES-EDITED' '!FILES-UNKNOWN' -- thstep bash $B/stepupdate.sh $S/e5 $S/e5.plan --localedits $LEC
 # B4N1-4: an 11.x .mpr records content id 0; the plan line has it. stepupdate passes it to localedits (--cid), so the
 # files are compared (clean: committed) instead of FILES-UNKNOWN; a plan line with no id is still FILES-UNKNOWN.
 THMPR=$M/cid-zero/App.mpr newapp_th e6 $TH/vars-same.scss
-ctl stepupdate-files-plan-cid-pass 0 'files: [0-9]+ file\(s\) of Administration changed by the new package itself' 'committed' '!FILES-UNKNOWN' '!FILES-EDITED' -- thstep bash $B/stepupdate.sh $S/e6 $S/e6.plan
+ctl stepupdate-files-plan-cid-pass 0 'files: [0-9]+ file\(s\) of Administration changed by the new package itself' 'committed' '!FILES-UNKNOWN' '!FILES-EDITED' -- thstep bash $B/stepupdate.sh $S/e6 $S/e6.plan --localedits $LEC
 # cold rfq: a module with a local Java USER CODE edit is always kept unattended; when its newer version must come in
 # (the kept Java no longer compiles on the target), --port-java updates it and lists the edited files to port by hand
 thapp jp $TH/vars-same.scss 'export const a = 1;' $TH/Act-edit.java; cp $TH/jp.plan $S/jp.plan; rm -rf $S/jp $S/jk; cp -R $TH/jp $S/jp; cp -R $TH/jp $S/jk
-ctl stepupdate-port-java-catch 0 '^ +PORT-JAVA Administration javasource/administration/actions/Act\.java \(old file under .*/\.stepupdate/saved/Administration\)' 'committed' '!KEPT' '!theme/JavaScript file edits' -- thstep bash $B/stepupdate.sh $S/jp $S/jp.plan --unattended --port-java Administration
+ctl stepupdate-port-java-catch 0 '^ +PORT-JAVA Administration javasource/administration/actions/Act\.java \(old file under .*/\.stepupdate/saved/Administration\)' 'committed' '!KEPT' '!theme/JavaScript file edits' -- thstep bash $B/stepupdate.sh $S/jp $S/jp.plan --localedits $LEC --unattended --port-java Administration
 ctl stepupdate-port-java-saved-pass 0 'int a = 2' -- cat $S/jp/.stepupdate/saved/Administration/javasource/administration/actions/Act.java
 ctl stepupdate-java-edit-kept-pass 1 'port the edits by hand \(--port-java Administration\)' 'KEPT: Administration' '!PORT-JAVA' -- thstep bash $B/stepupdate.sh $S/jk $S/jp.plan --unattended
 # GF-55: FILES-UNKNOWN, then --accept-unsaved replaced 35 own SCSS files with a 4-file skeleton. Git knows who changed a file
@@ -4757,7 +4842,7 @@ ctl themefiles-authored-other-module-step-unproven-catch 3 'files were last comm
 # the backstop stops, and --accept-drop <Module> overrides it
 ctl stepupdate-files-drop-git-clean-restructure-pass 0 '!FILES-DROP' 'accepted \(--accept-unsaved Administration\)' 'committed [0-9a-f]{7}' -- env FAKE_DROP=1 UPG_CACHE_TH=$TH/empty bash -c "$(declare -f thstep); thstep bash $B/stepupdate.sh $S/skel $S/skel.plan --accept-unsaved Administration"
 rm -rf $S/skelf; cp -R $TH/skel $S/skelf
-ctl stepupdate-files-accept-files-catch 0 'FILES-UNKNOWN: the update replaced' 'accepted \(--accept-files Administration\)' 'committed [0-9a-f]{7}' -- env FAKE_DROP=1 UPG_CACHE_TH=$TH/empty bash -c "$(declare -f thstep); thstep bash $B/stepupdate.sh $S/skelf $S/skel.plan --accept-files Administration"
+ctl stepupdate-files-accept-files-catch 0 'FILES-UNKNOWN: the update replaced' 'accepted \(--accept-files Administration\)' 'committed [0-9a-f]{7}' -- env FAKE_DROP=1 UPG_CACHE_TH=$TH/empty bash -c "$(declare -f thstep); thstep bash $B/stepupdate.sh $S/skelf $S/skel.plan --localedits $LEC --accept-files Administration"
 thapp sku $TH/vars-same.scss; cp $TH/sku.plan $S/sku.plan
 for i in 1 2 3 4 5 6 7 8 9 10 11 12; do printf '$v%s: 1;\n' $i > $TH/sku/themesource/administration/web/_part$i.scss; done
 (cd $TH/sku && git rm -rq --cached themesource javascriptsource && git -c user.email=c@c -c user.name=ctl commit -qm "untrack the module files")
@@ -4769,7 +4854,7 @@ ctl stepupdate-files-drop-accept-drop-pass 0 '!FILES-DROP' 'accepted \(--accept-
 thapp jdel $TH/vars-same.scss; cp $TH/jdel.plan $S/jdel.plan
 (cd $TH/jdel && git rm -q javasource/administration/actions/Act.java && mkdir -p javasource/administration/proxies && echo 'class P {}' > javasource/administration/proxies/P.java && git add -A . && git -c user.email=c@c -c user.name=ctl commit -qm "delete the java action")
 rm -rf $S/jdel; cp -R $TH/jdel $S/jdel
-ctl stepupdate-java-deleted-only-not-logic-catch 0 'FILES-EDITED javasource/administration/actions/Act\.java' 'package Java file\(s\) are deleted in the app; they hold no user code' 'committed [0-9a-f]{7}' '!KEPT' '!local Java USER CODE edits' -- thstep bash $B/stepupdate.sh $S/jdel $S/jdel.plan --unattended
+ctl stepupdate-java-deleted-only-not-logic-catch 0 'FILES-EDITED javasource/administration/actions/Act\.java' 'package Java file\(s\) are deleted in the app; they hold no user code' 'committed [0-9a-f]{7}' '!KEPT' '!local Java USER CODE edits' -- thstep bash $B/stepupdate.sh $S/jdel $S/jdel.plan --localedits $LEC --unattended
 thapp jdel2 $TH/vars-same.scss 'export const a = 1;' $TH/Act-edit.java; cp $TH/jdel2.plan $S/jdel2.plan
 (cd $TH/jdel2 && printf 'public class B {\n}\n' > javasource/administration/actions/Gone.java && git add -A . && git -c user.email=c@c -c user.name=ctl commit -qm "add b")
 rm -rf $S/jdel2; cp -R $TH/jdel2 $S/jdel2
@@ -4811,7 +4896,7 @@ ctl themefiles-history-version-mismatch-catch 2 '^FILES-UNKNOWN Administration: 
 # stepupdate: FILES-UNKNOWN (no package in the cache) + git proof = commits without --accept-unsaved; an edit found by history is FILES-EDITED
 hgapp h1x; mkdir -p $HG/h1x/theme/web; printf '$brand-warning: #ffaa00;\n' > $HG/h1x/theme/web/custom-variables.scss; hgit $HG/h1x add -A .; hgit $HG/h1x commit -qm "custom variables"
 rm -rf $S/h1; cp -R $HG/h1x $S/h1; printf '23513 4.2.0 Administration\n' > $S/h1.plan
-ctl stepupdate-files-history-proved-pass 0 '^   FILES-UNEDITED-BY-HISTORY Administration since' 'unedited by git history' 'committed [0-9a-f]{7}' '!FILES-UNKNOWN' '!STOP' '!accept-unsaved' -- env UPG_CACHE_TH=$TH/empty bash -c "$(declare -f thstep); thstep bash $B/stepupdate.sh $S/h1 $S/h1.plan"
+ctl stepupdate-files-history-proved-pass 0 '^   FILES-UNEDITED-BY-HISTORY Administration since' 'unedited by git history' 'committed [0-9a-f]{7}' '!FILES-UNKNOWN' '!STOP' '!accept-unsaved' -- env UPG_CACHE_TH=$TH/empty bash -c "$(declare -f thstep); thstep bash $B/stepupdate.sh $S/h1 $S/h1.plan --localedits $LEC"
 ctl stepupdate-files-history-recorded-pass 0 'unedited proven by git, not by the package' -- sh -c "cat $S/h1/.stepupdate/overwritten.txt"
 # the same repo with a later commit that edits a theme file: history finds the edit, the step refuses like any FILES-EDITED
 cp -R $HG/h1x $S/h2; echo '$brand-extra: #123;' >> $S/h2/themesource/administration/web/_variables.scss; hgit $S/h2 commit -qam "brand"; printf '23513 4.2.0 Administration\n' > $S/h2.plan
@@ -4884,7 +4969,7 @@ rm -rf $S/net-state; newapp nund '1 1.0 NoDns\n2 1.0 NoDns2\n3 1.1 Fine\n'
 UPG_UPDATE_CMD=$NET ctl stepupdate-network-no-dns-twice-catch 3 'same network error \(no such host\) on NoDns and NoDns2 in a row' '!step 3' -- bash $B/stepupdate.sh $S/nund $S/nund.plan --unattended
 # the baseline refusal "expected redirect, got HTTP 500" stays a refusal (no retry), as before
 newapp g5 '1 1.0 Gone\n'
-ctl stepupdate-http500-baseline-pass 0 'Gone cannot serve .*expected redirect' '!network error' -- bash $B/stepupdate.sh $S/g5 $S/g5.plan
+ctl stepupdate-http500-baseline-pass 0 'Gone cannot serve .*expected redirect' '!network error' -- bash $B/stepupdate.sh $S/g5 $S/g5.plan --localedits $LEC
 unset UPG_RETRY_SLEEP
 # batch 1 (T1-15, T3-10, T4-3, T7-12): no "step:" commit on a 9.x path; the pre-convert localedits is the pristine proof.
 # T5-9, T6-10: build: commits that leave the model alone and userlib-only jar cleanups are neutral.
@@ -5047,7 +5132,7 @@ if [ -d "$LAB/f1/runs/e4/work" ] && [ -d "$LAB/e5/run2/work" ]; then
   newapp fe5 '1 1.0 NanoflowCommons\n'
   printf '#!/usr/bin/env bash\ncase " $* " in *" --no-baseline "*) cp %s/step1-adds/App.mpr "$1"; exit 0;; esac\nsed -n "/step 2: NanoflowCommons/,/heavy-lock/p" %s | grep -v -e heavy-lock -e "== step"; exit 1\n' "$S" "$LAB/e5/run2/work/stepupdate-1.out" > $S/fe5.sh
   UPG_UPDATE_CMD="bash $S/fe5.sh {mpr}" \
-    ctl field-e5b-stepupdate-pre918-baseline-pass 0 'NanoflowCommons cannot serve as the local-edit baseline' 'committed' -- bash $B/stepupdate.sh $S/fe5 $S/fe5.plan
+    ctl field-e5b-stepupdate-pre918-baseline-pass 0 'NanoflowCommons cannot serve as the local-edit baseline' 'committed' -- bash $B/stepupdate.sh $S/fe5 $S/fe5.plan --localedits $LEC
 else
   skip field-e4-stepupdate-logic-edits-catch "no $LAB"; skip field-e5b-stepupdate-pre918-baseline-pass "no $LAB"
 fi
@@ -5060,7 +5145,7 @@ if [ -f "$LAB/e5/run3/app/.stepupdate/step7-TaskQueueHelpers.log" ] && [ -f "$LA
     ctl field-e7-stepupdate-unsaved-catch 2 'UNSAVED: TaskQueueHelpers updated through --no-baseline and saved 0 files' '!saved edits for replay' -- bash $B/stepupdate.sh $S/fe7 $S/fe7.plan --force-ui TaskQueueHelpers
   newapp fe7b '117272 3.1.0 TaskQueueHelpers\n'
   UPG_UPDATE_CMD="bash $S/fe7.sh {mpr}" \
-    ctl field-e7-stepupdate-nobaseline-pass 0 'TaskQueueHelpers cannot serve as the local-edit baseline' 'committed' '!UNSAVED' -- bash $B/stepupdate.sh $S/fe7b $S/fe7b.plan
+    ctl field-e7-stepupdate-nobaseline-pass 0 'TaskQueueHelpers cannot serve as the local-edit baseline' 'committed' '!UNSAVED' -- bash $B/stepupdate.sh $S/fe7b $S/fe7b.plan --localedits $LEC
   # field E6-13: the real post-convert refusal (Atlas_NativeMobile_Content, 22 elements could not be read) is a refusal,
   # and the E6 history shows it convert-made (git log only, the evidence repo is not touched)
   newapp fe6 '117175 3.2.1 Atlas_NativeMobile_Content\n'
@@ -11922,7 +12007,7 @@ ctl bt1-mx9-picks-mono-image-catch 0 'e5-mx9-mono /.*mxbuild-9\.3\.0\.22930/mode
 ctl bt1-mx9-native-keeps-image-pass 0 'e5-mx9 /.*mxbuild-9\.24\.32\.1/modeler/mxbuild' '!e5-mx9-mono' -- env "PATH=$T/fakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$M1/native zsh $B/mx9.sh 9.24.32.1 mxbuild --target=package x.mpr
 ctl bt1-mx9-image-override-pass 0 'myimage /' '!e5-mx9' -- env "PATH=$T/fakedocker:$PATH" UPG_IMAGE9=myimage UPG_ROOT=$T UPG_TOOLS=$M1/shimmed zsh $B/mx9.sh 9.3.0.22930 mxbuild --target=package x.mpr
 mkdir -p $T/noimgdocker; printf '#!/bin/sh\n[ "$1 $2" = "image inspect" ] && exit 1\necho "docker $*"\n' > $T/noimgdocker/docker; chmod +x $T/noimgdocker/docker
-ctl bt1-mx9-missing-image-says-how-catch 3 'needs the image e5-mx9-mono: docker build --network host -t e5-mx9-mono -f .*Dockerfile\.mx9-mono' '!^docker run' -- env "PATH=$T/noimgdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$M1/shimmed zsh $B/mx9.sh 9.3.0.22930 mxbuild --target=package x.mpr
+ctl bt1-mx9-missing-image-says-how-catch 3 '^mx9\.sh: ERROR: .* needs the image e5-mx9-mono: docker build --platform linux/amd64 --network host -t e5-mx9-mono -f .*Dockerfile\.mx9-mono' '!^docker run' -- env "PATH=$T/noimgdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$M1/shimmed zsh $B/mx9.sh 9.3.0.22930 mxbuild --target=package x.mpr
 ctl bt1-dockerfile-mono-pass 0 '^FROM eclipse-temurin:11-jdk$' 'mono-runtime mono-devel' 'libicu-dev libgdiplus git' -- grep -E '^FROM|apt-get install' $B/docker/Dockerfile.mx9-mono
 ctl bt1-setup-builds-mono-image-pass 0 'need_mono\(\)' 'docker build .* -t e5-mx9-mono -f "\$TK/bin/docker/Dockerfile\.mx9-mono"' 'mono-shim\.sh' -- grep -E 'need_mono|e5-mx9-mono|mono-shim' $B/cloud/setup.sh
 ctl bt1-setup-container-builds-mono-image-pass 0 '-t e5-mx9-mono -f "\$TK/bin/docker/Dockerfile\.mx9-mono"' 'mono-shim\.sh' -- grep -E 'e5-mx9-mono|mono-shim' $B/setup-container.sh
@@ -11943,6 +12028,8 @@ def v1(name, fields):
     c.execute("insert into Unit values (x'01', x'00', 'Settings', ?)", (doc(fields),)); c.commit()
 ms = [("$Type", "Settings$ModelSettings"), ("HashAlgorithm", "SSHA256")]
 v1("j21", ms + [("JavaVersion", "Java21"), ("RoundingMode", "HalfUp")])
+v1("j25", ms + [("JavaMajorVersion", "25"), ("RoundingMode", "HalfUp")])  # LV-3: a Mendix 11 model names it JavaMajorVersion ("25")
+v1("j21m", ms + [("JavaMajorVersion", "21"), ("RoundingMode", "HalfUp")])
 v1("none", ms + [("RoundingMode", "HalfUp")])
 os.makedirs(f"{out}/v2/mprcontents/ab/cd", exist_ok=True); c = sqlite3.connect(f"{out}/v2/App.mpr")
 c.execute("create table Unit (UnitID blob, ContainerID blob, ContainmentName text, ContentsHash text)"); c.commit()
@@ -11959,9 +12046,46 @@ ctl ago1-javaversion-mda-unset-exit1-pass 1 '!.' -- python3 -I $B/javaversion.py
 ctl ago1-javaversion-not-a-project-exit2-catch 2 'javaversion: .*not-a-project\.mpr' -- python3 -I $B/javaversion.py $JV/not-a-project.mpr
 ctl ago1-mx9-project-java21-image-catch 0 'the project sets Java 21: mxbuild image e5-mx9-j21' 'e5-mx9-j21 /.*mxbuild-9\.24\.32\.1/modeler/mxbuild' '!e5-mx9 /' -- env "PATH=$T/fakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$M1/native zsh $B/mx9.sh 9.24.32.1 mxbuild --target=package $JV/j21/App.mpr
 ctl ago1-mx9-project-unset-keeps-image-pass 0 'e5-mx9 /.*mxbuild-9\.24\.32\.1/modeler/mxbuild' '!e5-mx9-j' '!sets Java' -- env "PATH=$T/fakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$M1/native zsh $B/mx9.sh 9.24.32.1 mxbuild --target=package $JV/none/App.mpr
-ctl ago1-mx9-project-java21-missing-image-says-how-catch 3 'needs the image e5-mx9-j21: docker build --network host --build-arg JDK=21 -t e5-mx9-j21 -f .*Dockerfile\.mx9 ' '!^docker run' -- env "PATH=$T/noimgdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$M1/native zsh $B/mx9.sh 9.24.32.1 mxbuild --target=package $JV/j21/App.mpr
+ctl ago1-mx9-project-java21-missing-image-says-how-catch 3 '^mx9\.sh: ERROR: the project sets Java 21 and needs the image e5-mx9-j21: docker build --platform linux/amd64 --network host --build-arg JDK=21 -t e5-mx9-j21 -f .*Dockerfile\.mx9 ' '!^docker run' -- env "PATH=$T/noimgdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$M1/native zsh $B/mx9.sh 9.24.32.1 mxbuild --target=package $JV/j21/App.mpr
 ctl ago1-mx9-image-override-wins-pass 0 'myimage /' '!e5-mx9' -- env "PATH=$T/fakedocker:$PATH" UPG_IMAGE9=myimage UPG_ROOT=$T UPG_TOOLS=$M1/native zsh $B/mx9.sh 9.24.32.1 mxbuild --target=package $JV/j21/App.mpr
 ctl ago1-mx9-dockerfile-jdk-arg-pass 0 '^ARG JDK=11$' '^FROM eclipse-temurin:\$\{JDK\}-jdk$' -- grep -E '^ARG|^FROM' $B/docker/Dockerfile.mx9
+# LV-3: Java 25 is an app setting from 11.14 (the default for new apps; Java 21 is deprecated). mx10.sh built every 11.x app on
+# mig-mx10 (JDK 21), so an app set to Java 25 failed in javac ("release version 25 not supported"). It now reads the setting like mx9.sh.
+ctl lv3-mx10-project-java25-image-catch 0 'the project sets Java 25: mxbuild image mig-mx10-j25' 'mig-mx10-j25 .*mxbuild-11\.12\.2/modeler/mxbuild' -- env "PATH=$T/fakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok zsh $B/mx10.sh 11.12.2 mxbuild --target=package $JV/j25/App.mpr
+ctl lv3-mx10-project-java21-keeps-image-pass 0 '^mx10\.sh: mxbuild image mig-mx10$' '!sets Java' '!mig-mx10-j' -- env "PATH=$T/fakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok zsh $B/mx10.sh 11.12.2 mxbuild --target=package $JV/j21m/App.mpr
+ctl lv3-javaversion-major-field-catch 0 '^25$' -- python3 -I $B/javaversion.py $JV/j25/App.mpr
+ctl lv3-javaversion-major-field-21-pass 0 '^21$' -- python3 -I $B/javaversion.py $JV/j21m/App.mpr
+ctl lv3-mx10-project-unset-keeps-image-pass 0 '^mx10\.sh: mxbuild image mig-mx10$' '!sets Java' -- env "PATH=$T/fakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok zsh $B/mx10.sh 11.12.2 mxbuild --target=package $JV/none/App.mpr
+ctl lv3-mx10-project-java25-missing-image-says-how-catch 3 '^mx10\.sh: ERROR: the project sets Java 25 and needs the image mig-mx10-j25: docker build --platform linux/amd64 --network host --build-arg JDK=25 -t mig-mx10-j25 -f .*Dockerfile\.mx10 ' '!^docker run' -- env "PATH=$T/noimgdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok zsh $B/mx10.sh 11.12.2 mxbuild --target=package $JV/j25/App.mpr
+# the printed command must run as it is, also from a toolkit folder with a space: it is run here against a docker that prints one argument per line
+mkdir -p "$JV/sp ace"; cp $B/mx10.sh $B/toolcheck.sh $B/javaversion.py "$JV/sp ace/"; mkdir -p $JV/argdocker; printf '#!/bin/sh\nfor a in "$@"; do echo "arg: $a"; done\n' > $JV/argdocker/docker; chmod +x $JV/argdocker/docker
+env "PATH=$T/noimgdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok zsh "$JV/sp ace/mx10.sh" 11.12.2 mxbuild --target=package $JV/j25/App.mpr > $JV/noimg.log 2>&1
+ctl lv3-mx10-build-command-runs-with-space-catch 0 '^arg: linux/amd64$' '^arg: /.*/sp ace/docker/Dockerfile\.mx10$' '^arg: /.*/sp ace/docker$' -- env "PATH=$JV/argdocker:$PATH" sh -c "$(sed -n 's/^mx10\.sh: .* needs the image [^ ]*: \(docker build .*\)$/\1/p' $JV/noimg.log)"
+# the pipeline's stops list the message: its own nj_file and patterns, on the log mx10.sh just wrote
+for h in lines old; do ctl lv3-pipeline-stop-$h-missing-image-catch 0 '^ITEM ' '^mx10\.sh: .*needs the image mig-mx10-j25: docker build ' -- bash $here/build_stop_image_control.sh $B/cloud/upgrade-pipeline.sh $h $JV/noimg.log; done
+ctl lv3-mx10-check-ignores-java-pass 0 '^docker run .* mig-mx10 .*mxbuild-11\.12\.2/modeler/mx check' '!mig-mx10-j25' -- env "PATH=$T/fakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok zsh $B/mx10.sh 11.12.2 mx check $JV/j25/App.mpr
+ctl lv3-mx10-image-override-wins-pass 0 'myimage .*mxbuild-11\.12\.2' '!mig-mx10-j25' -- env "PATH=$T/fakedocker:$PATH" UPG_IMAGE10=myimage UPG_ROOT=$T UPG_TOOLS=$TS/ok zsh $B/mx10.sh 11.12.2 mxbuild --target=package $JV/j25/App.mpr
+ctl lv3-mx10-dockerfile-jdk-arg-pass 0 '^ARG JDK=21$' '^FROM eclipse-temurin:\$\{JDK\}-jdk$' -- grep -E '^ARG|^FROM' $B/docker/Dockerfile.mx10
+# setup: the image is made for a source that can be on Java 25, not for every run to 11.18 (a converted app keeps Java 21)
+mkdir -p $JV/dk $JV/home; printf '#!/bin/sh\ncase "$1 $2" in "image inspect") case "$3" in mig-mx10-j25) exit 1 ;; eclipse-temurin:25-jdk) grep -q "^docker pull .*25-jdk" "$DKLOG" || exit 1 ;; esac ;; build*|pull*) echo "docker $*" >> "$DKLOG" ;; esac\nexit 0\n' > $JV/dk/docker; chmod +x $JV/dk/docker
+cat > $JV/setup-j25.sh <<'SH'
+# setup-j25.sh OUT cloud|container SOURCE TARGET: the docker pulls and builds the setup script's image step runs when only the two Java 25 images are missing
+export DKLOG=$1.log; : > "$DKLOG"; how=$2; shift 2
+if [ "$how" = cloud ]; then
+  TK=/tk; SOURCE_FULL=$1; TARGET_FULL=$2; SRC_MAJOR=${1%%.*}; VERSIONS=("$1" "$2"); retry() { "$@"; }; dprobe() { :; }
+  eval "$(sed -n '/^need_[a-z0-9]*() {/p;/^base_images() {/,/^}/p;/^chk_build() {/,/^}/p;/^step_build() {/,/^}/p' "$B/cloud/setup.sh")"
+  chk_build && echo "check: done" || echo "check: to do"; step_build; echo "base: $(base_images | tr '\n' ' ')"
+else
+  TK=/tk; want() { :; }; have_image() { docker image inspect "$1"; }
+  eval "$(sed -n '/^# 4 images/,/-t mig-mx10-j25 /p' "$B/setup-container.sh")"
+fi
+echo "builds: $(cat "$DKLOG")"
+SH
+for h in cloud container; do
+  ctl lv3-setup-$h-source-1118-builds-j25-catch 0 'build .*--build-arg JDK=25 -t mig-mx10-j25 -f /tk/bin/docker/Dockerfile\.mx10 ' -- env "PATH=$JV/dk:$PATH" B=$B bash $JV/setup-j25.sh $JV/s1$h $h 11.18.0 11.18.1
+  ctl lv3-setup-$h-target-1118-builds-nothing-pass 0 '^builds: $' '!check: to do' '!25-jdk' -- env "PATH=$JV/dk:$PATH" B=$B bash $JV/setup-j25.sh $JV/s2$h $h 10.24.26.1 11.18.0
+done
+ctl lv3-setup-container-source-1118-pulls-jdk25-catch 0 'docker pull --platform linux/amd64 -q eclipse-temurin:25-jdk' -- env "PATH=$JV/dk:$PATH" B=$B bash $JV/setup-j25.sh $JV/s3 container 11.18.0 11.18.1
 ctl ago1-runapp-image-9-project-java21-catch 0 '^eclipse-temurin:21-jdk$' -- python3 -c "import sys; sys.path.insert(0,'$B'); import runapp; print(runapp.image_for('9.24.35.1', 21))"
 ctl ago1-runapp-image-9-project-java21-string-pass 0 '^eclipse-temurin:21-jdk$' -- python3 -c "import sys; sys.path.insert(0,'$B'); import runapp; print(runapp.image_for('9.24.35.1', 'Java21'))"
 ctl ago1-runapp-image-9-project-unset-pass 0 '^eclipse-temurin:11-jdk$' -- python3 -c "import sys; sys.path.insert(0,'$B'); import runapp; print(runapp.image_for('9.24.35.1', None))"
@@ -12467,6 +12591,11 @@ ctl build-owner-unsaved-short-list-not-asked-catch 0 'misses 5 of the 6 changes 
 ctl build-owner-forced-short-list-not-asked-catch 0 'misses 2 of the 3 changes the run recorded in Atlas_Core;' '!^owner: person' -- bash $TK/$BOC forced-short stop
 ctl build-owner-forced-full-list-asks-pass 0 'overwrite 3 changes of your own\?' '^      - constant Atlas_Core.C: 3$' -- bash $TK/$BOC forced-listed pending
 ctl build-owner-unsaved-uncounted-said-catch 0 'The run did not record how many there are' -- bash $TK/$BOC unsaved-uncounted card
+# #381: kept because nothing shows whether there are any; #382: approved, but only plan-pre.txt has the module
+ctl build-owner-unsaved-untold-said-catch 0 'could not tell whether the app changed any screen of Atlas_Core' -- bash $TK/$BOC unsaved-untold stop-text
+ctl build-owner-unsaved-told-not-said-pass 0 '!could not tell whether' -- bash $TK/$BOC unsaved stop-text
+ctl build-owner-approved-no-plan-line-said-catch 0 'plan.txt has no line for it' 'adds its line from plan-pre.txt' '!already approved' -- bash $TK/$BOC answered-noplan stop-text
+ctl build-owner-approved-empty-plan-said-catch 0 'plan.txt has no line for it' '!already approved' -- bash $TK/$BOC answered-emptyplan stop-text
 ctl build-owner-listed-yes-carries-hash-catch 0 '^accept-unsaved.txt: Atlas_Core list=ui:[0-9a-f]{12} # ' -- bash $TK/$BOC unsaved-listed writes
 ctl build-owner-listed-yes-passed-pass 0 '^args: --accept-unsaved Atlas_Core:ui$' -- bash $TK/$BOC answered-unsaved-listed args
 ctl build-owner-listed-yes-not-asked-again-pass 0 'already approved' '!waiting for' -- bash $TK/$BOC answered-unsaved-listed
@@ -12773,6 +12902,10 @@ ctl doctor-t3-mx9-image-not-needed-10to11-catch 0 'ok    images +mig-mx10 postgr
 ctl doctor-t3-mx9-image-args-10to11-catch 0 '!FAIL  images' 'ok    images' -- t3doc bash $B/doctor.sh 10.24.0.73019 11.18.0
 ctl doctor-t3-mx9-image-needed-mx9-pass 0 'FAIL  images +missing: e5-mx9' -- t3doc SOURCE_FULL=9.24.10.18073 TARGET_FULL=10.24.28.1 bash $B/doctor.sh
 ctl doctor-t3-mx9-image-versions-unknown-pass 0 'FAIL  images +missing: e5-mx9' -- t3doc bash $B/doctor.sh
+# LV-3: a source of 11.14 or newer is told about the Java 25 images it lacks (a WARN: only an app set to Java 25 needs them)
+printf '#!/bin/sh\ncase "$1" in info) echo "5.0 x86_64";; context) exit 1;; image) case "$3" in *25*) exit 1;; esac;; esac\nexit 0\n' > $T/lv3-docker; mkdir -p $T/lv3doctor; mv $T/lv3-docker $T/lv3doctor/docker; chmod +x $T/lv3doctor/docker
+ctl lv3-doctor-source-1118-names-java25-images-catch 0 'WARN  images +missing: mig-mx10-j25 eclipse-temurin:25-jdk; needed only when the app is set to Java 25' '!FAIL  images' -- t3doc PATH=$T/lv3doctor:$PATH bash $B/doctor.sh 11.18.0 11.18.1
+ctl lv3-doctor-target-1118-says-nothing-pass 0 'ok    images' '!mig-mx10-j25' -- t3doc PATH=$T/lv3doctor:$PATH bash $B/doctor.sh 10.24.0.73019 11.18.0
 # Darwin arm64, DOCKER_HOST unset: the old ${DOCKER_HOST#unix://} died with "unbound variable"; now the Rosetta check runs and says it cannot tell (WARN)
 UND=$T/darwin-arm64; mkdir -p $UND; printf '#!/bin/sh\n[ "$1" = "-sm" ] && { echo "Darwin arm64"; exit 0; }\nexec /usr/bin/env uname "$@"\n' > $UND/uname; sed -i.sedi 's|exec /usr/bin/env uname|exec "$(PATH=${PATH#*:} command -v uname)"|' $UND/uname; rm -f $UND/uname.sedi; cp $PDK/docker $UND/docker; chmod +x $UND/uname $UND/docker
 ctl doctor-darwin-arm64-docker-host-unset-pass 0 'WARN  rosetta +cannot tell whether amd64 runs through Rosetta' '!unbound variable' -- sh -c "env -u DOCKER_HOST PATH=$UND:\$PATH bash $B/doctor.sh; exit 0"

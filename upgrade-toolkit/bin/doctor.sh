@@ -175,6 +175,11 @@ else
   miss=(); for img in "${imgs[@]}"; do "$RT" image inspect "$img" > /dev/null 2>&1 || miss+=("$img"); done
   if [ ${#miss[@]} = 0 ]; then ok images "${imgs[*]} ($RT$no9)"
   else fail images "missing: ${miss[*]}" "UPG_SETUP_STEPS=images bash bin/setup-container.sh <run dir> <versions>"; fi
+  # LV-3: only an app set to Java 25 needs these two, so a WARN; the source (first version) must be 11.14 or newer to be on it
+  case "${SOURCE_FULL:-${1:-}}" in 11.1[4-9]*|11.[2-9][0-9]*)
+    miss=(); for img in mig-mx10-j25 eclipse-temurin:25-jdk; do "$RT" image inspect "$img" > /dev/null 2>&1 || miss+=("$img"); done
+    [ ${#miss[@]} = 0 ] || warn images "missing: ${miss[*]}; needed only when the app is set to Java 25" "UPG_SETUP_STEPS=images bash bin/setup-container.sh <run dir> <versions>" ;;
+  esac
   # colima mounts only $HOME into its VM by default (mounts: [] in colima.yaml). A docker -v of a folder outside it, such
   # as /tmp, mounts an empty folder with no error (field run TCX). Warn when the run folder sits outside $HOME.
   csock=${DOCKER_HOST:-}; [ -n "$csock" ] || csock=$("$RT" context inspect --format '{{.Endpoints.docker.Host}}' 2> /dev/null); csock=${csock#unix://}

@@ -42,7 +42,8 @@ stored data its update removes, or the app's own edits). When the recorded facts
 - **Changes the update cannot save** take two answers. After the first one, write `$W/unsaved-edits-<Module>.txt`, one line per change (from
   `localedits.json` and the update's log: the element, and its value or what was changed), and rerun the build step. The stop then shows that
   list and asks whether those changes may be overwritten; only that answer writes `accept-unsaved.txt`. It is not asked while
-  the list is shorter than what the run recorded (the stop says what is missing), and a yes holds for that list and that kind of loss (screen changes, or settings) only: when either
+  the list is shorter than what the run recorded (the stop says what is missing). When the run could not tell whether there are any
+  (`UNSAVED ... nothing shows whether it had UI edits`) and you find none, the list is one line: what you compared, and that you found none. A yes holds for that list and that kind of loss (screen changes, or settings) only: when either
   changes it is asked again. A line without a list's hash (what `editroute.py` writes for files with saved copies) is no yes to such changes. Put them back by hand after the update.
 - **A yes that needs your work first** (own logic in the module, or a reason no switch covers) is kept in `update-chosen.txt`. Do that work, then
   rerun from the update step as the stop says; it is not asked again.

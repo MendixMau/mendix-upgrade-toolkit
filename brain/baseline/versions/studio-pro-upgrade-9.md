@@ -1,9 +1,14 @@
 # Studio Pro 9: what an upgrader must know
 
-Source: docs.mendix.com release notes, extracted by Haiku (rows whose record says model session-agent: by an agent session reading each bullet, same rules), layer baseline. 853 rows.
+Source: docs.mendix.com release notes, extracted by Haiku (rows whose record says model session-agent: by an agent session reading each bullet, same rules), layer baseline. 858 rows.
 
 | version | date | type | area | change | affected | source |
 |---|---|---|---|---|---|---|
+| 9.24.46 | December 4, 2026 | improvement | runtime | Updated the .NET Runtime to version 10.0.15. | .NET Runtime | [notes](https://docs.mendix.com/releasenotes/studio-pro/9.24/#92446) |
+| 9.24.46 | December 4, 2026 | improvement | data-storage | Added support for PostgreSQL 19. | PostgreSQL 19 | [notes](https://docs.mendix.com/releasenotes/studio-pro/9.24/#92446) |
+| 9.24.46 | December 4, 2026 | improvement | runtime | Updated the bundled JDK to version 21.0.13.1. | JDK, bundled JDK | [notes](https://docs.mendix.com/releasenotes/studio-pro/9.24/#92446) |
+| 9.24.46 | December 4, 2026 | fix | security | Fixed a user set to inactive continuing to use their existing session; their sessions now end on their next request. | inactive users, sessions | [notes](https://docs.mendix.com/releasenotes/studio-pro/9.24/#92446) |
+| 9.24.46 | December 4, 2026 | deprecation | data-storage | From February 2027, support for PostgreSQL 14 will be dropped as the vendor no longer supports it. | PostgreSQL 14 | [notes](https://docs.mendix.com/releasenotes/studio-pro/9.24/#92446) |
 | 9.24.45 | November 17, 2026 | improvement | data-storage | Upgraded the JDBC driver for SAP HANA to version 2.29.11. | JDBC driver, SAP HANA | [notes](https://docs.mendix.com/releasenotes/studio-pro/9.24/#92445) |
 | 9.24.44 | August 19, 2026 | security | studio-pro-ide | Improved security of module import process. CVE-2025-40592. | module import | [notes](https://docs.mendix.com/releasenotes/studio-pro/9.24/#92444) |
 | 9.24.44 | August 19, 2026 | security | runtime | Upgraded Jetty dependencies to fix CVE-2026-2332. | Jetty | [notes](https://docs.mendix.com/releasenotes/studio-pro/9.24/#92444) |
