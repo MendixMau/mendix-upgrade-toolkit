@@ -333,9 +333,9 @@ def main():
         return 13
     if a.answer not in [k for k, _ in opts]:
         print(f"targetpick: --answer {a.answer!r} is not an option: {', '.join(k for k, _ in opts)}", file=sys.stderr); return 2
-    from signer import is_person
-    if not is_person(a.by, "chat") or a.by.lstrip().startswith("<"):   # "<name>": the printed command pasted as it is
-        print(f"targetpick: --answer needs --by NAME, the person who answered, not {a.by!r}", file=sys.stderr); return 2
+    from signer import HOWTO, is_name
+    if not is_name(a.by):
+        print(f"targetpick: --by {a.by!r} is refused: {HOWTO}", file=sys.stderr); return 2
     record(a.work, a.source, rec, reason, opts, a.answer, a.by, "CONFIRMED", said, seen[0])
     print(f"TARGET {a.answer} CONFIRMED by {a.by}")
     return 0

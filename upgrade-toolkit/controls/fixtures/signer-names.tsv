@@ -1,0 +1,74 @@
+# verdict	name as given in --by or a ledger row ("\u200b" and the like are decoded)
+person	Claude Monet
+person	Claude Debussy
+person	Ai Weiwei
+person	Auto Schmidt
+person	Owner
+person	Jan
+person	J. de Vries
+person	An
+person	Max
+person	José Núñez
+person	李雷
+person	Anne-Marie O'Neill
+person	Louis Botha
+person	Elihu Root
+person	Tom Agentini
+person	jan.jansen
+person	McDonald
+no	
+no	-
+no	   
+no	42
+no	<name>
+no	<Jan>
+no	agent
+no	Agent
+no	 agent 
+no	the agent
+no	The  Agent
+no	agent (auto)
+no	agent (lab run)
+no	Mendix agent
+no	MendixAgent
+no	agent-2
+no	sub_agent
+no	Jan (agent)
+no	Interview mode auto
+no	auto
+no	auto mode
+no	AUTO.
+no	unattended
+no	unattended run
+no	Assumed
+no	orchestrator
+no	the coordinator
+no	toolkit
+no	upgrade toolkit
+no	upgrade-toolkit
+no	Claude
+no	claude
+no	Claude Code
+no	ClaudeCode
+no	Claude Opus 5.6
+no	AI
+no	A.I.
+no	assistant
+no	AI assistant
+no	bot
+no	github-actions[bot]
+no	Codex
+no	Copilot
+no	GitHub Copilot
+no	GPT
+no	GPT-5
+no	ChatGPT
+no	gpt4o
+no	root
+no	CI
+no	ci-runner
+no	nobody
+no	n/a
+no	unknown
+no	a\u200bgent
+no	ａｇｅｎｔ

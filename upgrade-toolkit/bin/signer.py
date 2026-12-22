@@ -1,12 +1,35 @@
-"""signer.py: who counts as a person in a recorded answer. One rule for every reader of an answer (targetpick.py; decisions.py
-has the same two patterns since PR #377 and can import them from here). AGENTISH is the cockpit's own rule (PR #332)."""
-import re
+"""signer.py: who counts as a person in a recorded answer. The one rule for every reader and writer of an answer: import it, do not copy it.
 
-AGENTISH = re.compile(r"^(?:agent|toolkit|claude|ai)\b", re.I)
-NOBODY = re.compile(r"^(?:-|(?:the |an )?(?:agent|toolkit)|unattended|assumed|auto|nobody|unknown)\b|\b(?:unattended|assumed)\b|^-?$", re.I)
+is_person(by, source): may this answer count as a person's? is_name(by): the name part alone. HOWTO: what to tell the one refused.
+
+A name is split into words (case, spaces, punctuation, CamelCase and trailing digits do not matter). It is refused when
+  - one word anywhere is a MARKER ("Mendix agent", "agent (auto)", "github-actions[bot]"), or
+  - every word is in NO_NAME ("Claude", "Claude Code", "AI", "CI", "root"). One other word makes it a name: "Claude Monet", "Ai Weiwei".
+In doubt it refuses: a person called Jan Bot or only Claude is told how to sign, an agent's answer is never taken for a person's.
+controls/fixtures/signer-names.tsv holds both lists."""
+import re
+import unicodedata
+
+MARKER = re.compile(r"(?:sub)?agents?|assistants?|(?:chat)?bots?|unattended|assum(?:ed|ption)|orchestrators?|coordinators?|toolkit|automat(?:ed|ion|ic)"
+                    r"|interview|mode|copilot|codex|(?:chat)?gpt\w*|llm|placeholder")
+NO_NAME = set("the claude ai a i auto code desktop pro opus sonnet haiku anthropic openai gemini cursor model "
+              "ci cd root admin administrator system user runner ubuntu service server script pipeline workflow job build github gitlab actions "
+              "mendix upgrade cockpit cloud session run nobody none no one unknown anonymous someone somebody na n null nil tbd todo your name".split())
+HOWTO = ("type your name, the person who answered (first and last name). An agent, a tool or an unattended run cannot give this answer; "
+         "if your own name is refused, sign with another part of it")
+
+
+def is_name(by):
+    """True when `by` can be a person's name."""
+    by = "".join(c for c in unicodedata.normalize("NFKC", str(by or "")) if unicodedata.category(c) != "Cf")
+    if "<" in by or ">" in by:   # "<name>": a printed command pasted as it is
+        return False
+    by = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", by)
+    words = [w.rstrip("0123456789") for w in re.split(r"[\W_]+", by.casefold())]
+    words = [w for w in words if w]
+    return not any(MARKER.fullmatch(w) for w in words) and any(w not in NO_NAME for w in words)
 
 
 def is_person(by, source):
-    """False for an agent, the toolkit, an unattended or assumed answer, an empty name, or an answer from no chat or page."""
-    by = " ".join(str(by or "").split())
-    return not (AGENTISH.match(by) or NOBODY.search(by)) and str(source or "") in ("chat", "page")
+    """True when a person gave the answer: a name, through the chat or the page."""
+    return is_name(by) and str(source or "") in ("chat", "page")
