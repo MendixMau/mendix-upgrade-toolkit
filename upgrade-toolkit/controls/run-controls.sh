@@ -2229,6 +2229,75 @@ ctl mxversion-mxmodule-pass 0 '^9\.24\.4\.58223$' -- python3 $B/mxversion.py $AD
 ctl mxversion-mxmodule-short-pass 0 '^10\.24\.26$' -- python3 $B/mxversion.py $AD/modules/NewVendor.mxmodule --short
 echo notazip > $AD/modules/Broken.mxmodule
 ctl mxversion-mxmodule-unreadable-catch 2 'no Mendix version found' -- python3 $B/mxversion.py $AD/modules/Broken.mxmodule
+# LV-6: the project.mpr of a Mendix 11 add-on is no SQLite file. The first bytes of the project.mpr and the manifest.json (its
+# file list left out) are those of the released TcConnectorExtension.mxmodule 2606.1.1 (Marketplace package 111627-2606.1.1)
+A11=$T/addon11; mkdir -p $A11/modules
+python3 - $A11 <<'PY'
+import json, sys, zipfile
+raw = b"\xedJ\x00\x00\x02_ProductVersion\x00\x08\x00\x00"
+man = {"manifest-version": "1.0.0", "package": {"package-id": "ac00256e-d39f-57ea-81a5-1667c445c175", "name": "TcConnectorExtension",
+       "version": "2606.1.1", "type": "Module"}, "model-version": "11.12.4", "files": []}
+def pack(name, manifest):
+    with zipfile.ZipFile(f"{sys.argv[1]}/{name}", "w") as z:
+        z.writestr("project.mpr", raw)
+        if manifest is not None:
+            z.writestr("manifest.json", manifest)
+pack("modules/TcConnectorExtension.mxmodule", json.dumps(man))
+pack("nomanifest.mxmodule", None)
+pack("listmanifest.mxmodule", "[]")
+pack("noversion.mxmodule", json.dumps({**man, "model-version": None}))
+PY
+ctl mxversion-mxmodule-manifest-catch 0 '^11\.12\.4$' -- python3 $B/mxversion.py $A11/modules/TcConnectorExtension.mxmodule
+ctl mxversion-mxmodule-manifest-addons-catch 0 "^\[\('TcConnectorExtension\.mxmodule', '11\.12\.4'\)\]$" -- python3 -c "import sys; sys.path.insert(0,'$B'); import mxversion as m; print(m.addons('$A11'))"
+for x in nomanifest listmanifest noversion; do
+  ctl mxversion-mxmodule-manifest-$x-pass 2 'no Mendix version found' '!Traceback' -- python3 $B/mxversion.py $A11/$x.mxmodule
+done
+# the package is not ours: whatever its manifest.json holds, the answer is a whole version or "no version", never a traceback,
+# never other text (planbuild.py writes it into plan.txt), and a manifest that unpacks to 20 MB is not read
+cat > $A11/bad.py <<'PY'
+import json, struct, subprocess, sys, zipfile
+tool, d = sys.argv[1:3]
+good = json.dumps({"model-version": "11.12.4"}).encode()
+ver = lambda v: json.dumps({"model-version": v}).encode()
+def entry(z, off):   # the manifest.json entry in the central directory and its local header, at the same field
+    c = z.rindex(b"PK\x01\x02")
+    return (c + off + 2, struct.unpack("<I", z[c + 42:c + 46])[0] + off)
+def flag(z):
+    for o in entry(z, 6): z[o] |= 1
+def method(z):
+    for o in entry(z, 8): z[o:o + 2] = b"\x63\x00"
+def corrupt(z):
+    o = entry(z, 0)[1] + 30 + len("manifest.json"); z[o:o + 6] = b"\xff" * 6
+CASES = {   # group: name: (manifest, change to the zip bytes, wanted version or None)
+ "unreadable": {"deep": (b"[" * 200000, None, None), "encrypted": (good, flag, None), "method-99": (good, method, None),
+                "corrupt": (good, corrupt, None), "not-utf8": (b"\xff\xfe\x00{", None, None), "empty": (b"", None, None),
+                "number": (b'{"model-version": ' + b"9" * 5000 + b"}", None, None)},
+ "text": {"second-line": (ver("11.12.4\n## x"), None, None), "newline": (ver("11.12.4\n"), None, None),
+          "script": (ver("11.12.4<script>"), None, None), "escape": (ver("11.12.4\x1b[31m"), None, None),
+          "long": (ver("11.12.4" + "A" * 2000000), None, None), "digits": (ver("11.12." + "9" * 5000), None, None),
+          "other-digits": (ver("11.12.\u0664"), None, None), "five-parts": (ver("11.12.4.5.6"), None, None),
+          "long-tag": (ver("11.12.4-" + "a" * 5000), None, None)},
+ "size": {"20-mb": (good + b" " * 20000000, None, None)},
+ "good": {"three": (good, None, "11.12.4"), "four": (ver("10.24.16.96987"), None, "10.24.16.96987"), "tag": (ver("11.18.0-rc.5"), None, "11.18.0-rc.5"),
+          "1-mb": (good + b" " * 1000000, None, "11.12.4")},
+}
+bad = 0
+for name, (man, change, want) in CASES[sys.argv[3]].items():
+    f = f"{d}/{sys.argv[3]}-{name}.mxmodule"
+    with zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("project.mpr", b"\xedJ\x00\x00\x02_ProductVersion\x00\x08\x00\x00"); z.writestr("manifest.json", man)
+    if change:
+        b = bytearray(open(f, "rb").read()); change(b); open(f, "wb").write(b)
+    r = subprocess.run([sys.executable, tool, f], capture_output=True, text=True)
+    ok = r.stdout == (want + "\n" if want else "") and r.returncode == (0 if want else 2) and "Traceback" not in r.stderr
+    bad += not ok
+    print("ok " if ok else "BAD", name, "" if ok else f"exit {r.returncode}, stdout {r.stdout[:40]!r}, {r.stderr.strip().splitlines()[-1:]}"[:200])
+print(f"{bad} bad of {len(CASES[sys.argv[3]])}"); sys.exit(bad > 0)
+PY
+ctl mxversion-mxmodule-manifest-unreadable-catch 0 '^0 bad of 7$' -- python3 $A11/bad.py $B/mxversion.py $A11 unreadable
+ctl mxversion-mxmodule-manifest-text-catch 0 '^0 bad of 9$' -- python3 $A11/bad.py $B/mxversion.py $A11 text
+ctl mxversion-mxmodule-manifest-size-catch 0 '^0 bad of 1$' -- python3 $A11/bad.py $B/mxversion.py $A11 size
+ctl mxversion-mxmodule-manifest-good-pass 0 '^0 bad of 4$' -- python3 $A11/bad.py $B/mxversion.py $A11 good
 # RM-3: stepcheck-run finds a toolset unpacked under its full name (mxbuild-10.24.0.73019); the short name is still tried first
 SC=$T/sc; mkdir -p $SC/bin $SC/tools/mxbuild-10.24.0.73019/modeler $SC/tools/mxbuild-10.24.9/modeler $SC/tools/mxbuild-10.24.5 $SC/tools/mxbuild-10.24.5.81000/modeler $SC/app
 for d in mxbuild-10.24.0.73019 mxbuild-10.24.9 mxbuild-10.24.5.81000; do printf '#!/bin/sh\n' > $SC/tools/$d/modeler/mx; chmod +x $SC/tools/$d/modeler/mx; done
@@ -3269,6 +3338,36 @@ mkdir -p $T/tools/runtime-11.0.0/11.0.0/runtime
 ctl mxversion-runtime11-outer-catch 0 '^11\.12\.2\.4711$' -- python3 $B/mxversion.py $V11
 ctl mxversion-runtime11-nojar-pass 2 'no Mendix version found' -- python3 $B/mxversion.py $T/tools/runtime-11.0.0
 ctl mxversion-mpr 0 '^9\.24\.32\.58223$' -- python3 $B/mxversion.py $M/v9/App.mpr
+# LV-1: a release candidate is no release. The folder layout and the manifest lines are those of the published runtime tarball
+# mendix-11.18.0-rc.5.tar.gz (cdn.mendix.com/runtime); its jars carry no build number
+VRC=$T/tools/runtime-11.18.0-rc.5; mkdir -p $VRC/11.18.0-rc.5/runtime/launcher
+python3 -c "import zipfile; z=zipfile.ZipFile('$VRC/11.18.0-rc.5/runtime/launcher/runtimelauncher.jar','w'); z.writestr('META-INF/MANIFEST.MF','Manifest-Version: 1.0\r\nMain-Class: com.mendix.container.boot.Main\r\nSpecification-Version: 11.18.0-rc.5\r\nImplementation-Title: runtimelauncher\r\nImplementation-Version: 11.18.0-rc.5\r\n'); z.close()"
+ctl mxversion-prerelease-layout-catch 0 '^11\.18\.0-rc\.5$' 'pre-release build \(rc\.5\), not a release' -- python3 $B/mxversion.py $VRC
+ctl mxversion-prerelease-short-catch 0 '^11\.18\.0$' '!^11\.18\.0-rc$' -- python3 $B/mxversion.py $VRC/11.18.0-rc.5 --short
+ctl mxversion-prerelease-release-pass 0 '^10\.24\.16\.96987$' '!pre-release' -- python3 $B/mxversion.py $V
+ctl mxversion-prerelease-check-catch 0 '^WARN 11\.18\.0-rc\.5: pre-release build \(rc\.5\), not a release: never an upgrade target' '^WARN 11\.18\.0-rc\.5 \(applies if: client-certificate\)' -- python3 $B/mxversion.py --check 11.18.0-rc.5
+ctl mxversion-prerelease-check-ok-catch 0 '^WARN 11\.14\.0-rc\.1: pre-release' '!^OK ' -- python3 $B/mxversion.py --check 11.14.0-rc.1
+ctl mxversion-prerelease-check-pass 0 '^WARN 11\.18\.0 ' '!pre-release' -- python3 $B/mxversion.py --check 11.18.0
+ctl mxversion-prerelease-pick-catch 0 '^11\.18\.0$' '!rc' -- python3 $B/mxversion.py --pick 11.18 --available 11.18.0-rc.5,11.18.0
+ctl mxversion-prerelease-pick-only-catch 2 'no usable 11\.18 patch .*pre-release' '!^11\.18' -- python3 $B/mxversion.py --pick 11.18 --available 11.18.0-rc.5
+# a release candidate in another spelling is none either, and a list with spaces keeps its last one
+cat > $T/pickforms.py <<'PY'
+import subprocess, sys
+def run(*a):
+    r = subprocess.run([sys.executable, sys.argv[1], *a], capture_output=True, text=True); return r.returncode, r.stdout.strip().splitlines()[-1:]
+bad = n = 0
+for v in ("11.14.0-rc.5", "11.14.0rc5", "11.14.0.rc.5", "11.14.0_rc5", "11.14.0+rc5", "11.14.0-rc 5", "11.14.0-rc.5 ", "11.14.0-rc.5\t", "11.14.0-rc.5 (beta)", "11.14.0."):
+    for what, got, want in (("alone", run("--pick", "11.14", "--available", v), (2, [])),
+                            ("with the release", run("--pick", "11.14", "--available", v + ",11.14.0"), (0, ["11.14.0"])),
+                            ("--check", run("--check", v)[1][0].startswith("WARN"), True)):
+        n += 1
+        if got != want: bad += 1; print("BAD", repr(v), what, got)
+for l, want in (("11.14.0, 11.14.1", "11.14.1"), ("11.14.0 ,11.14.1\t", "11.14.1"), ("11.14.0,11.14.1.12345", "11.14.1.12345")):
+    n += 1; got = run("--pick", "11.14", "--available", l)
+    if got != (0, [want]): bad += 1; print("BAD", repr(l), got)
+print(f"{bad} bad of {n}"); sys.exit(bad > 0)
+PY
+ctl mxversion-prerelease-spellings-catch 0 '^0 bad of 33$' -- python3 $T/pickforms.py $B/mxversion.py
 # playbooks/patch-windows.tsv (public release-note facts): a bad patch is refused or warned with the reason and the fix, and a newest-patch pick skips it
 ctl mxversion-window-retracted-catch 1 '^REFUSE 10\.24\.7: .*Fixed in 10\.24\.8' -- python3 $B/mxversion.py --check 10.24.7
 ctl mxversion-window-retracted-pass 0 '^OK 10\.24\.8' -- python3 $B/mxversion.py --check 10.24.8
