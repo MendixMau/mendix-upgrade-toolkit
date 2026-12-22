@@ -271,6 +271,19 @@ sed 's/CE6085/CE1613/' $SC/after-worse.log > $T/sc-after-1613.log
 ctl stepcheck-ce1613-floor-catch 1 '^FLOOR the [0-9]+ is a lower bound' '^Q.*more can show once these are repaired' '^B.*This count is a floor' -- python3 $B/stepcheck.py $SC/before.log $T/sc-after-1613.log --module ModX --version 2.0.0 --fields
 ctl stepcheck-floor-with-all-file-pass 1 '^NEW \.\.\. [0-9]+ more \(all [0-9]+ new errors: .*/sc-all-1613\.txt\)$' '^FLOOR the [0-9]+ is a lower bound' '^B	  \.\.\. and [0-9]+ more; all [0-9]+, one per line: .*/sc-all-1613\.txt$' '^B.*This count is a floor' -- python3 $B/stepcheck.py $SC/before.log $T/sc-after-1613.log --module ModX --version 2.0.0 --fields --all $T/sc-all-1613.txt
 ctl stepcheck-no-ce1613-no-floor-pass 1 '!FLOOR' '!more can show' '!count is a floor' '^NEW CE6085' -- python3 $B/stepcheck.py $SC/before.log $SC/after-worse.log --module ModX --version 2.0.0 --fields
+# 11.18 field run (10.24 -> 11.18, captured mx check logs, the [where] lines left out): Atlas_Core 4.8.0 stopped a person for 197 CE0463 + 1 CE6087 that the
+# build's own repair rows 5 and 6 clear; WorkflowCommons 4.13.0 stopped for 7 CE1613 the plan had named and got an answer for
+F18=$FX/check/f1118; F18K="--known $F18/owngone.out --decisions"
+ctl f1118-stepcheck-build-repairs-pass 0 '^BUILD CE0463 x197 ' '^BUILD CE6087 x1 ' 'no new error to decide .*198 new error\(s\) the build.s own repair rows clear' '!^NEW' '!^Q' -- python3 $B/stepcheck.py $F18/atlas-core-before.log $F18/atlas-core-after.log --module Atlas_Core --version 4.8.0 --build-repairs --fields
+ctl f1118-stepcheck-build-repairs-off-catch 1 '^Q.*198 new error' '^R.*accept$' -- python3 $B/stepcheck.py $F18/atlas-core-before.log $F18/atlas-core-after.log --module Atlas_Core --version 4.8.0 --fields
+{ cat $F18/atlas-core-after.log; grep -m1 CE1613 $F18/workflowcommons-after.log; } > $T/f18-mixed.log
+ctl f1118-stepcheck-mixed-still-stops-catch 1 '^BUILD CE0463 x197 ' '^NEW CE1613' '^Q.*1 new error\(s\) \(CE1613 x1\)' '^W.*accept\|stepcheck-accepted\.txt\|Atlas_Core CE1613$' -- python3 $B/stepcheck.py $F18/atlas-core-before.log $T/f18-mixed.log --module Atlas_Core --version 4.8.0 --build-repairs --fields
+ctl f1118-stepcheck-foretold-pass 0 '^KNOWN CE1613 .*WorkflowComment_WorkflowView' '^KNOWN CE1613 .*SaveNew\.WorkflowView' '7 new error\(s\) the plan foretold' '!^NEW' -- python3 $B/stepcheck.py $F18/workflowcommons-before.log $F18/workflowcommons-after.log --module WorkflowCommons --version 4.13.0 $F18K $F18/DECISIONS.md --fields
+grep -v 'parameter' $F18/owngone.out > $T/f18-owngone-part.out
+ctl f1118-stepcheck-not-foretold-stops-catch 1 '^NEW CE1613 .*SaveNew\.WorkflowView' '2 new error\(s\) \(CE1613 x2\)' -- python3 $B/stepcheck.py $F18/workflowcommons-before.log $F18/workflowcommons-after.log --module WorkflowCommons --version 4.13.0 --known $T/f18-owngone-part.out --decisions $F18/DECISIONS.md --fields
+sed 's/| carrier = System.Workflow[^|]*|/| keep 3.x\/4.2 with Atlas 3 (S, ends with Atlas) |/' $F18/DECISIONS.md > $T/f18-keep.md; sed 's/| carrier = System.Workflow[^|]*|/| hand off |/' $F18/DECISIONS.md > $T/f18-hand.md; : > $T/f18-none.md
+for k in keep hand none; do ctl f1118-stepcheck-foretold-answer-$k-stops-catch 1 '7 new error\(s\) \(CE1613 x7\)' '!^KNOWN' -- python3 $B/stepcheck.py $F18/workflowcommons-before.log $F18/workflowcommons-after.log --module WorkflowCommons --version 4.13.0 $F18K $T/f18-$k.md --fields; done
+ctl f1118-stepcheck-foretold-other-version-stops-catch 1 '7 new error\(s\)' '!^KNOWN' -- python3 $B/stepcheck.py $F18/workflowcommons-before.log $F18/workflowcommons-after.log --module WorkflowCommons --version 4.12.0 $F18K $F18/DECISIONS.md --fields
 # GM-23: stepcheck_stop turns the stop file into a NEEDS-JUDGMENT section (the real function, cut out of the pipeline with awk)
 SK=$T/sck; mkdir -p $SK/app/.stepupdate $SK/work
 python3 $B/stepcheck.py $SC/before.log $SC/after-worse.log --module ModX --version 2.0.0 --fields | grep -E '^(Q|R|O|W|B)	' > $SK/app/.stepupdate/stepcheck-stop.txt
@@ -363,6 +376,20 @@ cp $T/cache-xc-gone/2222-3.9.0.mpk $T/cache-xc-own-gone/2222-4.1.0.mpk; cp $T/ca
 ctl crosscalls-own-gone-catch 1 '^OWN AuthMod 3\.2\.0 -> 4\.1\.0: 1 target\(s\) own modules use are gone from the 4\.1\.0 package' '^  GONE page AuthMod\.Login_Page \(used by own Shop\.ACT_Open\)' '!GONE .*ACT_Sign' '!GONE .*KeptConn' 'repair\.md row 28' -- python3 $B/crosscalls.py $M/xcall-own --kept '' --own --plan-file $T/xc-plan-major.txt --cache $T/cache-xc-own-gone
 ctl crosscalls-own-present-pass 0 '^crosscalls: 0 target\(s\) used by own modules are gone' '!GONE' -- python3 $B/crosscalls.py $M/xcall-own --kept '' --own --plan-file $T/xc-plan-major.txt --cache $T/cache-xc-own-here
 ctl crosscalls-own-unchecked-pass 0 '^NOTE AuthMod 3\.2\.0 -> 4\.1\.0: used by own Shop; targets NOT checked' '!GONE' -- python3 $B/crosscalls.py $M/xcall-own --kept '' --own --plan-file $T/xc-plan-major.txt --cache $T/cache-xc-own-none
+# 11.18 field run: WorkflowCommons 4 kept a microflow and dropped one of its parameters; 2 of the 7 CE1613 were named by no GONE row
+XP=$T/xc-param; mkdir -p $XP/cache $XP/old $XP/new
+python3 - $XP <<'PY'
+import json, sys
+flow = lambda ps: {"type": "Microflows$Microflow", "name": "ACT_SaveNew", "data": {"ObjectCollection": {"Objects": [{"$Type": "Microflows$MicroflowParameter", "Name": p} for p in ps]}}}
+own = {"name": "Shop", "docs": [{"type": "Microflows$Microflow", "name": "Submit", "data": {"Call": {"Microflow": "FlowMod.ACT_SaveNew", "ParameterMappings": [
+    {"$Type": "Microflows$MicroflowCallParameterMapping", "Parameter": "FlowMod.ACT_SaveNew." + p} for p in ("Helper", "WorkflowView")]}}}]}
+mod = lambda v, ps: {"name": "FlowMod", "appstore": [3333, v], "docs": [flow(ps)]}
+json.dump({"modules": [mod("3.12.0", ["Helper", "WorkflowView"]), own]}, open(sys.argv[1] + "/old.json", "w"))
+json.dump({"modules": [mod("4.13.0", ["Helper"])]}, open(sys.argv[1] + "/new.json", "w"))
+PY
+for k in old new; do python3 $here/lib/mkmodel.py $XP/$k.json $XP/$k > /dev/null; done
+(cd $XP/new && python3 -c "import zipfile; z=zipfile.ZipFile('$XP/cache/3333-4.13.0.mpk','w'); z.write('App.mpr'); z.close()"); echo '3333 4.13.0 FlowMod' > $XP/plan.txt
+ctl f1118-crosscalls-own-parameter-gone-catch 1 '^OWN FlowMod 3\.12\.0 -> 4\.13\.0: 1 target' '^  GONE parameter FlowMod\.ACT_SaveNew\.WorkflowView \(used by own Shop\.Submit\)$' '!GONE .*Helper' -- python3 $B/crosscalls.py $XP/old --kept '' --own --plan-file $XP/plan.txt --cache $XP/cache
 ctl crosscalls-own-off-pass 0 '!OWN|GONE' -- python3 $B/crosscalls.py $M/xcall-own --kept '' --plan-file $T/xc-plan-major.txt --cache $T/cache-xc-own-gone
 # GF-39 review: --plan-file is repeatable (plan.txt plus plan-pre.txt on a 10 -> 11 run); the argument used to keep only the LAST one, so a
 # comment-only plan-pre.txt after plan.txt erased the plan and every own document read clean. A later file's version of a module wins.
@@ -3445,6 +3472,12 @@ ctl stepupdate-forceui-wired-stops-at-4-catch 4 'STOP: step1-adds' -- env UPG_ST
 ctl stepupdate-forceui-wired-stop-file 0 '^R.*accept$' '!^R.*keep$' -- cat $S5f/app/.stepupdate/stepcheck-stop.txt
 echo 'step1-adds CE6085  # accepted' > $S5/acc.txt
 ctl stepupdate-stepcheck-accepted-pass 0 'committed' '!STOP' -- env UPG_STEPCHECK_CMD="sh $S5/chk.sh {mpr} {log}" bash $B/stepupdate.sh $S5/app $S5/plan.txt --check-accepted $S5/acc.txt
+# 11.18 field run: the flags reach stepcheck.py through stepupdate.sh, and the pipeline passes them
+S5b=$T/step-chk-build; mkdir -p $S5b/app; cp $M/base/App.mpr $S5b/app/App.mpr; cp $S5/plan.txt $S5b/
+(cd $S5b/app && git init -q && git add App.mpr && git -c user.email=c@c -c user.name=ctl commit -qm base)
+printf '#!/bin/sh\nif cmp -s "$1" %s/step1-adds/App.mpr; then cp %s/atlas-core-after.log "$2"; else cp %s/atlas-core-before.log "$2"; fi\n' $S5 $FX/check/f1118 $FX/check/f1118 > $S5b/chk.sh
+ctl f1118-stepupdate-build-repairs-commits-catch 0 'BUILD CE0463 x197' 'committed [0-9a-f]' '!^STOP' -- env UPG_STEPCHECK_CMD="sh $S5b/chk.sh {mpr} {log}" bash $B/stepupdate.sh $S5b/app $S5b/plan.txt --build-repairs --known $FX/check/f1118/owngone.out --decisions $FX/check/f1118/DECISIONS.md
+ctl f1118-pipeline-passes-build-repairs-catch 0 'sc\+=\(--build-repairs\)' 'sc\+=\(--known "\$WORK/owngone\.out" --decisions "\$WORK/DECISIONS\.md"\)' -- sed -n '/^run_stepupdate() {/,/^}/p' $B/cloud/upgrade-pipeline.sh
 S6=$T/step-chk2; mkdir -p $S6/app $S6/step1-adds; cp $M/base/App.mpr $S6/app/App.mpr; cp $M/step1-adds/App.mpr $S6/step1-adds/; cp $S5/plan.txt $S5/chk-clean.sh $S5/chk-none.sh $S6/
 (cd $S6/app && git init -q && git add App.mpr && git -c user.email=c@c -c user.name=ctl commit -qm base)
 ctl stepupdate-stepcheck-clean-pass 0 'no new error' 'committed' '!STEPCHECK NOT RUN' -- env UPG_STEPCHECK_CMD="sh $S6/chk-clean.sh {mpr} {log}" UPG_UPDATE_CMD="cp $S5/{module}/App.mpr {mpr}" bash $B/stepupdate.sh $S6/app $S6/plan.txt
@@ -11801,6 +11834,22 @@ ctl editroute-brain-notes-pass 0 "^brain: Realmod \['architecture/ext'" "^brain:
 ctl editroute-reset-pass 0 '^editroute-reset: [1-9][0-9]* line' '^force-ui.txt: Handmod # a person forced this$' '!^force-ui.txt: .*# editroute' '^approved-step editroute lines: 0$' '!^work: edit-routes.json$' '^rc=0$' -- $ER reset
 ctl editroute-reroute-adds-route-pass 0 '^ROUTE Cosmo XASSOC' '^routes: Cosmo COSMETIC\+XASSOC$' '^route-plan.txt: 7 2.0.0 Cosmo$' -- $ER reroute
 ctl editroute-reroute-same-reason-held-catch 0 '^ROUTE Cosmo HOLD: the routed update kept it again for the same reason' '^rc=1$' -- $ER reroute
+# 11.18 field run: "update to the latest version and carry the edits over" was recorded for Atlas_Core and Atlas_Web_Content and the update
+# kept both for one edited scss file each; Atlas_Core was then kept again as UNSAVED, a second acceptance nothing had asked for
+ctl f1118-editroute-answer-carry-routed-catch 0 '^ROUTE Uimod REPLAY\+THEME: the plan answer is to update: 1 edited file\(s\)' '^route-plan\.txt: 7 2\.0\.0 Uimod$' '^force-ui\.txt: Uimod # editroute REPLAY\+THEME$' '^HELD Uimod file themesource/uimod/web/core/helpers/_navigation-bar\.scss: the new version.s file is in the app without the edit' '!^approved\.txt: Uimod' -- $ER answered carry
+ctl f1118-editroute-theme-answer-routed-catch 0 '^ROUTE Uimod REPLAY\+THEME' '^HELD Uimod file themesource' -- $ER answered theme-only
+ctl f1118-editroute-unsaved-from-original-catch 0 '^ROUTE Uimod REPLAY: the installed package cannot be imported' '^accept-unsaved\.txt: Uimod # editroute REPLAY' "^Uimod.mdl:   class: 'mine',$" '^SKIP Uimod layout Spare' -- $ER answered unsaved
+ctl f1118-editroute-answer-keep-held-pass 0 '^ROUTE Uimod HOLD: .*it updates once its plan item is answered with the update' '^rc=1$' '!^force-ui\.txt: ' -- $ER answered keep
+ctl f1118-editroute-no-answer-held-pass 0 '^ROUTE Uimod HOLD: local theme/javascript file edits' '^rc=1$' '!^force-ui\.txt: ' -- $ER answered none
+ctl f1118-editroute-answer-logic-held-pass 0 '^ROUTE Uimod HOLD: .*edits an update may not discard: microflow RealFlow' '!^force-ui\.txt: ' -- $ER answered logic
+ctl f1118-editroute-answer-java-held-pass 0 '^ROUTE Uimod HOLD: .*edits an update may not discard: java javasource/uimod/X\.java' '!^force-ui\.txt: ' -- $ER answered java
+ctl f1118-editroute-pre-only-module-gets-line-catch 0 '^ROUTE Uimod REPLAY' '^route-plan\.txt: 7 2\.0\.0 Uimod ' '^force-ui\.txt: Uimod ' '!^route-plan\.txt: 9 ' '!^NOPLAN' -- $ER preonly routed
+ctl f1118-editroute-pre-only-old-package-held-catch 0 '^ROUTE Uimod HOLD: 2\.0\.0 target package made before 10\.21' '!^route-plan\.txt: 7 ' '!^force-ui\.txt: ' -- $ER preonly old-package
+ctl f1118-editroute-no-plan-line-said-catch 0 '^NOPLAN Uimod: routed, but neither plan\.txt nor plan-pre\.txt' -- $ER preonly no-line
+# 11.18 field run: Administration went first (planorder: the owner's import restores the association), WorkflowCommons was then kept, 12 CE1613
+ctl f1118-editroute-kept-owner-assoc-catch 0 '^ASSOC Administration: WorkflowCommons\.TaskAssignmentHelper_Account -> replay/Administration\.mdl' '^rc=0$' '^Administration\.mdl: create or modify association WorkflowCommons\.TaskAssignmentHelper_Account$' '^Administration\.mdl: grant read .*TaskAssignmentHelper_Account' '^Administration\.guids: WorkflowCommons\.TaskAssignmentHelper_Account$' '!^Administration\.mdl: /$' -- $ER assocs kept
+for k in owner-updated approved target-kept; do ctl f1118-editroute-assoc-$k-untouched-pass 0 '^editroute-assocs: no association of a kept module was dropped' '^rc=1$' '!^Administration\.mdl' -- $ER assocs $k; done
+ctl f1118-pipeline-assocs-before-replay-catch 0 '^route_kept kept_owner_assocs replay_edits $' -- sh -c "sed -n '/^step_update() {/,/^}/p' $B/cloud/upgrade-pipeline.sh | grep -oE '^  (route_kept|kept_owner_assocs|replay_edits)$' | tr -d '\n' | sed 's/^  //; s/  / /g; s/\$/ /'; echo"
 # GF-36: reset dropped the approvals of steps already committed, reopening findings the step had closed
 ctl editroute-reset-keeps-done-approval-catch 0 '^approved.txt: Vendmod.E.Gone # editroute VENDOR' '^rc=0$' -- $ER reset-done
 # GF-31: a kept line left by an earlier pass is not "kept again" when the last pass never reached the module

@@ -361,7 +361,7 @@ class Facts:
                 self.not_measured.append((f"crosscalls.py --own {n.group(1)} {n.group(3)}", "the plan version's package is not in the cache: own use of dropped targets not checked"))
         for (pm, inst, pv), gone in sorted(by.items()):
             total = max(cnt.get((pm, inst, pv), 0), len(gone))   # the OWN header line states the count; rows are only the examples
-            ex = "; ".join(f"{k} {tgt} used by own {src}" for k, tgt, src in gone[:4]) + (f"; and {total - min(len(gone), 4)} more" if total > min(len(gone), 4) else "")
+            ex = "; ".join(f"{k} {tgt} used by own {src}" for k, tgt, src in gone[:12]) + (f"; and {total - min(len(gone), 12)} more, all in owngone.out" if total > min(len(gone), 12) else "")
             self.add3("module", f"own documents use targets {pm} {pv} drops",
                       f"{pm} {inst or '?'} -> {pv}: {total} target(s) the app's own modules use are gone from the {pv} package: {ex}",
                       f"change the own documents to the replacement the {pm} release notes name before the update | hold {pm} at {inst or 'its installed version'} | hand to a named person",

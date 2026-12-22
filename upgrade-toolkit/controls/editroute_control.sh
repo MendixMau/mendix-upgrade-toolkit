@@ -10,6 +10,9 @@
 #   reset-done    reset keeps the approvals of modules whose step commit exists (GF-36)
 #   reroute-stale the last update pass never ran the module: its old kept line is not "kept again" (GF-31)
 #   reroute  a routed update keeps a module for a second reason: routed again, routes add up; the same reason twice is a HOLD
+#   answered N   the module's plan answer in DECISIONS.md reaches the route (11.18 field run): N = carry | keep | none | logic | java | unsaved
+#   assocs N     an association a kept module owns, dropped by the target's update, is replayed: N = kept | owner-updated | approved | target-kept
+#   preonly N    a kept module only plan-pre.txt updates gets its line in route-plan.txt (11.18 field run): N = routed | old-package | no-line
 #   gate     cockpitcheck on a module card that recommends the old version, with and without an end date
 set -u
 B=$(cd "$(dirname "$0")/../bin" && pwd)
@@ -204,6 +207,69 @@ json.dump([{"name": m, "cid": 7, "version": "1.0.0", "domain": [{"change": "CHAN
 PY
         python3 "$B/editroute.py" plan --work "$W" --app "$A" --original "$O/App.mpr" --plan "$W/plan.txt"; echo "rc=$?"
         for f in route-plan.txt force-ui.txt approved-step.txt; do sed "s/^/$f: /" "$W/$f"; done ;;
+  answered) # the kept.txt reasons, the option texts and the localedits rows are the field run's own (module name swapped for the stub's)
+        carry='update to the latest version and carry the edits over (diagram-only dropped, UI and constants replayed...'
+        row() { printf 'P-%s | %s | %s | %s | by owner via chat | owner | DECIDED | closes by: a person signs PROPOSAL.md section 6\n' "$@"; }
+        printf 'P-0 | proposal | proposal | continue without a sign-off | Interview mode: unattended signs nothing | - | ASSUMED (unattended) | closes by: x\n' > "$W/DECISIONS.md"
+        rm -f "$S"/step*; printf 'Uimod local theme/javascript file edits refuse the update (FILES-EDITED)\n' > "$S/kept.txt"
+        case "$2" in
+          keep) row 15 Uimod module "$carry" >> "$W/DECISIONS.md"; row 15 Uimod module 'keep old version for now (a reason and an end date)' >> "$W/DECISIONS.md" ;;
+          none) ;;
+          theme-only) printf 'P-7 | Uimod themesource edits | theme | replay the edits after the update (UI-only edits are replayed by the pipeline) | unattended: recommendation taken, nobody asked | - | ASSUMED (unattended) | closes by: x\n' >> "$W/DECISIONS.md" ;;
+          *) row 15 Uimod module "$carry" >> "$W/DECISIONS.md" ;;
+        esac
+        [ "$2" != unsaved ] || printf 'Uimod UNSAVED: no-baseline route saved 0 of its UI edits\n' > "$S/kept.txt"
+        python3 - "$W/localedits.json" "$2" <<'PY'
+import json, sys
+e = {"name": "Uimod", "cid": 7, "compared_with": "1.0.0", "contents_compared": True, "domain": [], "logic": [],
+     "ui": [{"change": "CHANGED", "kind": "snippet", "name": "Uimod.L1", "detail": "content differs from the package"}],
+     "files": [{"change": "CHANGED", "kind": "theme", "path": "themesource/uimod/web/core/helpers/_navigation-bar.scss",
+                "detail": "differs from the installed package", "vars": []}],
+     "elements": {"modified": ["LAYOUT Spare", "SNIPPET L1"]}}
+if sys.argv[2] == "logic":
+    e["elements"]["modified"].append("MICROFLOW RealFlow")
+if sys.argv[2] == "java":
+    e["files"].append({"change": "CHANGED", "kind": "java", "path": "javasource/uimod/X.java", "detail": "user code differs", "vars": []})
+json.dump([e], open(sys.argv[1], "w"))
+PY
+        python3 "$B/editroute.py" plan --work "$W" --app "$A" --original "$T/orig/App.mpr" --plan "$W/plan.txt"; echo "rc=$?"
+        for f in route-plan.txt force-ui.txt accept-unsaved.txt approved.txt; do sed "s/^/$f: /" "$W/$f" 2> /dev/null; done
+        python3 "$B/editroute.py" collect --work "$W"
+        sed 's/^/Uimod.mdl: /' "$W/replay/Uimod.mdl" 2> /dev/null; true ;;
+  assocs) # the field case in small: Administration was updated (its module version moved), the module owning the association was not
+        O=$T/as/orig; mkdir -p "$O" "$T/as/app"
+        python3 - "$T/as" "$2" <<'PY'
+import json, sys
+T, case = sys.argv[1:]
+def spec(adm, wfc, cross):
+    return {"modules": [{"name": "Administration", "appstore": [23513, adm], "entities": [{"name": "Account", "persistent": True}]},
+                        {"name": "WorkflowCommons", "appstore": [117066, wfc], "entities": [{"name": "TaskAssignmentHelper", "persistent": False}],
+                         "cross": [{"name": "TaskAssignmentHelper_Account", "parent": "TaskAssignmentHelper", "child": "Administration.Account"}] if cross else []}]}
+json.dump(spec("4.1.0", "3.12.0", True), open(T + "/old.json", "w"))
+json.dump(spec("4.1.0" if case == "target-kept" else "4.5.0", "4.13.0" if case == "owner-updated" else "3.12.0", False), open(T + "/new.json", "w"))
+PY
+        python3 "$B/../controls/lib/mkmodel.py" "$T/as/old.json" "$O" > /dev/null; python3 "$B/../controls/lib/mkmodel.py" "$T/as/new.json" "$T/as/app" > /dev/null
+        # what mxcli describes for this association in the field run's original model
+        cat > "$T/mxcli" <<'PY'
+#!/usr/bin/env python3
+import sys
+a = sys.argv[1:]
+if a[0] == "describe" and a[3] == "association":
+    print("create or modify association WorkflowCommons.TaskAssignmentHelper_Account\nfrom WorkflowCommons.TaskAssignmentHelper to Administration.Account\nstorage table;\n/")
+elif a[0] == "describe" and a[4] == "WorkflowCommons.TaskAssignmentHelper":
+    print("create or modify entity WorkflowCommons.TaskAssignmentHelper (\n);\ngrant read (AssigneeSearch, TaskAssignmentHelper_Account), write (TaskAssignmentHelper_Account) on entity WorkflowCommons.TaskAssignmentHelper to WorkflowCommons.Administrator;")
+PY
+        rm -f "$W/approved.txt"; [ "$2" != approved ] || echo 'WorkflowCommons.TaskAssignmentHelper_Account # the owner gives it up' > "$W/approved.txt"
+        python3 "$B/editroute.py" assocs --work "$W" --app "$T/as/app" --original "$O/App.mpr"; echo "rc=$?"
+        for f in Administration.mdl Administration.guids; do sed "s/^/$f: /" "$W/replay/$f" 2> /dev/null; done; true ;;
+  preonly) # FeedbackModule in the field run: refused before the convert, no line in plan.txt; Uimod plays it (one real UI edit, REPLAY)
+        rm -f "$S"/step*; n=1; refuse 1 Uimod "SNIPPET L1"
+        printf 'Uimod local edits refuse the update\n' > "$S/kept.txt"
+        [ "$2" != old-package ] || printf 'Uimod 2.0.0 target package made before 10.21 (pre-convert plan)\n' > "$S/kept.txt"
+        printf '9 4.0.0 Othermod   # was 3.0.0\n' > "$W/plan.txt"
+        printf '7 2.0.0 Uimod   # was 1.0.0\n9 3.5.0 Othermod   # was 3.0.0\n' > "$W/plan-pre.txt"; [ "$2" != no-line ] || : > "$W/plan-pre.txt"
+        python3 "$B/editroute.py" plan --work "$W" --app "$A" --original "$T/orig/App.mpr" --plan "$W/plan.txt"; echo "rc=$?"
+        for f in route-plan.txt force-ui.txt; do sed "s/^/$f: /" "$W/$f" 2> /dev/null; done; true ;;
   gate) python3 - "$B" <<'PY'
 import sys
 sys.path.insert(0, sys.argv[1])

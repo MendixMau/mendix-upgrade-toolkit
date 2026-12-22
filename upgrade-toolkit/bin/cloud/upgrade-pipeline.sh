@@ -1996,6 +1996,9 @@ run_stepupdate() { # run_stepupdate PLAN label
     [ -n "$scc" ] || scc="bash $(printf %q "$B/stepcheck-run.sh") {mpr} {log}"
     envs+=("UPG_STEPCHECK_CMD=$scc")
     [ ! -s "$WORK/stepcheck-accepted.txt" ] || sc+=(--check-accepted "$WORK/stepcheck-accepted.txt")
+    # step_build runs repair rows 5 and 6 itself, so their codes are no question; and what the plan already asked is not asked again
+    sc+=(--build-repairs)
+    if [ -s "$WORK/owngone.out" ] && [ -s "$WORK/DECISIONS.md" ]; then sc+=(--known "$WORK/owngone.out" --decisions "$WORK/DECISIONS.md"); fi
   fi
   if [ -s "$WORK/step-keep.txt" ]; then
     local kmods; kmods=$( { grep -vE '^[[:space:]]*(#|$)' "$WORK/step-keep.txt" || true; } | awk '{print $1}' | paste -sd, -)
@@ -2148,7 +2151,22 @@ route_kept() {
   rc=0; xo "$WORK/editroute-collect.out" env UPG_MXCLI_CHECK="$chk" python3 "$B/editroute.py" collect --work "$WORK" || rc=$?
   cat "$WORK/editroute-collect.out" >> "$LOG"
   ! grep -q '^HELD ' "$WORK/editroute-collect.out" || note "editroute: $(grep -c '^HELD ' "$WORK/editroute-collect.out" || true) replayed element(s) held for a person: $(grep '^HELD ' "$WORK/editroute-collect.out" | head -3 | tr '\n' ';')"
+  ! grep -q '^NOPLAN ' "$WORK/editroute.out" || note "editroute: $(grep '^NOPLAN ' "$WORK/editroute.out" | head -3 | tr '\n' ';')"
   note "editroute: $(grep -c '^ROUTE' "$WORK/editroute.out" || true) kept module(s) routed, $(grep -c ' HOLD:' "$WORK/editroute.out" || true) held for a person (edit-routes.json)"
+}
+
+# An association a KEPT module owns into a module that WAS updated is gone: planorder puts the target first because the owner's own
+# update puts it back, and a kept owner has none (11.18 field run: 12 CE1613 that hid every other error). Replayed with its id.
+kept_owner_assocs() {
+  if [ "$DRY" = 1 ]; then x python3 "$B/editroute.py" assocs --work "$WORK" --app "$APP" --original "$WORK/original.mpr"; return 0; fi
+  local rc=0 chk="$B/mxcli-container.sh"; [ -z "${MXCLI:-}" ] || [ ! -x "$MXCLI" ] || chk=$MXCLI
+  xo "$WORK/editroute-assocs.out" env UPG_MXCLI_CHECK="$chk" python3 "$B/editroute.py" assocs --work "$WORK" --app "$APP" --original "$WORK/original.mpr" || rc=$?
+  cat "$WORK/editroute-assocs.out" >> "$LOG"
+  case "$rc" in
+    0) note "editroute: association(s) of kept modules that another update dropped are replayed: $(grep '^ASSOC ' "$WORK/editroute-assocs.out" | head -3 | tr '\n' ';')" ;;
+    1) ! grep -q '^HELD ' "$WORK/editroute-assocs.out" || note "editroute: association(s) of kept modules held for a person: $(grep '^HELD ' "$WORK/editroute-assocs.out" | head -3 | tr '\n' ';')" ;;
+    *) note "editroute assocs exit $rc: associations of kept modules not checked, see $WORK/editroute-assocs.out" ;;
+  esac
 }
 
 # update: module updates with the post-convert plan; kept modules are routed (route_kept), the rest decided at the gate.
@@ -2194,6 +2212,7 @@ step_update() {
   fi
   run_stepupdate "$WORK/plan.txt" post-convert
   route_kept
+  kept_owner_assocs
   replay_edits
   held_routes
   if [ "$DRY" != 1 ] && [ -s "$WORK/edit-routes.json" ]; then   # did each route work, here and across runs (route ledger)

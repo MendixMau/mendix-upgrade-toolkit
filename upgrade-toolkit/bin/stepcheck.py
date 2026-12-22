@@ -27,12 +27,23 @@ although their own steps later in the plan were what clears them. A new CE1613 t
 ('<Later>.<Name>') is not judged now: it is printed `LATER`, written to FILE with that module as owner, and judged at the owner's
 step, where each one still in that step's AFTER log is a new error of that step. The FILE is rewritten only on a step that
 passes (a stopped step is undone, its rerun judges again). Entries whose owner never steps are left for stepupdate to report.
+--build-repairs (set by upgrade-pipeline.sh, whose build runs these rows without asking): a new error whose code the build's own
+repair rows clear (AUTO_REPAIR) is printed `BUILD` and is no reason to stop (11.18 field run: DataWidgets stopped a person for
+93 CE0463 and Atlas_Core for 197 CE0463 + 1 CE6087, all cleared by rows 5 and 6). One the rows cannot clear still stops the build.
+--known FILE --decisions DECISIONS.md: FILE is crosscalls.py --own output (owngone.out), what the plan said before the update
+that this version drops from under the app's own documents. A new CE1613 that names such a target of this module and version is
+printed `KNOWN` and goes to the build, when the plan item about it was answered with the update (11.18 field run: the judgment
+on WorkflowCommons 4.13.0 was asked in the plan and again here). An unanswered item, an answer that keeps the module or hands
+it to a person, another version, or a target the plan did not name still stops.
 Exit: 0 = no new error, 1 = new errors, 2 = unreadable input, 3 = the AFTER check did not finish (a crash is no verdict).
 """
 import argparse, collections, re, sys
 
 LINE = re.compile(r"^\[error\]\s*\[(CE\d+)\]\s*(.*)$")
 SUMMARY = re.compile(r"The app contains:\s*(\d+) errors")
+# the codes the build's own repair rows clear without a person (upgrade-pipeline.sh step_build rows 5 and 6)
+AUTO_REPAIR = {"CE6087": "renamed design properties, fixed by the build (repair row 6)",
+               "CE0463": "widget settings, fixed by the build (repair row 5)"}
 # what a reader notices; only codes whose meaning is certain. Anything else is said with its code.
 SAYS = {"CE1613": "something refers to an element that is gone",
         "CE0463": "a widget no longer matches the settings saved on its pages"}
@@ -70,6 +81,33 @@ def later_owner(code, msg, later):
     return next((m for m in QNAME.findall(msg) if m in later), None)
 
 
+def foretold(path, decisions, module, version):
+    """The targets the plan said this module's plan version drops, when the plan item naming them was answered with the update."""
+    try:
+        lines = open(path, encoding="utf-8", errors="replace").read().splitlines()
+        rows = [[x.strip() for x in ln.split("|")] for ln in open(decisions, encoding="utf-8", errors="replace") if re.match(r"P-\d+\s*\|", ln)]
+    except (OSError, TypeError):
+        return set()
+    name = f"own documents use targets {module} {version} drops"
+    row = next((r for r in reversed(rows) if len(r) >= 7 and r[1] == name), None)   # the last line of an item holds
+    if not row or not re.match(r"(DECIDED|CONFIRMED|APPROVED|ASSUMED)\b", row[6]) or re.match(r"(keep|hand|stay|leave|hold)\b", row[3], re.I):
+        return set()
+    out, on = set(), False
+    for ln in lines:
+        if ln.startswith("OWN "):
+            on = bool(re.match(rf"OWN {re.escape(module)} \S* ?-> {re.escape(version)}:", ln))
+        elif on and (m := re.match(r"  GONE .*?(\S+) \(used by ", ln)):
+            out.add(m.group(1))
+    return out
+
+
+def is_foretold(code, msg, targets):
+    """A target itself, or a member of one (the parameter of a dropped microflow)."""
+    if code != "CE1613":
+        return False
+    return any(q == t or q.startswith(t + ".") for q in re.findall(r"'([A-Za-z_][\w.]*)'", msg) for t in targets)
+
+
 def read_deferred(path):
     out = []
     try:
@@ -105,6 +143,9 @@ def main():
     ap.add_argument("--all", help="write every new error to this file (written empty when there is none)")
     ap.add_argument("--later", default="", help="modules this plan updates after this step, comma separated (TCR-16)")
     ap.add_argument("--deferred", help="file of CE1613 deferred to a later module's step: <owner> TAB <code> TAB <line>")
+    ap.add_argument("--build-repairs", action="store_true", help="the build of this run clears the AUTO_REPAIR codes itself: no stop for them")
+    ap.add_argument("--known", help="crosscalls.py --own output: targets the plan said this version drops (needs --decisions)")
+    ap.add_argument("--decisions", help="DECISIONS.md, where the plan item about those targets is answered")
     a = ap.parse_args()
     (before, bdied), (after, adied) = read(a.before), read(a.after)
     if adied:
@@ -122,6 +163,16 @@ def main():
     waits = [(later_owner(c, m, later), c, m) for c, m in new]
     deferred = [w for w in waits if w[0]]
     new = due + [(c, m) for o, c, m in waits if not o]
+    known = foretold(a.known, a.decisions, a.module, a.version) if a.known and a.decisions else set()
+    told = [x for x in new if is_foretold(*x, known)]
+    build = [x for x in new if a.build_repairs and x[0] in AUTO_REPAIR]
+    new = [x for x in new if x not in told and x not in build]
+    for c, n in sorted(collections.Counter(c for c, _ in build).items()):
+        print(f"BUILD {c} x{n} ({AUTO_REPAIR[c]})")
+    for c, m in told[:a.max]:
+        print(f"KNOWN {c} {m} (the plan named this target as dropped; repaired in the build step)")
+    if len(told) > a.max:
+        print(f"KNOWN ... {len(told) - a.max} more")
     for o, c, m in deferred[:a.max]:
         print(f"LATER {c} {m} (judged at the {o} step later in this plan)")
     if len(deferred) > a.max:
@@ -135,11 +186,15 @@ def main():
     if deferred:
         per_owner = collections.Counter(o for o, _, _ in deferred)
         dsay = "; " + ", ".join(f"{n} wait for {o}" for o, n in sorted(per_owner.items())) + " (later in this plan)"
+    if build:
+        dsay += f"; {len(build)} new error(s) the build's own repair rows clear"
+    if told:
+        dsay += f"; {len(told)} new error(s) the plan foretold, repaired in the build step"
     if a.all:
         with open(a.all, "w", encoding="utf-8") as f:
             f.writelines(f"{c} {m}\n" for c, m in new)
     if not new:
-        print(f"stepcheck: {a.module} {a.version}: no new error ({len(before)} before, {len(after)} after){dsay}")
+        print(f"stepcheck: {a.module} {a.version}: no new error{' to decide' if build or told else ''} ({len(before)} before, {len(after)} after){dsay}")
         return 0
     per = collections.Counter(c for c, _ in new)
     codes = ", ".join(f"{c} x{n}" for c, n in sorted(per.items()))
@@ -164,7 +219,7 @@ def main():
          f"The app would not build until they are repaired. What should we do?")
     print(f"Q\t{q}")
     forced = mod in [m for m in a.force_ui.split(",") if m]  # exact match, like stepupdate.sh
-    print("R\taccept" if forced else "R\tkeep")
+    print("R\taccept" if forced or set(per) <= set(AUTO_REPAIR) else "R\tkeep")
     print(f"O\tkeep|Keep {mod} at the installed version|The update is undone and {mod} stays as it is, so the app has no more errors than before; "
           f"modules whose update needs the newer {mod} are reported before the build")
     print(f"O\taccept|Carry on with the update and repair these errors in the build step|The update stays, the app does not build until "
