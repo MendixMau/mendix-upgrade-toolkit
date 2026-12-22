@@ -11848,7 +11848,7 @@ ctl bt1-mx9-picks-mono-image-catch 0 'e5-mx9-mono /.*mxbuild-9\.3\.0\.22930/mode
 ctl bt1-mx9-native-keeps-image-pass 0 'e5-mx9 /.*mxbuild-9\.24\.32\.1/modeler/mxbuild' '!e5-mx9-mono' -- env "PATH=$T/fakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$M1/native zsh $B/mx9.sh 9.24.32.1 mxbuild --target=package x.mpr
 ctl bt1-mx9-image-override-pass 0 'myimage /' '!e5-mx9' -- env "PATH=$T/fakedocker:$PATH" UPG_IMAGE9=myimage UPG_ROOT=$T UPG_TOOLS=$M1/shimmed zsh $B/mx9.sh 9.3.0.22930 mxbuild --target=package x.mpr
 mkdir -p $T/noimgdocker; printf '#!/bin/sh\n[ "$1 $2" = "image inspect" ] && exit 1\necho "docker $*"\n' > $T/noimgdocker/docker; chmod +x $T/noimgdocker/docker
-ctl bt1-mx9-missing-image-says-how-catch 3 'needs the image e5-mx9-mono: docker build --network host -t e5-mx9-mono -f .*Dockerfile\.mx9-mono' '!^docker run' -- env "PATH=$T/noimgdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$M1/shimmed zsh $B/mx9.sh 9.3.0.22930 mxbuild --target=package x.mpr
+ctl bt1-mx9-missing-image-says-how-catch 3 '^mx9\.sh: ERROR: .* needs the image e5-mx9-mono: docker build --platform linux/amd64 --network host -t e5-mx9-mono -f .*Dockerfile\.mx9-mono' '!^docker run' -- env "PATH=$T/noimgdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$M1/shimmed zsh $B/mx9.sh 9.3.0.22930 mxbuild --target=package x.mpr
 ctl bt1-dockerfile-mono-pass 0 '^FROM eclipse-temurin:11-jdk$' 'mono-runtime mono-devel' 'libicu-dev libgdiplus git' -- grep -E '^FROM|apt-get install' $B/docker/Dockerfile.mx9-mono
 ctl bt1-setup-builds-mono-image-pass 0 'need_mono\(\)' 'docker build .* -t e5-mx9-mono -f "\$TK/bin/docker/Dockerfile\.mx9-mono"' 'mono-shim\.sh' -- grep -E 'need_mono|e5-mx9-mono|mono-shim' $B/cloud/setup.sh
 ctl bt1-setup-container-builds-mono-image-pass 0 '-t e5-mx9-mono -f "\$TK/bin/docker/Dockerfile\.mx9-mono"' 'mono-shim\.sh' -- grep -E 'e5-mx9-mono|mono-shim' $B/setup-container.sh
@@ -11869,6 +11869,8 @@ def v1(name, fields):
     c.execute("insert into Unit values (x'01', x'00', 'Settings', ?)", (doc(fields),)); c.commit()
 ms = [("$Type", "Settings$ModelSettings"), ("HashAlgorithm", "SSHA256")]
 v1("j21", ms + [("JavaVersion", "Java21"), ("RoundingMode", "HalfUp")])
+v1("j25", ms + [("JavaMajorVersion", "25"), ("RoundingMode", "HalfUp")])  # LV-3: a Mendix 11 model names it JavaMajorVersion ("25")
+v1("j21m", ms + [("JavaMajorVersion", "21"), ("RoundingMode", "HalfUp")])
 v1("none", ms + [("RoundingMode", "HalfUp")])
 os.makedirs(f"{out}/v2/mprcontents/ab/cd", exist_ok=True); c = sqlite3.connect(f"{out}/v2/App.mpr")
 c.execute("create table Unit (UnitID blob, ContainerID blob, ContainmentName text, ContentsHash text)"); c.commit()
@@ -11885,9 +11887,46 @@ ctl ago1-javaversion-mda-unset-exit1-pass 1 '!.' -- python3 -I $B/javaversion.py
 ctl ago1-javaversion-not-a-project-exit2-catch 2 'javaversion: .*not-a-project\.mpr' -- python3 -I $B/javaversion.py $JV/not-a-project.mpr
 ctl ago1-mx9-project-java21-image-catch 0 'the project sets Java 21: mxbuild image e5-mx9-j21' 'e5-mx9-j21 /.*mxbuild-9\.24\.32\.1/modeler/mxbuild' '!e5-mx9 /' -- env "PATH=$T/fakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$M1/native zsh $B/mx9.sh 9.24.32.1 mxbuild --target=package $JV/j21/App.mpr
 ctl ago1-mx9-project-unset-keeps-image-pass 0 'e5-mx9 /.*mxbuild-9\.24\.32\.1/modeler/mxbuild' '!e5-mx9-j' '!sets Java' -- env "PATH=$T/fakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$M1/native zsh $B/mx9.sh 9.24.32.1 mxbuild --target=package $JV/none/App.mpr
-ctl ago1-mx9-project-java21-missing-image-says-how-catch 3 'needs the image e5-mx9-j21: docker build --network host --build-arg JDK=21 -t e5-mx9-j21 -f .*Dockerfile\.mx9 ' '!^docker run' -- env "PATH=$T/noimgdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$M1/native zsh $B/mx9.sh 9.24.32.1 mxbuild --target=package $JV/j21/App.mpr
+ctl ago1-mx9-project-java21-missing-image-says-how-catch 3 '^mx9\.sh: ERROR: the project sets Java 21 and needs the image e5-mx9-j21: docker build --platform linux/amd64 --network host --build-arg JDK=21 -t e5-mx9-j21 -f .*Dockerfile\.mx9 ' '!^docker run' -- env "PATH=$T/noimgdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$M1/native zsh $B/mx9.sh 9.24.32.1 mxbuild --target=package $JV/j21/App.mpr
 ctl ago1-mx9-image-override-wins-pass 0 'myimage /' '!e5-mx9' -- env "PATH=$T/fakedocker:$PATH" UPG_IMAGE9=myimage UPG_ROOT=$T UPG_TOOLS=$M1/native zsh $B/mx9.sh 9.24.32.1 mxbuild --target=package $JV/j21/App.mpr
 ctl ago1-mx9-dockerfile-jdk-arg-pass 0 '^ARG JDK=11$' '^FROM eclipse-temurin:\$\{JDK\}-jdk$' -- grep -E '^ARG|^FROM' $B/docker/Dockerfile.mx9
+# LV-3: Java 25 is an app setting from 11.14 (the default for new apps; Java 21 is deprecated). mx10.sh built every 11.x app on
+# mig-mx10 (JDK 21), so an app set to Java 25 failed in javac ("release version 25 not supported"). It now reads the setting like mx9.sh.
+ctl lv3-mx10-project-java25-image-catch 0 'the project sets Java 25: mxbuild image mig-mx10-j25' 'mig-mx10-j25 .*mxbuild-11\.12\.2/modeler/mxbuild' -- env "PATH=$T/fakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok zsh $B/mx10.sh 11.12.2 mxbuild --target=package $JV/j25/App.mpr
+ctl lv3-mx10-project-java21-keeps-image-pass 0 '^mx10\.sh: mxbuild image mig-mx10$' '!sets Java' '!mig-mx10-j' -- env "PATH=$T/fakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok zsh $B/mx10.sh 11.12.2 mxbuild --target=package $JV/j21m/App.mpr
+ctl lv3-javaversion-major-field-catch 0 '^25$' -- python3 -I $B/javaversion.py $JV/j25/App.mpr
+ctl lv3-javaversion-major-field-21-pass 0 '^21$' -- python3 -I $B/javaversion.py $JV/j21m/App.mpr
+ctl lv3-mx10-project-unset-keeps-image-pass 0 '^mx10\.sh: mxbuild image mig-mx10$' '!sets Java' -- env "PATH=$T/fakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok zsh $B/mx10.sh 11.12.2 mxbuild --target=package $JV/none/App.mpr
+ctl lv3-mx10-project-java25-missing-image-says-how-catch 3 '^mx10\.sh: ERROR: the project sets Java 25 and needs the image mig-mx10-j25: docker build --platform linux/amd64 --network host --build-arg JDK=25 -t mig-mx10-j25 -f .*Dockerfile\.mx10 ' '!^docker run' -- env "PATH=$T/noimgdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok zsh $B/mx10.sh 11.12.2 mxbuild --target=package $JV/j25/App.mpr
+# the printed command must run as it is, also from a toolkit folder with a space: it is run here against a docker that prints one argument per line
+mkdir -p "$JV/sp ace"; cp $B/mx10.sh $B/toolcheck.sh $B/javaversion.py "$JV/sp ace/"; mkdir -p $JV/argdocker; printf '#!/bin/sh\nfor a in "$@"; do echo "arg: $a"; done\n' > $JV/argdocker/docker; chmod +x $JV/argdocker/docker
+env "PATH=$T/noimgdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok zsh "$JV/sp ace/mx10.sh" 11.12.2 mxbuild --target=package $JV/j25/App.mpr > $JV/noimg.log 2>&1
+ctl lv3-mx10-build-command-runs-with-space-catch 0 '^arg: linux/amd64$' '^arg: /.*/sp ace/docker/Dockerfile\.mx10$' '^arg: /.*/sp ace/docker$' -- env "PATH=$JV/argdocker:$PATH" sh -c "$(sed -n 's/^mx10\.sh: .* needs the image [^ ]*: \(docker build .*\)$/\1/p' $JV/noimg.log)"
+# the pipeline's stops list the message: its own nj_file and patterns, on the log mx10.sh just wrote
+for h in lines old; do ctl lv3-pipeline-stop-$h-missing-image-catch 0 '^ITEM ' '^mx10\.sh: .*needs the image mig-mx10-j25: docker build ' -- bash $here/build_stop_image_control.sh $B/cloud/upgrade-pipeline.sh $h $JV/noimg.log; done
+ctl lv3-mx10-check-ignores-java-pass 0 '^docker run .* mig-mx10 .*mxbuild-11\.12\.2/modeler/mx check' '!mig-mx10-j25' -- env "PATH=$T/fakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok zsh $B/mx10.sh 11.12.2 mx check $JV/j25/App.mpr
+ctl lv3-mx10-image-override-wins-pass 0 'myimage .*mxbuild-11\.12\.2' '!mig-mx10-j25' -- env "PATH=$T/fakedocker:$PATH" UPG_IMAGE10=myimage UPG_ROOT=$T UPG_TOOLS=$TS/ok zsh $B/mx10.sh 11.12.2 mxbuild --target=package $JV/j25/App.mpr
+ctl lv3-mx10-dockerfile-jdk-arg-pass 0 '^ARG JDK=21$' '^FROM eclipse-temurin:\$\{JDK\}-jdk$' -- grep -E '^ARG|^FROM' $B/docker/Dockerfile.mx10
+# setup: the image is made for a source that can be on Java 25, not for every run to 11.18 (a converted app keeps Java 21)
+mkdir -p $JV/dk $JV/home; printf '#!/bin/sh\ncase "$1 $2" in "image inspect") case "$3" in mig-mx10-j25) exit 1 ;; eclipse-temurin:25-jdk) grep -q "^docker pull .*25-jdk" "$DKLOG" || exit 1 ;; esac ;; build*|pull*) echo "docker $*" >> "$DKLOG" ;; esac\nexit 0\n' > $JV/dk/docker; chmod +x $JV/dk/docker
+cat > $JV/setup-j25.sh <<'SH'
+# setup-j25.sh OUT cloud|container SOURCE TARGET: the docker pulls and builds the setup script's image step runs when only the two Java 25 images are missing
+export DKLOG=$1.log; : > "$DKLOG"; how=$2; shift 2
+if [ "$how" = cloud ]; then
+  TK=/tk; SOURCE_FULL=$1; TARGET_FULL=$2; SRC_MAJOR=${1%%.*}; VERSIONS=("$1" "$2"); retry() { "$@"; }; dprobe() { :; }
+  eval "$(sed -n '/^need_[a-z0-9]*() {/p;/^base_images() {/,/^}/p;/^chk_build() {/,/^}/p;/^step_build() {/,/^}/p' "$B/cloud/setup.sh")"
+  chk_build && echo "check: done" || echo "check: to do"; step_build; echo "base: $(base_images | tr '\n' ' ')"
+else
+  TK=/tk; want() { :; }; have_image() { docker image inspect "$1"; }
+  eval "$(sed -n '/^# 4 images/,/-t mig-mx10-j25 /p' "$B/setup-container.sh")"
+fi
+echo "builds: $(cat "$DKLOG")"
+SH
+for h in cloud container; do
+  ctl lv3-setup-$h-source-1118-builds-j25-catch 0 'build .*--build-arg JDK=25 -t mig-mx10-j25 -f /tk/bin/docker/Dockerfile\.mx10 ' -- env "PATH=$JV/dk:$PATH" B=$B bash $JV/setup-j25.sh $JV/s1$h $h 11.18.0 11.18.1
+  ctl lv3-setup-$h-target-1118-builds-nothing-pass 0 '^builds: $' '!check: to do' '!25-jdk' -- env "PATH=$JV/dk:$PATH" B=$B bash $JV/setup-j25.sh $JV/s2$h $h 10.24.26.1 11.18.0
+done
+ctl lv3-setup-container-source-1118-pulls-jdk25-catch 0 'docker pull --platform linux/amd64 -q eclipse-temurin:25-jdk' -- env "PATH=$JV/dk:$PATH" B=$B bash $JV/setup-j25.sh $JV/s3 container 11.18.0 11.18.1
 ctl ago1-runapp-image-9-project-java21-catch 0 '^eclipse-temurin:21-jdk$' -- python3 -c "import sys; sys.path.insert(0,'$B'); import runapp; print(runapp.image_for('9.24.35.1', 21))"
 ctl ago1-runapp-image-9-project-java21-string-pass 0 '^eclipse-temurin:21-jdk$' -- python3 -c "import sys; sys.path.insert(0,'$B'); import runapp; print(runapp.image_for('9.24.35.1', 'Java21'))"
 ctl ago1-runapp-image-9-project-unset-pass 0 '^eclipse-temurin:11-jdk$' -- python3 -c "import sys; sys.path.insert(0,'$B'); import runapp; print(runapp.image_for('9.24.35.1', None))"
@@ -12699,6 +12738,10 @@ ctl doctor-t3-mx9-image-not-needed-10to11-catch 0 'ok    images +mig-mx10 postgr
 ctl doctor-t3-mx9-image-args-10to11-catch 0 '!FAIL  images' 'ok    images' -- t3doc bash $B/doctor.sh 10.24.0.73019 11.18.0
 ctl doctor-t3-mx9-image-needed-mx9-pass 0 'FAIL  images +missing: e5-mx9' -- t3doc SOURCE_FULL=9.24.10.18073 TARGET_FULL=10.24.28.1 bash $B/doctor.sh
 ctl doctor-t3-mx9-image-versions-unknown-pass 0 'FAIL  images +missing: e5-mx9' -- t3doc bash $B/doctor.sh
+# LV-3: a source of 11.14 or newer is told about the Java 25 images it lacks (a WARN: only an app set to Java 25 needs them)
+printf '#!/bin/sh\ncase "$1" in info) echo "5.0 x86_64";; context) exit 1;; image) case "$3" in *25*) exit 1;; esac;; esac\nexit 0\n' > $T/lv3-docker; mkdir -p $T/lv3doctor; mv $T/lv3-docker $T/lv3doctor/docker; chmod +x $T/lv3doctor/docker
+ctl lv3-doctor-source-1118-names-java25-images-catch 0 'WARN  images +missing: mig-mx10-j25 eclipse-temurin:25-jdk; needed only when the app is set to Java 25' '!FAIL  images' -- t3doc PATH=$T/lv3doctor:$PATH bash $B/doctor.sh 11.18.0 11.18.1
+ctl lv3-doctor-target-1118-says-nothing-pass 0 'ok    images' '!mig-mx10-j25' -- t3doc PATH=$T/lv3doctor:$PATH bash $B/doctor.sh 10.24.0.73019 11.18.0
 # Darwin arm64, DOCKER_HOST unset: the old ${DOCKER_HOST#unix://} died with "unbound variable"; now the Rosetta check runs and says it cannot tell (WARN)
 UND=$T/darwin-arm64; mkdir -p $UND; printf '#!/bin/sh\n[ "$1" = "-sm" ] && { echo "Darwin arm64"; exit 0; }\nexec /usr/bin/env uname "$@"\n' > $UND/uname; sed -i.sedi 's|exec /usr/bin/env uname|exec "$(PATH=${PATH#*:} command -v uname)"|' $UND/uname; rm -f $UND/uname.sedi; cp $PDK/docker $UND/docker; chmod +x $UND/uname $UND/docker
 ctl doctor-darwin-arm64-docker-host-unset-pass 0 'WARN  rosetta +cannot tell whether amd64 runs through Rosetta' '!unbound variable' -- sh -c "env -u DOCKER_HOST PATH=$UND:\$PATH bash $B/doctor.sh; exit 0"
