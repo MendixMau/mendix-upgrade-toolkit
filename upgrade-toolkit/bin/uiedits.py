@@ -14,6 +14,8 @@ Why (#381): the --no-baseline route of stepupdate.sh saves no edits, so the repo
               what that comparison does not see. Building blocks and page templates mxcli cannot read do not count: Studio Pro copies
               them into new pages, no page refers to them (11.18 field run: 93 in Atlas_Web_Content alone); the line says how many
 
+  uiedits.py --changes <localedits.json> <Module>   every change the report records in the module, screens or not, one per line
+
 Producer of its input: the pipeline's triage step (localedits.py --json). Exit 0; 2 = usage.
 """
 import json, sys
@@ -45,6 +47,43 @@ def judged(e):
     c = e.get("ui_checked") or {}
     real, same = [n for n in mod if n in (c.get("different") or {})], [n for n in mod if n in (c.get("same") or [])]
     return real, same, [n for n in mod if n not in real and n not in same]
+
+
+def confirmed(e):
+    """What mxcli diff lists as modified and counts as an edit of the app: a screen only when the comparison with the package found it
+    different (judged), any other kind of element as mxcli lists it. Jar rows are the package's own."""
+    mod = names((e.get("elements") or {}).get("modified"))
+    return judged(e)[0] + [n for n in mod if n.partition(" ")[0] not in UI | {"JAR_DEPENDENCY"}]
+
+
+DID = {"ADDED": "made in the app", "REMOVED": "deleted in the app", "CHANGED": "changed in the app"}
+
+
+def changes(e):
+    """["microflow OwnFlow: made in the app"]: every change of the app a localedits entry records in the module, of any kind, that an update
+    without a baseline replaces. Jar rows and screens found equal to the package are no change of the app."""
+    out = {}
+    for k in ("ui", "domain", "logic", "config", "files"):
+        for x in e.get(k) or []:
+            if x.get("kind") != "jar":
+                n = str(x.get("path") or x.get("name") or "").removeprefix(f"{e.get('name')}.")
+                out.setdefault(f"{x.get('kind', '')} {n}".strip(), DID.get(x.get("change"), "changed in the app"))
+    el, seen = e.get("elements") or {}, {k.lower().replace("_", "") for k in out}
+    for ns, did in ((confirmed(e), DID["CHANGED"]), (judged(e)[2], "may be changed in the app"), (names(el.get("onlyInstalled")), DID["ADDED"])):
+        for n in ns:
+            if n.partition(" ")[0] != "JAR_DEPENDENCY" and n.lower().replace("_", "") not in seen:
+                k, _, name = n.partition(" ")
+                out.setdefault(f"{k.lower().replace('_', ' ')} {name}", did)
+    return [f"{k}: {v}" for k, v in sorted(out.items())]
+
+
+def entry(report, mod):
+    """The module's entry in the report, or None."""
+    try:
+        with open(report, encoding="utf-8") as f:
+            return next((x for x in json.load(f) if isinstance(x, dict) and x.get("name") == mod), None)
+    except (OSError, ValueError, TypeError):
+        return None
 
 
 def verdict(report, mod):
@@ -83,6 +122,8 @@ def verdict(report, mod):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 4 and sys.argv[1] == "--changes":
+        print("\n".join(changes(entry(*sys.argv[2:]) or {}))); sys.exit(0)
     if len(sys.argv) != 3:
         print(__doc__, file=sys.stderr); sys.exit(2)
     print(" ".join(" ".join(verdict(sys.argv[1], sys.argv[2])).split()))

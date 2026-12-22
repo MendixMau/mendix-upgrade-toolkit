@@ -9,8 +9,8 @@ were equal to the package but for what Mendix writes itself when it stores a new
 
 Only rows mxcli diff lists are compared, never whole modules: alone it calls 6 untouched pages of Administration changed (a package made
 in an older Mendix version stores the same page in other fields).
-Left out: ids, canvas sizes, widget properties only the package's widget version has, a property only the app's version has while it holds
-nothing but its default, a text template missing in the app when the package's text is empty or the widget's own default, a widget value
+Left out: ids, canvas sizes, widget properties only the package's widget version has, a property only the app's version has while it is empty
+or holds nothing but its default, a text template missing in the app when the package's text is empty or the widget's own default, a widget value
 that is the widget's own default in the app, and WHICH design properties a widget has (their storage changes between versions). So it does
 NOT see a widget value set back to its default, a widget's default text removed, nor a changed design property value (uiedits.BLIND).
 """
@@ -25,12 +25,13 @@ GONE = "(not there)"
 
 
 def prop_types(x, out):
-    """{id of a widget's property type: (its key, its default value, its default texts)}: a stored value points at its type by id."""
+    """{id of a widget's property type: (its key, its default value, its default texts, its first selection type)}: a stored value points at its type by id."""
     if isinstance(x, dict):
         if x.get("$Type") == "CustomWidgets$WidgetPropertyType":
             vt = x.get("ValueType") or {}
             out[bytes(x["$ID"])] = (str(x.get("PropertyKey") or x.get("Key")), vt.get("DefaultValue") or "",
-                                    {z.get("Text") for z in vt.get("Translations") or [] if isinstance(z, dict)})
+                                    {z.get("Text") for z in vt.get("Translations") or [] if isinstance(z, dict)},
+                                    next((s for s in vt.get("SelectionTypes") or [] if isinstance(s, str)), "None"))
         x = x.values()
     if not isinstance(x, (str, bytes)) and hasattr(x, "__iter__"):
         for v in x:
@@ -47,7 +48,8 @@ def texts(x):
 
 
 def holds(v):
-    """What a widget property that only the app's version has holds besides its default, or None. Selection is written by Mendix itself."""
+    """What a widget property that only the app's version has holds besides its default, or None. Mendix itself writes the first
+    selection type the widget allows (Single for a combo box's list that only allows Single and Multi)."""
     for k, x in v.items() if isinstance(v, dict) else []:
         if k in ("PrimitiveValue", "Expression"):
             if x and not v["is default"]:
@@ -55,7 +57,10 @@ def holds(v):
         elif k == "TextTemplate":
             if texts(x) and not v["default text"]:
                 return texts(x)[0]
-        elif k not in ("$Type", "Selection", "is default", "default text") and x not in (None, "", [], False):
+        elif k == "Selection":
+            if x and x != v["first selection"]:
+                return x
+        elif k not in ("$Type", "is default", "default text", "first selection") and x not in (None, "", [], False):
             if not (isinstance(x, dict) and x.get("$Type") == "Forms$NoAction"):
                 return f"{k} set"
     return None
@@ -68,11 +73,12 @@ def meaning(x, types):
             props = {}
             for p in x["Properties"]:
                 if isinstance(p, dict):
-                    key, default, words = types.get(bytes(p["TypePointer"]), ("?", None, set()))
+                    key, default, words, first = types.get(bytes(p["TypePointer"]), ("?", None, set(), "None"))
                     v = meaning(p["Value"], types)
                     if isinstance(v, dict):
                         v["is default"] = (v.get("PrimitiveValue") or v.get("Expression") or "") == default
                         v["default text"] = set(texts(v.get("TextTemplate"))) <= words   # true for an empty one too
+                        v["first selection"] = first
                     props[key] = v
             return {"props": props}
         out = {k: meaning(v, types) for k, v in x.items() if k not in SKIP and k != "DesignProperties" and not (t == "CustomWidgets$CustomWidget" and k == "Type")}
@@ -93,7 +99,7 @@ def differ(pkg, app, path, out):
             out.append((path, pkg, app))
     elif isinstance(pkg, dict):
         default = app.get("is default")
-        for k in sorted((set(pkg) | set(app)) - {"is default", "default text"}):
+        for k in sorted((set(pkg) | set(app)) - {"is default", "default text", "first selection"}):
             if k == "TextTemplate" and app.get(k, GONE) is None and pkg.get("default text"):
                 continue
             if default and k in ("PrimitiveValue", "Expression"):

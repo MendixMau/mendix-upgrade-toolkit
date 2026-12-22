@@ -101,6 +101,15 @@ The brain's practice and pitfall notes are shown for you: every stop in `$W/NEED
    `[planloss]` and follow the answer: changed, withdrawn, or given for a list that is no longer the current one, they go, and the item is
    open again. Never edit planloss.json: a list that does not give its own id is refused. A loss in a module linked to no other is one line
    above the items and is still asked at its own update step. No planloss.json = a `not measured` line in section 5.
+   Modules nobody could fully compare (#387; every 9.x source): when `localedits.json` cannot tell whether the app changed a module's screens, and the
+   installed package is missing or too old to import, so that mxcli cannot check it at the update either, those modules are ONE section-3 item, "module
+   updates whose screens could not be fully compared". Update them all, or keep them; a person may name the ones to keep
+   (`decisions.py add ... --choice <update key> --keep A,B`, checked against the list). A module where the run did record changes of the app (a microflow, a
+   domain model or constant change, a file, an element mxcli lists) is not in that list: it is an item of its own, "module update that replaces changes made
+   in the app: <Module>", with every change on it, and needs its own yes: "update and set the changes again afterwards", "update", or "keep".
+   Such modules have no other "update or keep" item in section 3. Ask both with the sign-off; signing the plan answers neither. They do not hold the
+   convert: without a person's answer the modules stay at their version, the build may stop on them, and the end of triage says so ("ANSWER WANTED FROM A
+   PERSON"). Another module, reason or recorded change asks again.
    Answers the convert will wait for are printed at the end of triage (`proposal.py --ahead`, `$W/answers-needed.txt`), before the baseline: ask for them then.
    Callers of the OLD API (T5-15, T5F-4): a module that stays kept (stranded, edited, refused) keeps calling the API it
    was built against. Once the plan and the kept/stranded list exist: `python3 $B/crosscalls.py app/ --kept <A,B> --planned <C,D>`

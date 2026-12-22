@@ -62,7 +62,9 @@ coverage and the human handoff. Keep the machine verdict as evidence; explain th
 7. **Human handoff, required even when empty.** Use [templates/upgrade-handoff.md](../templates/upgrade-handoff.md).
    For every remaining check or decision, name the feature and role, exact steps and expected result, what was tried,
    evidence, the unmet prerequisite, the owner and what will close the action. State "No remaining human checks" only
-   when supported. Attempt full coverage and available instrument or fixture repairs before handing work off. Name
+   when supported. List every line `python3 $B/heldreplays.py open --work $W` prints: changes of the app that are still missing. For
+   every line that `heldreplays.py closed` says a commit closed, tell the owner: "The run checked only that this commit changed the app after the update, not that every change on the list is back.
+   Check them in the app." Attempt full coverage and available instrument or fixture repairs before handing work off. Name
    real-service tests still needed after stand-in tests. Keep pending owner sign-off explicit.
 8. **Across-session summary.** Group attempts by stable app identity and preserve their run IDs and outcomes. Report
    attempts per app, version paths attempted and completed, bugs found and fixed, and specific remaining checks.

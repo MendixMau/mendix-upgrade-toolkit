@@ -15,6 +15,7 @@
 #         unsaved-untold     unsaved, with no localedits.json;  answered-noplan   answered-files, with the module in plan-pre.txt only;  answered-emptyplan   and nothing in plan.txt
 #         unsaved-short, forced-short   the person said yes to preparing it, and the agent's list has 1 line for 6 (3) recorded changes
 #         unsaved-bare       the full list, and the line editroute's FILES route writes in accept-unsaved.txt (no list hash)
+#         unsaved-agent      the full list, and a yes to it (with its hash) in accept-unsaved.txt under an agent's name
 #         unsaved-uncounted  a list, and no localedits.json to compare it with;  forced-listed   all 3 settings listed
 #         answered-unsaved-listed, answered-unsaved-listed-changed   the yes to the list of 6; then a line is added to the list
 #         answered-forced-listed-other   the yes to 3 settings, then the update would lose screen changes instead
@@ -48,6 +49,9 @@ case "$case_" in
     yes1='Atlas_Core # [item:stop:build:1] by Ana via chat: Prepare the update'
     case "$case_" in
       unsaved-bare) printf "$six" > "$L"; echo 'Atlas_Core # editroute FILES: saved copies under .stepupdate/saved/Atlas_Core' > "$WORK/accept-unsaved.txt" ;;
+      unsaved-agent) printf "$six" > "$L"
+        h=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import buildowner as b; print(b.list_hash(b.unsaved_list(sys.argv[2], "Atlas_Core")))' "$B" "$WORK")
+        echo "Atlas_Core list=ui:$h # [item:stop:build:1] by Claude via chat: Yes" > "$WORK/accept-unsaved.txt" ;;
       *unsaved-listed*) printf "$six" > "$L" ;;
       unsaved-short) printf "$six" | sed -n 1,2p > "$L"; echo "$yes1" > "$WORK/force-ui.txt" ;;
       unsaved-untold) rm "$WORK/localedits.json" ;;
