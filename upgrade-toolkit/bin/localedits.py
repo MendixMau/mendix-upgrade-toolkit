@@ -85,6 +85,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import idcheck  # noqa: E402
 import mprmodel  # noqa: E402
 import themefiles  # noqa: E402
+import uicompare  # noqa: E402
 
 # UPG_MXCLI, else the mxcli on PATH (the one the shell steps call), else ~/.local/bin/mxcli. Cold WM1: with HOME set to a
 # run's own home, ~/.local/bin held an older mxcli than PATH; its DESCRIBE LAYOUT dropped the master layout, editroute
@@ -234,7 +235,7 @@ QN_ONLY = re.compile(r"^[A-Za-z_]\w*\.[A-Za-z_]\w*$")
 
 
 def content_signature(model, qn):
-    """What a layout or snippet is made of, version-neutral (APPD-29): the named widgets (type, name) and every
+    """What a page, layout or snippet is made of, version-neutral (APPD-29): the named widgets (type, name) and every
     qualified name it points at (snippet calls, pages, layouts, microflows). Geometry, ids and design-property format
     are left out, because a package made before 9.18 and the same module after Studio Pro converted it differ there
     without a local edit."""
@@ -275,7 +276,7 @@ def ui_diff(app_model, pkg_model, mod):
         elif x["layout"] != y["layout"]:
             rows.append({"change": "CHANGED", "kind": x["type"], "name": qn,
                          "detail": f"layout {y['layout'] or '(none)'} -> {x['layout'] or '(none)'} (the update resets it: replay)"})
-        elif x and y and x["type"] in ("layout", "snippet"):
+        elif x and y:   # pages too (#381): on a 9.x model, where mxcli diff cannot run, nothing else looks inside them
             # APPD-29: the content of a layout or snippet. A package made before 9.18 gives mxcli diff no answer
             # (UNKNOWN), so this is the only layer that sees a local edit of Atlas_Default or Atlas_TopBar.
             sa, sp = content_signature(app_model, qn), content_signature(pkg_model, qn)
@@ -555,6 +556,8 @@ def main():
         if args.mxcli_diff:
             j, e, net2 = mxcli_diff(m, args)
             entry["elements"] = j; entry["elements_error"] = e
+            if j and not err:   # a row of mxcli diff alone is no edit: newer widgets and the convert change stored pages too
+                entry["ui_checked"] = uicompare.check(app_model, pkg_model, m["name"], j)
             if net2:
                 netdiff[m["name"]] = net2
         red = [x for x in (entry["domain"] or []) if x["data"]]
@@ -594,6 +597,8 @@ def main():
                 el = f" | mxcli diff: {len(mod_)} modified"
                 if j.get("verified") is False:
                     el += f", verified=false ({len(unk)} elements not describable)"; partial.append(m["name"]); ui_only = True
+                if (same := (entry.get("ui_checked") or {}).get("same")):
+                    el += f", {len(same)} of them equal to the package"
                 if jars and len(jars) == len(only):
                     el += f", jar-only edits ({len(jars)} JAR_DEPENDENCY)"; ui_only = True
                 elif only:

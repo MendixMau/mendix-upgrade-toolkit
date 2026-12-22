@@ -3953,6 +3953,10 @@ newapp() {  # newapp NAME 'plan lines': fresh git app under $S/NAME with an untr
   printf "$2" > $S/$1.plan
 }
 export UPG_UPDATE_CMD="bash $FX/bin/fake-update.sh $S {module} {mpr}"
+# #381: a step on the --no-baseline route commits only when a localedits report shows no UI edits. le_as FIXTURE_MODULE NAME...: the
+# 11.18 field run's own entry of that module (fixtures/unsaved), under the names the fake updates use
+le_as() { python3 -c 'import json, sys; e = next(x for x in json.load(open(sys.argv[1])) if x["name"] == sys.argv[2]); print(json.dumps([dict(e, name=n) for n in sys.argv[3:]]))' $FX/unsaved/localedits.json "$@"; }
+LEC=$T/le-clean.json; le_as Administration Administration OldBase Gone Old11Base NanoflowCommons TaskQueueHelpers > $LEC
 export GIT_AUTHOR_NAME=ctl GIT_AUTHOR_EMAIL=c@c GIT_COMMITTER_NAME=ctl GIT_COMMITTER_EMAIL=c@c
 newapp ui '1 1.0 UiEdit\n'
 ctl stepupdate-ui-edits-catch 2 'local UI edits only \(LAYOUT PAGE' 'rerun with --force-ui UiEdit' 'STOP: update of UiEdit refused for local edits' -- bash $B/stepupdate.sh $S/ui $S/ui.plan
@@ -4104,9 +4108,9 @@ ctl convertnoise-root-commit-catch 2 'no parent' -- python3 $B/convertnoise.py $
 newapp logic '1 1.0 LogicEdit\n'
 ctl stepupdate-logic-edits-catch 2 'local LOGIC edits \(MICROFLOW RULE' '!rerun with --force-ui' -- bash $B/stepupdate.sh $S/logic $S/logic.plan
 newapp nb '1 1.0 OldBase\n2 1.0 Gone\n'
-ctl stepupdate-no-baseline-pass 0 'OldBase cannot serve as the local-edit baseline \(range from 9.18.0' 'WARNING: local edits in OldBase are unproven' 'Gone cannot serve .*expected redirect' 'no-baseline \(local edits unproven\): Gone' -- bash $B/stepupdate.sh $S/nb $S/nb.plan
+ctl stepupdate-no-baseline-pass 0 'OldBase cannot serve as the local-edit baseline \(range from 9.18.0' 'WARNING: local edits in OldBase are unproven' 'Gone cannot serve .*expected redirect' 'no-baseline \(local edits unproven\): Gone' -- bash $B/stepupdate.sh $S/nb $S/nb.plan --localedits $LEC
 # N1-5: a second pass that never touches Gone must not report Gone in its closing summary
-newapp nbs '1 1.0 Gone\n'; bash $B/stepupdate.sh $S/nbs $S/nbs.plan > /dev/null 2>&1; printf '1 1.0 Fine\n' > $S/nbs2.plan
+newapp nbs '1 1.0 Gone\n'; bash $B/stepupdate.sh $S/nbs $S/nbs.plan --localedits $LEC > /dev/null 2>&1; printf '1 1.0 Fine\n' > $S/nbs2.plan
 ctl stepupdate-no-baseline-stale-catch 0 'step 1: Fine' 'committed' '!no-baseline \(local edits unproven\)' -- bash $B/stepupdate.sh $S/nbs $S/nbs2.plan
 newapp nf '1 1.0 OldBase\n'
 ctl stepupdate-no-fallback-catch 2 'STOP: update of OldBase failed' '!retry with --no-baseline' -- bash $B/stepupdate.sh $S/nf $S/nf.plan --no-fallback
@@ -4430,7 +4434,7 @@ ctl pipeline-auto-hard-stop-still-stops-catch 0 'needs judgment \(exit 13\)' '!P
 # a step that runs again parks afresh: the gate rerun after the acks leaves nothing parked and reaches the PASS summary
 ctl pipeline-auto-rerun-clears-pass 0 'PASS    gate' '!PARKED' '!parked item' -- bash -c "cp $NJ/ga/kept.txt $NJ/ga/kept-ack.txt; printf '## Studio Pro\n\n| 1 | 11.15 | behaviour | x | not relevant: control fixture |\n' > $NJ/ga/release-impact.md; MXCLI= bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/ga --only gate"
 newapp o11b '1 1.0 Old11Base\n'
-ctl stepupdate-pre1021-baseline-pass 0 'installed Old11Base cannot serve as the local-edit baseline \(range from 10.21.0 to 10.24.99\)' 'committed' '!SKIP' -- bash $B/stepupdate.sh $S/o11b $S/o11b.plan --unattended
+ctl stepupdate-pre1021-baseline-pass 0 'installed Old11Base cannot serve as the local-edit baseline \(range from 10.21.0 to 10.24.99\)' 'committed' '!SKIP' -- bash $B/stepupdate.sh $S/o11b $S/o11b.plan --localedits $LEC --unattended
 # --- GF small pipeline fixes (field run GF): GF-12, 15, 29, 40, 41, 43, 46, 52 ---
 # GF-12: the triage stop and idcheck --xmod say where the targets go when an owner is on the plan too (planorder.py refuses "last" then)
 # behaviour: the triage stop's own nj_file line is cut out of the pipeline (PIPE=<file> runs it against another copy) and run with a stub that prints the title it is given
@@ -4515,12 +4519,83 @@ newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-accept-pass 0 'accepted \(--accept-unsaved NoBaseUi\)' 'committed' 'UNSAVED \(replay by hand\): NoBaseUi 1.0' -- bash $B/stepupdate.sh $S/nbu $S/nbu.plan --force-ui NoBaseUi --accept-unsaved NoBaseUi
 # cold CMM 2026-11-17: a module forced for another route (XASSOC) whose localedits list no UI edit loses nothing when the
 # --no-baseline route saves 0 files: committed, not KEPT as UNSAVED; one whose localedits list UI edits is still kept
-printf '[{"name": "NoBaseUi", "domain": [], "ui": [], "logic": [], "files": []}]' > $V/le-noui.json
+le_as Administration NoBaseUi > $V/le-noui.json   # #381: with the element comparison, as the run records it
 printf '[{"name": "NoBaseUi", "domain": [], "ui": [{"change": "CHANGED", "kind": "page", "name": "NoBaseUi.P"}], "logic": [], "files": []}]' > $V/le-ui.json
 newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-no-ui-edits-catch 0 'lists no UI edits in NoBaseUi: nothing to save' 'committed' '!KEPT' '!UNSAVED' -- bash $B/stepupdate.sh $S/nbu $S/nbu.plan --force-ui NoBaseUi --unattended --localedits $V/le-noui.json
 newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-ui-edits-listed-pass 1 'KEPT: NoBaseUi .*UNSAVED' '!nothing to save' -- bash $B/stepupdate.sh $S/nbu $S/nbu.plan --force-ui NoBaseUi --unattended --localedits $V/le-ui.json
+# #381: the same check for a module that is NOT on --force-ui; the entries are the 11.18 field run's own
+nbu() { bash $B/stepupdate.sh $S/nbu $S/nbu.plan "$@"; }
+le_as WorkflowCommons NoBaseUi > $V/le-snip.json; le_as NanoflowCommons NoBaseUi > $V/le-unread.json; le_as Atlas_Web_Content NoBaseUi > $V/le-tpl.json
+# localedits.py without --mxcli-diff (a 9.x model): the same entry without the element comparison
+le_as Administration NoBaseUi NoBaseUiTwo > $V/le-2.json
+python3 -c 'import json, sys; e = json.load(open(sys.argv[1])); [(x.pop("elements"), x.pop("elements_error"), x.update(contents_compared=False)) for x in e]; json.dump(e, open(sys.argv[2], "w"))' $V/le-2.json $V/le-nodiff.json
+python3 -c 'import json, sys; e = json.load(open(sys.argv[1])); f = json.loads(json.dumps(e)); e[0].update(elements=None, elements_error="rc=1"); f[0]["elements"]["verified"] = False; json.dump(e, open(sys.argv[2], "w")); json.dump(f, open(sys.argv[3], "w"))' $V/le-noui.json $V/le-difffail.json $V/le-unver.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-not-forced-listed-catch 1 'its UI edits are NOT saved: localedits lists 1: PAGE P$' 'kept: NoBaseUi UNSAVED: no-baseline route saved 0 of its UI edits' '!committed [0-9a-f]{7}' -- nbu --unattended --localedits $V/le-ui.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-not-forced-attended-catch 2 'STOP: NoBaseUi would lose its UI edits' 'Nothing committed' -- nbu --localedits $V/le-ui.json
+# review of #383: what mxcli diff alone lists is no edit until the package comparison says so. The run's own documents, untouched and
+# with an edit planted in the app's copy (controls/uicompare_control.py)
+UC="python3 $here/uicompare_control.py"
+for uc in wc:WorkflowCommons fb:FeedbackModule 'cap:WorkflowCommons caption' 'cls:WorkflowCommons class Snip_Workflow_MoreActions' 'wid:FeedbackModule widget' \
+    ac:Atlas_Core 'siz:Atlas_Core size' 'txt:WorkflowCommons text Snip_WorkflowDashboard_TaskNumbers' 'new:WorkflowCommons newprop Snip_WorkflowDashboard_TaskNumbers'; do
+  rm -rf $V/uc-${uc%%:*}; bash -c "$UC $V/uc-${uc%%:*} ${uc#*:}" > $V/uc-${uc%%:*}.txt 2>&1
+done
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-diff-noise-snippets-commits-pass 0 'committed [0-9a-f]{7}' '!KEPT' '!UNSAVED' -- nbu --unattended --localedits $V/uc-wc/le.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-diff-noise-said-catch 0 '8 that mxcli diff lists were set aside, equal to the package .*Snip_TaskDashboard_Numbers.*does not see a widget value set back to its default, a widget.s default text removed' -- nbu --unattended --localedits $V/uc-wc/le.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-diff-noise-pages-commits-pass 0 'committed [0-9a-f]{7}' '!KEPT' '!UNSAVED' -- nbu --unattended --localedits $V/uc-fb/le.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-planted-caption-catch 1 'localedits lists 1: SNIPPET Snip_DashboardContext_Timeline$' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/uc-cap/le.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-planted-class-catch 1 'localedits lists 1: SNIPPET Snip_Workflow_MoreActions$' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/uc-cls/le.json
+# second review of #383: three edits the comparison set aside as equal
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-planted-region-size-catch 1 'localedits lists 1: LAYOUT Phone_Sidebar$' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/uc-siz/le.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-planted-text-removed-catch 1 'localedits lists 1: SNIPPET Snip_WorkflowDashboard_TaskNumbers$' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/uc-txt/le.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-planted-new-property-catch 1 'localedits lists 1: SNIPPET Snip_WorkflowDashboard_TaskNumbers$' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/uc-new/le.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-diff-noise-layout-commits-pass 0 'committed [0-9a-f]{7}' '!KEPT' '!UNSAVED' -- nbu --unattended --localedits $V/uc-ac/le.json
+ctl localedits-mxdiff-equal-said-catch 0 'mxcli diff: 8 modified.*, 8 of them equal to the package' -- cat $V/uc-wc.txt
+ctl localedits-page-content-catch 0 'ui +CHANGED +page +FeedbackModule\.PopupFailure +content differs from the package; local: .*Own' -- cat $V/uc-wid.txt
+ctl localedits-page-content-pass 0 'UI edits \(pages, layouts\): 0' -- cat $V/uc-fb.txt
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-not-forced-not-checked-catch 1 'lists 8 UI element\(s\) and nothing shows whether they are edits: .*the report is older than that comparison' 'KEPT: NoBaseUi .*UNSAVED' '!NOT saved' -- nbu --unattended --localedits $V/le-snip.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-not-forced-unread-catch 1 'nothing shows whether it had UI edits: localedits could not read the installed package .*6\.0\.0' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/le-unread.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-not-forced-diff-failed-catch 1 'mxcli diff failed, so what is inside its pages was not compared \(rc=1\)' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/le-difffail.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-not-forced-unverified-catch 1 'its answer is not complete and does not say what is missing' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/le-unver.json
+# a 9.x source: mxcli diff cannot run on the model, so this is every module on the route: no stop per module, one line in the summary
+newapp nbu '1 1.0 NoBaseUi\n2 1.0 NoBaseUiTwo\n'
+ctl stepupdate-unsaved-not-forced-9x-commits-pass 0 'committed [0-9a-f]{7}' '!KEPT' '!UNSAVED' -- nbu --unattended --localedits $V/le-nodiff.json
+newapp nbu '1 1.0 NoBaseUi\n2 1.0 NoBaseUiTwo\n'
+ctl stepupdate-unsaved-9x-one-line-catch 0 '^1:   screens not fully compared .*only which widgets a page has and what they point at was compared; texts, styling, data filters, attribute bindings and visibility were not\): NoBaseUi NoBaseUiTwo$' -- bash -c "$(declare -f nbu); B=$B; S=$S; nbu --unattended --localedits $V/le-nodiff.json | grep 'not fully compared' | uniq -c | sed 's/^ *//; s/ /:/'"
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-not-forced-no-entry-catch 1 'has no entry for NoBaseUi' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $LEC
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-not-forced-no-report-catch 2 'localedits not given' 'STOP: NoBaseUi would lose its UI edits unsaved, if it has any' -- nbu
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-not-forced-accept-ui-catch 0 'accepted \(--accept-unsaved NoBaseUi\)' 'committed [0-9a-f]{7}' 'UNSAVED \(replay by hand\): NoBaseUi 1.0' -- nbu --localedits $V/le-ui.json --accept-unsaved NoBaseUi:ui
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-not-forced-accept-files-no-yes-catch 2 'STOP: NoBaseUi would lose its UI edits' 'Nothing committed' -- nbu --localedits $V/le-ui.json --accept-files NoBaseUi
+# no new stop where nothing can be lost
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-not-forced-clean-commits-pass 0 'committed [0-9a-f]{7}' '!KEPT' '!UNSAVED' -- nbu --unattended --localedits $V/le-noui.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-not-forced-templates-unread-commits-pass 0 'committed [0-9a-f]{7}' '!KEPT' '!UNSAVED' -- nbu --unattended --localedits $V/le-tpl.json
+newapp nbu '1 1.0 NoBaseUi\n'; (cd $S/nbu; git commit -q --allow-empty -m 'step: NoBaseUi 0.9 (stepupdate, idcheck PASS)'; git commit -q --allow-empty -m 'convert 11.18.0')
+ctl stepupdate-unsaved-not-forced-own-install-commits-pass 0 'committed [0-9a-f]{7}' '!KEPT' '!UNSAVED' -- nbu --unattended --localedits $V/le-ui.json
+newapp nbu '1 1.0 NoBaseUi\n'; (cd $S/nbu; git commit -q --allow-empty -m 'step: NoBaseUi 0.9 (stepupdate, idcheck PASS)'; git commit -q --allow-empty -m 'convert 11.18.0'
+  echo x > replayed.txt; git add replayed.txt; git commit -qm 'replay: NoBaseUi edits')
+ctl stepupdate-unsaved-not-forced-replayed-kept-catch 1 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/le-ui.json
 mkdir -p $V/pwle; echo '[]' > $V/pwle/localedits.json
 ctl pipeline-dry-stepupdate-localedits-catch 0 'stepupdate\.sh .* --unattended.* --localedits .*/pwle/localedits\.json' -- bash $B/cloud/upgrade-pipeline.sh --app-dir $V/papp --source 10.24.26.1 --target 11.15.0.1 --work $V/pwle --only update --dry-run
 # cold CMM 2026-11-17: the mx check text names only the element ("at Action button 'actionButton1'", on many pages); the
@@ -4734,17 +4809,17 @@ newapp_th e3 $TH/vars-edit.scss 'export const a = 2;'
 rm -rf $S/e3/theme/web/custom-variables.scss; (cd $S/e3 && git add -A . && git -c user.email=c@c -c user.name=ctl commit -qm nocustom)
 ctl stepupdate-files-no-custom-variables-catch 0 'FILES-OVERWRITTEN themesource/administration/web/_variables\.scss' 'theme/web/custom-variables\.scss does not exist: variables NOT replayed' '!REPLAYED-VARS' -- thstep bash $B/stepupdate.sh $S/e3 $S/e3.plan --force-ui Administration --accept-unsaved Administration
 newapp_th e4 $TH/vars-same.scss
-ctl stepupdate-files-unproven-catch 2 'FILES-UNKNOWN: Administration has theme/JavaScript/Java files but they cannot be compared' 'FILES-OVERWRITTEN themesource/administration/web/_variables\.scss' 'FILES-UNKNOWN: the update replaced [0-9]+ file\(s\)' 'STOP: Administration lost [0-9]+ file\(s\) that cannot be shown unedited' '!committed [0-9a-f]{7}' -- env UPG_CACHE_TH=$TH/empty bash -c "$(declare -f thstep); thstep bash $B/stepupdate.sh $S/e4 $S/e4.plan"
+ctl stepupdate-files-unproven-catch 2 'FILES-UNKNOWN: Administration has theme/JavaScript/Java files but they cannot be compared' 'FILES-OVERWRITTEN themesource/administration/web/_variables\.scss' 'FILES-UNKNOWN: the update replaced [0-9]+ file\(s\)' 'STOP: Administration lost [0-9]+ file\(s\) that cannot be shown unedited' '!committed [0-9a-f]{7}' -- env UPG_CACHE_TH=$TH/empty bash -c "$(declare -f thstep); thstep bash $B/stepupdate.sh $S/e4 $S/e4.plan --localedits $LEC"
 newapp_th e5 $TH/vars-same.scss
-ctl stepupdate-files-clean-pass 0 'files: [0-9]+ file\(s\) of Administration changed by the new package itself' 'committed' '!FILES-OVERWRITTEN' '!FILES-EDITED' '!FILES-UNKNOWN' -- thstep bash $B/stepupdate.sh $S/e5 $S/e5.plan
+ctl stepupdate-files-clean-pass 0 'files: [0-9]+ file\(s\) of Administration changed by the new package itself' 'committed' '!FILES-OVERWRITTEN' '!FILES-EDITED' '!FILES-UNKNOWN' -- thstep bash $B/stepupdate.sh $S/e5 $S/e5.plan --localedits $LEC
 # B4N1-4: an 11.x .mpr records content id 0; the plan line has it. stepupdate passes it to localedits (--cid), so the
 # files are compared (clean: committed) instead of FILES-UNKNOWN; a plan line with no id is still FILES-UNKNOWN.
 THMPR=$M/cid-zero/App.mpr newapp_th e6 $TH/vars-same.scss
-ctl stepupdate-files-plan-cid-pass 0 'files: [0-9]+ file\(s\) of Administration changed by the new package itself' 'committed' '!FILES-UNKNOWN' '!FILES-EDITED' -- thstep bash $B/stepupdate.sh $S/e6 $S/e6.plan
+ctl stepupdate-files-plan-cid-pass 0 'files: [0-9]+ file\(s\) of Administration changed by the new package itself' 'committed' '!FILES-UNKNOWN' '!FILES-EDITED' -- thstep bash $B/stepupdate.sh $S/e6 $S/e6.plan --localedits $LEC
 # cold rfq: a module with a local Java USER CODE edit is always kept unattended; when its newer version must come in
 # (the kept Java no longer compiles on the target), --port-java updates it and lists the edited files to port by hand
 thapp jp $TH/vars-same.scss 'export const a = 1;' $TH/Act-edit.java; cp $TH/jp.plan $S/jp.plan; rm -rf $S/jp $S/jk; cp -R $TH/jp $S/jp; cp -R $TH/jp $S/jk
-ctl stepupdate-port-java-catch 0 '^ +PORT-JAVA Administration javasource/administration/actions/Act\.java \(old file under .*/\.stepupdate/saved/Administration\)' 'committed' '!KEPT' '!theme/JavaScript file edits' -- thstep bash $B/stepupdate.sh $S/jp $S/jp.plan --unattended --port-java Administration
+ctl stepupdate-port-java-catch 0 '^ +PORT-JAVA Administration javasource/administration/actions/Act\.java \(old file under .*/\.stepupdate/saved/Administration\)' 'committed' '!KEPT' '!theme/JavaScript file edits' -- thstep bash $B/stepupdate.sh $S/jp $S/jp.plan --localedits $LEC --unattended --port-java Administration
 ctl stepupdate-port-java-saved-pass 0 'int a = 2' -- cat $S/jp/.stepupdate/saved/Administration/javasource/administration/actions/Act.java
 ctl stepupdate-java-edit-kept-pass 1 'port the edits by hand \(--port-java Administration\)' 'KEPT: Administration' '!PORT-JAVA' -- thstep bash $B/stepupdate.sh $S/jk $S/jp.plan --unattended
 # GF-55: FILES-UNKNOWN, then --accept-unsaved replaced 35 own SCSS files with a 4-file skeleton. Git knows who changed a file
@@ -4789,7 +4864,7 @@ ctl themefiles-authored-other-module-step-unproven-catch 3 'files were last comm
 # the backstop stops, and --accept-drop <Module> overrides it
 ctl stepupdate-files-drop-git-clean-restructure-pass 0 '!FILES-DROP' 'accepted \(--accept-unsaved Administration\)' 'committed [0-9a-f]{7}' -- env FAKE_DROP=1 UPG_CACHE_TH=$TH/empty bash -c "$(declare -f thstep); thstep bash $B/stepupdate.sh $S/skel $S/skel.plan --accept-unsaved Administration"
 rm -rf $S/skelf; cp -R $TH/skel $S/skelf
-ctl stepupdate-files-accept-files-catch 0 'FILES-UNKNOWN: the update replaced' 'accepted \(--accept-files Administration\)' 'committed [0-9a-f]{7}' -- env FAKE_DROP=1 UPG_CACHE_TH=$TH/empty bash -c "$(declare -f thstep); thstep bash $B/stepupdate.sh $S/skelf $S/skel.plan --accept-files Administration"
+ctl stepupdate-files-accept-files-catch 0 'FILES-UNKNOWN: the update replaced' 'accepted \(--accept-files Administration\)' 'committed [0-9a-f]{7}' -- env FAKE_DROP=1 UPG_CACHE_TH=$TH/empty bash -c "$(declare -f thstep); thstep bash $B/stepupdate.sh $S/skelf $S/skel.plan --localedits $LEC --accept-files Administration"
 thapp sku $TH/vars-same.scss; cp $TH/sku.plan $S/sku.plan
 for i in 1 2 3 4 5 6 7 8 9 10 11 12; do printf '$v%s: 1;\n' $i > $TH/sku/themesource/administration/web/_part$i.scss; done
 (cd $TH/sku && git rm -rq --cached themesource javascriptsource && git -c user.email=c@c -c user.name=ctl commit -qm "untrack the module files")
@@ -4801,7 +4876,7 @@ ctl stepupdate-files-drop-accept-drop-pass 0 '!FILES-DROP' 'accepted \(--accept-
 thapp jdel $TH/vars-same.scss; cp $TH/jdel.plan $S/jdel.plan
 (cd $TH/jdel && git rm -q javasource/administration/actions/Act.java && mkdir -p javasource/administration/proxies && echo 'class P {}' > javasource/administration/proxies/P.java && git add -A . && git -c user.email=c@c -c user.name=ctl commit -qm "delete the java action")
 rm -rf $S/jdel; cp -R $TH/jdel $S/jdel
-ctl stepupdate-java-deleted-only-not-logic-catch 0 'FILES-EDITED javasource/administration/actions/Act\.java' 'package Java file\(s\) are deleted in the app; they hold no user code' 'committed [0-9a-f]{7}' '!KEPT' '!local Java USER CODE edits' -- thstep bash $B/stepupdate.sh $S/jdel $S/jdel.plan --unattended
+ctl stepupdate-java-deleted-only-not-logic-catch 0 'FILES-EDITED javasource/administration/actions/Act\.java' 'package Java file\(s\) are deleted in the app; they hold no user code' 'committed [0-9a-f]{7}' '!KEPT' '!local Java USER CODE edits' -- thstep bash $B/stepupdate.sh $S/jdel $S/jdel.plan --localedits $LEC --unattended
 thapp jdel2 $TH/vars-same.scss 'export const a = 1;' $TH/Act-edit.java; cp $TH/jdel2.plan $S/jdel2.plan
 (cd $TH/jdel2 && printf 'public class B {\n}\n' > javasource/administration/actions/Gone.java && git add -A . && git -c user.email=c@c -c user.name=ctl commit -qm "add b")
 rm -rf $S/jdel2; cp -R $TH/jdel2 $S/jdel2
@@ -4843,7 +4918,7 @@ ctl themefiles-history-version-mismatch-catch 2 '^FILES-UNKNOWN Administration: 
 # stepupdate: FILES-UNKNOWN (no package in the cache) + git proof = commits without --accept-unsaved; an edit found by history is FILES-EDITED
 hgapp h1x; mkdir -p $HG/h1x/theme/web; printf '$brand-warning: #ffaa00;\n' > $HG/h1x/theme/web/custom-variables.scss; hgit $HG/h1x add -A .; hgit $HG/h1x commit -qm "custom variables"
 rm -rf $S/h1; cp -R $HG/h1x $S/h1; printf '23513 4.2.0 Administration\n' > $S/h1.plan
-ctl stepupdate-files-history-proved-pass 0 '^   FILES-UNEDITED-BY-HISTORY Administration since' 'unedited by git history' 'committed [0-9a-f]{7}' '!FILES-UNKNOWN' '!STOP' '!accept-unsaved' -- env UPG_CACHE_TH=$TH/empty bash -c "$(declare -f thstep); thstep bash $B/stepupdate.sh $S/h1 $S/h1.plan"
+ctl stepupdate-files-history-proved-pass 0 '^   FILES-UNEDITED-BY-HISTORY Administration since' 'unedited by git history' 'committed [0-9a-f]{7}' '!FILES-UNKNOWN' '!STOP' '!accept-unsaved' -- env UPG_CACHE_TH=$TH/empty bash -c "$(declare -f thstep); thstep bash $B/stepupdate.sh $S/h1 $S/h1.plan --localedits $LEC"
 ctl stepupdate-files-history-recorded-pass 0 'unedited proven by git, not by the package' -- sh -c "cat $S/h1/.stepupdate/overwritten.txt"
 # the same repo with a later commit that edits a theme file: history finds the edit, the step refuses like any FILES-EDITED
 cp -R $HG/h1x $S/h2; echo '$brand-extra: #123;' >> $S/h2/themesource/administration/web/_variables.scss; hgit $S/h2 commit -qam "brand"; printf '23513 4.2.0 Administration\n' > $S/h2.plan
@@ -4916,7 +4991,7 @@ rm -rf $S/net-state; newapp nund '1 1.0 NoDns\n2 1.0 NoDns2\n3 1.1 Fine\n'
 UPG_UPDATE_CMD=$NET ctl stepupdate-network-no-dns-twice-catch 3 'same network error \(no such host\) on NoDns and NoDns2 in a row' '!step 3' -- bash $B/stepupdate.sh $S/nund $S/nund.plan --unattended
 # the baseline refusal "expected redirect, got HTTP 500" stays a refusal (no retry), as before
 newapp g5 '1 1.0 Gone\n'
-ctl stepupdate-http500-baseline-pass 0 'Gone cannot serve .*expected redirect' '!network error' -- bash $B/stepupdate.sh $S/g5 $S/g5.plan
+ctl stepupdate-http500-baseline-pass 0 'Gone cannot serve .*expected redirect' '!network error' -- bash $B/stepupdate.sh $S/g5 $S/g5.plan --localedits $LEC
 unset UPG_RETRY_SLEEP
 # batch 1 (T1-15, T3-10, T4-3, T7-12): no "step:" commit on a 9.x path; the pre-convert localedits is the pristine proof.
 # T5-9, T6-10: build: commits that leave the model alone and userlib-only jar cleanups are neutral.
@@ -5079,7 +5154,7 @@ if [ -d "$LAB/f1/runs/e4/work" ] && [ -d "$LAB/e5/run2/work" ]; then
   newapp fe5 '1 1.0 NanoflowCommons\n'
   printf '#!/usr/bin/env bash\ncase " $* " in *" --no-baseline "*) cp %s/step1-adds/App.mpr "$1"; exit 0;; esac\nsed -n "/step 2: NanoflowCommons/,/heavy-lock/p" %s | grep -v -e heavy-lock -e "== step"; exit 1\n' "$S" "$LAB/e5/run2/work/stepupdate-1.out" > $S/fe5.sh
   UPG_UPDATE_CMD="bash $S/fe5.sh {mpr}" \
-    ctl field-e5b-stepupdate-pre918-baseline-pass 0 'NanoflowCommons cannot serve as the local-edit baseline' 'committed' -- bash $B/stepupdate.sh $S/fe5 $S/fe5.plan
+    ctl field-e5b-stepupdate-pre918-baseline-pass 0 'NanoflowCommons cannot serve as the local-edit baseline' 'committed' -- bash $B/stepupdate.sh $S/fe5 $S/fe5.plan --localedits $LEC
 else
   skip field-e4-stepupdate-logic-edits-catch "no $LAB"; skip field-e5b-stepupdate-pre918-baseline-pass "no $LAB"
 fi
@@ -5092,7 +5167,7 @@ if [ -f "$LAB/e5/run3/app/.stepupdate/step7-TaskQueueHelpers.log" ] && [ -f "$LA
     ctl field-e7-stepupdate-unsaved-catch 2 'UNSAVED: TaskQueueHelpers updated through --no-baseline and saved 0 files' '!saved edits for replay' -- bash $B/stepupdate.sh $S/fe7 $S/fe7.plan --force-ui TaskQueueHelpers
   newapp fe7b '117272 3.1.0 TaskQueueHelpers\n'
   UPG_UPDATE_CMD="bash $S/fe7.sh {mpr}" \
-    ctl field-e7-stepupdate-nobaseline-pass 0 'TaskQueueHelpers cannot serve as the local-edit baseline' 'committed' '!UNSAVED' -- bash $B/stepupdate.sh $S/fe7b $S/fe7b.plan
+    ctl field-e7-stepupdate-nobaseline-pass 0 'TaskQueueHelpers cannot serve as the local-edit baseline' 'committed' '!UNSAVED' -- bash $B/stepupdate.sh $S/fe7b $S/fe7b.plan --localedits $LEC
   # field E6-13: the real post-convert refusal (Atlas_NativeMobile_Content, 22 elements could not be read) is a refusal,
   # and the E6 history shows it convert-made (git log only, the evidence repo is not touched)
   newapp fe6 '117175 3.2.1 Atlas_NativeMobile_Content\n'
@@ -12460,6 +12535,11 @@ ctl build-owner-unsaved-short-list-not-asked-catch 0 'misses 5 of the 6 changes 
 ctl build-owner-forced-short-list-not-asked-catch 0 'misses 2 of the 3 changes the run recorded in Atlas_Core;' '!^owner: person' -- bash $TK/$BOC forced-short stop
 ctl build-owner-forced-full-list-asks-pass 0 'overwrite 3 changes of your own\?' '^      - constant Atlas_Core.C: 3$' -- bash $TK/$BOC forced-listed pending
 ctl build-owner-unsaved-uncounted-said-catch 0 'The run did not record how many there are' -- bash $TK/$BOC unsaved-uncounted card
+# #381: kept because nothing shows whether there are any; #382: approved, but only plan-pre.txt has the module
+ctl build-owner-unsaved-untold-said-catch 0 'could not tell whether the app changed any screen of Atlas_Core' -- bash $TK/$BOC unsaved-untold stop-text
+ctl build-owner-unsaved-told-not-said-pass 0 '!could not tell whether' -- bash $TK/$BOC unsaved stop-text
+ctl build-owner-approved-no-plan-line-said-catch 0 'plan.txt has no line for it' 'adds its line from plan-pre.txt' '!already approved' -- bash $TK/$BOC answered-noplan stop-text
+ctl build-owner-approved-empty-plan-said-catch 0 'plan.txt has no line for it' '!already approved' -- bash $TK/$BOC answered-emptyplan stop-text
 ctl build-owner-listed-yes-carries-hash-catch 0 '^accept-unsaved.txt: Atlas_Core list=ui:[0-9a-f]{12} # ' -- bash $TK/$BOC unsaved-listed writes
 ctl build-owner-listed-yes-passed-pass 0 '^args: --accept-unsaved Atlas_Core:ui$' -- bash $TK/$BOC answered-unsaved-listed args
 ctl build-owner-listed-yes-not-asked-again-pass 0 'already approved' '!waiting for' -- bash $TK/$BOC answered-unsaved-listed
