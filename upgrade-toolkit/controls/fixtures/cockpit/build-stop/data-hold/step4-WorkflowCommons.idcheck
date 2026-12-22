@@ -1,0 +1,7 @@
+RED  REMOVED      association WorkflowCommons.UserTaskView_Assignee  (column/table dropped; intended?)
+RED  REMOVED      association WorkflowCommons.WorkflowComment_WorkflowView  (column/table dropped; intended?)
+RED  REMOVED      attribute   WorkflowCommons.Configuration.ShowAssigneeMigration  (column/table dropped; intended?)
+RED  REMOVED      attribute   WorkflowCommons.Configuration.ShowKeyMigration  (column/table dropped; intended?)
+RED  REMOVED      attribute   WorkflowCommons.Configuration.VerifiedAssigneeMigration  (column/table dropped; intended?)
+RED  REMOVED      attribute   WorkflowCommons.Configuration.VerifiedKeyMigration  (column/table dropped; intended?)
+verdict: REVIEW  (FAIL = open data-bearing GUID change; REVIEW = open data-bearing removals or persistence loss only: confirm each is intended, then add it to the approved list / allow-list)

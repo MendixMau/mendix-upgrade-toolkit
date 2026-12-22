@@ -16,7 +16,7 @@ mda_new() { echo "$WORK/new.mda"; }
 if [ "$mode" = ok ]; then rc=0; : > "$WORK/new.mda"; fi
 items=$WORK/items
 nj_meta() { :; }; nj_add() { echo "ITEM $2" >> "$items"; }; nj_file() { echo "ITEM $2" >> "$items"; }; nj_flush() { :; }
-disk_cause() { :; }; xo() { :; }; python3() { :; }
+disk_cause() { :; }; build_owner() { :; }; nj_meta_build() { :; }; xo() { :; }; python3() { :; }
 eval "$blk"
 got=absent; [ -s "$WORK/build-image.txt" ] && got=$(cat "$WORK/build-image.txt")
 item=none; grep -q '^ITEM Build image' "$items" 2> /dev/null && item=Build-image

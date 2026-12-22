@@ -1,0 +1,4 @@
+ROUTE MendixSSO HOLD: real logic edit: entity MendixSSOUser, jar_dependency com.nimbusds:oauth2-oidc-sdk, jar_dependency org.apache.commons:commons-text (move it to MendixSSO_Ext, then update)
+ROUTE Atlas_Core HOLD: local theme/javascript file edits refuse the update (FILES-EDITED)
+ROUTE Atlas_Web_Content HOLD: local theme/javascript file edits refuse the update (FILES-EDITED)
+ROUTE WorkflowCommons HOLD: idcheck finding still used or not a removal: REMOVED association WorkflowCommons.UserTaskView_Assignee, REMOVED association WorkflowCommons.WorkflowComment_WorkflowView, WorkflowCommons.Configuration.ShowAssigneeMigration, WorkflowCommons.Configuration.ShowKeyMigration, WorkflowCommons.Configuration.VerifiedAssigneeMigration, WorkflowCommons.Configuration.VerifiedKeyMigration

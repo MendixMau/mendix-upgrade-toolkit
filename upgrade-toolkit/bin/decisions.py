@@ -37,6 +37,7 @@ import argparse, datetime, json, os, re, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cockpitpage  # noqa: E402
+import signer  # noqa: E402  who counts as a person (one rule, also for cockpitserve.py and targetpick.py)
 import steps  # noqa: E402  step records: a ledger row for a step writes that step's approval
 
 LEDGER = "decisions.json"
@@ -74,9 +75,20 @@ def now():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+PERSON_FILES = ("approved.txt", "accept-unsaved.txt", "accept-drop.txt")   # stored data, or the app's own changes, that go for good
+
+
+def person_only(it, choice):
+    """Only a person may give this answer: the stop says so (signer: person), or the option writes one of PERSON_FILES."""
+    opt = next((o for o in it.get("options") or [] if o["key"] == choice), {})
+    return it.get("signer") == "person" or any(w.get("file") in PERSON_FILES for w in opt.get("writes") or [])
+
+
 def lastmap(rows):
     out = {}
     for r in rows:
+        if r.get("refused"):   # an answer apply refused: the question is still open
+            continue
         if r.get("item") and r["item"] != "signoff":
             if r.get("consumed"):
                 out.pop(r["item"], None)   # a stop's answer the run already acted on: the next stop with the same id is a new question
@@ -169,6 +181,9 @@ def cmd_add(a):
     by = clean(a.by)
     if not by:
         die("--by NAME is required")
+    if person_only(it, a.choice) and not signer.is_person(by, a.source):
+        die(f"not saved: {a.item} needs a person's own answer, not '{by}' via {a.source}. Leave the question open until a named person "
+            f"answers it (an unattended run too, steps/decide.md): {signer.HOWTO}", 2)
     rows = load(w)
     row = {"item": a.item, "choice": a.choice, "by": by, "at": now(), "source": a.source}
     if a.reason:
@@ -223,6 +238,10 @@ def cmd_import(a):
             continue
         if d.get("choice") not in keys or not by:
             print(f"decisions: skipped row for '{item}': unknown item, option or name", file=sys.stderr)
+            skipped += 1
+            continue
+        if item in known and person_only(known[item], d["choice"]) and not signer.is_person(by, "page"):
+            print(f"decisions: skipped row for '{item}': it needs a person's own answer, not '{clean(by)}': {signer.HOWTO}", file=sys.stderr)
             skipped += 1
             continue
         row = {"item": item, "choice": d["choice"], "by": clean(by), "at": d.get("at") or now(), "source": "page"}
@@ -311,11 +330,11 @@ def write_lines(p, lines):
         f.write("\n".join(lines) + ("\n" if lines else ""))
 
 
-def set_tagged(path, tag, line):
-    """Remove every line carrying tag, then append `line` (None = only remove). Rewrites the file only when it changes."""
+def set_tagged(path, tag, *lines):
+    """Remove every line carrying tag, then append `lines` (none = only remove). Rewrites the file only when it changes."""
     old = read_lines(path)
     base = [x for x in (old or []) if tag not in x]
-    new = base + ([line] if line else [])
+    new = base + list(lines)
     if old is None and not new:
         return False
     if old == new:
@@ -386,6 +405,15 @@ def cmd_apply(a):
     model = cockpitpage.build_model(w)
     items = {i["id"]: i for i in model["items"]}
     changed, notes = 0, []
+    for r in rows:   # a ledger row written around `add`: never applied, and the question stays open
+        it = items.get(r.get("item"))
+        if it and not r.get("consumed") and not r.get("refused") and person_only(it, r.get("choice")) and not signer.is_person(r.get("by"), r.get("source")):
+            r["refused"] = True
+            notes.append(f"{r['item']}: REFUSED, '{r.get('by')}' is not a person; nothing written, the question stays open")
+            for f in {wr["file"] for o in it["options"] for wr in o.get("writes") or [] if "file" in wr}:
+                changed += set_tagged(os.path.join(w, f), f"[item:{r['item']}] by {r.get('by')} via")   # what an older version wrote for it
+    if any(r.get("refused") for r in rows):
+        save(w, rows)
     for item, r in sorted(lastmap(rows).items()):
         it = items.get(item)
         if not it and sid_of(w, item):
@@ -401,18 +429,18 @@ def cmd_apply(a):
         tag = f"[item:{item}]"
         reason = r.get("reason") or opt["label"]
         by = f"by {r['by']} via {r['source']}: {reason}"
-        wrote = set()
+        wrote = {}   # file -> its lines: one answer can need several in one file (each stored element an update removes)
         for wr in opt.get("writes", []):
             if "decisions_md" in wr:
                 changed += apply_decisions_md(w, wr["decisions_md"], by)
             else:
-                path = os.path.join(w, wr["file"])
-                changed += set_tagged(path, tag, f"{wr['line']} # {tag} {by}")
-                wrote.add(wr["file"])
+                wrote.setdefault(wr["file"], []).append(f"{wr['line']} # {tag} {by}")
+        for f, lines in wrote.items():
+            changed += set_tagged(os.path.join(w, f), tag, *lines)
         for o in it["options"]:   # a changed answer removes what the earlier answer wrote
             for wr in o.get("writes", []):
                 if "file" in wr and wr["file"] not in wrote:
-                    changed += set_tagged(os.path.join(w, wr["file"]), tag, None)
+                    changed += set_tagged(os.path.join(w, wr["file"]), tag)
         if not opt.get("writes"):
             notes.append(f"{item}: recorded ({opt['label']}), nothing to write for the pipeline")
     # a stop's answer is acted on once: the run reads what it wrote. A later pipeline stop at the same step now carries ".<seq>" (cockpitpage.stop_seq: stop:update:1.2),
@@ -457,6 +485,8 @@ def cmd_pending(a):
     for i in open_items_:
         print(f"\n{i['id']}  {i['title']}")
         print(f"    {i['meta']}")
+        for x in i.get("list") or []:   # everything one answer covers
+            print(f"      - {x}")
         if i["kind"] == "signoff":
             print("    sign the plan with the page button (a sign-off is never taken from chat)")
             continue

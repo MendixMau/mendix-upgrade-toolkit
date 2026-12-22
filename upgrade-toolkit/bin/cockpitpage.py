@@ -590,8 +590,8 @@ def stop_handoff(secs, meta, repeats):
 def stop_meta(body):
     """The lines nj_meta writes under a stop section's heading: owner, question, recommended, option (key|label|what it does).
     A section without them is owner "" and is read as before."""
-    m = re.match(r"((?:(?:owner|question|recommended|why|option|writes): .*\n)+)\n?", body)
-    out = {"owner": "", "question": "", "rec": "", "rec_text": "", "why": "", "options": [], "writes": [], "body": body}
+    m = re.match(r"((?:(?:owner|question|recommended|why|option|writes|unsure|signer): .*\n)+)\n?", body)
+    out = {"owner": "", "question": "", "rec": "", "rec_text": "", "why": "", "unsure": "", "signer": "", "options": [], "writes": [], "body": body}
     if not m:
         return out
     out["body"] = body[m.end():]
@@ -605,6 +605,10 @@ def stop_meta(body):
             out["rec"] = v.strip()
         elif k == "why":   # no recommendation exists; this is the reason it is the reader's call
             out["why"] = v.strip()
+        elif k == "unsure":   # an agent section where it is not known whether a person has to answer too (buildowner.py NOTE)
+            out["unsure"] = v.strip()
+        elif k == "signer":   # "person": only a person's own answer counts (decisions.py person_only)
+            out["signer"] = v.strip()
         elif k == "writes":   # key|file|line: what answering that option writes into the work folder (decisions.py apply)
             p = [x.strip() for x in v.split("|", 2)]
             if len(p) == 3 and p[0] and re.match(r"^[\w.-]+$", p[1]) and p[2]:
@@ -616,6 +620,18 @@ def stop_meta(body):
     if out["rec"]:
         out["rec_text"] = next((o[2] for o in out["options"] if o[0] == out["rec"]), "")
     return out
+
+
+LIST_MAX = 40   # more lines than this are read in the file, not on a card
+
+
+def stop_list(body, where):
+    """(text, list) of a person's stop section: its "- " lines whole, because the answer covers all of them; a very long list as its count and file."""
+    items = [ln[2:].strip() for ln in body.splitlines() if ln.startswith("- ") and ln[2:].strip()]
+    text = "\n".join(ln for ln in body.splitlines() if not ln.startswith("- "))
+    if len(items) > LIST_MAX:
+        items = [f"{len(items)} items, too many to show here. Read them all before you answer: {where}"]
+    return text, items
 
 
 LEARN_SKIP = ("README.md", "TEMPLATE.md")
@@ -685,6 +701,7 @@ def build_model(work):
     finds = (rj(os.path.join(work, "findings.json")) or {}).get("findings", [])
     ledger = rj(os.path.join(work, "decisions.json")) or []
     last = {}
+    ledger = [r for r in ledger if not r.get("refused")]   # decisions.py apply: not a person's answer, so none
     for r in ledger:
         if r.get("consumed"):
             last.pop(r.get("item"), None)
@@ -769,7 +786,8 @@ def build_model(work):
         meta = [stop_meta(s[2]) for s in secs]   # who each section is for (owner: agent|info|person), see nj_meta in upgrade-pipeline.sh
         stopinfo = {"step": stopped[0], "code": stopped[1], "titles": [s[0] for s in secs], "rerun": rerun,
                     "owners": [m["owner"] for m in meta], "agent_titles": [s[0] for s, m in zip(secs, meta) if m["owner"] == "agent"],
-                    "regs": stop_regressions(secs), "repeats": stop_repeats(work, stopped[0], stopped[1]), "handoff": None}
+                    "regs": stop_regressions(secs), "repeats": stop_repeats(work, stopped[0], stopped[1]), "handoff": None,
+                    "unsure": next((m["unsure"] for m in meta if m["unsure"]), "")}
         stopinfo["handoff"] = stop_handoff(secs, meta, stopinfo["repeats"])
         seq = stop_seq(work, stopped[0])
         sid = f".{seq}" if seq > 1 else ""   # see stop_seq
@@ -782,9 +800,10 @@ def build_model(work):
             if mt["owner"] in ("agent", "info"):
                 continue   # the agent's own task or a result listing: nothing for a person to answer
             if mt["owner"] == "person" and mt["question"] and mt["options"]:
+                text, its = stop_list(mt["body"], os.path.join(work, "NEEDS-JUDGMENT.md"))
                 add({"id": f"stop:{stopped[0]}:{k}{sid}", "kind": "judgment", "asked": True, "dot": "bad", "title": mt["question"], "step": stopped[0],
                      "meta": f"The run stopped at {stopped[0]} (exit {code}) and waits for you",
-                     "problem": short(mt["body"], 400), "rec": mt["rec"], "rec_text": mt["rec_text"], "norec_why": mt["why"],
+                     "problem": short(text, 400), "list": its, "signer": mt["signer"], "rec": mt["rec"], "rec_text": mt["rec_text"], "norec_why": mt["why"],
                      "options": [dict({"key": o[0], "label": o[1], "causes": o[2]}, **({"writes": [{"file": w[1], "line": w[2]} for w in mt["writes"] if w[0] == o[0]]} if any(w[0] == o[0] for w in mt["writes"]) else {})) for o in mt["options"]]})
                 continue
             if step_has_items:
@@ -1104,15 +1123,29 @@ b.querySelector("b").textContent="Running now: "+r.text+" ("+r.step+")";b.queryS
 setInterval(function(){fetch("status",{cache:"no-store"}).then(function(r){return r.json();}).then(run).catch(function(){});},3000);
 setInterval(function(){var dr=document.getElementById("drawer"),qo=document.querySelector("dialog.qdlg[open]");if(due){if((!dr||dr.hidden)&&!qo)reload();return;}
 fetch("stamp",{cache:"no-store"}).then(function(r){return r.text();}).then(function(t){if(s===null)s=t;else if(t!==s){due=true;if((!dr||dr.hidden)&&!qo)reload();}}).catch(function(){});},3000);})();
-(function(){document.querySelectorAll(".resolve").forEach(function(r){r.addEventListener("click",function(){var d=document.getElementById(r.dataset.q);if(d&&d.showModal&&!d.open)d.showModal();});});
-document.querySelectorAll(".qclose").forEach(function(c){c.addEventListener("click",function(){c.closest("dialog").close();});});
-document.querySelectorAll(".qcard button[data-choice]").forEach(function(b){b.disabled=false;b.addEventListener("click",function(){
-var c=b.closest(".qcard"),m=c.querySelector("[data-qmsg]");c.querySelectorAll("button[data-choice]").forEach(function(x){x.disabled=true;});m.textContent="Saving...";
-fetch("decide",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({item:c.dataset.item,choice:b.dataset.choice})})
+(function(){var root=document.documentElement,names=function(){return document.querySelectorAll("input.byname");};
+document.addEventListener("input",function(e){if(!e.target.matches("input.byname"))return;var v=e.target.value;
+names().forEach(function(i){if(i!==e.target)i.value=v;});try{localStorage.setItem("upg-name",v.trim());}catch(_){}});
+window.upgName=function(){try{return localStorage.getItem("upg-name")||"";}catch(_){return "";}};
+names().forEach(function(i){i.value=window.upgName();});
+// what an answer sends as its name: nothing (the server takes the Git name), or the typed one; null = asked for it, nothing to send yet
+window.upgBy=function(box){if(!root.classList.contains("askname"))return {};var i=box.querySelector("input.byname"),v=i?i.value.trim():"";
+if(!v&&i)i.focus();return v?{by:v}:null;};
+window.upgSaid=function(r,box){if(r.ask){root.classList.add("askname");var i=box.querySelector("input.byname");if(i)i.focus();}return "Not saved: "+r.said;};
+window.upgGone="Not saved: this page has lost its server. Answer in chat.";
+var hint=function(s){document.querySelectorAll(".qhint").forEach(function(h){h.textContent=s;});};
+var cards=document.querySelectorAll(".qcard button[data-choice]");
+cards.forEach(function(b){b.addEventListener("click",function(){
+var c=b.closest(".qcard"),m=c.querySelector("[data-qmsg]"),by=window.upgBy(c),on=function(v){c.querySelectorAll("button[data-choice]").forEach(function(x){x.disabled=!v;});};
+if(!by){m.textContent="Type your name first; the answer is saved with it.";return;}
+on(false);m.textContent="Saving...";
+fetch("decide",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(Object.assign({item:c.dataset.item,choice:b.dataset.choice},by))})
 .then(function(r){return r.json();}).then(function(r){if(r.ok){c.classList.add("done");m.textContent=r.said+". The agent picks it up within 15 seconds.";setTimeout(function(){location.reload();},1200);}
-else{c.querySelectorAll("button[data-choice]").forEach(function(x){x.disabled=false;});m.textContent="Not saved: "+r.said;}})
-.catch(function(e){c.querySelectorAll("button[data-choice]").forEach(function(x){x.disabled=false;});m.textContent="Not saved: "+e;});});});
-document.querySelectorAll(".qhint").forEach(function(h){h.textContent="Saved into the run with your Git name; the agent picks it up within 15 seconds.";});})();
+else{on(true);m.textContent=window.upgSaid(r,c);}})
+.catch(function(){on(true);m.textContent=window.upgGone;});});});
+fetch("who",{cache:"no-store"}).then(function(r){return r.ok?r.json():{};}).then(function(w){if(w.ask)root.classList.add("askname");
+cards.forEach(function(b){b.disabled=false;});hint("Saved into the run with your "+(w.ask?"":"Git ")+"name; the agent picks it up within 15 seconds.");})
+.catch(function(){hint("This page has no server behind it, so it cannot save an answer. Answer in chat.");});})();
 </script>
 """
 
@@ -1130,7 +1163,7 @@ def main():
     import cockpitmatrix
     model = build_model(a.work)
     matrix = cockpitmatrix.build(a.work, model)
-    page = cockpitmatrix.render(model, matrix)
+    page = cockpitmatrix.render(model, matrix, live=a.live)
     if a.standalone:
         page = '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">\n' + page.replace("<style>", "<style>", 1).replace("\n<div class=\"wrap\">", "\n</head><body>\n<div class=\"wrap\">", 1) + (LIVE_JS if a.live else "") + "</body></html>\n"
     tmp = a.out + ".tmp"

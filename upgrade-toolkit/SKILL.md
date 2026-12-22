@@ -16,8 +16,24 @@ driven; the cockpit page is for the owner who wants to glance.
 2. Ask each open decision in the chat, one question with clickable options: `AskUserQuestion` on Claude Code, numbered
    markdown elsewhere, with "something else" always available. List them with `python3 $B/decisions.py pending --work $W`;
    put the recommended option first; then end your turn and wait for the answer. A sign-off is never taken from chat.
+   Show every line `pending` lists under a question: the answer covers all of them.
 3. Record each answer: `python3 $B/decisions.py add --work $W --item ID --choice KEY --by NAME --source chat`.
 4. Rerun the command the stop file names (`NEEDS-JUDGMENT.md`).
+
+**Show the page.** When a step ends and at every stop (with item 1), send the fresh cockpit page, if your harness has a tool that sends
+files to the person (Claude Code: `SendUserFile`, display `render`). In a cloud session it is the only way they see it.
+
+- `node $B/cockpitshot.js --work $W --to DIR` copies the page to `DIR/COCKPIT.html`; send that file. `DIR` is a folder of this run's
+  own that the tool can open: under the session's primary working directory or its scratchpad (the run folder is often neither), and
+  outside any Git tree. On `unchanged`, send nothing.
+- At a stop that needs a person add `--shot` and send `DIR/COCKPIT.png` too: the top of the page, readable on a phone. On
+  `no picture`, send the page alone and go on; it never holds up the run.
+- On `no page` or `nothing written` there is no page to send: say so in one line, name the reason it prints, and tell the person where the
+  run stands from the brief. A send that fails is tried once more; then name the file path. The copy is already in `DIR`, so the script
+  now says `unchanged`: send the file that failed, do not wait for a new one.
+- Only at those two moments: not while a step runs, and never the same page twice.
+- No such tool: name the file path. On the person's own machine the pipeline opens the page in the browser itself, once; do not open it again.
+- Never publish the page (artifact, web page, share link) unless the owner asks: it holds the app's details.
 
 Before the first model write, read the user's permission rules (for Claude Code the `permissions` deny and allow lists in its settings files) for the write tools. A deny on `mxcli exec` also covers any wrapper or script that calls it; never route around a deny, ask instead. The same check applies to the tools that write the model without mxcli (direct BSON or .mpr writes): `bin/repair/appid_restore.py` (with `--apply`), `bin/repair/copy_mappings.py`, `bin/repair/copydoc.py`, `bin/repair/enum_conditions.py` (with `--apply`), `bin/repair/exprparam_source.py`, `bin/repair/idsubtype.py` (with `--apply`), `bin/repair/repoint_images.py`, `bin/repair/repoint_names.py`, `bin/repair/widgetrestore.py`, `bin/repair/widgetroute.py`, `bin/restore_guid.py`, `bin/restoreunit.py`. Before running one, say in chat "this edits the model without mxcli"; if the user's rules deny model writes, ask instead of running.
 

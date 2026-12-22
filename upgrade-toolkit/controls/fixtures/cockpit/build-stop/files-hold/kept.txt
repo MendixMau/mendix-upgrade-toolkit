@@ -1,0 +1,4 @@
+FeedbackModule local edits refuse the update
+MendixSSO local edits refuse the update
+Atlas_Core local theme/javascript file edits refuse the update (FILES-EDITED)
+Atlas_Web_Content local theme/javascript file edits refuse the update (FILES-EDITED)
