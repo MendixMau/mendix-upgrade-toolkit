@@ -4,7 +4,9 @@ name: thank-reporters
 # thank the reporter. Each push to main (a merge is one) reads the PRs merged into main in the last HOURS (default 48):
 # GitHub blocks pull_request_target on public repos by default, and a fork PR's own event only gets a read-only
 # token. The window, not only the pushed commit, so a run that failed is made up for by the next merge; the marker
-# comment keeps the overlapping windows from posting twice. Run it by hand with a larger window to catch up. Nothing from a PR is checked out or run, and PR bodies and titles are read only inside github-script,
+# comment keeps the overlapping windows from posting twice: one thank-you per issue, also when several PRs fix it, and
+# none when the owner thanked by hand with a `<!-- thank-reporters:` marker. An issue that is still open is skipped
+# ("does not fix #10" matches too); when it is closed later, the next push inside the window thanks. Run it by hand with a larger window to catch up. Nothing from a PR is checked out or run, and PR bodies and titles are read only inside github-script,
 # never in a shell line.
 on:
   push:
@@ -48,24 +50,27 @@ jobs:
             core.info(`${prs.length} PR(s) merged into main since ${since}`);
             const re = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s+#(\d+)\b/gi;
             const failed = [];
+            const thanked = new Set(); // the comment list can lag behind a comment this run just posted
             for (const pr of prs) {
               const nums = [...new Set([...(pr.body || '').matchAll(re)].map(m => Number(m[1])))];
               const marker = `<!-- thank-reporters:PR#${pr.number} -->`;
               const sha = (pr.merge_commit_sha || '').slice(0, 7);
               const title = '`' + (pr.title || '').replace(/`/g, '') + '`';
               for (const issue_number of nums) {
+                if (thanked.has(issue_number)) { core.info(`#${issue_number}: already thanked`); continue; }
                 try {
                   const { data: issue } = await github.rest.issues.get({ owner, repo, issue_number });
                   const who = issue.user;
                   if (issue.pull_request) { core.info(`#${issue_number}: a PR, skipped`); continue; }
+                  if (issue.state !== 'closed') { core.info(`#${issue_number}: not closed, skipped`); continue; }
                   if (!who || who.type === 'Bot' || who.login.endsWith('[bot]') || who.login === owner) {
                     core.info(`#${issue_number}: reporter is the owner or a bot, skipped`);
                     continue;
                   }
                   const comments = await github.paginate(github.rest.issues.listComments,
                     { owner, repo, issue_number, per_page: 100 });
-                  if (comments.some(c => (c.body || '').includes(marker))) {
-                    core.info(`#${issue_number}: already thanked for #${pr.number}`);
+                  if (comments.some(c => [owner, 'github-actions[bot]'].includes(c.user?.login) && (c.body || '').includes('<!-- thank-reporters:'))) {
+                    core.info(`#${issue_number}: already thanked`);
                     continue;
                   }
                   const body = [
@@ -79,6 +84,7 @@ jobs:
                     '_Posted automatically when the fix merged._',
                   ].join('\n');
                   await github.rest.issues.createComment({ owner, repo, issue_number, body });
+                  thanked.add(issue_number);
                   core.info(`#${issue_number}: thanked @${who.login} for #${pr.number}`);
                 } catch (e) {
                   core.warning(`#${issue_number}: not thanked (${e.status || ''} ${e.message})`);

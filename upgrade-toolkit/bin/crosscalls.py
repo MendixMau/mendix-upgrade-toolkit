@@ -22,7 +22,7 @@ capped on that alone, but when the package of the plan version is in the cache (
 ~/.cache/upgrade-toolkit/mpk, <content id>-<version>.mpk, never downloaded here) every referenced target is looked up in
 it: a target the package no longer has is a GONE row and caps the module (Product View 360: OIDC 4.7.0 dropped the page
 that a kept TcConnector shows; it surfaced only as CE1613 at mx check). Without the package the NOTE says the targets were
-not checked against the plan version.
+not checked against the plan version, and why (not in the cache, not readable, or no package id in the model), and the exit is 3.
 
 Usage:
   crosscalls.py APP (--kept A,B | --kept-file kept.txt) (--planned C,D | --plan-file plan.txt)
@@ -44,13 +44,14 @@ Administration 2.1.2 -> 4.5.0 dropped Administration.UserRole_Select and Retriev
 pages; nothing said so before mx check showed 3 CE1613. Per planned module with own callers:
   OWN <P> <installed> -> <plan>: <n> target(s) own modules use are gone from the <plan> package
     GONE <kind> <target> (used by own <document>)
-or a NOTE when the package is not in the cache (targets not checked).
+or a NOTE when the package cannot be read (targets not checked, with the reason; exit 3).
 
 Output: a header with the denominators (kept modules, planned modules, documents and Java files scanned), then per
 capped planned module
   CAP <P> at <newest version of current major>: called by kept <K> (<n> refs, e.g. ...)
 Exit: 0 = no cap, 1 = at least one planned module is called by a kept module (hold it at its current major, or
-update the kept module too), or (--own) an own module uses a target that is gone, 2 = input error (a named module is not in the model, no model, no kept option).
+update the kept module too), or (--own) an own module uses a target that is gone, 2 = input error (a named module is not in the model, no model, no kept option),
+3 = nothing found, but the targets of at least one planned module could not be checked: not clean.
 """
 import argparse, json, os, re, sys, zipfile
 
@@ -157,6 +158,18 @@ def package_model(cache, cid, version):
         return mprmodel.Model.load(xmpr)
     except (SystemExit, Exception):
         return None
+
+
+def no_package(cache, cid, version):
+    """Why package_model gave None, for the line that says the targets were not checked."""
+    if not version:
+        return "the plan names no version for it"
+    if not cid:
+        return "the model records no Marketplace package id for it, so its package cannot be looked up"
+    stem = os.path.join(cache, f"{cid}-{version}")
+    if os.path.exists(stem + ".mpk") or os.path.exists(os.path.join(stem, "project.mpr")):
+        return f"the {version} package is in the cache but cannot be read ({stem}.mpk)"
+    return f"the {version} package is not in the cache"
 
 
 def gone_targets(pkg, callers):
@@ -285,7 +298,7 @@ def main():
           f"modules and {nfiles} Java files under {jdir}")
     if both:
         print(f"note: {', '.join(both)} is on both lists: treated as kept, not planned")
-    caps, notes, res = 0, [], {}
+    caps, notes, res, unchecked = 0, [], {}, []
     for pm in planned:
         callers = {k: refs[(k, pm)] for k in kept if (k, pm) in refs}
         if not callers:
@@ -299,7 +312,8 @@ def main():
             parts.append(f"{k} ({len(v)} refs, e.g. {eg})")
         res[pm] = {"installed": inst, "plan": pv, "callers": {k: [list(x) for x in sorted(set(v))] for k, v in callers.items()}}
         if pv and mj is not None and major(pv) == mj:
-            pkg = package_model(a.cache, model.modules[pm].get("package_id"), pv)
+            cid = model.modules[pm].get("package_id")
+            pkg = package_model(a.cache, cid, pv)
             gone = gone_targets(pkg, callers) if pkg else None
             if gone:
                 print(f"CAP {pm} at {inst} (installed {inst}, plan {pv}): same major, but the {pv} package no longer has "
@@ -311,10 +325,12 @@ def main():
                 caps += 1
                 continue
             how = ("every target exists in the plan version package" if pkg else
-                   "targets NOT checked against the plan version: its package is not in the cache, so a page, flow or "
+                   f"targets NOT checked against the plan version: {no_package(a.cache, cid, pv)}, so a page, flow or "
                    "entity the new version dropped would show only as CE1613 at mx check")
             notes.append(f"NOTE {pm} {inst} -> {pv} keeps its major: called by kept " + ", ".join(parts) + f" (not capped; {how})")
             res[pm]["cap"] = False
+            if pkg is None:
+                unchecked.append(pm)
             continue
         top = newest.get(pm) or (f"newest {mj}.x" if mj is not None else "newest of its current major")
         print(f"CAP {pm} at {top} (installed {inst or 'unknown'}" + (f", plan {pv}" if pv else "") + "): called by kept " + ", ".join(parts))
@@ -333,12 +349,14 @@ def main():
         for pm in planned:
             callers = {k: orefs[(k, pm)] for k in own if (k, pm) in orefs}
             pv = planv.get(pm, "")
-            if not callers or not pv:
+            if not callers:
                 continue
             inst = model.modules[pm].get("version") or ""
-            pkg = package_model(a.cache, model.modules[pm].get("package_id"), pv)
+            cid = model.modules[pm].get("package_id")
+            pkg = package_model(a.cache, cid, pv)
             if pkg is None:
-                print(f"NOTE {pm} {inst} -> {pv}: used by own {', '.join(callers)}; targets NOT checked, the {pv} package is not in the cache")
+                print(f"NOTE {pm} {inst} -> {pv or '?'}: used by own {', '.join(callers)}; targets NOT checked, {no_package(a.cache, cid, pv)}")
+                unchecked.append(pm)
                 continue
             gone = gone_targets(pkg, callers) + gone_params(model, pkg, set(own), pm)
             if gone:
@@ -351,9 +369,12 @@ def main():
         if gone_own:
             print("  each one is CE1613 after the update: copy the old document into an own module and point the users at it, "
                   "or keep the module (steps/repair.md row 28)")
+    unchecked = list(dict.fromkeys(unchecked))
+    if unchecked:
+        print(f"crosscalls: targets NOT CHECKED for {len(unchecked)} planned module(s), not clean: {', '.join(unchecked)} (the NOTE lines say why)")
     if a.json:
-        json.dump({"kept": kept, "planned": planned, "caps": res, "own_gone": ores}, open(a.json, "w"), indent=1)
-    return 1 if caps or gone_own else 0
+        json.dump({"kept": kept, "planned": planned, "caps": res, "own_gone": ores, "unchecked": unchecked}, open(a.json, "w"), indent=1)
+    return 1 if caps or gone_own else 3 if unchecked else 0
 
 
 if __name__ == "__main__":

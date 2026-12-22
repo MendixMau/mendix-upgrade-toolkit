@@ -26,8 +26,8 @@ Three rules, all dry-run unless --apply (commit first: git is the undo). Every j
     in the app's git history (stepupdate passes both: a module committed by an EARLIER pass, or a hand rerun of this
     tool, left CommunityCommons 10's pdfbox/fontbox 2.0.24 as CONFLICT and javac failed at Misc.java:643). Stronger
     than both, when it can be read: the module's INSTALLED package, <content id>-<version>.mpk in the localedits cache
-    (UPG_CACHE; the id from the .mpr, or --cid Module=ID, which stepupdate passes from the plan because an 11.x .mpr
-    records none). The jar is in the package's userlib/: the marker is current, CONFLICT even for an updated module;
+    (UPG_CACHE; the id from the .mpr, or --cid Module=ID, which stepupdate passes from the plan because a module
+    installed with mx module-import records none). The jar is in the package's userlib/: the marker is current, CONFLICT even for an updated module;
     it is not: the marker is a leftover of an older version (named in the REMOVE line). Unversioned markers
     ('*.CommunityCommons.RequiredLib') say nothing about the version, so this is the only proof for them besides git.
     An older vendorlib jar next to a newer userlib one is
@@ -203,7 +203,7 @@ def installed_versions(project):
     return {k: v.get("version") or "" for k, v in installed_modules(project).items()}
 
 
-CIDS = {}       # --cid Module=ID (lower-case module name): content ids the .mpr does not record (11.x, B4N1-4)
+CIDS = {}       # --cid Module=ID (lower-case module name): content ids the .mpr does not record (mx module-import, B4N1-4)
 PKGLIB = {}     # module -> (set of userlib file names, "cid-version.mpk") or None
 
 

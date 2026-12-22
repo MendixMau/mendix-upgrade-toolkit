@@ -133,7 +133,7 @@ def modules(mpr):
         except Exception:
             continue
         if d.get("$Type") == "Projects$ModuleImpl" and d.get("FromAppStore"):
-            out.append({"name": d["Name"], "cid": d.get("AppStorePackageId"), "version": d.get("AppStoreVersion")})
+            out.append({"name": d["Name"], "cid": mprmodel.package_id(d), "version": d.get("AppStoreVersion")})
     return sorted(out, key=lambda m: m["name"])
 
 
