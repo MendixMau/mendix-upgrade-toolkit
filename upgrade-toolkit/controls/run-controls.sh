@@ -13876,6 +13876,9 @@ ctl gf14-toolcheck-host-ports-free-pass 0 '!is in use on this machine' 'host OK'
 # journeys_cap_control.sh drives the real run_journeys.py against a stand-in runner (a `node` on PATH) and a local HTTP probe target
 GC=$T/gf50cap; mkdir -p $GC
 ctl gf50-checkpoint-catch 0 '^summary 4 journeys, 4 PASS, 0 deferred, partial True$' '^resume: 3 journeys not run last time' '^summary 7 journeys, 7 PASS, 0 deferred, partial False$' -- bash $here/journeys_cap_control.sh $B $GC checkpoint
+# the probe target takes 3 seconds to listen, as on a busy CI machine: the control waits for it (python3 on PATH delays http.server only)
+mkdir -p $GC/slow; printf '#!/bin/sh\ncase "$*" in *http.server*) sleep 3 ;; esac\nexec %s "$@"\n' "$(command -v python3)" > $GC/slow/python3; chmod +x $GC/slow/python3
+ctl gf50-slow-probe-target-catch 0 '^rc 0$' '^summary 7 journeys, 7 PASS, 0 deferred, partial False$' -- env PATH="$GC/slow:$PATH" bash $here/journeys_cap_control.sh $B $GC nocap
 ctl gf50-cap-catch 0 '^cap: running 4 of 7 journeys \(impact-picked 2, always-on 2, rest 0\); 3 deferred, NOT run' '^deferred: 3 journeys NOT run' '^summary 7 journeys, 4 PASS, 3 deferred' '^ran: a1-login-Admin a2-sign-out b1-menu b2-menu $' -- bash $here/journeys_cap_control.sh $B $GC cap
 ctl gf50-budget-catch 0 '^cap: running 1 of 7 journeys' '^deferred: 6 journeys NOT run' '^summary 7 journeys, 1 PASS, 6 deferred' -- bash $here/journeys_cap_control.sh $B $GC budget
 ctl gf50-nocap-pass 0 '^rc 0$' '^summary 7 journeys, 7 PASS, 0 deferred, partial False$' '!^cap:' '!^deferred:' -- bash $here/journeys_cap_control.sh $B $GC nocap
