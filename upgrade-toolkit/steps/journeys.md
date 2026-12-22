@@ -162,9 +162,9 @@ basewalk generates the action paths from the OLD model and walks a sample of the
 
 ```
 python3 $B/gen_journeys.py $W/impact-base.json --actions $W/actions.json --out-dir $W/journeys-pre --roles-with-users <roles> --users $W/users.json --data-rung [--scope ...]
-python3 $B/oldapp_check.py pick $W/journeys-pre --n 60          # a fixed random sample of the act-* paths
-python3 $B/run_journeys.py $W/journeys-pre --label oldapp --only <sample> ... --work $W/e2e-oldapp
-python3 $B/oldapp_check.py judge $W/e2e-oldapp --sample --md $W/oldapp-check.md --json $W/oldapp-check.json
+python3 $B/oldapp_check.py pick $W/journeys-pre --n 60 --plan looks.json   # a fixed random sample of the act-* paths, cut into 4 looks
+python3 $B/run_journeys.py $W/journeys-pre --label look1 --only <paths of the look> --entry-state entry-state.json ... --work $W/e2e-oldapp
+python3 $B/oldapp_check.py judge $W/e2e-oldapp --sample --plan looks.json --look 0 --md $W/oldapp-check.md --json $W/oldapp-check.json
 ```
 
 The walk has the journeys step's old-app set-up (a copy of X_frozen, test-setup rows, sole-target smoke users). `judge` says YES
@@ -174,7 +174,7 @@ apart, and the steps where most paths break are named. Only a PASS and a real FA
 runner, the session limit, a failed login, the app went down) is "not measured": it never counts against the old app, and a sample
 that is mostly not measured stops nothing. Two results stop (the pipeline's stop 11, before propose):
 
-- exit 3, CANNOT JUDGE: the 95% lower bound of the sample's fail share is above the bar (25 or more of 60).
+- exit 3, CANNOT JUDGE: the sample's fail share is surely above the bar (at most 2.5% error, all looks together).
 - exit 4, ENTRY BROKEN: more than half of the sample could not start, because the first step of a role fails; the stop names the
   role and the step.
 
@@ -185,6 +185,19 @@ The stop asks: bring what is listed and rerun (`--from baseline` after new data,
 on without a journeys verdict (`go` in `$W/oldapp-accept.txt`; the run then skips the sample and the journeys rung stays
 INVALID). `UPG_OLDAPP_SAMPLE=N` sets the sample size, 0 turns it off. After the full old-app pass in the journeys step the same
 report is written for the whole set (`$W/oldapp-check-full.md`, the gate's own share), as a note only.
+
+**How long it takes.** The pipeline says the expected minutes before the walk and the real minutes after it.
+
+- It stops early when the answer is clear: after 15, 30, 45 or 60 paths, exit 5 = walk the next look. The limits are fixed
+  before the walk (10 of 15, 17 of 30, 23 of 45, 27 of 60 failing) and share one 2.5% error, so looking four times does not
+  loosen the bound. Paths that delete go last. The rule is in the header of `oldapp_check.py`.
+- A rerun with nothing changed starts no app and takes the stored result (`$W/state/oldapp-sample.json`). Compared: the old app, the click paths,
+  the test data (the content of X_frozen, the test-setup files, demo files), the test users, the app settings and the toolkit's
+  walker. When one changed the walk runs again and the note names it. Remove that file to force a walk.
+- The journeys step does NOT take these results over. The full walk runs every path in order on one database copy, so a path
+  finds what earlier paths made or deleted; the sample leaves out most of them. The new app is compared path by path with that walk
+  (verdict, effects, screens), so a result from another data state can give a false regression or hide a real one. The two
+  sets also differ: in a Purchase Request run 118 of 132 paths had the same text.
 
 ## At the gate (new app, on a copy of X_frozen)
 

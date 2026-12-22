@@ -199,6 +199,10 @@ print('own ready widgets:', len({json.load(open(f))['steps'][0]['ui']['ready'] f
   only)
     FAKE_BROKEN_ENTRY=1 run --only a-ok1,b01,b02,b03,b04,b05,b06,b07,b08,b09,b10,b11,b12,c-ok2 >"$T/out.txt" 2>"$T/err.txt"; echo "rc $?"
     ran; tally | sed 's/ | app_down 0$//';;
+  looks)   # one sample in two parts: the second part does not walk behind the step the first one found broken
+    LABEL=look1 FAKE_BROKEN_ENTRY=1 run --only a-ok1,b01,b02,b03 --entry-state "$T/state.json" >/dev/null 2>&1; echo "rc $?"; ran
+    LABEL=look2 FAKE_BROKEN_ENTRY=1 run --only b04,b05,b06,b07,c-ok2 --entry-state "$T/state.json" >/dev/null 2>&1; echo "look 2 rc $?"
+    tally "$W/look2" | sed 's/ | app_down 0$//';;
   datafail)
     FAKE_DATAFAIL=1 run >"$T/out.txt" 2>"$T/err.txt"; echo "rc $?"
     ran; tally | sed 's/ | app_down 0$//';;

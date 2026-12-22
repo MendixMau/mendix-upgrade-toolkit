@@ -14095,7 +14095,7 @@ ctl oldapp-full-over-bar-catch 3 '^old app: CANNOT JUDGE: NO: the old app cannot
 ctl oldapp-full-under-bar-pass 0 '^old app: CAN JUDGE: YES: 2 of 10 actions' '!CANNOT' -- $OAC full-under-bar $T/oac/full-under
 ctl oldapp-full-deferred-out-of-denominator-catch 3 '3 of 6 actions fail .*\(50%' -- $OAC full-cap-out $T/oac/full-cap
 ctl oldapp-sample-over-bar-stops-catch 3 '^old app: CANNOT JUDGE: .*24 of a sample of 40 click paths .*\(60%' 'the run stops here, before any change to the app' '^  cause no-data 24:' -- $OAC sample-stop $T/oac/s-stop
-ctl oldapp-sample-borderline-goes-on-pass 0 '^old app: LIKELY NOT: .*15 of a sample of 40 .*95% lower bound 24%' '!CANNOT' -- $OAC sample-borderline $T/oac/s-border
+ctl oldapp-sample-borderline-goes-on-pass 0 '^old app: LIKELY NOT: .*15 of a sample of 40 .*too small to be sure' '!CANNOT' -- $OAC sample-borderline $T/oac/s-border
 ctl oldapp-sample-too-few-never-stops-pass 0 '^old app: TOO FEW: NOT SAID: only 6 click paths walked' -- $OAC sample-too-few $T/oac/s-few
 ctl oldapp-sample-not-run-rows-not-counted-catch 3 '18 of a sample of 20 click paths' -- $OAC sample-dir $T/oac/s-dir
 ctl oldapp-causes-one-per-class-catch 0 '^\| no-data \| 1 \|' '^\| refused \| 2 \|' '^\| page-error \| 1 \|' '^\| not-shown \| 1 \|' '^\| field \| 1 \| .* toolkit \(the generator\), not the owner \|$' '^- 1 x login FAIL' '^\| guest \| 1 \|' '^\| other \| 1 \|' -- $OAC causes $T/oac/causes
@@ -14111,8 +14111,20 @@ ctl oldapp-field-purchase-request-catch 3 '39 of a sample of 52 click paths fail
 ctl pipeline-oldapp-entry-broken-stops-catch 11 '^NJ_FILE 11 Most click paths cannot start on the old app' '^NJ_META person ' '^NJ_FLUSH$' '!went on' -- $OAC pipe-entry $T/oac/p-entry
 ctl pipeline-oldapp-unattended-parks-catch 0 '^PARKED  basewalk: exit 11 parked' '^went on$' '!NJ_FLUSH' -- $OAC pipe-park $T/oac/p-park
 ctl pipeline-oldapp-bar-processes-warns-pass 0 '^NOTE: WARNING, no stop \(JOURNEY_BAR=processes' '^went on$' '!NJ_FILE' -- $OAC pipe-bar $T/oac/p-bar
+# time: at most 4 looks with a rule fixed before the walk; the exact error over all looks stays at or under 2.5%, reading a fixed bound each time does not
+ctl oldapp-looks-error-bound-catch 0 '^over ok ' '^fine early ok ' '^limits 10 17 23 27$' '^peeking worse ' -- $OAC rule-error $T/oac/rule
+ctl oldapp-early-yes-pass 0 '^old app: CAN JUDGE: YES: 1 of a sample of 30 .*Clear after 33 of 60 paths' -- $OAC early-yes $T/oac/e-yes
+ctl oldapp-early-unclear-walks-on-catch 5 '^old app: GO ON: NOT CLEAR YET after 18 of 60 paths: 6 of a sample of 15 ' -- $OAC early-unclear $T/oac/e-un
+ctl oldapp-early-unseen-deletes-catch 0 '^late share 0\.0: rc 3$' '^late share 0\.2: rc 5$' -- $OAC early-late $T/oac/e-late
+ctl oldapp-field-purchase-request-first-look-catch 3 '10 of a sample of 13 .*\(76%.*Clear after 15 of 60 paths' -- $OAC field-pr-early $T/oac/pr1
+ctl oldapp-looks-deletes-last-pass 0 '^sizes 15 15 15 15 late share 0\.1 same paths True$' '^deletes before the last look 0$' -- $OAC plan $T/oac/plan
+ctl oldapp-looks-entry-probe-kept-catch 0 '^look 2 rc ' 'blocked_by_entry 4$' -- bash $here/entry_probe_control.sh $B $T/oac/looks looks
+# reuse: nothing changed = nothing started (one app start, the same stop); a changed input walks again and is named
+ctl pipeline-oldapp-reuse-catch 0 '^NOTE: old-app sample not walked again: .*rm .*oldapp-sample\.json' '^appstarts 1$' '^went on 2$' -- bash -c "$OAC pipe-reuse $T/oac/p-reuse > $T/oac-reuse.txt; cat $T/oac-reuse.txt; echo appstarts \$(grep -c 'calls: app_up' $T/oac-reuse.txt); echo went on \$(grep -c '^went on' $T/oac-reuse.txt)"
+ctl pipeline-oldapp-reuse-stops-again-catch 0 '^appstarts 1$' '^flush 2$' -- bash -c "$OAC pipe-reuse-stop $T/oac/p-reuse-s > $T/oac-reuse-s.txt; echo appstarts \$(grep -c 'calls: app_up' $T/oac-reuse-s.txt); echo flush \$(grep -c '^NJ_FLUSH' $T/oac-reuse-s.txt)"
+ctl pipeline-oldapp-changed-input-named-catch 0 'changed since the stored walk: the old app$' 'changed since the stored walk: the click paths$' 'changed since the stored walk: the test data$' 'changed since the stored walk: the test users$' 'changed since the stored walk: the app settings$' '^NOTE: old-app sample not walked again' '^appstarts 6$' -- bash -c "$OAC pipe-changed $T/oac/p-chg > $T/oac-chg.txt; grep '^NOTE' $T/oac-chg.txt; echo appstarts \$(grep -c 'calls: app_up' $T/oac-chg.txt)"
 ctl oldapp-field-fsm-rung1-catch 3 '231 of 454 actions fail .*\(50%' '^\| not-shown \| 140 \|' '^\| no-data \| 70 \|' '^\| refused \| 9 \|' -- $OAC field-fsm $T/oac/fsm
-ctl pipeline-oldapp-sample-stops-before-propose-catch 11 '^NJ_META person \| The unchanged old app already fails too many' '^NJ_WRITES go\|oldapp-accept\.txt\|go: ' '^NJ_FILE 11 The old app cannot pass its own tests' '^NJ_FLUSH$' '^calls: walk 40$' '^calls: drop x_smoke_jsample$' '!went on' -- $OAC pipe-stop $T/oac/p-stop
+ctl pipeline-oldapp-sample-stops-before-propose-catch 11 '^NJ_META person \| The unchanged old app already fails too many' '^NJ_WRITES go\|oldapp-accept\.txt\|go: ' '^NJ_FILE 11 The old app cannot pass its own tests' '^NJ_FLUSH$' '^calls: walk 10$' '^calls: drop x_smoke_jsample$' '!went on' '^old-app sample: 10 to 40 paths, about 7 to 27 min \(earlier walks here: 40 s per path\)' '^old-app sample: took [0-9]+ min for 10 paths' 'Clear after 10 of 40 paths' -- $OAC pipe-stop $T/oac/p-stop
 ctl pipeline-oldapp-sample-under-bar-goes-on-pass 0 '^NOTE: old app: CAN JUDGE' '^went on$' '!NJ_FLUSH' -- $OAC pipe-pass $T/oac/p-pass
 ctl pipeline-oldapp-sample-accepted-not-walked-pass 0 'the owner chose to go on without a journeys verdict' '^went on$' '!calls: walk' -- $OAC pipe-accepted $T/oac/p-acc
 ctl pipeline-oldapp-sample-off-pass 0 'old-app sample off \(UPG_OLDAPP_SAMPLE=0\)' '^went on$' '!calls: walk' -- env OFF=1 $OAC pipe-off $T/oac/p-off

@@ -8,19 +8,37 @@ unchanged old app above the gate's 30% bar (run_journeys.DEFECT_MAX): Field Serv
 147 of 240 and 233 of 406, SNOW 424 of 495, ORG 47%. The share was measured only in the journeys step, after convert, update and build
 (Field Service: 16 h of machine time, the journeys step alone 12 h), and it said a number, not why or who could fix it.
 
-    oldapp_check.py pick <gen-dir> [--n 60]
-        the sample to walk on the old app: the generated action journeys (act-*) of <gen-dir>/journeys/<Role>/, a fixed random order
-        (round robin, each role's ids in a fixed hash order, so a rerun picks the same ones). Prints one comma list; nothing when
-        there is no action journey.
-    oldapp_check.py judge <summary.json | run_journeys work dir | label dir> [--sample] [--bar 0.30] [--md FILE] [--json FILE]
+    oldapp_check.py pick <gen-dir> [--n 60] [--plan FILE]
+        the sample to walk on the old app: the generated action journeys (act-*) of <gen-dir>/journeys/<Role>/, in a fixed random order
+        (a hash of the id), so a rerun picks the same ones. Prints one comma list; nothing when there is no action journey. --plan
+        writes the sample cut into looks (see "Stopping early").
+    oldapp_check.py look <plan> <i>          the ids of look i (0 = the first), nothing after the last
+    oldapp_check.py judge <summary.json | run_journeys work dir | label dir> [--sample] [--plan FILE --look i] [--bar 0.30] [--md FILE] [--json FILE]
         judge an old-app run_journeys summary. Without --sample (the full set, the journeys step): the share is the gate's own,
         D / (G - deferred - blocked) from the summary's coverage block, so this says exactly what the gate will say. With --sample:
-        the share of the walked sample, and the stop needs the 95% lower bound (Wilson) above the bar: a sample of 60 stops from 25
-        failing (42%). A set that truly fails 30% stops 4 times in 100, one at 50% (Field Service rung 1) 92 times, one at 57% or
-        more (the notification service, SNOW) 99 times or more. A sample that does not stop is said, never a pass.
-        In a sample only a PASS and a real FAIL are measured. A path that never ran (runner, session limit, login, app down) is "not
-        measured"; more than half of those = NOT MEASURED, no stop. More than half blocked by the entry probe (the role's first step
-        fails) = ENTRY BROKEN, its own stop, naming the step.
+        the share of the walked paths, with the rule below. In a sample only a PASS and a real FAIL are measured. A path that never
+        ran (runner, session limit, login, app down) is "not measured"; more than half of those = NOT MEASURED, no stop. More than
+        half blocked (the role's first step fails) = ENTRY BROKEN, its own stop, naming the step.
+    oldapp_check.py inputs --plan FILE --gen DIR --store FILE [--file NAME=PATH]... [--text NAME=VALUE]... [--dir NAME=PATH]...
+        what the result depends on, one hash per name. First line: SAME (the stored result holds), CHANGED <names>, or NEW. The new
+        hashes go to <store>.new; `keep` makes them the stored ones after a walk that measured something.
+    oldapp_check.py keep --store FILE --check oldapp-check.json --walked N --minutes M
+    oldapp_check.py minutes --plan FILE --pace FILE       how long the walk takes: the first look and all looks
+
+Stopping early (a sequential test, fixed before the walk; nothing here depends on what the paths showed):
+  The sample is walked in at most 4 looks (15, 30, 45, 60 of 60). After each look the exact binomial tail of the measured paths is
+  compared with that look's own error: 0.4% at each early look, 1.3% at the last, 2.5% together. By the union bound a set that is really at
+  the bar is called over it at most 2.5 times in 100 however many looks there are, and the same holds for a set called fine early.
+  A fixed-sample 95% bound read after every look would be wrong far more often. Between the two the walk goes on; after the last look
+  a share over the bar that is not sure is said and stops nothing. Limits for 60 measured paths: over the bar at 10 of 15, 17 of
+  30, 23 of 45 or 27 of 60 failing. A set that fails 50% (Field Service rung 1) is caught 82 times in 100, one at 57% 98 times, one at 65% or
+  more 99 times.
+  Paths that delete go last, as in the full walk, or an early look would take the rows a later one needs. So an early look says
+  nothing about their share e of the set, and the bar is moved for it: over the bar needs a share above bar/(1-e) (all of them
+  pass), fine needs one under (bar-e)/(1-e) (all of them fail). A path that could not start is left out of the failures, and counts
+  against fine.
+  The sample runs without the paths it left out. A path that needs a record only another path makes can fail here and pass in the
+  full walk.
 
 Causes (one per failing path, from its first not-PASS line; the words are the engine's own):
   no-data     a list the path clicks into is empty, or a drop-down has no option          owner: test data
@@ -36,10 +54,10 @@ Causes (one per failing path, from its first not-PASS line; the words are the en
 Owner groups: test data = no-data + refused + page-error; roles = login (+ not-shown, which also needs the data that makes the button
 show); routes = guest. A path the toolkit must fix is listed apart so nobody asks the owner for it.
 
-Exit: 0 = the old app can be judged (or the sample is too small to say: a line says so), 3 = CANNOT JUDGE (stop: the journeys rung
+Exit: 0 = the old app can be judged (or the sample is too small to say: a line says so), 5 = walk the next look, 3 = CANNOT JUDGE (stop: the journeys rung
 would be INVALID whatever the upgrade does), 4 = ENTRY BROKEN (stop), 2 = the summary could not be read. Writes --md and --json when given.
 """
-import argparse, collections, hashlib, json, math, re, sys
+import argparse, collections, hashlib, json, math, re, sys, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -48,6 +66,8 @@ try:
 except Exception:   # run_journeys imports nothing exotic, but a broken copy must not hide the bar
     DEFECT_MAX = 0.30
 
+LOOKS, ALPHA_EARLY, ALPHA_ALL = 4, 0.012, 0.025   # ALPHA_EARLY is shared by the looks before the last
+RUNNER = ("run_journeys.py", "settle.js", "journey-verbs.js", "widgetrender.js", "loginreveal.js", "pgdata.js", "pgmap.py", "smoke_users.py", "setup_sql.py", "runapp.py")
 MIN_SAMPLE = 10   # fewer walked paths than this: too few to stop a run on
 
 CAUSES = (   # (key, test on the lower-cased line, plain words, who brings what)
@@ -84,12 +104,17 @@ BRING = {   # what the owner brings, per group, in the words the stop shows
 }
 
 
-def load(path):
+def load(path, looks=False):
     p = Path(path)
     if p.is_dir():
         hits = sorted(p.glob("summary.json")) or sorted(p.glob("*/summary.json"))
         if not hits:
             raise FileNotFoundError(f"no summary.json in {p} or one folder below")
+        if looks:   # one folder per look, one set of paths
+            js = {}
+            for h in hits:
+                js.update(json.load(open(h)).get("journeys") or {})
+            return p, {"journeys": js}
         p = hits[0]
     return p, json.load(open(p))
 
@@ -134,17 +159,18 @@ def cause_of(jid, s):
     return "other", first
 
 
-def wilson_low(k, n, z=1.96):
-    if not n:
-        return 0.0
-    p = k / n
-    d = 1 + z * z / n
-    c = p + z * z / (2 * n)
-    r = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
-    return (c - r) / d
+def tail_up(k, n, p):
+    """P(at least k of n) when each fails with chance p, exact."""
+    return sum(math.comb(n, i) * p ** i * (1 - p) ** (n - i) for i in range(k, n + 1))
 
 
-def judge(summary, sample, bar):
+def alphas(looks):
+    """The error of each look, at most ALPHA_ALL together."""
+    return [ALPHA_ALL] if looks <= 1 else [ALPHA_EARLY / (looks - 1)] * (looks - 1) + [ALPHA_ALL - ALPHA_EARLY]
+
+
+def judge(summary, sample, bar, plan=None, look=0):
+    """plan and look: the sequential rule (module docstring). Without a plan a sample is one look with the whole error."""
     js = summary.get("journeys") or {}
     w, blocked, unm = split(js)
     fails = {j: s for j, s in w.items() if s.get("verdict") == "FAIL"}
@@ -160,16 +186,25 @@ def judge(summary, sample, bar):
     else:
         k, n, unit = len(fails), len(w), "click paths"
     share = k / n if n else 0.0
-    low = wilson_low(k, n) if sample else share
-    if sample and total >= MIN_SAMPLE and 2 * len(blocked) > total:
+    looks = plan["looks"] if plan else [list(js)]
+    last = look >= len(looks) - 1
+    planned = max(total, sum(len(x) for x in looks)) if plan else total   # half of the whole sample, not of what is walked so far
+    al = alphas(len(looks))[min(look, len(looks) - 1)]
+    e = 0.0 if last or not plan else plan["late_share"]
+    sure_over = share > bar if not sample else bool(n) and (bar / (1 - e) if e < 1 - bar else 1) < 1 and tail_up(k, n, bar / (1 - e)) <= al
+    kb, nb = k + len(blocked), n + len(blocked)   # a path behind a broken first step would fail too: left out of "over", counted against "fine"
+    sure_fine = sample and bool(n) and e < bar and 1 - tail_up(kb + 1, nb, (bar - e) / (1 - e)) <= al
+    if sample and planned >= MIN_SAMPLE and 2 * len(blocked) > planned:
         verdict = "ENTRY BROKEN"
-    elif sample and total >= MIN_SAMPLE and 2 * len(unm) > total:
+    elif sample and total >= MIN_SAMPLE and (2 * len(unm) > planned or len(unm) == total):   # nothing at all ran: more looks only cost time
         verdict = "NOT MEASURED"
+    elif sample and not last and not (n >= MIN_SAMPLE and (sure_over or sure_fine)):
+        verdict = "GO ON"
     elif n == 0:
         verdict = "NOT JUDGED"
     elif sample and n < MIN_SAMPLE:
         verdict = "TOO FEW"
-    elif low > bar:
+    elif sure_over:
         verdict = "CANNOT JUDGE"
     elif share > bar:
         verdict = "LIKELY NOT"   # sample only: above the bar, but not surely
@@ -194,7 +229,7 @@ def judge(summary, sample, bar):
         e["blocked"] += 1
     why = collections.Counter(cause_of(j, s)[1][:160] for j, s in unm.items())
     return {"verdict": verdict, "sample": sample, "unit": unit, "failed": k, "of": n, "share": round(share, 3),
-            "lower": round(low, 3), "bar": bar, "total": total, "blocked": len(blocked), "not_measured": len(unm),
+            "bar": bar, "look": look + 1, "looks": len(looks), "planned": planned, "early": bool(sample and not last), "total": total, "blocked": len(blocked), "not_measured": len(unm),
             "entry": [{"role": r, "step": s, **e} for (r, s), e in sorted(entry.items(), key=lambda x: -x[1]["blocked"])],
             "not_measured_why": dict(why.most_common(5)), "steps": dict(steps.most_common(3)),
             "paths_failing": len(fails), "causes": dict(causes.most_common()),
@@ -212,6 +247,8 @@ def headline(r):
     rest = [f"{r[k]} more {w}" for k, w in (("blocked", "not walked, their first step is broken"), ("not_measured", "not measured, a set-up fault")) if r[k]]
     if rest:
         base += "; " + " and ".join(rest)
+    if v == "GO ON":
+        return f"NOT CLEAR YET after {r['total']} of {r['planned']} paths: {base}. The next look is walked."
     if v == "ENTRY BROKEN":
         return (f"NO: {r['blocked']} of a sample of {r['total']} click paths could not start on the unchanged old app, because the first step of their role fails: "
                 + "; ".join(f"{x['role']}, {x['step']} ({x['blocked']} paths)" for x in r["entry"][:5])
@@ -221,16 +258,17 @@ def headline(r):
                 "about the old app. Fix the set-up; the full set in the journeys step decides.")
     if v == "CANNOT JUDGE":
         return ("NO: the old app cannot pass its own tests. " + base + ". The journeys check would say INVALID whatever the upgrade "
-                + ("does, so the run stops here, before any change to the app." if r["sample"] else
+                + ("does, so the run stops here, before any change to the app."
+                   + (f" Clear after {r['total']} of {r['planned']} paths." if r["early"] else "") if r["sample"] else
                    "does: the gate will call it not measured, not a verdict on the upgrade."))
     if v == "LIKELY NOT":
-        return ("PROBABLY NOT: " + base + f". The sample is too small to be sure (95% lower bound {pct(r['lower'])}); the run goes on, "
+        return ("PROBABLY NOT: " + base + f". The sample is too small to be sure (the rule leaves at most 2.5% error); the run goes on, "
                 "and the full set in the journeys step decides.")
     if v == "TOO FEW":
         return f"NOT SAID: only {r['of']} click paths walked (fewer than {MIN_SAMPLE}); the full set in the journeys step decides. " + base + "."
     if v == "NOT JUDGED":
         return "NOT SAID: no click path was walked on the old app (no action journeys, or none ran)."
-    return "YES: " + base + "."
+    return "YES: " + base + "." + (f" Clear after {r['total']} of {r['planned']} paths." if r["early"] else "")
 
 
 def md(r, src):
@@ -275,28 +313,168 @@ def pick(gen_dir, n):
     return sorted((j for j in ids if j.startswith("act-")), key=lambda j: hashlib.sha1(j.encode()).hexdigest())[:n]
 
 
+def deletes(d):
+    """A path of the full walk's last passes (run_journeys.data_waves): it deletes, or it resets shared data."""
+    return bool(d.get("_destructive")) or d.get("_scope") in ("identity", "delete-all", "reimport")
+
+
+def gen_files(gen_dir):
+    """{journey id: [its files]} of the generated act-* paths."""
+    out = {}
+    for f in sorted((Path(gen_dir) / "journeys").glob("*/act-*.journey.json")):
+        out.setdefault(f.name[:-len(".journey.json")], []).append(f)
+    return out
+
+
+def make_plan(gen_dir, n):
+    ids, files = pick(gen_dir, n), gen_files(gen_dir)
+    late = {j for j, fs in files.items() if any(deletes(json.loads(f.read_text() or "{}")) for f in fs)}
+    order = [j for j in ids if j not in late] + [j for j in ids if j in late]
+    k = min(LOOKS, max(1, len(ids) // MIN_SAMPLE))
+    size = -(-len(ids) // k) if ids else 1
+    early = len([j for j in ids if j not in late])
+    looks = [order[i * size:(i + 1) * size] for i in range(k)]
+    # an early look holds no path that deletes: such a look joins the last one
+    m = min(k - 1, early // size)
+    looks = looks[:m] + [order[m * size:]]
+    return {"n": len(ids), "of": len(files), "late_share": round(len(late) / len(files), 4) if files else 0.0, "looks": [x for x in looks if x]}
+
+
+def sha(*parts):
+    h = hashlib.sha256()
+    for p in parts:
+        b = p if isinstance(p, bytes) else str(p).encode()
+        h.update(str(len(b)).encode() + b":" + b)
+    return h.hexdigest()
+
+
+def file_sha(p):
+    p = Path(p)
+    return sha(p.read_bytes()) if p.is_file() else "absent"
+
+
+def inputs(a):
+    """{plain name: hash}. Several parts may share one name ("the test data")."""
+    parts = collections.defaultdict(list)
+    plan = json.load(open(a.plan))
+    files = gen_files(a.gen)
+    parts["the click paths"] += [json.dumps(plan, sort_keys=True)] + [f"{f.parent.name}/{f.name} {file_sha(f)}" for x in plan["looks"] for j in x for f in files.get(j, [])]
+    for x in a.file or []:
+        k, v = x.split("=", 1)
+        parts[k].append(f"{Path(v).name} {file_sha(v)}")
+    for x in a.dir or []:
+        k, v = x.split("=", 1)
+        parts[k] += [f"{f.relative_to(v)} {file_sha(f)}" for f in sorted(Path(v).rglob("*")) if f.is_file()]
+    for x in a.text or []:
+        k, v = x.split("=", 1)
+        parts[k].append(v)
+    here = Path(__file__).resolve().parent
+    parts["the toolkit's walker"] += [f"{f} {file_sha(here / f)}" for f in RUNNER]
+    try:
+        import run_journeys as rj
+        parts["the toolkit's walker"] += [f"{f} {file_sha(Path(rj.TOOLKIT_E2E) / f)}" for f in rj.ENGINE]
+    except Exception:
+        parts["the toolkit's walker"].append("engine unknown")
+    return {k: sha(*v) for k, v in parts.items()}
+
+
+def cmd_inputs(a):
+    new = inputs(a)
+    Path(a.store + ".new").write_text(json.dumps(new, indent=1) + "\n")
+    try:
+        old = json.load(open(a.store))
+        was = old["inputs"]
+    except (OSError, ValueError, KeyError, TypeError):
+        print("NEW")
+        return 0
+    diff = sorted(k for k in set(new) | set(was) if new.get(k) != was.get(k))
+    if diff:
+        print("CHANGED " + ", ".join(diff))
+    else:
+        print(f"SAME {old.get('walked')} paths, {old.get('minutes')} min, {old.get('when')}")
+    return 0
+
+
+def cmd_keep(a):
+    """Only a result about the app is kept: a walk that mostly did not run is walked again next time."""
+    v = json.load(open(a.check)).get("verdict")
+    if v not in ("CAN JUDGE", "CANNOT JUDGE", "LIKELY NOT", "ENTRY BROKEN"):
+        Path(a.store).unlink(missing_ok=True)
+        print(f"not kept: {v}")
+        return 0
+    d = {"inputs": json.load(open(a.store + ".new")), "verdict": v, "walked": a.walked, "minutes": a.minutes, "when": time.strftime("%Y-%m-%d %H:%M")}
+    Path(a.store).write_text(json.dumps(d, indent=1) + "\n")
+    print("kept")
+    return 0
+
+
+def cmd_minutes(a):
+    looks = json.load(open(a.plan))["looks"]
+    n = sum(len(x) for x in looks)
+    try:
+        from journeys_progress import pace_of
+        s = pace_of(a.pace)
+    except Exception:
+        s = None
+    head = f"{len(looks[0])} to {n} paths" if len(looks) > 1 else f"{n} paths"
+    if s is None:
+        print(f"{head}, expected time unknown (no earlier walk here to measure it from)")
+    else:
+        lo, hi = max(1, round(len(looks[0]) * s / 60)), max(1, round(n * s / 60))
+        print(f"{head}, about {f'{lo} to {hi}' if lo != hi else hi} min (earlier walks here: {s:.0f} s per path), plus the app start")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("pick")
     p.add_argument("gen_dir")
     p.add_argument("--n", type=int, default=60)
+    p.add_argument("--plan")
+    k = sub.add_parser("look")
+    k.add_argument("plan")
+    k.add_argument("i", type=int)
+    i = sub.add_parser("inputs")
+    for x in ("--plan", "--gen", "--store"):
+        i.add_argument(x, required=True)
+    for x in ("--file", "--text", "--dir"):
+        i.add_argument(x, action="append")
+    s = sub.add_parser("keep")
+    s.add_argument("--store", required=True)
+    s.add_argument("--check", required=True)
+    s.add_argument("--walked", type=int, required=True)
+    s.add_argument("--minutes", type=int, required=True)
+    m = sub.add_parser("minutes")
+    m.add_argument("--plan", required=True)
+    m.add_argument("--pace", required=True)
     j = sub.add_parser("judge")
     j.add_argument("summary")
     j.add_argument("--sample", action="store_true")
+    j.add_argument("--plan")
+    j.add_argument("--look", type=int, default=0)
     j.add_argument("--bar", type=float, default=DEFECT_MAX)
     j.add_argument("--md")
     j.add_argument("--json")
     a = ap.parse_args()
     if a.cmd == "pick":
         print(",".join(pick(a.gen_dir, a.n)))
+        if a.plan:
+            Path(a.plan).write_text(json.dumps(make_plan(a.gen_dir, a.n), indent=1) + "\n")
         return 0
+    if a.cmd == "look":
+        looks = json.load(open(a.plan))["looks"]
+        print(",".join(looks[a.i]) if a.i < len(looks) else "")
+        return 0
+    if a.cmd in ("inputs", "keep", "minutes"):
+        return {"inputs": cmd_inputs, "keep": cmd_keep, "minutes": cmd_minutes}[a.cmd](a)
     try:
-        src, s = load(a.summary)
+        src, s = load(a.summary, looks=a.sample)
+        plan = json.load(open(a.plan)) if a.plan else None
     except Exception as e:
         print(f"oldapp_check: cannot read {a.summary}: {e}", file=sys.stderr)
         return 2
-    r = judge(s, a.sample, a.bar)
+    r = judge(s, a.sample, a.bar, plan, a.look)
     print(f"old app: {r['verdict']}: {headline(r)}")
     for e in r["entry"]:
         print(f"  blocked {e['blocked']}: {e['role']}: {e['step']}")
@@ -308,7 +486,7 @@ def main():
         Path(a.md).write_text(md(r, src) + "\n")
     if a.json:
         Path(a.json).write_text(json.dumps(r, indent=1) + "\n")
-    return {"CANNOT JUDGE": 3, "ENTRY BROKEN": 4}.get(r["verdict"], 0)
+    return {"CANNOT JUDGE": 3, "ENTRY BROKEN": 4, "GO ON": 5}.get(r["verdict"], 0)
 
 
 if __name__ == "__main__":

@@ -101,14 +101,16 @@ and when the next generator fixes land (ranked below).
 
 - `bin/oldapp_check.py`: `pick` takes a fixed random sample of the generated action paths; `judge` reads an old-app
   journeys summary, says YES or NO in plain words, classes every failing path into the causes above, and writes what the
-  owner must bring. For the full set it uses the gate's own share; for a sample it stops only when the 95% lower bound is
-  above 30%. With 60 paths it stops from 25 failing (42%): a set that truly fails 30% stops 4 times in 100, Field Service's
-  50% 92 times, the notification service's 57% 99 times.
+  owner must bring. For the full set it uses the gate's own share; for a sample it stops only when the share is
+  surely above 30%. The 60 paths are walked in up to 4 looks (15, 30, 45, 60) and it stops at 10, 17, 23 or 27 failing: a set that
+  truly fails 30% stops 1 time in 100, Field Service's 50% 82 times (after about 45 paths), the notification service's 57% 98 times
+  (about 33 paths), one at 75% always (about 17 paths).
 - `upgrade-pipeline.sh` step basewalk: after the always-on journeys, `oldapp_sample` generates the action paths from the old
   model, walks 60 of them on a copy of the frozen database with the journeys step's set-up (sole-target smoke users, test-setup
   rows, the same scope), and stops with exit 11 before propose when the old app cannot pass. The stop asks the owner: bring
   what is listed and rerun (recommended), or go on without a journeys verdict (writes `oldapp-accept.txt`).
-  `UPG_OLDAPP_SAMPLE=N` sets the size, 0 turns it off. About 45 minutes at Field Service's pace of ~45 s per path.
+  `UPG_OLDAPP_SAMPLE=N` sets the size, 0 turns it off. At Field Service's ~45 s per path: 11 minutes for
+  the first look, 45 for all. A rerun with the same inputs walks nothing.
 - step journeys: after the full old-app pass, the same report for the whole set (`oldapp-check-full.md`), as a note; it never
   stops there.
 
@@ -136,3 +138,7 @@ That run had no sample. Its journeys step found, after convert, update and build
 more not walked. Replaying `pick` and `judge` on the stored old-app results gives the stop at basewalk: 39 of 52 sampled paths fail
 (75%), 8 more could not start. 23 of the 39 break at the same step (`WorkflowDefinition_View`) and 11 at the task inbox, so two pages without
 the workflow data they need explain most of it. The 60 results are in `controls/fixtures/journeys/oldapp-sample-purchase-request.json`.
+
+Time, calculated from that run's own per-path times (18 s per path on average): the whole sample in one go takes 29 minutes. With the looks
+the answer is clear after the first 15 paths, about 7 minutes. App start not included, in both numbers; no real basewalk has
+measured it. The shorter wait between role runs (10 s instead of 50) is part of the saving and has not run on a real app either.

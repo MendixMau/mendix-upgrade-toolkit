@@ -1779,13 +1779,15 @@ The files and an example: steps/journeys.md, Guest access. Then $(rerun_cmd). Th
 # ended INVALID because the generated paths failed on the old app above the gate's 30% bar, which the journeys step measured only after
 # convert, update and build (Field Service rung 1: 231 of 454, found after 16 h). A sample of the action journeys, generated from the
 # OLD model, is walked here on a copy of the frozen database (the same set-up as the journeys step's old-app pass), and
-# oldapp_check.py says per cause what the owner must bring. Stop (exit 11) only when the 95% lower bound is above the bar, or when most paths cannot start.
+# oldapp_check.py says per cause what the owner must bring. Stop (exit 11) only when the sequential rule there is sure (at most 2.5% error), or when most
+# paths cannot start. Time: the paths are walked in up to 4 looks and the walk ends when the answer is clear; a rerun with the same old app, paths,
+# test data and users takes the stored result (state/oldapp-sample.json) and starts nothing.
 # UPG_OLDAPP_SAMPLE=N paths (default 60; 0 = off). The answer "go" (oldapp-accept.txt) goes on without the sample.
 oldapp_sample() { # oldapp_sample OLD_MDA ROLES
   local n=${UPG_OLDAPP_SAMPLE:-60} ids db rc=0 SC=() create=()
   [ "$n" != 0 ] || { note "old-app sample off (UPG_OLDAPP_SAMPLE=0): whether the old app passes its own click paths is first measured in the journeys step"; return 0; }
   if [ "$DRY" = 1 ]; then
-    say "+ gen_journeys.py $WORK/impact-base.json --actions $WORK/actions.json --out-dir $WORK/journeys-pre; oldapp_check.py pick --n $n; run_journeys.py --label oldapp --only <sample> --work $WORK/e2e-oldapp; oldapp_check.py judge --sample (exit 3 or 4 = stop 11)"
+    say "+ gen_journeys.py $WORK/impact-base.json --actions $WORK/actions.json --out-dir $WORK/journeys-pre; oldapp_check.py pick --n $n; the stored result when nothing changed, else per look: run_journeys.py --label look<i> --only <paths> --work $WORK/e2e-oldapp; oldapp_check.py judge --sample --look <i> (exit 5 = next look, 3 or 4 = stop 11)"
     return 0
   fi
   if grep -qE '^go([^[:alnum:]]|$)' "$WORK/oldapp-accept.txt" 2> /dev/null; then
@@ -1797,23 +1799,55 @@ oldapp_sample() { # oldapp_sample OLD_MDA ROLES
     || must python3 "$B/action_inventory.py" "$WORK/original.mpr" --out "$WORK/actions.json"
   scope_run
   [ ! -f "$WORK/create-spec.json" ] || create=(--create "$WORK/create-spec.json")
-  rm -rf "$WORK/journeys-pre" "$WORK/e2e-oldapp"
+  rm -rf "$WORK/journeys-pre"
   must python3 "$B/gen_journeys.py" "$WORK/impact-base.json" --actions "$WORK/actions.json" --out-dir "$WORK/journeys-pre" --roles-with-users "$2" \
     --users "$WORK/users.json" --data-rung ${create[@]+"${create[@]}"} ${SC[@]+"${SC[@]}"}
-  ids=$(python3 "$B/oldapp_check.py" pick "$WORK/journeys-pre" --n "$n") || die4 "oldapp_check.py pick failed"
+  local plan="$WORK/journeys-pre/looks.json" store="$WORK/state/oldapp-sample.json" i=0 same est t0 min walked jr=2
+  ids=$(python3 "$B/oldapp_check.py" pick "$WORK/journeys-pre" --n "$n" --plan "$plan") || die4 "oldapp_check.py pick failed"
   [ -n "$ids" ] || { note "old-app sample: no action journey was generated, nothing to sample"; return 0; }
-  fixtures_start
-  db=$(fresh_name "${X}_smoke_jsample"); copy_db "$X_FROZEN" "$db"; fixture_db "$db"
-  app_up oldjs "$1" "$SOURCE" "$db" || die4 "old app did not start for the old-app sample (log: $LOG)"
-  must python3 "$B/smoke_users.py" "$db" $(smoke_entity_args) --roles "$2" --sole-target --apply
-  fixture_users_db "$db"
-  rc=0; xo "$WORK/oldapp-sample.out" python3 "$B/run_journeys.py" "$WORK/journeys-pre" --label oldapp --only "$ids" --port "$APP_PORT" --psql "$(psql_str "$db")" \
-    --admin-port "$ADMIN_PORT" --admin-pass "$M2EE_PASS" --users "$WORK/users.json" --login-path "$(login_path)" --work "$WORK/e2e-oldapp" --pause 50 \
-    --actions "$WORK/actions.json" || rc=$?
-  app_down oldjs
-  mark_used "$db" journeys; drop_copy "$db"   # failures on the old app are what is measured here: the copy is not kept
-  [ "$rc" != 2 ] || { note "old-app sample: run_journeys.py exit 2 (could not start), not judged: $WORK/oldapp-sample.out"; return 0; }
-  rc=0; xo "$WORK/oldapp-check.out" python3 "$B/oldapp_check.py" judge "$WORK/e2e-oldapp" --sample --md "$WORK/oldapp-check.md" --json "$WORK/oldapp-check.json" || rc=$?
+  same=$(oldapp_inputs "$1" "$2" "$plan" "$store") || same="NEW"
+  if [ "${same%% *}" = SAME ]; then
+    i=$(find "$WORK/e2e-oldapp" -mindepth 2 -maxdepth 2 -name summary.json 2> /dev/null | wc -l) || i=0
+    rc=5; [ "$i" -lt 1 ] || { rc=0; oldapp_judge "$plan" $((i - 1)) || rc=$?; }
+    case "$rc" in
+      0|3|4) note "old-app sample not walked again: the old app, its click paths, the test data and the users are the same as in the stored walk (${same#SAME }). To walk it anyway: rm $store" ;;
+      *) same="CHANGED the stored results" ;;
+    esac
+  fi
+  if [ "${same%% *}" != SAME ]; then
+    case "$same" in CHANGED*) note "old-app sample walked again: changed since the stored walk: ${same#CHANGED }" ;; esac
+    est=$(python3 "$B/oldapp_check.py" minutes --plan "$plan" --pace "$WORK/state/journeys-pace.tsv") || est="expected time unknown"
+    say "old-app sample: $est. It ends as soon as the answer is clear."
+    rm -rf "$WORK/e2e-oldapp" "$store"
+    t0=$(date +%s); fixtures_start
+    db=$(fresh_name "${X}_smoke_jsample"); copy_db "$X_FROZEN" "$db"; fixture_db "$db"
+    app_up oldjs "$1" "$SOURCE" "$db" || die4 "old app did not start for the old-app sample (log: $LOG)"
+    must python3 "$B/smoke_users.py" "$db" $(smoke_entity_args) --roles "$2" --sole-target --apply
+    fixture_users_db "$db"
+    : > "$WORK/oldapp-sample.out"
+    i=0; rc=5
+    while [ "$rc" = 5 ]; do
+      ids=$(python3 "$B/oldapp_check.py" look "$plan" "$i") || ids=""
+      [ -n "$ids" ] || break
+      # --pause 10, not 50: a signed-out session is freed within 45 s and a role run takes longer than 10 s, so at most 3 of the trial runtime's
+      # 6 sessions are held; a refused sign-in is retried after 65 s and, failing that, "not measured"
+      jr=0; xo "$WORK/oldapp-sample.look" python3 "$B/run_journeys.py" "$WORK/journeys-pre" --label "look$((i + 1))" --only "$ids" --entry-state "$WORK/journeys-pre/entry-state.json" \
+        --port "$APP_PORT" --psql "$(psql_str "$db")" --admin-port "$ADMIN_PORT" --admin-pass "$M2EE_PASS" --users "$WORK/users.json" --login-path "$(login_path)" \
+        --work "$WORK/e2e-oldapp" --pause 10 --actions "$WORK/actions.json" || jr=$?
+      cat "$WORK/oldapp-sample.look" >> "$WORK/oldapp-sample.out"
+      [ "$jr" != 2 ] || break
+      rc=0; oldapp_judge "$plan" "$i" || rc=$?
+      i=$((i + 1))
+    done
+    rm -f "$WORK/oldapp-sample.look"
+    app_down oldjs
+    mark_used "$db" journeys; drop_copy "$db"   # failures on the old app are what is measured here: the copy is not kept
+    [ "$jr" != 2 ] || { note "old-app sample: run_journeys.py exit 2 (could not start), not judged: $WORK/oldapp-sample.out"; return 0; }
+    min=$(( ($(date +%s) - t0 + 30) / 60 ))
+    walked=$(python3 -I -c 'import json, sys; d = json.load(open(sys.argv[1])); print(d["total"])' "$WORK/oldapp-check.json" 2> /dev/null) || walked=0
+    say "old-app sample: took $min min for $walked paths, the app start included (expected: $est)"
+    case "$rc" in 0|3|4) python3 "$B/oldapp_check.py" keep --store "$store" --check "$WORK/oldapp-check.json" --walked "$walked" --minutes "$min" > /dev/null || true ;; esac
+  fi
   say "$(head -n 1 "$WORK/oldapp-check.out")"
   local q title
   case "$rc" in
@@ -1833,6 +1867,22 @@ oldapp_sample() { # oldapp_sample OLD_MDA ROLES
   nj_meta person "$q" "data" "$od" "$og"; nj_writes "go|oldapp-accept.txt|go: the old app fails its own click paths above the bar; journeys not measured"
   nj_file 11 "$title" "$WORK/oldapp-check.md" 60
   nj_park   # Interview mode auto: parked with the always-on items, the run goes on
+}
+
+oldapp_judge() { # oldapp_judge PLAN LOOK: judge what is walked so far (exit 5 = not clear yet, walk the next look)
+  xo "$WORK/oldapp-check.out" python3 "$B/oldapp_check.py" judge "$WORK/e2e-oldapp" --sample --plan "$1" --look "$2" --md "$WORK/oldapp-check.md" --json "$WORK/oldapp-check.json"
+}
+oldapp_inputs() { # oldapp_inputs OLD_MDA ROLES PLAN STORE: SAME ..., CHANGED <what> or NEW; everything the walk's result depends on
+  # the frozen database by its content: it can be filled again under the same name. A dump that fails is never "the same"
+  local q=() f dump
+  dump=$(docker exec "$PGC" sh -c '{ pg_dump -U mendix "$1" || echo "failed $(date) $$"; } | grep -v "^.\(un\)\{0,1\}restrict " | sha256sum' _ "$X_FROZEN" 2> /dev/null) || dump="failed $(date) $$"
+  for f in test-setup.sql test-setup-users.sql; do q+=(--file "the test data=$WORK/$f"); done
+  [ ! -d "$WORK/demo-files" ] || q+=(--dir "the test data=$WORK/demo-files")
+  for f in env-values.json apimock/overrides.json natsfixture/overrides.json; do q+=(--file "the app settings=$WORK/$f"); done
+  for f in heal-standin heal-nats; do [ ! -f "$WORK/state/$f" ] || q+=(--text "the app settings=$f"); done
+  ! nats_on || q+=(--text "the app settings=test broker")
+  python3 "$B/oldapp_check.py" inputs --plan "$3" --gen "$WORK/journeys-pre" --store "$4" --file "the old app=$1" --text "the old app=$SOURCE" \
+    --text "the test data=$dump" --file "the test users=$WORK/users.json" --text "the test users=$2 $(login_path)" "${q[@]}"
 }
 
 # propose (trust spec section 2): nothing in the app model changes before a person signs $WORK/PROPOSAL.md.
