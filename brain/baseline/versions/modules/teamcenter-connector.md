@@ -6,8 +6,12 @@ Module, Mendix, Platform, [marketplace](https://marketplace.mendix.com/link/comp
 
 | version | published | min Mendix |
 |---|---|---|
+| 2606.1.1 | 2026-11-26 | 11.12.4 |
+| 2606.1.0 | 2026-11-19 | 11.12.4 |
 | 2606.0.1 | 2026-09-23 | 11.12.1 |
 | 2606.0.0 | 2026-07-31 | 11.12.1 |
+| 2512.1.4 | 2026-11-27 | 10.24.8 |
+| 2512.1.3 | 2026-10-14 | 10.24.8 |
 | 2512.1.2 | 2026-09-11 | 10.24.8 |
 | 2512.1.1 | 2026-05-22 | 10.24.8 |
 | 2512.1.0 | 2026-03-30 | 10.24.8 |
@@ -24,6 +28,13 @@ Module, Mendix, Platform, [marketplace](https://marketplace.mendix.com/link/comp
 
 | version | type | change | affected | replaced by |
 |---|---|---|---|---|
+| 2606.1.1 | security | Updated jackson-core and jackson-databind to 2.22.4. | Java dependencies |  |
+| 2606.1.0 | requirement | Mendix Studio Pro 11.12.4 or higher required. |  |  |
+| 2606.1.0 | removal | Removed the workflowRootTask association (upgrade page). | workflowRootTask | workflowTask |
+| 2606.1.0 | removal | Removed the GetAllTasksInput entity and the process association; GetAllTasks takes an EPMJob (upgrade page). | GetAllTasksInput, process | EPMJob |
+| 2606.1.0 | deprecation | Deprecated the task association; use actionableObject with PerformAction3. | task | actionableObject |
+| 2606.1.0 | breaking | ExpandPSOneLevel2 no longer creates FileDocuments when DownloadFiles is false. | ExpandPSOneLevel2 |  |
+| 2606.1.0 | breaking | Removed support for comma-separated lists of FMS URLs. | FMS URL configuration |  |
 | 2606.0.1 | improvement | Upgraded to latest version of Studio Pro Design System for better alignment and accessibility. | Studio Pro Design System |  |
 | 2606.0.1 | fix | Fixed BOM component unable to retrieve Teamcenter information due to incorrect session cookie lookup on Mendix Cloud. | Connector, BOM component |  |
 | 2606.0.1 | fix | Fixed regression where Operation Mapping could no longer be supplied as JSON document. | Connector, Operation Mapping |  |
@@ -62,19 +73,19 @@ Module, Mendix, Platform, [marketplace](https://marketplace.mendix.com/link/comp
 | 2606.0.0 | deprecation | Deprecated PerformAction Java action; see documentation for successor. | PerformAction |  |
 | 2606.0.0 | deprecation | Deprecated RetrieveCookie Java action; see documentation for successor. | RetrieveCookie |  |
 | 2606.0.0 | deprecation | Deprecated WhereUsed Java action; see documentation for successor. | WhereUsed |  |
-| 2606.0.0 | deprecation | Deprecated CreateBomWindowInput entity (renamed with underscore prefix). | CreateBomWindowInput |  |
-| 2606.0.0 | deprecation | Deprecated CreateBomWindowInput_CreateBomWindowResponse entity (renamed with underscore prefix). | CreateBomWindowInput_CreateBomWindowResponse |  |
-| 2606.0.0 | deprecation | Deprecated CreateBomWindowResponse entity (renamed with underscore prefix). | CreateBomWindowResponse |  |
-| 2606.0.0 | deprecation | Deprecated ExpandPSOneLevelResponse entity (renamed with underscore prefix). | ExpandPSOneLevelResponse |  |
-| 2606.0.0 | deprecation | Deprecated GetItemFromIdInput entity (renamed with underscore prefix). | GetItemFromIdInput |  |
-| 2606.0.0 | deprecation | Deprecated GetItemFromIdResponse entity (renamed with underscore prefix). | GetItemFromIdResponse |  |
-| 2606.0.0 | deprecation | Deprecated GetWorkflowTemplatesInput entity (renamed with underscore prefix). | GetWorkflowTemplatesInput |  |
-| 2606.0.0 | deprecation | Deprecated ItemRevisionOutput entity (renamed with underscore prefix). | ItemRevisionOutput |  |
-| 2606.0.0 | deprecation | Deprecated RevisionIDs entity (renamed with underscore prefix). | RevisionIDs |  |
-| 2606.0.0 | deprecation | Deprecated SessionUser entity (renamed with underscore prefix). | SessionUser |  |
-| 2606.0.0 | deprecation | Deprecated TcServerInfo entity (renamed with underscore prefix). | TcServerInfo |  |
-| 2606.0.0 | deprecation | Deprecated WhereUsedInput entity (renamed with underscore prefix). | WhereUsedInput |  |
-| 2606.0.0 | deprecation | Deprecated WhereUsedResponseInfo entity (renamed with underscore prefix). | WhereUsedResponseInfo |  |
+| 2606.0.0 | deprecation | Deprecated CreateBomWindowInput entity (renamed with underscore prefix). | CreateBomWindowInput | _CreateBomWindowInput |
+| 2606.0.0 | deprecation | Deprecated CreateBomWindowInput_CreateBomWindowResponse association, listed among the entities (renamed; name as in the package). | CreateBomWindowInput_CreateBomWindowResponse | _CreateBomWindowInput__CreateBomWindowResponse |
+| 2606.0.0 | deprecation | Deprecated CreateBomWindowResponse entity (renamed with underscore prefix). | CreateBomWindowResponse | _CreateBomWindowResponse |
+| 2606.0.0 | deprecation | Deprecated ExpandPSOneLevelResponse entity (renamed with underscore prefix). | ExpandPSOneLevelResponse | _ExpandPSOneLevelResponse |
+| 2606.0.0 | deprecation | Deprecated GetItemFromIdInput entity (renamed with underscore prefix). | GetItemFromIdInput | _GetItemFromIdInput |
+| 2606.0.0 | deprecation | Deprecated GetItemFromIdResponse entity (renamed with underscore prefix). | GetItemFromIdResponse | _GetItemFromIdResponse |
+| 2606.0.0 | deprecation | Deprecated GetWorkflowTemplatesInput entity (renamed with underscore prefix). | GetWorkflowTemplatesInput | _GetWorkflowTemplatesInput |
+| 2606.0.0 | deprecation | Deprecated ItemRevisionOutput entity (renamed with underscore prefix). | ItemRevisionOutput | _ItemRevisionOutput |
+| 2606.0.0 | deprecation | Deprecated RevisionIDs entity (renamed with underscore prefix). | RevisionIDs | _RevisionIDs |
+| 2606.0.0 | deprecation | Deprecated SessionUser entity (renamed with underscore prefix). | SessionUser | _SessionUser |
+| 2606.0.0 | deprecation | Deprecated TcServerInfo entity (renamed with underscore prefix). | TcServerInfo | _TcServerInfo |
+| 2606.0.0 | deprecation | Deprecated WhereUsedInput entity (renamed with underscore prefix). | WhereUsedInput | _WhereUsedInput |
+| 2606.0.0 | deprecation | Deprecated WhereUsedResponseInfo entity (renamed with underscore prefix). | WhereUsedResponseInfo | _WhereUsedResponseInfo |
 | 2606.0.0 | breaking | Moved Login Java action to private; use Login microflow instead. | Login Java action | Login |
 | 2606.0.0 | breaking | Moved Logout Java action to private; use Logout microflow instead. | Logout Java action | Logout |
 | 2606.0.0 | breaking | Moved LoginSSO Java action to private; set up SSO login flow as described in documentation. | LoginSSO Java action |  |
@@ -91,6 +102,10 @@ Module, Mendix, Platform, [marketplace](https://marketplace.mendix.com/link/comp
 | 2606.0.0 | breaking | Fixed bug where ConfigurationName parameter changes behavior; ModelObject Java class now consistently requires ConfigurationName in all cases. | ModelObject Java class, ConfigurationName |  |
 | 2606.0.0 | breaking | Removed LastError attribute from Credentials entity; use exception handling instead. | Credentials, LastError |  |
 | 2606.0.0 | breaking | Introduced new naming convention for CreateInput and CompoundCreateInput specializations; regenerate integrations by creating new Teamcenter Service document. | CreateInput, CompoundCreateInput |  |
+| 2512.1.4 | security | Upgraded jackson-databind and jackson-core to 2.22.4. | Java dependencies |  |
+| 2512.1.3 | breaking | ExpandPSOneLevel2: when DownloadFiles is false, FileDocuments are no longer created. | ExpandPSOneLevel2 |  |
+| 2512.1.3 | breaking | Comma-separated lists of FMS URLs are no longer supported. | FMS URL configuration |  |
+| 2512.1.3 | fix | Upload and download of files work with TcX authentication; upload and download actions throw an error instead of failing silently. | UploadFiles, UploadTemporaryFiles |  |
 | 2512.1.2 | security | Updated Java Dependencies to remove vulnerabilities |  |  |
 | 2512.1.1 | security | Updated com.fasterxml.jackson.core:jackson-databind com.fasterxml.jackson.core:jackson-core to 2.21.2 to resolve vulnerabilities | com.fasterxml.jackson.core:jackson-databind, com.fasterxml.jackson.core:jackson-core |  |
 | 2512.1.0 | improvement | Added TC SSO compatibility with TC2406 and TC2312 |  |  |
