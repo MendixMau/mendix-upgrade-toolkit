@@ -9,7 +9,8 @@
 A line is closed in W/replay-held-ack.txt, per module: an ack that names another module closes nothing.
   <Module> exit ... / <Module> held: ...   any line that starts with the module's name, with a reason (upgrade-pipeline.sh writes these lines)
   <Module> set-again: ...                  "<Module> set again in commit <sha>": a commit of the app after the module's update that changes the model or
-                                           its files; or a person's word: "<Module> may go, by NAME via chat". An agent's "may go" closes nothing.
+                                           its files, and whose message names the module; no commit of the toolkit but "replay: <Module>". Or a
+                                           person's word: "<Module> may go, by NAME via chat". An agent's "may go" closes nothing.
 """
 import argparse, os, re, subprocess, sys
 
@@ -17,7 +18,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import signer  # noqa: E402
 
 HELD, ACK = "replay-held.txt", "replay-held-ack.txt"
-SAY = "'{0} set again in commit <sha>', or a person's word: '{0} may go, by NAME via chat'"
+PROOF = ("The run checked only that this commit changed the app after the update, not that every change on the list is back. "
+         "Check them in the app.")
+SAY = "'{0} set again in commit <sha>' (its message must name {0}; a commit the toolkit made does not count, except 'replay: {0}'), or a person's word: '{0} may go, by NAME via chat'"
 APPFILES = re.compile(r"\.mpr$|^mprcontents/|(^|/)(theme|themesource|javascriptsource|javasource|widgets|userlib|vendorlib)/")
 
 
@@ -40,14 +43,17 @@ def app_dir(work, app=None):
     return d if os.path.isdir(d) else os.path.join(os.path.dirname(os.path.abspath(work)), os.path.basename(d or "app"))
 
 
-def update_commit(app, mod):
-    """The run's last stepupdate commit of the module, or None: it was not updated."""
-    for x in (git(app, "log", "--format=%H%x00%s%x00%b%x01") or "").split("\x01"):
+def update_commit(app, mod, work):
+    """The run's last stepupdate commit of the module, or None: it was not updated. The run starts at the commit baseline stored (a second
+    rung has its own; an "original" or rung-start commit that is there marks it too)."""
+    start = next((s for f in ("rung-start-rev", "original-rev") for s in rd(os.path.join(work, "state", f))[:1]), "").strip()
+    since = [start + "..HEAD"] if start and git(app, "merge-base", "--is-ancestor", start, "HEAD") is not None else []
+    for x in (git(app, "log", "--format=%H%x00%s%x00%b%x01", *since) or "").split("\x01"):
         sha, _, rest = x.strip("\n").partition("\0")
         subject, _, body = rest.partition("\0")
         if re.match(rf"step: {re.escape(mod)} \S+ \(stepupdate", subject):
             return sha
-        if "Upgrade-Change: config run-start" in body:
+        if re.search(r"^Upgrade-Change: config (run|rung)-start$", body, re.M):
             return None   # what is older belongs to an earlier upgrade
     return None
 
@@ -64,7 +70,7 @@ def setagain(work, app):
         if not name.startswith(planloss.OWN) or not planloss.explicit(name, d) or planloss.outdated(work, name, d[2]):
             continue   # a line of an earlier answer stays
         again = planloss.AGAIN in d[2]
-        if again and not update_commit(app, m["name"]) or not again and not d[2].startswith("update "):
+        if again and not update_commit(app, m["name"], work) or not again and not d[2].startswith("update "):
             continue
         new = [ln for ln in new if not ln.startswith(m["name"] + " set-again: ")]
         if again:
@@ -78,16 +84,19 @@ def setagain(work, app):
     return [ln for ln in new if " set-again: " in ln]
 
 
-def commit_problem(app, mod, sha):
+def commit_problem(app, mod, sha, work):
     """Why this commit does not show that the module's changes were set again, or ""."""
     full = (git(app, "rev-parse", "--verify", "-q", sha + "^{commit}") or "").strip()
     if not full or git(app, "merge-base", "--is-ancestor", full, "HEAD") is None:
         return f"commit {sha} is not in the app's history"
-    up = update_commit(app, mod)
+    up = update_commit(app, mod, work)
     if not up or up == full or git(app, "merge-base", "--is-ancestor", up, full) is None:
         return f"commit {sha} is not after the update of {mod}"
-    if (git(app, "log", "-1", "--format=%s", full) or "").startswith("step: "):
-        return f"commit {sha} is a module update"
+    msg, word = git(app, "log", "-1", "--format=%B", full) or "", rf"(?<!\w){re.escape(mod)}(?!\w)"
+    if re.search(r"^Changed-By: toolkit\s*$", msg, re.M) and not re.match(rf"replay: {word}", msg):
+        return f"commit {sha} was made by the toolkit, not to set these changes again"
+    if not re.search(word, msg):
+        return f"the message of commit {sha} does not name {mod}"
     if not any(APPFILES.search(x) for x in (git(app, "show", "--format=", "--name-only", full) or "").splitlines()):
         return f"commit {sha} changes nothing in the model or the app's files"
     return ""
@@ -98,9 +107,9 @@ def judged(work, app=None):
     app, out, acks = app_dir(work, app), [], {}
     there = os.path.exists(os.path.join(work, ACK))
     for ln in rd(os.path.join(work, ACK)):
-        m = re.match(r"[\s\-*`>|]*(\w+)", ln)
+        m = re.match(r"[\s\-*`>|]*(?:\d+[.)]\s+)?[*`]*([^\s:,;|`*]+)[\s:,|`*]*(.*)", ln)   # a list, a table or plain lines; (name, what is said)
         if m and not ln.lstrip().startswith("#"):
-            acks.setdefault(m.group(1), []).append(ln.strip())
+            acks.setdefault(m.group(1).rstrip("."), []).append((ln.strip(), m.group(2)))
     for ln in rd(os.path.join(work, HELD)):
         if not ln.strip():
             continue
@@ -109,20 +118,22 @@ def judged(work, app=None):
             why = f"{ACK} has no line that starts with {mod}" + (" (an ack counts for the module it names only)" if there else "")
             out.append((ln, "", why))
         elif not ln.startswith(mod + " set-again: "):
-            out.append((ln, mine[-1], ""))
+            out.append((ln, mine[-1][0], ""))
         else:
             why = f"{ACK} names neither a commit nor a person's word"
-            for a in mine:
-                said, sha = re.search(r"\bmay go\b.*?\bby (.+?) via (\S+?)(?=[:;,.]|\s|$)", a), re.search(r"\bcommit ([0-9a-f]{7,40})\b", a)
-                if sha:
-                    why = commit_problem(app, mod, sha.group(1))
-                elif said:
-                    why = "" if signer.is_person(*said.groups()) else f"only a person can say the changes may go, not '{said.group(1)}' via {said.group(2)}"
-                elif "may go" in a:
-                    why = "'may go' needs the person's name"
-                if not why:
-                    out.append((ln, a, ""))
+            for a, says in mine:
+                # the exact words, at the start: "not set again yet, see commit X" says nothing was done
+                sha = re.match(r"set again in commit[\s`'\"]+([0-9a-f]{7,40})\b", says, re.I)
+                said = re.search(r"(?:^|[;,.]\s*|\band )(?:they |the changes |the rest )?may go\b(?:.*?\bby (.+?) via (\S+?)(?=[:;,.]|\s|$))?", says)
+                bad = commit_problem(app, mod, sha.group(1).lower(), work) if sha else None
+                person = said and said.group(1) and signer.is_person(*said.groups())
+                if said and bad != "":   # either closes it: the commit, or the person's word
+                    bad = "" if person else (f"only a person can say the changes may go, not '{said.group(1)}' via {said.group(2)}" if said.group(1)
+                                             else "'may go' needs the person's name")
+                if bad == "":
+                    out.append((ln, a if person else f"{a}\n    {PROOF}", ""))
                     break
+                why = bad or why
             else:
                 out.append((ln, "", why))
     return out

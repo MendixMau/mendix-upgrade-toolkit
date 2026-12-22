@@ -2060,6 +2060,8 @@ ctl replay-hold-gate-stops-catch 13 '^STOP 13: upgrade complete except held repl
 ctl replay-hold-gate-ack-pass 0 '^gate went through$' '!^STOP' -- $RH gate-ack
 # #395 review: an ack counts for the module it names only, and changes a person asked to set again hold the gate until a commit or a person closes them
 ctl replay-hold-ack-other-module-catch 13 '^STOP 13: upgrade complete except held replays' '!gate went through' -- $RH gate-ack-other
+ctl set-again-rung-start-stored-catch 0 '^stored: yes$' '^rerun keeps it: yes$' '^first rung: none$' -- $RH rung-start
+ctl replay-hold-ack-dotted-name-pass 0 '^gate went through$' '!^STOP' -- $RH gate-ack-dotted
 ctl replay-hold-unreadable-stops-catch 13 '^STOP 13: heldreplays.py failed' '!gate went through' -- $RH broken
 ctl set-again-not-done-stops-catch 13 '^STOP 13: upgrade complete except changes that must be set again' '!gate went through' '^Mod set-again: microflow OwnFlow: made in the app; constant OwnUrl' "close it with 'Mod set again in commit <sha>'" '^summary: .*NOT PASSED, changes of the app are still missing' '^summary:     Mod set-again: ' '!summary: gate PASS' -- $RH again
 ctl set-again-commit-closes-pass 0 '^gate went through$' '!^STOP' -- $RH again 'Mod set again in commit SHA'
@@ -2070,7 +2072,14 @@ ctl set-again-docs-commit-catch 13 '^STOP 13: upgrade complete except changes th
 ctl set-again-copied-line-catch 13 '^STOP 13: upgrade complete except changes that must be set again' '!gate went through' "names neither a commit nor a person's word" -- $RH again 'Mod set-again: microflow OwnFlow: made in the app'
 ctl set-again-person-lets-go-pass 0 '^gate went through$' '!^STOP' -- $RH again 'Mod may go, by Jan de Vries via chat: not used any more'
 ctl set-again-agent-lets-go-catch 13 '^STOP 13: upgrade complete except changes that must be set again' '!gate went through' "only a person can say the changes may go, not 'Claude'" -- $RH again 'Mod may go, by Claude via chat'
-ctl set-again-in-summary-catch 0 '^summary:     Mod set-again: microflow OwnFlow' '^summary:         closed by: Mod set again in commit [0-9a-f]+$' -- $RH summary 'Mod set again in commit SHA'
+ctl set-again-toolkit-commit-catch 13 '^STOP 13: upgrade complete except changes that must be set again' '!gate went through' 'was made by the toolkit, not to set these changes again; close it with .*a commit the toolkit made does not count' -- $RH again 'Mod set again in commit SHA' 'repair: map module roles the updates of Mod added@@Changed-By: toolkit'
+ctl set-again-other-replay-catch 13 '^STOP 13: upgrade complete except changes that must be set again' '!gate went through' 'was made by the toolkit' -- $RH again 'Mod set again in commit SHA' 'replay: Mod_Ext@@Changed-By: toolkit'
+ctl set-again-own-replay-pass 0 '^gate went through$' '!^STOP' -- $RH again 'Mod set again in commit SHA' 'replay: Mod@@Changed-By: toolkit'
+ctl set-again-unrelated-commit-catch 13 '^STOP 13: upgrade complete except changes that must be set again' '!gate went through' 'the message of commit [0-9a-f]+ does not name Mod;' -- $RH again 'Mod set again in commit SHA' 'fix typo in Orders page of Modern'
+ctl set-again-not-yet-catch 13 '^STOP 13: upgrade complete except changes that must be set again' '!gate went through' -- $RH again 'Mod: not set again yet, see commit SHA'
+ctl set-again-numbered-backticks-pass 0 '^gate went through$' '!^STOP' -- $RH again '1. `Mod` set again in commit `SHA`'
+ctl set-again-person-or-commit-pass 0 '^gate went through$' '!^STOP' -- $RH again 'Mod set again in commit SHA, the rest may go, by Jan de Vries via chat' 'fix typo in Orders page'
+ctl set-again-in-summary-catch 0 '^summary:     Mod set-again: microflow OwnFlow' '^summary:         closed by: Mod set again in commit [0-9a-f]+$' '^summary: +The run checked only that this commit changed the app after the update, not that every change on the list is back\. Check them in the app\.$' -- $RH summary 'Mod set again in commit SHA'
 # scenario D: a run-once data move is proven by count (target after >= source on the baseline)
 DM="bash $B/../controls/datamove_control.sh"
 ctl datamove-moved-pass 0 '^MOVED MendixSSO.AuthRequest.Nonce -> MendixSSO_Ext.AuthRequestExt.Nonce: 5 before, 5 after$' '^datamove: 1 of 1 moves proven$' -- $DM moved
@@ -12863,6 +12872,8 @@ ctl build-owner-screens-line-without-person-said-catch 0 "^NOTE: accept-unsaved\
 ctl build-owner-screens-line-with-person-quiet-pass 0 '!not used' -- $UNC line 'by Owner via chat: yes'
 ctl planloss-unseen-set-again-held-catch 0 '^NOTE: SET AGAIN: 1 updated module' '^held: ExcelImporter set-again: constant OwnUrl: made in the app; entity OwnRows: made in the app; microflow OwnFlow: made in the app$' '^held: Other exit 1' 'Changes of the app are still missing in ExcelImporter,' -- $UNO held 'again afterwards' commit
 ctl planloss-unseen-set-again-not-updated-pass 0 '^held: Other exit 1' '!set-again: ' -- $UNO held 'again afterwards' none
+ctl planloss-unseen-set-again-first-rung-catch 0 '^held: Other exit 1' '!set-again: ' -- $UNO held 'again afterwards' rung
+ctl planloss-unseen-set-again-first-rung-stored-catch 0 '^held: Other exit 1' '!set-again: ' -- $UNO held 'again afterwards' rung-rev
 ctl planloss-unseen-changes-go-not-held-pass 0 '^held: Other exit 1' '!set-again: ' -- $UNO held 'of the app go' commit
 ctl planloss-unseen-set-again-then-go-pass 0 '^held: ExcelImporter set-again: ' '^then held: Other exit 1' '!then held: ExcelImporter' -- $UNO held 'again afterwards' commit go
 ctl build-owner-screens-yes-changed-report-catch 0 '^ExcelImporter:screens$' '!Encryption' -- $UNC stale-line

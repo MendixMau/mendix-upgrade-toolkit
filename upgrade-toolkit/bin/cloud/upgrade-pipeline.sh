@@ -1174,6 +1174,11 @@ step_fetch() {
     fi
     if [ -n "$OLD_MDA" ]; then commit_app "rung start $SOURCE" config rung-start || die4 "the rung-start commit was refused (storage format changed); undone, see $LOG"; fi
     [ -z "$(git_app status --porcelain)" ] || die4 "$APP has uncommitted changes: commit or discard them first (steps/baseline.md needs a clean tree)"
+    # heldreplays.py: where this rung starts (commit_app above commits only when there is something to commit); a rerun of the rung keeps it
+    if [ -z "$OLD_MDA" ]; then rm -f "$WORK/state/rung-start-rev"
+    elif ! git_app merge-base --is-ancestor "$(cat "$WORK/state/rung-start-rev" 2> /dev/null || echo none)" HEAD 2> /dev/null; then
+      mkdir -p "$WORK/state"; git_app rev-parse HEAD > "$WORK/state/rung-start-rev"
+    fi
     # GF-28: an app with its own history gets an empty "original" commit at the run start, so original.mpr is the model this run
     # started from and never the repo's first commit. Not on a rung run (the rung start commit is the mark). The hash goes to
     # $WORK/state/original-rev: a rerun of this run reuses it, a fresh run makes its own marker and never an older pushed one.
@@ -3461,7 +3466,7 @@ step_gate() {
       fi
       if grep -qE '^[^ ]+ set-again: ' "$ho"; then
         nj_meta agent; nj_file 13 "upgrade complete except changes that must be set again (a person asked for it, and they are NOT in the app)" "$ho" 40 '^[^ ]+ set-again: |^    open: '
-        nj_meta agent; nj_add 13 "What to do" "Set every change on the list again (the commit before the module's update still has it), commit it, write '<Module> set again in commit <sha>' in $WORK/replay-held-ack.txt, then rerun --from build. Only a person can say that they may go: '<Module> may go, by NAME via chat'."
+        nj_meta agent; nj_add 13 "What to do" "Set every change on the list again (the commit before the module's update still has it), commit it with the module's name in the message (the toolkit's own commits do not count, except 'replay: <Module>'), write '<Module> set again in commit <sha>' in $WORK/replay-held-ack.txt, then rerun --from build. Only a person can say that they may go: '<Module> may go, by NAME via chat'."
       fi
       nj_park
     else rm -f "$ho"; fi

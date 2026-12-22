@@ -24,7 +24,7 @@
 #         record                    signed without an answer: the lines in DECISIONS.md, then "update" by Owner
 #         again                     keep, a release at the build stop, keep again
 #         held WORDS [STEP] [go]    ExcelImporter's own question answered with the update option that holds WORDS (OWN=1); STEP commit: the module was updated,
-#                                   none: only an earlier upgrade did; go: then the person says the changes may go
+#                                   none: only an earlier upgrade did, rung: only the first rung did, rung-rev: the same, known by the stored commit only; go: then the person says the changes may go
 #         edits FILE                what planloss.py and proposal.py call the app's own edits in the entries of FILE (a localedits.json)
 set -u
 here=$(cd "$(dirname "$0")" && pwd); B=$(cd "${B:-$here/../bin}" && pwd); PL=$B/cloud/upgrade-pipeline.sh; case_=${1:?case}; shift
@@ -105,7 +105,8 @@ case "$case_" in
   held) Q='module update that replaces'; g() { git -C "$APP" -c user.name=c -c user.email=c@c "$@"; }; eval "$(fn set_again)"; echo "$APP" > "$WORK/state/app-dir"
     st() { g commit -q --allow-empty -m "step: ExcelImporter $1 (stepupdate, idcheck PASS)"; }; g init -q; st 9.0.0
     g commit -q --allow-empty -m original -m 'Upgrade-Change: config run-start'; WORDS=$1; prop --unattended; yes update Owner > /dev/null; plan_loss_apply > /dev/null
-    [ "$2" != commit ] || st 10.0.0; echo "Other exit 1: x (log: y)" > "$WORK/replay-held.txt"; set_again; set_again gate; sed 's/^/held: /' "$WORK/replay-held.txt"
+    case "$2" in commit) st 10.0.0 ;; rung) st 10.0.0; g commit -q --allow-empty -m 'rung start 10.24.16' -m 'Upgrade-Change: config rung-start' ;;
+      rung-rev) st 10.0.0; g rev-parse HEAD > "$WORK/state/rung-start-rev" ;; esac; echo "Other exit 1: x (log: y)" > "$WORK/replay-held.txt"; set_again; set_again gate; sed 's/^/held: /' "$WORK/replay-held.txt"
     python3 "$B/brief.py" --work "$WORK" | grep -A1 '^Broken'
     [ "${3:-}" != go ] || { dec add --item "$(pid)" --choice "$(python3 -c 'import json,sys; sys.path.insert(0, sys.argv[1]); import cockpitpage as c; print(next(o["key"] for i in c.build_model(sys.argv[2])["items"] if i["id"] == sys.argv[3] for o in i["options"] if "of the app go" in o["label"]))' "$B" "$WORK" "$(pid)")" --by Owner --source chat; dec apply > /dev/null; set_again; sed 's/^/then held: /' "$WORK/replay-held.txt"; } ;;
   item) prop; sed -n '/module: module update.* \(whose\|that replaces\)/,/answer:/p' "$WORK/PROPOSAL.md" ;;
