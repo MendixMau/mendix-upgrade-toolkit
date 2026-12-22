@@ -54,8 +54,9 @@
 #   not comparable = LOGIC edits, keep. Any other mix keeps the LOCAL rule. --no-convert-made turns both off.
 # UNSAVED (E7-1, #381): a module that only updated through the --no-baseline retry saved nothing, on --force-ui or not (the
 #   update has no baseline to tell an edit from the package). When the --localedits report lists UI edits in it, or cannot tell
-#   (bin/uiedits.py: no report or entry, package not readable, element contents not compared), the step is not committed: STOP
-#   (exit 2), or with --unattended the module is kept. No stop when the report shows there are none, or when this run installed the
+#   (bin/uiedits.py: no report or entry, package not readable, mxcli diff failed), the step is not committed: STOP
+#   (exit 2), or with --unattended the module is kept. No stop when the report shows there are none, when it was made without mxcli
+#   diff and lists nothing (a 9.x model has none: the modules are named in one summary line), or when this run installed the
 #   module itself before the convert (convertmade.sh). --accept-unsaved Mod commits it anyway; the module is then listed in .stepupdate/unsaved.txt and in the summary, and its UI edits must
 #   be replayed by hand from the localedits report of the previous commit.
 # The closing "no-baseline" lines list only the modules this invocation retried (no-baseline.txt itself keeps the
@@ -210,7 +211,7 @@ st="$app/.stepupdate"
 # GF-31: .stepupdate/ran.txt names the modules THIS invocation really ran an update for; editroute.py plan holds a module as
 # "kept again for the same reason" only when it ran (a module the pass never reached keeps its stale kept.txt line)
 [ "$dry" = 0 ] && { mkdir -p "$st"; : > "$st/ran.txt"; : > "$st/widgetvalues.last"; }
-jcids=(); nkept=0; nnet=0; nrun=0; ncommit=0; files_run=""; lastnet=""; lastnetn=0; lastnetmod=""; nobase_run=""; widg_run=""; wval_run=""; wmkt_run=""; wvexit=""; keptexit=""; wvnotrun=""; wvsnap=""; roles_run=""; assoc_run=""
+jcids=(); nkept=0; nnet=0; nrun=0; ncommit=0; files_run=""; lastnet=""; lastnetn=0; lastnetmod=""; nobase_run=""; ncmp_run=""; widg_run=""; wval_run=""; wmkt_run=""; wvexit=""; keptexit=""; wvnotrun=""; wvsnap=""; roles_run=""; assoc_run=""
 # PV-2: a target of a cross-module association updated AFTER the module that owns it loses the association (the owner's
 # import would have restored it); planorder.py says so before anything runs. A warning, not a stop: the cheap fix after
 # the fact is to reimport the owner (steps/upgrade.md item 1).
@@ -584,16 +585,18 @@ PY
       # cold CMM 2026-11-17: Administration was forced for the XASSOC route only; localedits listed no UI edit in it, so
       # saving 0 files lost nothing. It was KEPT as UNSAVED, MendixSSO moved on without it and mx check had 2 CE0117
       echo "   $mod: the --no-baseline route saved 0 files; ${uiv#* }: nothing to save"
+    elif [ "${uiv%% *}" = NOTCOMPARED ]; then
+      ncmp_run="$ncmp_run $mod"   # one line for all of them in the summary, no stop per module: on a 9.x source that is every module here
     else
       [ $fstate = edited ] && echo "   (its theme/JavaScript FILE edits ARE saved: $st/saved/$mod)"
       if [ "${uiv%% *}" = LISTED ]; then
         iff=""
         echo "   UNSAVED: $mod updated through --no-baseline and saved 0 files; its UI edits are NOT saved: ${uiv#* }"
-        echo "   The update has discarded them. Replay them by hand from the localedits report of the previous commit."
+        echo "   The update replaced them with the package's. Replay them by hand from the localedits report of the previous commit."
       else
         iff=", if it has any"
         echo "   UNSAVED: $mod updated through --no-baseline and saved 0 files; nothing shows whether it had UI edits: ${uiv#* }"
-        echo "   If it had, the update has discarded them. Compare the module of the previous commit with its package, or ask who maintains the app."
+        echo "   If it had, the update replaced them. Compare the module of the previous commit with its package, or ask who maintains the app."
       fi
       case "$acceptun" in
         *",$mod,"*|*",$mod:ui,"*) rec unsaved.txt "$mod" "$mod $ver no-baseline route saved 0 files (--accept-unsaved): replay its UI edits by hand"
@@ -912,6 +915,7 @@ if [ $nkept -gt 0 ] || [ $nnet -gt 0 ] || [ -n "$nobase_run" ] || [ -s "$st/unsa
   [ -n "$nobase_run" ] && while IFS= read -r l; do
     case "$nobase_run" in *" ${l%% *} "*) echo "   no-baseline (local edits unproven): $l";; esac
   done < "$st/no-baseline.txt"
+  [ -z "$ncmp_run" ] || echo "   captions and styling not compared before these updates replaced them (no mxcli diff on the source model):$ncmp_run"
   [ -s "$st/unsaved.txt" ] && sed 's/^/   UNSAVED (replay by hand): /' "$st/unsaved.txt"
   [ -n "$files_run" ] && [ -s "$st/overwritten.txt" ] && while IFS= read -r l; do
     case "$files_run" in *" ${l%% *} "*) echo "   FILES-OVERWRITTEN: $l";; esac

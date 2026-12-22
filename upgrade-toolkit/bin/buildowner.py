@@ -142,12 +142,14 @@ def accepted(work, kind):
 
 
 def recorded_edits(work, mod):
-    """{name: kind} of the module's changed elements in localedits.json (jar rows are no edit); None when the run did not compare it."""
+    """{name: kind} of the module's changed elements in localedits.json (jar rows are no edit); None when the run did not compare it.
+    A page, snippet or layout only mxcli diff lists and the package comparison found equal is no edit (uiedits.judged)."""
     e = next((x for x in rj(os.path.join(work, "localedits.json")) or [] if isinstance(x, dict) and x.get("name") == mod), None)
     if not e or e.get("ui") is None:
         return None
     rows = [(str(x.get("name", "")), x.get("kind", "")) for k in ("ui", "domain", "logic", "config") for x in e.get(k) or []]
-    rows += [(str(x).partition(" ")[2], str(x).partition(" ")[0].lower()) for x in (e.get("elements") or {}).get("modified") or []]
+    rows += [(str(x).partition(" ")[2], str(x).partition(" ")[0].lower()) for x in (e.get("elements") or {}).get("modified") or []
+             if str(x) not in uiedits.judged(e)[1]]
     return {n[len(mod) + 1:] if n.startswith(mod + ".") else n: k for n, k in rows if n and k != "jar_dependency"}
 
 
@@ -164,7 +166,7 @@ def question(mod, needs, new, why, route, app, work):
     to = f" to {new[mod]}" if new.get(mod) else ""
     who = f"The new {needs} does not build with the old {mod}" if needs else f"The new app does not build with the old {mod}"
     again = f"The update of {mod} is already approved; the update step has to run again"
-    if new and mod not in new:   # #382: planned only before the convert and held, so editroute gives it no line either
+    if mod not in new and os.path.exists(os.path.join(work, "plan.txt")):   # #382: planned only before the convert and held, so editroute gives it no line either
         again = (f"The update of {mod} is approved, but plan.txt has no line for it, so rerunning the update step alone changes nothing; "
                  "the agent adds its line from plan-pre.txt, then the update step runs again")
     hand = "O\thand|Stop here, a person looks at it first|Nothing changes; the run stays stopped"

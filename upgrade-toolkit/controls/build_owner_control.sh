@@ -12,7 +12,7 @@
 #         unsaved, unsaved-listed, forced   the theme module kept as the run's third pass recorded it (UNSAVED), with the agent's list of
 #                 the changes there, and with stepupdate's FORCED-UNSAVED line instead
 #         answered-unsaved   unsaved after the answer "update"; no list yet
-#         unsaved-untold     unsaved, with no localedits.json;  answered-noplan   answered-files, with the module in plan-pre.txt only
+#         unsaved-untold     unsaved, with no localedits.json;  answered-noplan   answered-files, with the module in plan-pre.txt only;  answered-emptyplan   and nothing in plan.txt
 #         unsaved-short, forced-short   the person said yes to preparing it, and the agent's list has 1 line for 6 (3) recorded changes
 #         unsaved-bare       the full list, and the line editroute's FILES route writes in accept-unsaved.txt (no list hash)
 #         unsaved-uncounted  a list, and no localedits.json to compare it with;  forced-listed   all 3 settings listed
@@ -64,6 +64,7 @@ case "$case_" in
     printf 'Atlas_Core # [item:stop:update:1] by Ana via chat: Keep\nMendixSSO # [item:stop:update:2] by Ana via chat: Keep\n' > "$WORK/step-keep.txt" ;;
   many-data|long-data) n=20; [ "$case_" = many-data ] || n=60
     { i=0; while [ $i -lt $n ]; do i=$((i + 1)); echo "RED  REMOVED      attribute   WorkflowCommons.Configuration.OldSetting$i  (column/table dropped; intended?)"; done; } > "$APP/.stepupdate/step4-WorkflowCommons.idcheck" ;;
+  answered-emptyplan) cp "$WORK/plan.txt" "$WORK/plan-pre.txt"; echo '# nothing after the convert' > "$WORK/plan.txt" ;;
   answered-noplan) grep ' Atlas_Core' "$WORK/plan.txt" > "$WORK/plan-pre.txt"; sed -i.b '/ Atlas_Core/d' "$WORK/plan.txt" ;;
   network) sed -i.b 's/^Atlas_Core .*/Atlas_Core NETWORK: i\/o timeout after 3 retries (rerun --from Atlas_Core)/' "$APP/.stepupdate/kept.txt" ;;
 esac

@@ -139,5 +139,39 @@
    "unchangedCount": 362
   },
   "elements_error": null
+ },
+ {
+  "name": "FeedbackModule",
+  "cid": 205506,
+  "version": "4.0.0",
+  "compared_with": "4.0.0",
+  "contents_compared": true,
+  "domain": [],
+  "ui": [],
+  "logic": [],
+  "config": [],
+  "jars_verified": true,
+  "files": [],
+  "files_error": null,
+  "elements": {
+   "module": "FeedbackModule",
+   "installedVersion": "4.0.0",
+   "mendixVersion": "10.24.0.73019",
+   "locallyModified": true,
+   "verified": false,
+   "modified": [
+    "PAGE PopupFailure",
+    "PAGE PopupSuccess",
+    "PAGE ShareFeedback"
+   ],
+   "unknown": [
+    {
+     "element": "BUILDING_BLOCK FeedbackWidget",
+     "reason": "DESCRIBE output is informational for this type, not re-executable MDL"
+    }
+   ],
+   "unchangedCount": 43
+  },
+  "elements_error": null
  }
 ]
