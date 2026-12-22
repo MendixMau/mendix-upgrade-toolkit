@@ -104,11 +104,13 @@ and when the next generator fixes land (ranked below).
   owner must bring. For the full set it uses the gate's own share; for a sample it stops only when the share is
   surely above 30%. The 60 paths are walked in up to 4 looks (15, 30, 45, 60) and it stops at 10, 17, 23 or 27 failing: a set that
   truly fails 30% stops 1 time in 100, Field Service's 50% 82 times (after about 45 paths), the notification service's 57% 98 times
-  (about 33 paths), one at 75% always (about 17 paths).
+  (about 33 paths), one at 75% always (about 17 paths). These figures hold when no failing path needs a record another path may
+  create; paths that do never make the stop by themselves, so an app with many of them mostly gets a warning.
 - `upgrade-pipeline.sh` step basewalk: after the always-on journeys, `oldapp_sample` generates the action paths from the old
   model, walks 60 of them on a copy of the frozen database with the journeys step's set-up (sole-target smoke users, test-setup
   rows, the same scope), and stops with exit 11 before propose when the old app cannot pass. The stop asks the owner: bring
-  what is listed and rerun (recommended), or go on without a journeys verdict (writes `oldapp-accept.txt`).
+  what is listed and rerun (recommended), or go on without this check (writes `oldapp-accept.txt`; the full walk
+  in the journeys step still decides). A warning without a stop is in PROPOSAL.md section 1, before the sign-off.
   `UPG_OLDAPP_SAMPLE=N` sets the size, 0 turns it off. At Field Service's ~45 s per path: 11 minutes for
   the first look, 45 for all. A rerun with the same inputs walks nothing.
 - step journeys: after the full old-app pass, the same report for the whole set (`oldapp-check-full.md`), as a note; it never

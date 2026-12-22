@@ -1358,6 +1358,7 @@ def render(F, hashval, changed_block, signoff_text):
     L += ["## 1. Summary", "",
           f"- From {F.src} to {F.tgt}" + (f" and {F.tgt2}" if F.tgt2 else "") + f" ({rungs}). App size: {size}.",
           f"- {n2} items the toolkit expects to handle, {n3} need your decision, {n4} need a person anyway.", "",
+          *oldapp_note(F.W),
           "## 2. Done by the toolkit", "",
           "Module updates, predicted repairs and catalog rows checked with nothing to do. A kept module, a stranded module, a RED local edit and a widget with no "
           "successor are never here; they are in section 3.", ""]
@@ -1409,6 +1410,20 @@ def render(F, hashval, changed_block, signoff_text):
         L += ["> " + ln if ln.strip() else ">" for ln in notes.splitlines()]
     L += ["", "## 6. Sign-off", "", signoff_text, ""]
     return "\n".join(L)
+
+
+def oldapp_note(work):
+    """The basewalk sample's warning (oldapp_check.py) that the unchanged old app may not pass its own click paths, or []. Text only: no
+    item, not in the plan hash or the scope record, so it asks nothing and never clears a sign-off."""
+    try:
+        d = json.loads(read(os.path.join(work, "oldapp-check.json")) or "{}")
+        v, h = d.get("verdict"), " ".join(str(d.get("headline") or "").split())
+    except (ValueError, AttributeError):
+        return []
+    if v not in ("NEEDS DATA", "LIKELY NOT") or not h:
+        return []
+    return ["**Read this before you sign: can the old app pass its own tests?** " + h, "",
+            "What the owner can bring, per cause: `oldapp-check.md` in the work folder. This is information; there is nothing to answer here.", ""]
 
 
 def agent_notes(work):

@@ -1819,12 +1819,15 @@ oldapp_sample() { # oldapp_sample OLD_MDA ROLES
     return 0
   fi
   if grep -qE '^go([^[:alnum:]]|$)' "$WORK/oldapp-accept.txt" 2> /dev/null; then
-    note "old-app sample not walked: the owner chose to go on without a journeys verdict (oldapp-accept.txt): the full walk in the journeys step decides. To measure again, delete that file"
+    note "old-app sample not walked: the owner chose to go on without this check (oldapp-accept.txt): the full walk in the journeys step decides. To measure again, delete that file"
     return 0
   fi
   [ -f "$WORK/original.mpr" ] || { note "old-app sample not walked: no original.mpr to generate the click paths from"; return 0; }
-  rm -f "$WORK/oldapp-check.rc" "$WORK/oldapp-check.db"
+  rm -f "$WORK/oldapp-check.rc" "$WORK/oldapp-check.db" "$WORK/oldapp-check.json"   # no earlier answer may reach the proposal when this walk fails
+  # the walk's own APPS_UP is lost with its subshell: name its app here, so a run that is stopped (Ctrl-C, kill) stops it too
+  local was=(${APPS_UP[@]+"${APPS_UP[@]}"}); APPS_UP+=(oldjs)
   ( oldapp_walk "$1" "$2" "$n" ) || rc=$?
+  APPS_UP=(${was[@]+"${was[@]}"})
   if [ "$rc" != 0 ]; then
     app_down oldjs; [ -z "${UPG_STANDIN:-}" ] || heal_standin_stop
     [ ! -s "$WORK/oldapp-check.db" ] || drop_copy "$(cat "$WORK/oldapp-check.db")"
@@ -1848,7 +1851,7 @@ oldapp_sample() { # oldapp_sample OLD_MDA ROLES
   if [ "${JOURNEY_BAR:-}" = processes ] || grep -qE '^[[:space:]]*JOURNEY_BAR=.?processes' "$WORK/gate.conf" 2> /dev/null; then
     note "WARNING, no stop (JOURNEY_BAR=processes: the confirmed key-user processes decide): $(head -n 1 "$WORK/oldapp-check.out") ($WORK/oldapp-check.md)"; return 0
   fi
-  local od="data|Bring what the old app needs, then rerun|Rows: put them in $WORK/test-setup.sql and rerun with --from basewalk. A whole database: load it in the container $PGC under its own name, run (you, the toolkit never does): docker exec $PGC dropdb -U mendix $X_FROZEN   and rerun with --from baseline --seed-from YOUR_DATABASE. Without that drop the kept database is used again and this stop comes back. Nothing in the app has changed yet."
+  local od="data|Bring what the old app needs, then rerun|Rows: put them in $WORK/test-setup.sql and rerun with --from basewalk. A whole database: load it in the container $PGC under its own name, run (you, the toolkit never does): docker exec $PGC dropdb -U mendix $X_FROZEN   and rerun with --from baseline --seed-from YOUR_DATABASE. Without that drop the kept database is used again and this stop comes back. Paths that need an open task or a workflow: SQL cannot build one, so bring a database with running workflows, or confirmed key-user processes with JOURNEY_BAR=processes. Nothing in the app has changed yet."
   local og="go|Go on without this check|Step basewalk runs again first, without this sample. The full walk of all click paths in the journeys step still runs and decides, and it takes hours; when the old app fails it too, the end result is INVALID at best. Build, data, screens and the rest are checked either way."
   nj_meta person "$q" "data" "$od" "$og"; nj_writes "go|oldapp-accept.txt|go: go on without the old-app sample; the full walk in the journeys step decides"
   nj_file 11 "$title" "$WORK/oldapp-check.md" 60
@@ -1885,6 +1888,7 @@ oldapp_walk() { # oldapp_walk OLD_MDA ROLES N: walk the sample or take the store
     t0=$(date +%s); fixtures_start
     [ "${#si[@]}" = 0 ] || heal_standin_start
     db=$(fresh_name "${X}_smoke_jsample"); echo "$db" > "$WORK/oldapp-check.db"; copy_db "$X_FROZEN" "$db"; fixture_db "$db"
+    kill -0 $$ 2> /dev/null || exit 0   # the run itself was stopped ($$ is the run, not this subshell): start no app nobody will stop
     app_up oldjs "$1" "$SOURCE" "$db" || die4 "old app did not start for the old-app sample (log: $LOG)"
     must python3 "$B/smoke_users.py" "$db" $(smoke_entity_args) --roles "$2" --sole-target --apply
     fixture_users_db "$db"
@@ -1898,6 +1902,7 @@ oldapp_walk() { # oldapp_walk OLD_MDA ROLES N: walk the sample or take the store
       jr=0; xo "$WORK/oldapp-sample.look" python3 "$B/run_journeys.py" "$WORK/journeys-pre" --label "look$((i + 1))" --only "$ids" --entry-state "$WORK/journeys-pre/entry-state.json" \
         --port "$APP_PORT" --psql "$(psql_str "$db")" --admin-port "$ADMIN_PORT" --admin-pass "$M2EE_PASS" --users "$WORK/users.json" --login-path "$(login_path)" \
         --work "$WORK/e2e-oldapp" --pause 10 --actions "$WORK/actions.json" || jr=$?
+      kill -0 $$ 2> /dev/null || exit 0   # stopped during the look: the app is down, and a new run may already use its name
       cat "$WORK/oldapp-sample.look" >> "$WORK/oldapp-sample.out"
       [ "$jr" != 2 ] || break
       rc=0; oldapp_judge "$plan" "$i" || rc=$?
@@ -3186,7 +3191,7 @@ step_journeys() {
   [ "$rc" = 0 ] || note "before-picked journeys on the old app exit $rc (baseline defects are listed apart): $WORK/journeys-before-picked.out"
   # VNV-1: the full old-app pass in plain words, the gate's own share, per cause and what the owner must bring (information, never a stop)
   if [ "$DRY" != 1 ]; then
-    local oc=0; xo "$WORK/oldapp-check-full.out" python3 "$B/oldapp_check.py" judge "$WORK/e2e-before-picked" --md "$WORK/oldapp-check-full.md" --json "$WORK/oldapp-check-full.json" || oc=$?
+    local oc=0; xo "$WORK/oldapp-check-full.out" python3 "$B/oldapp_check.py" judge "$WORK/e2e-before-picked" --gen "$WORK/journeys" --work "$WORK" --pg "$PGC" --frozen "$X_FROZEN" --md "$WORK/oldapp-check-full.md" --json "$WORK/oldapp-check-full.json" || oc=$?
     [ "$oc" != 3 ] || note "$(head -n 1 "$WORK/oldapp-check-full.out") Causes and what the owner must bring: $WORK/oldapp-check-full.md"
   fi
   db=$(fresh_name "${X}_smoke_jnew"); copy_db "$X_FROZEN" "$db"; fixture_db "$db"

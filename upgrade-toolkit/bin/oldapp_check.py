@@ -31,8 +31,8 @@ Stopping early (a sequential test, fixed before the walk; nothing here depends o
   the bar is called over it at most 2.5 times in 100 however many looks there are, and the same holds for a set called fine early.
   A fixed-sample 95% bound read after every look would be wrong far more often. Between the two the walk goes on; after the last look
   a share over the bar that is not sure is said and stops nothing. Limits for 60 measured paths: over the bar at 10 of 15, 17 of
-  30, 23 of 45 or 27 of 60 failing. A set that fails 50% (Field Service rung 1) is caught 82 times in 100, one at 57% 98 times, one at 65% or
-  more 99 times.
+  30, 23 of 45 or 27 of 60 failing. When no failing path needs a record (below), a set that fails 50% (Field Service rung 1) is caught 82 times
+  in 100, one at 57% 98 times, one at 65% or more 99 times. With such paths the rule stops less often.
   Paths that delete go last, as in the full walk, or an early look would take the rows a later one needs. So an early look says
   nothing about their share e of the set, and the bar is moved for it: over the bar needs a share above bar/(1-e) (all of them
   pass), fine needs one under (bar-e)/(1-e) (all of them fail). A path that could not start is left out of the failures, and counts
@@ -53,7 +53,8 @@ Causes (one per failing path, from its first not-PASS line; the words are the en
   not-run     the engine did not walk the path (the runner did not run, the app or the session went away)   toolkit
   other       none of the above: read the line
 Owner groups: test data = no-data + refused + page-error; roles = login (+ not-shown, which also needs the data that makes the button
-show); routes = guest. A path the toolkit must fix is listed apart so nobody asks the owner for it.
+show); routes = guest; open tasks = no-data, not-shown or a broken first step on a path that needs an open task or a workflow: SQL cannot build
+one (steps/baseline.md, test data route c), so it is never sent to a test-setup file. A path the toolkit must fix is listed apart so nobody asks the owner for it.
 
 Exit: 0 = the old app can be judged (or the sample is too small to say: a line says so), 5 = walk the next look, 3 = CANNOT JUDGE (stop: the journeys rung
 would be INVALID whatever the upgrade does), 4 = ENTRY BROKEN (stop), 2 = the summary could not be read. Writes --md and --json when given.
@@ -71,7 +72,7 @@ LOOKS, ALPHA_EARLY, ALPHA_ALL = 4, 0.012, 0.025   # ALPHA_EARLY is shared by the
 RUNNER = ("run_journeys.py", "settle.js", "journey-verbs.js", "widgetrender.js", "loginreveal.js", "pgdata.js", "pgmap.py", "smoke_users.py", "setup_sql.py", "runapp.py")
 MIN_SAMPLE = 10   # fewer walked paths than this: too few to stop a run on
 
-INFRA = re.compile(r"(?:page|context|browser)[^:]{0,40} has been closed|net::err_", re.I)   # the browser or the connection went away: the path was not walked
+INFRA = re.compile(r"target page, context or browser has been closed|net::err_", re.I)   # the browser or the connection went away: the path was not walked
 CAUSES = (   # (key, test on the lower-cased line, plain words, who brings what)
     ("login", lambda t, j: "login fail" in t or "username or password" in t or "no test user" in t or "could not sign in" in t,
      "the role's test user could not sign in, or the role has none", "roles"),
@@ -103,9 +104,16 @@ BRING = {   # what the owner brings, per group, in the words the stop shows
                  "Confirmed key-user processes help here only with JOURNEY_BAR=processes",
     "roles": "records the role's test user holds (the role that sees the button): SQL in {work}/test-setup-users.sql, which runs after the "
              "test users are made, then rerun with --from basewalk",
+    "open tasks": "SQL cannot build a workflow with a waiting task, so a test-setup file does not help here. Bring a copy of a database with "
+                  "running workflows: load it in the container {pg} under its own name, run `docker exec {pg} dropdb -U mendix {frozen}` "
+                  "yourself, then rerun with --from baseline --seed-from YOUR_DATABASE. Or let the confirmed key-user processes decide: "
+                  "write and confirm them ({work}/processes.md, `park:` leaves a task open) and run with JOURNEY_BAR=processes",
     "routes": "the guest and sign-out routes: confirm the anonymous process, or write the NO-SIGNOUT line for an app without "
               "sign-out (baseline-evidence.txt, steps/journeys.md)",
 }
+
+
+WORKFLOW = re.compile(r"workflow instance|open user task|\(System\.Workflow\w*\)")   # action_inventory.py's words for a record only a workflow makes
 
 
 def load(path, looks=False):
@@ -175,8 +183,9 @@ def alphas(looks):
     return [ALPHA_ALL] if looks <= 1 else [ALPHA_EARLY / (looks - 1)] * (looks - 1) + [ALPHA_ALL - ALPHA_EARLY]
 
 
-def judge(summary, sample, bar, plan=None, look=0):
-    """plan and look: the sequential rule (module docstring). Without a plan a sample is one look with the whole error."""
+def judge(summary, sample, bar, plan=None, look=0, workflow=()):
+    """plan and look: the sequential rule (module docstring). Without a plan a sample is one look with the whole error.
+    workflow: the paths that need an open task or a workflow (a plan names its own)."""
     js = summary.get("journeys") or {}
     w, blocked, unm = split(js)
     fails = {j: s for j, s in w.items() if s.get("verdict") == "FAIL"}
@@ -229,17 +238,22 @@ def judge(summary, sample, bar, plan=None, look=0):
         verdict = "LIKELY NOT"   # sample only: above the bar, but not surely
     else:
         verdict = "CAN JUDGE"
+    wf = set(workflow) | set((plan or {}).get("workflow") or [])
     causes, ex, steps = collections.Counter(), collections.defaultdict(list), collections.Counter()
+    groups, by = collections.Counter(), collections.defaultdict(collections.Counter)
     for j in sorted(fails):
         c, line = cause_of(j, fails[j])
         causes[c] += 1
+        g = "open tasks" if j in wf and c in ("no-data", "not-shown") else WHO[c]
+        groups[g] += 1
+        by[c][g] += 1
         if step_of(line):
             steps[step_of(line)] += 1
         if len(ex[c]) < 3:
             ex[c].append((j, line[:220]))
-    groups = collections.Counter()
-    for c, m in causes.items():
-        groups[WHO[c]] += m
+    bw = sum(j in wf for j in blocked)
+    if bw:
+        groups["open tasks"] += bw
     entry = {}
     for j in sorted(blocked):
         b = blocked[j]["blocked_by_entry"]
@@ -251,7 +265,7 @@ def judge(summary, sample, bar, plan=None, look=0):
             "bar": bar, "look": look + 1, "looks": len(looks), "planned": planned, "early": bool(sample and not last), "total": total, "need_record": kn, "blocked": len(blocked), "blocked_need_record": bn, "entry_broken": entry_all, "not_measured": len(unm),
             "entry": [{"role": r, "step": s, **e} for (r, s), e in sorted(entry.items(), key=lambda x: -x[1]["blocked"])],
             "not_measured_why": dict(why.most_common(5)), "steps": dict(steps.most_common(3)),
-            "paths_failing": len(fails), "causes": dict(causes.most_common()),
+            "paths_failing": len(fails), "causes": dict(causes.most_common()), "cause_groups": {c: dict(x.most_common()) for c, x in by.items()},
             "groups": dict(groups.most_common()), "examples": {c: [{"id": j, "line": l} for j, l in v] for c, v in ex.items()}}
 
 
@@ -274,7 +288,8 @@ def headline(r):
                 if r["entry_broken"] else
                 f"{base}. But {r['need_record']} of the {r['failed']} failing paths need {rec}; without them {r['failed'] - r['need_record']} of {r['of']} fail, which is not surely over the bar")
         return (f"WARNING, NOT SURE: {lead}. A healthy app can look like this too, so the run goes on; the full walk in the journeys step decides, and that takes "
-                "hours. Test data brought now avoids a journeys check without a verdict." + (f" Said after {r['total']} of {r['planned']} paths." if r["early"] else ""))
+                "hours. " + ("A database copy with running workflows" if r["groups"].get("open tasks") else "Test data")
+                + " brought now avoids a journeys check without a verdict." + (f" Said after {r['total']} of {r['planned']} paths." if r["early"] else ""))
     if v == "ENTRY BROKEN":
         return (f"NO, very likely: {r['blocked']} of a sample of {r['total']} click paths could not start on the unchanged old app, because the first step of their role fails: "
                 + "; ".join(f"{x['role']}, {x['step']} ({x['blocked']} paths)" for x in r["entry"][:5])
@@ -314,15 +329,16 @@ def md(r, src, names=None):
         out += [f"## Why {r['paths_failing']} click paths fail on the old app", "",
                 "| cause | paths | what happened | who fixes it |", "|---|---|---|---|"]
         for c, n in r["causes"].items():
-            who = "toolkit (the generator), not the owner" if WHO[c] == "toolkit" else f"owner: {WHO[c]}"
+            who = "toolkit (the generator), not the owner" if WHO[c] == "toolkit" else "owner: " + ", ".join(r["cause_groups"][c])
             out.append(f"| {c} | {n} | {WORDS[c]} | {who} |")
         out.append("")
-        owner = [(g, n) for g, n in r["groups"].items() if g != "toolkit"]
-        if owner:
-            out += ["## What the owner must bring", ""]
-            for g, n in owner:
-                out.append(f"- **{g.capitalize()}** ({n} {'path' if n == 1 else 'paths'}): {BRING[g].format(**names)}.")
-            out.append("")
+    owner = [(g, n) for g, n in r["groups"].items() if g != "toolkit"]
+    if owner:
+        out += ["## What the owner must bring", ""]
+        for g, n in owner:
+            out.append(f"- **{g.capitalize()}** ({n} {'path' if n == 1 else 'paths'}): {BRING[g].format(**names)}.")
+        out.append("")
+    if r["causes"]:
         if r["groups"].get("toolkit"):
             tk = r["groups"]["toolkit"]
             out += [f"Not the owner's job: {tk} {'path fails' if tk == 1 else 'paths fail'} on the toolkit's own side (a field it cannot fill, or an "
@@ -355,6 +371,16 @@ def gen_files(gen_dir):
     return out
 
 
+def needs_of(files):
+    """{path: what must be there already}: _path_needs, _needs (gen_journeys.py): a row in a list, a workflow instance or an open task."""
+    out = {j: [n for f in fs for d in [json.loads(f.read_text() or "{}")] for n in (d.get("_path_needs") or []) + (d.get("_needs") or [])] for j, fs in files.items()}
+    return {j: x for j, x in out.items() if x}
+
+
+def workflow_of(needs):
+    return [j for j, x in needs.items() if any(WORKFLOW.search(n) for n in x)]
+
+
 def make_plan(gen_dir, n):
     ids, files = pick(gen_dir, n), gen_files(gen_dir)
     late = {j for j, fs in files.items() if any(deletes(json.loads(f.read_text() or "{}")) for f in fs)}
@@ -366,9 +392,8 @@ def make_plan(gen_dir, n):
     # an early look holds no path that deletes: such a look joins the last one
     m = min(k - 1, early // size)
     looks = looks[:m] + [order[m * size:]]
-    # _path_needs, _needs (gen_journeys.py): a row in a list, a workflow instance or an open task must be there already
-    needs = [j for j in order if any(d.get("_path_needs") or d.get("_needs") for d in (json.loads(f.read_text() or "{}") for f in files[j]))]
-    return {"needs": needs, "n": len(ids), "of": len(files), "late_share": round(len(late) / len(files), 4) if files else 0.0, "looks": [x for x in looks if x]}
+    need = needs_of({j: files[j] for j in order})
+    return {"needs": list(need), "workflow": workflow_of(need), "n": len(ids), "of": len(files), "late_share": round(len(late) / len(files), 4) if files else 0.0, "looks": [x for x in looks if x]}
 
 
 def sha(*parts):
@@ -484,6 +509,7 @@ def main():
     j.add_argument("--sample", action="store_true")
     j.add_argument("--plan")
     j.add_argument("--look", type=int, default=0)
+    j.add_argument("--gen", help="the folder the paths were generated in, to tell which need an open task (a --plan knows it already)")
     j.add_argument("--bar", type=float, default=DEFECT_MAX)
     j.add_argument("--md")
     for x in ("--work", "--pg", "--frozen"):
@@ -504,17 +530,19 @@ def main():
     try:
         src, s = load(a.summary, looks=a.sample)
         plan = json.load(open(a.plan)) if a.plan else None
+        wf = workflow_of(needs_of(gen_files(a.gen))) if a.gen else []
     except Exception as e:
         print(f"oldapp_check: cannot read {a.summary}: {e}", file=sys.stderr)
         return 2
-    r = judge(s, a.sample, a.bar, plan, a.look)
+    r = judge(s, a.sample, a.bar, plan, a.look, wf)
+    r["headline"] = headline(r)
     print(f"old app: {r['verdict']}: {headline(r)}")
     for e in r["entry"]:
         print(f"  blocked {e['blocked']}: {e['role']}: {e['step']}")
     for w, n in r["not_measured_why"].items():
         print(f"  not measured {n}: {w}")
     for c, n in r["causes"].items():
-        print(f"  cause {c} {n}: {WORDS[c]} ({'toolkit' if WHO[c] == 'toolkit' else 'owner: ' + WHO[c]})")
+        print(f"  cause {c} {n}: {WORDS[c]} ({'toolkit' if WHO[c] == 'toolkit' else 'owner: ' + ', '.join(r['cause_groups'][c])})")
     if a.md:
         Path(a.md).write_text(md(r, src, {"work": a.work, "pg": a.pg, "frozen": a.frozen}) + "\n")
     if a.json:

@@ -182,6 +182,8 @@ that is mostly not measured stops nothing. Two results stop (the pipeline's stop
 Both mean "very likely", not "certain". The sample leaves paths out, so a path that needs a record another path creates can fail here and pass
 in the full walk (109 of the 132 paths of a Purchase Request run need a record first). So the stop must hold without those paths:
 they are counted as passed. When only they put the share over the bar, the result is NEEDS DATA: a warning that says how many, no stop.
+That warning, and a share that is probably over the bar (LIKELY NOT), is in PROPOSAL.md section 1, so the owner reads it before signing. It asks
+nothing and leaves an existing sign-off as it is.
 
 Fewer than 10 measured paths, or a share above the bar that is not sure, is said and the run goes on. In Interview mode auto the
 stop is parked like the always-on one. With `JOURNEY_BAR=processes` (environment or `$W/gate.conf`) it is a warning only, because
@@ -192,6 +194,8 @@ The stop asks one of two things:
   with `--from basewalk`. A whole database: load it in the container under its own name, drop the kept one yourself
   (`docker exec mig-pg dropdb -U mendix X_frozen`; the toolkit never does), then rerun with `--from baseline --seed-from YOUR_DATABASE`.
   Without that drop the baseline uses the kept database again and the same stop comes back.
+  Paths that need an open task or a workflow: SQL cannot build one (steps/baseline.md, test data route c). Bring a database copy with
+  running workflows by the same drop and `--seed-from`, or confirmed key-user processes with `JOURNEY_BAR=processes`.
 - `go` (in `$W/oldapp-accept.txt`): step basewalk runs again without the sample. The full walk in the journeys step still runs and decides,
   and that takes hours.
 

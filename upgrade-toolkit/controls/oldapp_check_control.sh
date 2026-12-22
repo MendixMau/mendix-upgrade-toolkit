@@ -125,7 +125,19 @@ d, t = sys.argv[1:3]
 js = json.load(open(d + "/oldapp-sample-purchase-request.json"))["journeys"]; p = json.load(open(d + "/oldapp-sample-purchase-request-looks.json"))
 json.dump({"journeys": {j: js[j] for j in p["looks"][0]}}, open(t + "/s.json", "w"))
 EOF
-    $OC judge "$T/s.json" --sample --plan "$here/fixtures/journeys/oldapp-sample-purchase-request-looks.json" --look 0 ;;
+    $OC judge "$T/s.json" --sample --plan "$here/fixtures/journeys/oldapp-sample-purchase-request-looks.json" --look 0 --md "$T/o.md"; rc=$?; cat "$T/o.md"; exit $rc ;;
+  open-tasks)      # the same failure on a path that needs an open task and on one that needs a row; then the whole set, told by --gen
+    mkdir -p "$T/g/journeys/Clerk"
+    echo '{"_path_needs": ["an open user task"]}' > "$T/g/journeys/Clerk/act-A.Task.b.journey.json"
+    echo '{"_path_needs": ["a row in ListView l1 (System.WorkflowUserTask)"]}' > "$T/g/journeys/Clerk/act-A.List.b.journey.json"
+    echo '{"_path_needs": ["a row in ListView l2 (Shop.Vendor)"]}' > "$T/g/journeys/Clerk/act-A.Row.b.journey.json"
+    python3 - "$T" << 'EOF'
+import json, sys
+t = sys.argv[1]
+js = {f"act-A.{n}.b": {"role": "Clerk", "verdict": "FAIL", "not_pass": ["FAIL open A.P: actions completed l1: no row to click in .mx-name-l1: the list is empty"]} for n in ("Task", "List", "Row")}
+json.dump({"journeys": js}, open(t + "/s.json", "w"))
+EOF
+    $OC judge "$T/s.json" --gen "$T/g" --md "$T/o.md" --work /w --pg box --frozen f; grep -h '^- \*\*\|^| no-data' "$T/o.md" ;;
   plan)            # the looks: 15 each, the paths that delete only in the last one, their share of the set written down
     mkdir -p "$T/g/journeys/Clerk"; for i in $(seq 100); do d=false; [ $((i % 10)) != 0 ] || d=true
       echo "{\"_destructive\": $d}" > "$T/g/journeys/Clerk/act-Shop.P$i.b.journey.json"; done
@@ -147,6 +159,12 @@ json.dump({"journeys": js}, open(t + "/s.json", "w"))
 json.dump({"looks": [["x"] * 15] * 4, "late_share": 0.0, "needs": [f"act-A.P{i}.b" for i in range(need)]}, open(t + "/p.json", "w"))
 EOF
       o=$($OC judge "$T/s.json" --sample --plan "$T/p.json" --look "$3"); rc=$?; echo "$c: rc $rc $(echo "$o" | head -n 1)"; done ;;
+  proposal-*)      # the real judge's report files in a proposal work folder: NEEDS DATA, LIKELY NOT or CAN JUDGE
+    p=()
+    case "$case_" in proposal-ln) summary 40 15 > "$T/oa-s.json" ;; proposal-ok) summary 40 2 > "$T/oa-s.json" ;;
+      proposal-nd) summary 15 12 > "$T/oa-s.json"; p=(--plan "$T/oa-p.json")
+        python3 -c 'import json; print(json.dumps({"looks": [["x"] * 15] * 4, "late_share": 0.0, "needs": [f"act-Shop.Page{i}.actionButton1" for i in range(12)]}))' > "$T/oa-p.json" ;; esac
+    $OC judge "$T/oa-s.json" --sample ${p[@]+"${p[@]}"} --md "$T/oldapp-check.md" --json "$T/oldapp-check.json" ;;
   needs-entry)     # 57 paths behind a broken first step: all of them need a record (an empty task list), then none does
     for m in all none; do python3 - "$T" $m << 'EOF'
 import json, sys
@@ -155,13 +173,14 @@ js = {f"act-A.P{i}.b": {"role": "Approver", "verdict": "FAIL", "not_pass": [line
 js.update({f"act-B.P{i}.b": {"role": "Approver", "verdict": "INVALID", "blocked_by_entry": {"step": "role home Shop.Inbox", "probes": [], "failure": line}} for i in range(57)})
 json.dump({"journeys": js}, open(t + "/s.json", "w")); json.dump({"looks": [["x"] * 60], "late_share": 0.0, "needs": list(js) if m == "all" else []}, open(t + "/p.json", "w"))
 EOF
-      o=$($OC judge "$T/s.json" --sample --plan "$T/p.json" --look 0); rc=$?; echo "$m: rc $rc $(echo "$o" | head -n 1)"; done ;;
+      o=$($OC judge "$T/s.json" --sample --plan "$T/p.json" --look 0 --md "$T/$m.md"); rc=$?; echo "$m: rc $rc $(echo "$o" | head -n 1)"; done ;;
   infra)           # 30 PASS, 20 paths whose browser or connection went away: never walked. A real failure with such a line after it counts
     python3 - > "$T/s.json" << 'EOF'
 import json
 js = {f"act-A.P{i}.b": {"verdict": "PASS"} for i in range(30)}
 js.update({f"act-B.P{i}.b": {"verdict": "FAIL", "not_pass": ["FAIL open B.P: locator.click: Target page, context or browser has been closed"]} for i in range(10)})
 js.update({f"act-C.P{i}.b": {"verdict": "FAIL", "not_pass": ["FAIL role home C.P: page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:8080/"]} for i in range(10)})
+js["act-E.P1.b"] = {"verdict": "FAIL", "not_pass": ["FAIL open E.P1: warning box: This page has been closed for new orders"]}   # the app's own words
 js["act-D.P1.b"] = {"verdict": "FAIL", "not_pass": ['FAIL open D.P1: reached ".mx-name-b" never appeared', "FAIL x: Target page, context or browser has been closed"]}
 print(json.dumps({"journeys": js}))
 EOF
@@ -205,9 +224,9 @@ EOF
     W=$T/w; FB=$T/bin; mkdir -p "$W/state" "$FB"; ln -sf "$B/oldapp_check.py" "$B/run_journeys.py" "$B/journeys_progress.py" "$FB/"
     echo old > "$W/old.mda"; echo data > "$W/dump"; : > "$W/text"; printf 'before\t8\t320\n' > "$W/state/journeys-pace.tsv"
     : > "$W/original.mpr"; echo '{}' > "$W/users.json"; : > "$W/calls.txt"
-    printf '#!/bin/bash\n[ ! -e "$(dirname "$0")/gen-fails" ] || exit 1\necho "gen $*" >> %s/calls.txt\nfor r in Clerk Manager; do mkdir -p "$5/journeys/$r"; for i in $(seq 1 20); do cat %s/text > "$5/journeys/$r/act-Shop.$r$i.b.journey.json" 2>/dev/null; done; done\n' "$W" "$W" > "$FB/gen_journeys.py"
+    printf '#!/bin/bash\n[ ! -e "$(dirname "$0")/gen-fails" ] || exit 1\necho "gen $*" >> %s/calls.txt\n[ ! -e "$(dirname "$5")/kill-early" ] || { kill -TERM "$MAIN"; sleep 1; }\nfor r in Clerk Manager; do mkdir -p "$5/journeys/$r"; for i in $(seq 1 20); do cat %s/text > "$5/journeys/$r/act-Shop.$r$i.b.journey.json" 2>/dev/null; done; done\n' "$W" "$W" > "$FB/gen_journeys.py"
     printf '#!/bin/bash\necho "inventory" >> %s/calls.txt\necho "{}" > "$3"\n' "$W" > "$FB/action_inventory.py"
-    fail=0; case "$case_" in pipe-stop|pipe-park|pipe-bar) fail=30 ;; pipe-entry) fail=3 ;; pipe-pass|pipe-reuse|pipe-changed|pipe-standin|pipe-fault-*) fail=2 ;; pipe-reuse-stop|pipe-needs) fail=30 ;; esac
+    fail=0; case "$case_" in pipe-stop|pipe-park|pipe-bar) fail=30 ;; pipe-entry) fail=3 ;; pipe-pass|pipe-reuse|pipe-changed|pipe-standin|pipe-fault-*|pipe-kill-*) fail=2 ;; pipe-reuse-stop|pipe-needs) fail=30 ;; esac
     [ "$case_" != pipe-needs ] || echo '{"_path_needs": ["a row in ListView l1"]}' > "$W/text"
     runs="oldapp_sample '$W/old.mda' Clerk,Manager; echo 'went on'"
     case "$case_" in
@@ -216,6 +235,11 @@ EOF
         runs="export UPG_STANDIN=1; $runs; echo '== again'; $runs; echo '== recorded answer'; mkdir '$W/apimock-recorded'; echo '{}' > '$W/apimock-recorded/a.json'; $runs; echo '== off'; unset UPG_STANDIN; $runs" ;;
       pipe-fault-app) runs="NJ_CODE=11; echo 'always-on row' > '$T/nj'; app_up() { die4 'the old app did not start'; }; $runs; echo \"queued \$NJ_CODE \$(cat '$T/nj')\"" ;;
       pipe-fault-gen) : > "$FB/gen-fails"; runs="NJ_CODE=11; echo 'always-on row' > '$T/nj'; $runs; echo \"queued \$NJ_CODE \$(cat '$T/nj')\"" ;;
+      pipe-kill-*)    # the run is killed during the walk (or before the app start); the line of the run's own cleanup stops what APPS_UP names
+        printf '#!/usr/bin/env python3\nimport sys\nopen("%s/calls.txt", "a").write("runapp " + " ".join(sys.argv[1:]) + "\\n")\n' "$W" > "$FB/runapp.py"
+        stop=$(sed -n '/^cleanup() {/,/^}/p' "$B/cloud/upgrade-pipeline.sh" | grep 'APPS_UP\[@\]'); [ -n "$stop" ] || { echo "no cleanup line"; exit 2; }
+        echo "$stop" > "$T/stop.sh"; : > "$W/kill-${case_#pipe-kill-}"
+        runs="RUNENV=(A=1); runenv() { :; }; trap '. $T/stop.sh' EXIT; export MAIN=\$\$; $runs" ;;
       pipe-route) runs=". '$T/route.sh'" ;;
       pipe-reuse-stop) runs="( $runs ) || true; echo '== again'; $runs" ;;
       pipe-changed)   # one input at a time, the last rerun with nothing changed
@@ -272,6 +296,8 @@ if "$case_" == "pipe-entry":
     js.update({j: {"role": "Clerk", "verdict": "INVALID", "blocked_by_entry": {"step": "role home Shop.Inbox", "failure": "FAIL role home Shop.Inbox: reached b never appeared"}} for i, j in enumerate(ids) if base + i >= 3})
 json.dump({"journeys": js}, open(f"{work}/{label}/summary.json", "w"))
 open("$W/calls.txt", "a").write(f"walk {len(ids)}\n")
+if os.path.exists("$W/kill-walk"):
+    import time; os.kill(int(os.environ["MAIN"]), 15); time.sleep(1)
 sys.exit(1 if fail else 0)
 EOF
     [ "$case_" != pipe-accepted ] || echo "go: owner chose it # [item:stop:basewalk] by someone via page: ok" > "$W/oldapp-accept.txt"
@@ -294,6 +320,6 @@ EOF
       $park
       $fn
       $runs"
-    rc=$?; sed 's/^/calls: /' "$W/calls.txt"; exit $rc ;;
+    rc=$?; case "$case_" in pipe-kill-*) sleep 4; echo "killed: exit $rc" ;; esac; sed 's/^/calls: /' "$W/calls.txt"; exit $rc ;;
   *) echo "unknown case $case_"; exit 2 ;;
 esac
