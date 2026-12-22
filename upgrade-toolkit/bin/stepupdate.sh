@@ -7,7 +7,7 @@
 #
 #   stepupdate.sh <app dir> <plan.txt> [--approved approved.txt] [--baseline original.mpr] [--dry-run]
 #                 [--force-ui Mod,Mod] [--port-java Mod,Mod] [--saved-edits DIR] [--from N|Module] [--skip Mod,Mod] [--skip-reason Mod=why] [--unattended] [--no-fallback]
-#                 [--accept-unsaved Mod,Mod] [--accept-drop Mod,Mod] [--no-convert-made] [--localedits work/localedits.json]
+#                 [--accept-unsaved Mod,Mod] [--accept-files Mod,Mod] [--accept-drop Mod,Mod] [--no-convert-made] [--localedits work/localedits.json]
 #
 # plan.txt: one update per line, "<content id> <version> <ModuleName>", # comments allowed. Order matters: put the
 # TARGET modules of cross-module associations last (idcheck.py <app> --xmod lists them); but a target goes BEFORE the
@@ -73,7 +73,8 @@
 #   changed "$var: value;" lines of SCSS files are appended to theme/web/custom-variables.scss when that file exists
 #   (REPLAYED-VARS), and the module is listed in the summary. Edited Java user code = logic edit: keep the module. Not
 #   comparable (installed package not cached or unreadable): the update may go ahead only when it replaced no saved file;
-#   otherwise STOP (FILES-UNKNOWN), or --accept-unsaved <Module> after you have the saved copies.
+#   otherwise STOP (FILES-UNKNOWN), or --accept-unsaved <Module> after you have the saved copies. --accept-files <Module> accepts
+#   only this one: never an update that discards model edits saved nowhere (UNSAVED, UNSAVED-FORCED).
 #   The plan line's content id goes along as --cid <Module>=<id> (B4N1-4: an 11.x MPR records none, so every module with
 #   files was FILES-UNKNOWN).
 # Tool and network errors are never a verdict on the module (batch 1: T1-11..13, T3-7, T4-1/2, T6-6, T7-13, T8-10/11/21):
@@ -140,6 +141,7 @@ bin=$(cd "$(dirname "$0")" && pwd)
 steptrailer() { local t; t=$(python3 "$bin/steps.py" trailer --kind "$1" 2> /dev/null); [ -z "$t" ] || printf '\n%s' "$t"; }
 app=$(cd "$1" && pwd); plan=$2; shift 2
 approved=""; baseline=""; dry=0; portjava=","; forceui=","; saved=""; from=""; skipm=","; skipr=""; unattended=0; fallback=1; acceptun=","; acceptdrop=","; convmade=1; ledits=""; chkacc=""; apptotal=""
+acceptfiles=","
 while [ $# -gt 0 ]; do
   case "$1" in
     --approved) approved=$2; shift 2;;
@@ -154,6 +156,7 @@ while [ $# -gt 0 ]; do
     --unattended) unattended=1; shift;;
     --no-fallback) fallback=0; shift;;
     --accept-unsaved) acceptun=",$2,"; shift 2;;
+    --accept-files) acceptfiles=",$2,"; shift 2;;
     --accept-drop) acceptdrop=",$2,"; shift 2;;
     --no-convert-made) convmade=0; shift;;
     --localedits) ledits=$2; shift 2;;
@@ -660,9 +663,10 @@ PY
             echo "      (git could not show whether these files are the app's own, so the backstop applies.) If the drop is a real package"
             echo "      restructure, rerun with --accept-drop $mod. Nothing committed."; exit 2
           fi
-          case "$acceptun" in
-            *",$mod,"*) rec overwritten.txt "$mod" "$mod $ver $nov file(s) replaced, UNPROVEN (--accept-unsaved), saved under $st/saved/$mod"; files_run="$files_run $mod "
-                        echo "   accepted (--accept-unsaved $mod): committing; the saved copies are in $st/saved/$mod";;
+          how=--accept-unsaved; case "$acceptun" in *",$mod,"*) ;; *) how=--accept-files;; esac
+          case "$acceptun$acceptfiles" in
+            *",$mod,"*) rec overwritten.txt "$mod" "$mod $ver $nov file(s) replaced, UNPROVEN ($how), saved under $st/saved/$mod"; files_run="$files_run $mod "
+                        echo "   accepted ($how $mod): committing; the saved copies are in $st/saved/$mod";;
             *) keep "$mod" "FILES-UNKNOWN: update replaced $nov theme/javascript/java file(s), unproven unedited" && continue
                echo "STOP: $mod lost $nov file(s) that cannot be shown unedited ($log). Compare them with the saved copies in $st/saved/$mod,"
                echo "      or rerun with --accept-unsaved $mod. Nothing committed."; exit 2;;

@@ -13,6 +13,7 @@
 #                 the changes there, and with stepupdate's FORCED-UNSAVED line instead
 #         answered-unsaved   unsaved after the answer "update"; no list yet
 #         unsaved-short, forced-short   the person said yes to preparing it, and the agent's list has 1 line for 6 (3) recorded changes
+#         unsaved-bare       the full list, and the line editroute's FILES route writes in accept-unsaved.txt (no list hash)
 #         unsaved-uncounted  a list, and no localedits.json to compare it with;  forced-listed   all 3 settings listed
 #         answered-unsaved-listed, answered-unsaved-listed-changed   the yes to the list of 6; then a line is added to the list
 #         logic, unknown, drop, answered-*   kept for a logic edit, for files nobody can compare, for a cut in the number of files
@@ -44,6 +45,7 @@ case "$case_" in
     six='# from localedits.json\nsnippet Atlas_Core.FeedbackWidget: opens the feedback window\nlayout Atlas_Core.Phone_Sidebar: own logo\nlayout Atlas_Core.Tablet_Sidebar: own logo\nlayout Atlas_Core.NativePhone_Default: own header\nlayout Atlas_Core.NativePhone_TopBarOnly: own header\nsnippet Atlas_Core.LanguageSelectorWidget: two languages\n'
     yes1='Atlas_Core # [item:stop:build:1] by Ana via chat: Prepare the update'
     case "$case_" in
+      unsaved-bare) printf "$six" > "$L"; echo 'Atlas_Core # editroute FILES: saved copies under .stepupdate/saved/Atlas_Core' > "$WORK/accept-unsaved.txt" ;;
       *unsaved-listed*) printf "$six" > "$L" ;;
       unsaved-short) printf "$six" | sed -n 1,2p > "$L"; echo "$yes1" > "$WORK/force-ui.txt" ;;
       unsaved-uncounted) printf "$six" | sed -n 1,3p > "$L"; rm "$WORK/localedits.json" ;;

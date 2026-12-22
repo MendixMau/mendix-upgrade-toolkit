@@ -43,7 +43,7 @@ stored data its update removes, or the app's own edits). When the recorded facts
   `localedits.json` and the update's log: the element, and its value or what was changed), and rerun the build step. The stop then shows that
   list and asks whether those changes may be overwritten; only that answer writes `accept-unsaved.txt`. It is not asked while
   the list is shorter than what the run recorded (the stop says what is missing), and a yes holds for that list only: change the list and it is
-  asked again. Put them back by hand after the update.
+  asked again. A line without a list's hash (what `editroute.py` writes for files with saved copies) is no yes to such changes. Put them back by hand after the update.
 - **A yes that needs your work first** (own logic in the module, or a reason no switch covers) is kept in `update-chosen.txt`. Do that work, then
   rerun from the update step as the stop says; it is not asked again.
 

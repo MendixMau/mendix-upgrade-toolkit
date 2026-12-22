@@ -4274,6 +4274,8 @@ ctl stepupdate-unsaved-catch 2 'UNSAVED: NoBaseUi updated through --no-baseline 
 newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-unattended-catch 1 'KEPT: NoBaseUi .*UNSAVED' 'kept: NoBaseUi UNSAVED' -- bash $B/stepupdate.sh $S/nbu $S/nbu.plan --force-ui NoBaseUi --unattended
 newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-accept-files-no-yes-catch 2 'STOP: NoBaseUi would lose its UI edits' 'Nothing committed' -- bash $B/stepupdate.sh $S/nbu $S/nbu.plan --force-ui NoBaseUi --accept-files NoBaseUi
+newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-accept-pass 0 'accepted \(--accept-unsaved NoBaseUi\)' 'committed' 'UNSAVED \(replay by hand\): NoBaseUi 1.0' -- bash $B/stepupdate.sh $S/nbu $S/nbu.plan --force-ui NoBaseUi --accept-unsaved NoBaseUi
 # cold CMM 2026-11-17: a module forced for another route (XASSOC) whose localedits list no UI edit loses nothing when the
 # --no-baseline route saves 0 files: committed, not KEPT as UNSAVED; one whose localedits list UI edits is still kept
@@ -4550,6 +4552,8 @@ ctl themefiles-authored-other-module-step-unproven-catch 3 'files were last comm
 # untracked, authored exit 2; or the newest commit is the pipeline's first "original" commit or a replay commit, authored exit 3)
 # the backstop stops, and --accept-drop <Module> overrides it
 ctl stepupdate-files-drop-git-clean-restructure-pass 0 '!FILES-DROP' 'accepted \(--accept-unsaved Administration\)' 'committed [0-9a-f]{7}' -- env FAKE_DROP=1 UPG_CACHE_TH=$TH/empty bash -c "$(declare -f thstep); thstep bash $B/stepupdate.sh $S/skel $S/skel.plan --accept-unsaved Administration"
+rm -rf $S/skelf; cp -R $TH/skel $S/skelf
+ctl stepupdate-files-accept-files-catch 0 'FILES-UNKNOWN: the update replaced' 'accepted \(--accept-files Administration\)' 'committed [0-9a-f]{7}' -- env FAKE_DROP=1 UPG_CACHE_TH=$TH/empty bash -c "$(declare -f thstep); thstep bash $B/stepupdate.sh $S/skelf $S/skel.plan --accept-files Administration"
 thapp sku $TH/vars-same.scss; cp $TH/sku.plan $S/sku.plan
 for i in 1 2 3 4 5 6 7 8 9 10 11 12; do printf '$v%s: 1;\n' $i > $TH/sku/themesource/administration/web/_part$i.scss; done
 (cd $TH/sku && git rm -rq --cached themesource javascriptsource && git -c user.email=c@c -c user.name=ctl commit -qm "untrack the module files")
@@ -11470,6 +11474,7 @@ ctl stepupdate-forced-nothing-saved-stop-catch 2 'UNSAVED-FORCED: the forced upd
 newapp fa2 '111349 10.6.2 MendixSSO\n'
 ctl stepupdate-forced-nothing-saved-unattended-catch 1 'KEPT: MendixSSO .*FORCED-UNSAVED' 'kept: MendixSSO FORCED-UNSAVED' '!committed [0-9a-f]{7}' -- env UPG_UPDATE_CMD="$FLG" FAKE_REFUSE=$L28/update-refused-constants.log FAKE_FORCE=$L28/update-force-constants-unsaved.log FAKE_FORCE_RC=0 FAKE_OK=$M/step1-adds/App.mpr bash -c "bash $B/stepupdate.sh $S/fa2 $S/fa2.plan --force-ui MendixSSO --unattended; rc=\$?; cat $S/fa2/.stepupdate/kept.txt | sed 's/^/kept: /'; exit \$rc"
 newapp fa3 '111349 10.6.2 MendixSSO\n'
+ctl stepupdate-forced-accept-files-no-yes-catch 1 'KEPT: MendixSSO .*FORCED-UNSAVED' '!committed [0-9a-f]{7}' -- env UPG_UPDATE_CMD="$FLG" FAKE_REFUSE=$L28/update-refused-constants.log FAKE_FORCE=$L28/update-force-constants-unsaved.log FAKE_FORCE_RC=0 FAKE_OK=$M/step1-adds/App.mpr bash $B/stepupdate.sh $S/fa3 $S/fa3.plan --force-ui MendixSSO --accept-files MendixSSO --unattended
 ctl stepupdate-forced-nothing-saved-accept-pass 0 'accepted \(--accept-unsaved MendixSSO\)' 'committed [0-9a-f]{7}' 'UNSAVED \(replay by hand\): MendixSSO' -- env UPG_UPDATE_CMD="$FLG" FAKE_REFUSE=$L28/update-refused-constants.log FAKE_FORCE=$L28/update-force-constants-unsaved.log FAKE_FORCE_RC=0 FAKE_OK=$M/step1-adds/App.mpr bash $B/stepupdate.sh $S/fa3 $S/fa3.plan --force-ui MendixSSO --accept-unsaved MendixSSO
 # review of GF-48: one element saved is no reason to ignore the ones that were not (a page saved, two constants lost), and a JAR_DEPENDENCY
 # row ("not evidence of an edit" in the log itself) is no loss at all
@@ -11874,13 +11879,17 @@ ctl build-owner-listed-yes-passed-pass 0 '^args: --accept-unsaved Atlas_Core$' -
 ctl build-owner-listed-yes-not-asked-again-pass 0 'already approved' '!waiting for' -- bash $TK/$BOC answered-unsaved-listed
 ctl build-owner-changed-list-asks-again-catch 0 'overwrite 7 changes of your own\?' -- bash $TK/$BOC answered-unsaved-listed-changed pending
 ctl build-owner-changed-list-yes-not-passed-catch 0 '^args: none$' -- bash $TK/$BOC answered-unsaved-listed-changed args
+# editroute's FILES line has no list hash: the pipeline still passes it for the files, and it is no yes to a list of unsaved changes
+ctl build-owner-files-line-still-passed-pass 0 '^args: .*--accept-(files|unsaved) Atlas_Core$' -- bash $TK/$BOC unsaved-bare args
+ctl build-owner-files-line-no-yes-to-list-catch 0 'overwrite 6 changes of your own\?' -- bash $TK/$BOC unsaved-bare pending
+ctl build-owner-files-line-not-as-unsaved-catch 0 '^args: --accept-files Atlas_Core$' '!--accept-unsaved' -- bash $TK/$BOC unsaved-bare args
 # an answer is recorded where the rerun reads it: these three wrote nothing, or something the pipeline never passed, and came back
 ctl build-owner-logic-answer-recorded-catch 0 'You chose to update Atlas_Core; the agent first moves that logic into a module .*Atlas_Core_Ext' '--from update$' '!^owner: person' -- bash $TK/$BOC answered-logic stop
 ctl build-owner-logic-agent-first-catch 0 '--from build$' '^owner: person' -- bash $TK/$BOC logic stop
-ctl build-owner-files-unknown-answer-acts-catch 0 '^args: --accept-unsaved Atlas_Core$' -- bash $TK/$BOC answered-unknown args
+ctl build-owner-files-unknown-answer-acts-catch 0 '^args: --accept-files Atlas_Core$' -- bash $TK/$BOC answered-unknown args
 ctl build-owner-files-unknown-not-asked-again-catch 0 'already approved' '!waiting for' -- bash $TK/$BOC answered-unknown
 ctl build-owner-files-drop-asks-with-counts-catch 0 'cut its style and script files from 35 to 4\?' '!\(recommended\)' -- bash $TK/$BOC drop pending
-ctl build-owner-files-drop-answer-acts-catch 0 '^args: --accept-unsaved Atlas_Core --accept-drop Atlas_Core$' -- bash $TK/$BOC answered-drop args
+ctl build-owner-files-drop-answer-acts-catch 0 '^args: --accept-files Atlas_Core --accept-drop Atlas_Core$' -- bash $TK/$BOC answered-drop args
 ctl build-owner-files-drop-not-asked-again-catch 0 'already approved' '!waiting for' -- bash $TK/$BOC answered-drop
 ctl build-owner-files-drop-agent-refused-pass 0 '^add: exit 2$' '!^accept-' -- bash $TK/$BOC drop writes update agent
 # the served page where the machine's Git name is the agent's (a cloud session): it asks for a name, and takes a person's

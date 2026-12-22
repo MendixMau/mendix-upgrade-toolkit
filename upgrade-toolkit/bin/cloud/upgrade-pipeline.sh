@@ -2057,9 +2057,12 @@ run_stepupdate() { # run_stepupdate PLAN label
   # prove their theme/JavaScript files unedited (stepupdate --accept-unsaved; NanoflowCommons 6.0.0 is not in the catalog)
   local au=()
   if [ -f "$WORK/accept-unsaved.txt" ]; then
-    # buildowner.py --accepted: a person's yes to a list of changes holds for that list only (a line without a hash always counts)
-    local amods; amods=$(python3 "$B/buildowner.py" --work "$WORK" --accepted 2>> "$LOG" | paste -sd, - || true)
+    # a line with a list's hash is a person's yes to that list of changes, and holds for that list only. A line without one (editroute's
+    # FILES route, a yes about files) covers files whose copies are saved, never changes saved nowhere (buildowner.py --accepted)
+    local amods; amods=$(python3 "$B/buildowner.py" --work "$WORK" --accepted list 2>> "$LOG" | paste -sd, - || true)
     [ -z "$amods" ] || au=(--accept-unsaved "$amods")
+    amods=$(python3 "$B/buildowner.py" --work "$WORK" --accepted files 2>> "$LOG" | paste -sd, - || true)
+    [ -z "$amods" ] || au+=(--accept-files "$amods")
   fi
   # accept-drop.txt: modules whose update a person let cut the number of theme/JavaScript files (FILES-DROP, asked at the build stop)
   if [ -f "$WORK/accept-drop.txt" ]; then
