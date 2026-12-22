@@ -273,7 +273,7 @@ ctl stepcheck-floor-with-all-file-pass 1 '^NEW \.\.\. [0-9]+ more \(all [0-9]+ n
 ctl stepcheck-no-ce1613-no-floor-pass 1 '!FLOOR' '!more can show' '!count is a floor' '^NEW CE6085' -- python3 $B/stepcheck.py $SC/before.log $SC/after-worse.log --module ModX --version 2.0.0 --fields
 # 11.18 field run (10.24 -> 11.18, captured mx check logs, the [where] lines left out): Atlas_Core 4.8.0 stopped a person for 197 CE0463 + 1 CE6087 that the
 # build's own repair rows 5 and 6 clear; WorkflowCommons 4.13.0 stopped for 7 CE1613 the plan had named and got an answer for
-F18=$FX/check/f1118; F18K="--known $F18/owngone.out --decisions"
+F18=$FX/f1118; F18K="--known $F18/owngone.out --decisions"
 ctl f1118-stepcheck-build-repairs-pass 0 '^BUILD CE0463 x197 ' '^BUILD CE6087 x1 ' 'no new error to decide .*198 new error\(s\) the build.s own repair rows clear' '!^NEW' '!^Q' -- python3 $B/stepcheck.py $F18/atlas-core-before.log $F18/atlas-core-after.log --module Atlas_Core --version 4.8.0 --build-repairs --fields
 ctl f1118-stepcheck-build-repairs-off-catch 1 '^Q.*198 new error' '^R.*accept$' -- python3 $B/stepcheck.py $F18/atlas-core-before.log $F18/atlas-core-after.log --module Atlas_Core --version 4.8.0 --fields
 { cat $F18/atlas-core-after.log; grep -m1 CE1613 $F18/workflowcommons-after.log; } > $T/f18-mixed.log
@@ -3475,8 +3475,8 @@ ctl stepupdate-stepcheck-accepted-pass 0 'committed' '!STOP' -- env UPG_STEPCHEC
 # 11.18 field run: the flags reach stepcheck.py through stepupdate.sh, and the pipeline passes them
 S5b=$T/step-chk-build; mkdir -p $S5b/app; cp $M/base/App.mpr $S5b/app/App.mpr; cp $S5/plan.txt $S5b/
 (cd $S5b/app && git init -q && git add App.mpr && git -c user.email=c@c -c user.name=ctl commit -qm base)
-printf '#!/bin/sh\nif cmp -s "$1" %s/step1-adds/App.mpr; then cp %s/atlas-core-after.log "$2"; else cp %s/atlas-core-before.log "$2"; fi\n' $S5 $FX/check/f1118 $FX/check/f1118 > $S5b/chk.sh
-ctl f1118-stepupdate-build-repairs-commits-catch 0 'BUILD CE0463 x197' 'committed [0-9a-f]' '!^STOP' -- env UPG_STEPCHECK_CMD="sh $S5b/chk.sh {mpr} {log}" bash $B/stepupdate.sh $S5b/app $S5b/plan.txt --build-repairs --known $FX/check/f1118/owngone.out --decisions $FX/check/f1118/DECISIONS.md
+printf '#!/bin/sh\nif cmp -s "$1" %s/step1-adds/App.mpr; then cp %s/atlas-core-after.log "$2"; else cp %s/atlas-core-before.log "$2"; fi\n' $S5 $FX/f1118 $FX/f1118 > $S5b/chk.sh
+ctl f1118-stepupdate-build-repairs-commits-catch 0 'BUILD CE0463 x197' 'committed [0-9a-f]' '!^STOP' -- env UPG_STEPCHECK_CMD="sh $S5b/chk.sh {mpr} {log}" bash $B/stepupdate.sh $S5b/app $S5b/plan.txt --build-repairs --known $FX/f1118/owngone.out --decisions $FX/f1118/DECISIONS.md
 ctl f1118-pipeline-passes-build-repairs-catch 0 'sc\+=\(--build-repairs\)' 'sc\+=\(--known "\$WORK/owngone\.out" --decisions "\$WORK/DECISIONS\.md"\)' -- sed -n '/^run_stepupdate() {/,/^}/p' $B/cloud/upgrade-pipeline.sh
 S6=$T/step-chk2; mkdir -p $S6/app $S6/step1-adds; cp $M/base/App.mpr $S6/app/App.mpr; cp $M/step1-adds/App.mpr $S6/step1-adds/; cp $S5/plan.txt $S5/chk-clean.sh $S5/chk-none.sh $S6/
 (cd $S6/app && git init -q && git add App.mpr && git -c user.email=c@c -c user.name=ctl commit -qm base)
