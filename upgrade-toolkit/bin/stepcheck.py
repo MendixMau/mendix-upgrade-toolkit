@@ -83,11 +83,17 @@ def later_owner(code, msg, later):
     return next((m for m in QNAME.findall(msg) if m in later), None)
 
 
+WAITS = re.compile(r"\b(keep|kept|stay|hold|wait|leave|hand|pause|until|unless|once|not yet|do not|don't|later)\b", re.I)
+
+
 def update_answer(text):
     """True when an answer on "own documents use targets ... drops" is one of the item's own update options: the toolkit's, or an
     option or the recommendation of the re-architecture catalogue that can replace them (not one that keeps, waits or hands off).
+    One with a keep, stay or wait clause anywhere is none ("OIDC with the IdP once the IdP decision is made; keep until then").
     An allow-list: "no", "do not update yet" and "keep until then" passed as an update when only keep/hand/hold were refused."""
     t = re.sub(r"\s*\[RA-\d+[^\]]*\]\s*$", "", text).strip().rstrip(".").strip().lower()
+    if WAITS.search(t):
+        return False
     if t.startswith("change the own documents to the replacement"):
         return True
     try:
@@ -95,8 +101,8 @@ def update_answer(text):
         ra = [x.strip() for e in proposal.load_ra() for x in e["options"].split(" | ") + [e["rec"]]]
     except Exception:
         ra = []
-    ra = [x.lower().rstrip(".") for x in ra if not re.match(r"(keep|stay|hold|wait|leave|hand)\b", x, re.I)]
-    return len(t) >= 12 and any(x.startswith(t) for x in ra)   # a long option is stored shortened, with "..."
+    hits = [x for x in ra if x.lower().rstrip(".").startswith(t)]   # a long option is stored shortened, with "...": the full text decides
+    return len(t) >= 12 and bool(hits) and not any(WAITS.search(x) for x in hits)
 
 
 def foretold(path, decisions, module, version):

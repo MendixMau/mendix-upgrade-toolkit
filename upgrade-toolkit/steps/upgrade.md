@@ -91,15 +91,11 @@ Goal: reach the target version with every step proven not to change a runtime id
      "N steps: N run, N committed, N kept, N network"; exit 1 when anything was kept. Report every kept module (SKILL stop rules).
    - Kept is not the end (cold test WM1): the pipeline's `route_kept` runs `bin/editroute.py plan`, which routes each kept module
      (COSMETIC diagram-only, REPLAY UI and constants, UNREAD unreadable but unedited, FILES copies kept, VENDOR drops nothing
-     uses, XASSOC other modules' associations replayed with their ids, THEME edited theme/JavaScript files when a person
-     answered the module's plan item with the update (an unattended line or the sign-off alone keeps the module), HOLD), writes `force-ui.txt`, `accept-unsaved.txt`,
+     uses, XASSOC other modules' associations replayed with their ids, HOLD), writes `force-ui.txt`, `accept-unsaved.txt`,
      `approved.txt`, `approved-step.txt` and `route-plan.txt`, runs a second stepupdate pass on `route-plan.txt`, and
      `editroute.py collect` builds `replay/<Module>.mdl` (and `.guids`) from the saved edits. Only HOLD modules stay kept.
      A module only `plan-pre.txt` updates, kept before the convert, gets its line from that file.
-     A module kept as UNSAVED (its installed package cannot be imported) stays kept, whatever the plan answer says: list its edits first,
-     then a person writes `accept-unsaved.txt`. Edited theme/JavaScript files are listed on every route; those of an updated module are in
-     `edit-routes.json` and `replay-held.txt` (the gate stops on it), before the routed pass and across `--from update`, until the edit is
-     in the app again or the step is rewound. "Adopt the package styling" gives up theme files only. Then `editroute.py assocs` puts back an association a module KEPT at its
+     Then `editroute.py assocs` puts back an association a module KEPT at its
      version owns into a module that was updated: planorder updates the target first and leaves the restore to the owner's own import.
    - Tool and network errors are never a verdict on a module (batch 1: every worker lost a whole pass to "14 steps
      done, 14 kept" that was really a broken command). A TOOL ERROR (mxcli "accepts 1 arg(s)", x509 / certificate,

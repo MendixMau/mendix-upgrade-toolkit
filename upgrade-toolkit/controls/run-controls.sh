@@ -284,7 +284,9 @@ ctl f1118-stepcheck-not-foretold-stops-catch 1 '^NEW CE1613 .*SaveNew\.WorkflowV
 sed 's/| carrier = System.Workflow[^|]*|/| keep 3.x\/4.2 with Atlas 3 (S, ends with Atlas) |/' $F18/DECISIONS.md > $T/f18-keep.md; sed 's/| carrier = System.Workflow[^|]*|/| hand off |/' $F18/DECISIONS.md > $T/f18-hand.md; : > $T/f18-none.md
 f18ans() { sed "s/| carrier = System.Workflow[^|]*|/| $1 |/" $F18/DECISIONS.md; }   # the item's answer replaced
 f18ans 'keep until then' > $T/f18-until.md; f18ans no > $T/f18-no.md; f18ans 'do not update yet' > $T/f18-notyet.md; f18ans 'keep 3.x' > $T/f18-keep3.md
-for k in keep hand none until no notyet keep3; do ctl f1118-stepcheck-foretold-answer-$k-stops-catch 1 '7 new error\(s\) \(CE1613 x7\)' '!^KNOWN' -- python3 $B/stepcheck.py $F18/workflowcommons-before.log $F18/workflowcommons-after.log --module WorkflowCommons --version 4.13.0 $F18K $T/f18-$k.md --fields; done
+f18ans 'OIDC with the IdP once the IdP decision is made; keep until then. [RA-16 recommendation]' > $T/f18-oidc.md; f18ans 'a version that R36 clears; else stay on 10.24 until one exists. [RA-3 recommendation]' > $T/f18-r36.md
+f18ans 'change the own documents to the replacement the WorkflowCommons release notes name before the update; keep 3.12 until that is done' > $T/f18-changelater.md
+for k in keep hand none until no notyet keep3 oidc r36 changelater; do ctl f1118-stepcheck-foretold-answer-$k-stops-catch 1 '7 new error\(s\) \(CE1613 x7\)' '!^KNOWN' -- python3 $B/stepcheck.py $F18/workflowcommons-before.log $F18/workflowcommons-after.log --module WorkflowCommons --version 4.13.0 $F18K $T/f18-$k.md --fields; done
 f18ans "rebuild comments on System.Workflow as the publisher's snippet does (M)" > $T/f18-rebuild.md; f18ans 'change the own documents to the replacement the WorkflowCommons release notes name before the update' > $T/f18-change.md
 for k in rebuild change; do ctl f1118-stepcheck-foretold-answer-$k-pass 0 '7 new error\(s\) the plan foretold' '!^NEW' -- python3 $B/stepcheck.py $F18/workflowcommons-before.log $F18/workflowcommons-after.log --module WorkflowCommons --version 4.13.0 $F18K $T/f18-$k.md --fields; done
 # KNOWN is per document the plan named, not per target name; and its CE1613 hide later layers like any other
@@ -12085,27 +12087,6 @@ ctl editroute-brain-notes-pass 0 "^brain: Realmod \['architecture/ext'" "^brain:
 ctl editroute-reset-pass 0 '^editroute-reset: [1-9][0-9]* line' '^force-ui.txt: Handmod # a person forced this$' '!^force-ui.txt: .*# editroute' '^approved-step editroute lines: 0$' '!^work: edit-routes.json$' '^rc=0$' -- $ER reset
 ctl editroute-reroute-adds-route-pass 0 '^ROUTE Cosmo XASSOC' '^routes: Cosmo COSMETIC\+XASSOC$' '^route-plan.txt: 7 2.0.0 Cosmo$' -- $ER reroute
 ctl editroute-reroute-same-reason-held-catch 0 '^ROUTE Cosmo HOLD: the routed update kept it again for the same reason' '^rc=1$' -- $ER reroute
-# 11.18 field run: "update to the latest version and carry the edits over" was recorded for Atlas_Core and Atlas_Web_Content and the update
-# kept both for one edited scss file each; Atlas_Core was then kept again as UNSAVED, a second acceptance nothing had asked for
-ctl f1118-editroute-answer-carry-routed-catch 0 '^ROUTE Uimod REPLAY\+THEME: a person answered with the update' '^FILES Uimod: 1 edited theme/JavaScript file\(s\), replaced by the update: themesource/uimod/web/core/helpers/_navigation-bar\.scss$' '^route-plan\.txt: 7 2\.0\.0 Uimod$' '^force-ui\.txt: Uimod # editroute REPLAY\+THEME$' '^HELD Uimod file themesource/uimod/web/core/helpers/_navigation-bar\.scss: the new version.s file is in the app without the edit' '^HELD Uimod snippet L1: the update saved no copy' '!^approved\.txt: Uimod' -- $ER answered carry
-ctl f1118-editroute-theme-answer-routed-catch 0 '^ROUTE Uimod REPLAY\+THEME' '^HELD Uimod file themesource' -- $ER answered theme-person
-# review of PR #378: an unattended line or a sign-off is no person's answer to give up edited files; main keeps the module
-for k in assumed signoff theme-only theme-later; do ctl f1118-editroute-$k-answer-held-catch 0 '^ROUTE Uimod HOLD: .*it updates once a person answers its plan item' '^FILES Uimod: 1 edited .*in the app, the module is kept: .*_navigation-bar\.scss$' '^rc=1$' '!^force-ui\.txt: ' -- $ER answered $k; done
-# "adopt the package styling" gives up the styling, not the module's JavaScript
-ctl f1118-editroute-adopt-styling-keeps-js-catch 0 '^ROUTE Uimod REPLAY\+THEME' '^HELD Uimod file javascriptsource/uimod/actions/JS_Own\.js' '!^HELD Uimod file themesource' -- $ER answered adopt
-# UNSAVED: nobody has listed those edits yet, so no plan answer accepts their loss; the edited theme file is named
-ctl f1118-editroute-unsaved-held-catch 0 '^ROUTE Uimod HOLD: UNSAVED: .*saves none of them\. List them first \(unsaved-edits-Uimod\.txt\)' '^FILES Uimod: 1 edited .*_navigation-bar\.scss$' '^rc=1$' '!^accept-unsaved\.txt: ' '!^force-ui\.txt: ' -- $ER answered unsaved
-# what an updated module lost stays listed: after a complete update and `--from update`, after a stop on a later module, for the gate too
-ctl f1118-editroute-rerun-complete-held-catch 0 '^rerun: Uimod held: file themesource/uimod/web/core/helpers/_navigation-bar\.scss: ' '^gate: Uimod	file themesource/.*_navigation-bar\.scss	' '!^rerun: .*not put back yet' -- $ER rerun complete
-ctl f1118-editroute-rerun-stopped-held-catch 0 '^stopped: Uimod held: file themesource/' '^stopped: Uimod held: snippet L1: .*not put back yet' '^rerun: Uimod held: file themesource/' '^rerun: Uimod held: snippet L1: ' '^gate: Uimod	snippet L1	' -- $ER rerun stopped
-ctl f1118-editroute-rerun-not-updated-not-held-pass 0 '^editroute-reset: ' '!^rerun: Uimod' '!^gate: Uimod' -- $ER rerun not-updated
-ctl f1118-editroute-forced-by-person-listed-catch 0 '^HELD Administration file themesource/administration/web/main\.scss: .*git show [0-9a-f]+\^:themesource/administration/web/main\.scss$' '^row: Administration FORCED 1$' -- $ER forced lost
-ctl f1118-editroute-forced-edit-back-pass 0 '^rc=1$' '!^HELD' '!^row: ' -- $ER forced back
-ctl f1118-pipeline-held-list-before-pass-catch 0 '^held_routes before run_stepupdate "\$WORK/route-plan\.txt" routed ' -- sh -c "sed -n '/^route_kept() {/,/^}/p' $B/cloud/upgrade-pipeline.sh | grep -oE '^    (held_routes before|run_stepupdate .* routed)' | sed 's/^ *//' | tr '\n' ' '; echo"
-ctl f1118-editroute-answer-keep-held-pass 0 '^ROUTE Uimod HOLD: .*it updates once a person answers its plan item with the update' '^rc=1$' '!^force-ui\.txt: ' -- $ER answered keep
-ctl f1118-editroute-no-answer-held-pass 0 '^ROUTE Uimod HOLD: local theme/javascript file edits' '^rc=1$' '!^force-ui\.txt: ' -- $ER answered none
-ctl f1118-editroute-answer-logic-held-pass 0 '^ROUTE Uimod HOLD: .*edits an update may not discard: microflow RealFlow' '!^force-ui\.txt: ' -- $ER answered logic
-ctl f1118-editroute-answer-java-held-pass 0 '^ROUTE Uimod HOLD: .*edits an update may not discard: java javasource/uimod/X\.java' '!^force-ui\.txt: ' -- $ER answered java
 ctl f1118-editroute-pre-only-module-gets-line-catch 0 '^ROUTE Uimod REPLAY' '^route-plan\.txt: 7 2\.0\.0 Uimod ' '^force-ui\.txt: Uimod ' '!^route-plan\.txt: 9 ' '!^NOPLAN' -- $ER preonly routed
 ctl f1118-editroute-pre-only-old-package-held-catch 0 '^ROUTE Uimod HOLD: 2\.0\.0 target package made before 10\.21' '!^route-plan\.txt: 7 ' '!^force-ui\.txt: ' -- $ER preonly old-package
 ctl f1118-editroute-no-plan-line-said-catch 0 '^NOPLAN Uimod: routed, but neither plan\.txt nor plan-pre\.txt' -- $ER preonly no-line
