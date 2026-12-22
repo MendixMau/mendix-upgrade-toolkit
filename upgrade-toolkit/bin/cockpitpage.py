@@ -388,12 +388,12 @@ def question_hash(title, options, body):
 
 
 # ---- app git log ----
-def app_commits(work):
+def app_commits(work, first="%h"):
     app = os.path.join(os.path.dirname(work), "app")
     if not os.path.exists(os.path.join(app, ".git")):
         return []
     try:
-        o = subprocess.run(["git", "-C", app, "log", "--reverse", "--format=%h|%s"], capture_output=True, text=True, timeout=30).stdout
+        o = subprocess.run(["git", "-C", app, "log", "--reverse", f"--format={first}|%s"], capture_output=True, text=True, timeout=30).stdout
     except (OSError, subprocess.SubprocessError):
         return []
     return [tuple(x.split("|", 1)) for x in o.splitlines() if "|" in x]

@@ -123,19 +123,64 @@ def family(item):
     return re.sub(r"\.[0-9a-f]{8}$", "", item) if str(item).startswith("regression:") else item
 
 
-def older_answer(rows, item, at, person=False):
-    """Why an answer from the page's export does not count, or "": the export holds every click ever made, and one that is not later than
-    the item's last real answer never replaces it. Without a usable time it never beats a person's answer. `person`: the item names answers
-    only a person may give, so an agent's answer is not a real one there (it leaves the question open)."""
-    p = next((r for r in reversed(rows) if (r.get("item") == item or r.get("choice") == "fix" and family(r.get("item")) == family(item))
-              and not r.get("confirms") and not r.get("refused") and (not person or signer.is_person(r.get("by"), r.get("source")))), None)
-    if not p:
-        return ""
+def later(at, p):
+    """Is a page click (at) later than the answer p? A chat answer is stored in whole seconds: in the same second the chat answer stands."""
     t, last = when(at), when(p.get("at"))
-    said = f"'{p.get('choice')}' by {p.get('by')} via {p.get('source')} ({p.get('at')})"
-    if t is None:
-        return f"it has no usable time, and the last answer is {said}" if signer.is_person(p.get("by"), p.get("source")) else ""
-    return f"not later than the last answer, {said}" if last is not None and t <= last else ""
+    return t is not None and (last is None or (int(t) if p.get("source") == "chat" else t) > last)
+
+
+def person_row(r):
+    return signer.is_person(r.get("by"), r.get("source"))
+
+
+def quote(r):
+    return f"'{r.get('choice')}' by {r.get('by')} via {r.get('source')} ({r.get('at')})"
+
+
+def agent_after_person(rows, item, by, source):
+    """Why an agent's answer does not count, or "": it never replaces a person's answer that still stands."""
+    p = next((r for r in reversed(rows) if r.get("item") == item and not r.get("confirms") and not r.get("refused") and person_row(r)), None)
+    return f"a person answered, {quote(p)}, and an agent never replaces that" if p and not p.get("consumed") and not signer.is_person(by, source) else ""
+
+
+def older_answer(rows, item, at, by):
+    """Why an answer from the page's export does not count, or "": the export holds every click ever made, and one that is not later than
+    the last real answer never replaces it; without a usable time it never beats a person's. A person's click is compared with the last
+    answer of a person only: an agent's answer never beats it, whatever the time."""
+    why = agent_after_person(rows, item, by, "page")
+    if why:
+        return why
+    person = signer.is_person(by, "page")
+    p = next((r for r in reversed(rows) if (r.get("item") == item or r.get("choice") == "fix" and family(r.get("item")) == family(item))
+              and not r.get("confirms") and not r.get("refused") and (not person or person_row(r))), None)
+    if not p or later(at, p):
+        return ""
+    if when(at) is None:
+        return f"it has no usable time, and the last answer is {quote(p)}" if person_row(p) else ""
+    if when(p.get("at")) is not None and int(when(at)) == int(when(p.get("at"))) and p.get("source") == "chat":
+        return f"given in the same second as the answer in chat, {quote(p)}: the chat answer stands"
+    return f"not later than the last answer, {quote(p)}"
+
+
+def replaced_agent(w, rows, item, it, choice, by, source):
+    """What to say when a person's answer replaces an agent's, with what the run already did on the agent's answer; else ""."""
+    p = answered_before(rows, item)
+    if not p or p.get("refused") or person_row(p) or not signer.is_person(by, source):
+        return ""
+    since, done = when(p.get("at")) or 0, ""
+    if p.get("consumed"):
+        done = "the run already went on with the agent's answer"
+    elif (it or {}).get("kind") == "plan-choice":
+        names = {n.strip() for o in it["options"] for wr in o.get("writes") or [] if "decisions_md" in wr
+                 for n in wr["decisions_md"]["name"].rpartition(": ")[2].split(",")}
+        made = [s for t, s in cockpitpage.app_commits(w, "%ct") if int(t) >= since and re.match(r"step: (\S+) ", s) and s.split()[1] in names]
+        mark = next((s for s in ("update", "convert") if os.path.exists(os.path.join(w, "state", s + ".done")) and os.path.getmtime(os.path.join(w, "state", s + ".done")) >= since), "")
+        if made:
+            done = "the update was already made (" + ", ".join(" ".join(s.split()[1:3]) for s in made) + ")"
+        elif mark:
+            done = f"the {mark} step already ran with the agent's answer"
+    return f"{item}: replaces the agent's answer {quote(p)}" + ("" if not done else f"; {done}, and this answer is the same" if choice == p.get("choice") else
+        f". ATTENTION: {done}; this answer alone does not change the app, rewind to before that step and run it again if the app must follow it")
 
 
 def fix_beats_older_accept(w, rows, items):
@@ -177,7 +222,7 @@ def still_covers(pats, lines):
 def takes_back(w, p, item, choice, by, source, at=None):
     """A person's "fix" after this item's accept (p) of a regression that is closed by it now. `at`: when a page answer was given, so an
     older click in the page's export, or one without a usable time, never undoes a newer accept."""
-    return (choice in ("fix", "repair") and p.get("choice") in ACCEPTS and signer.is_person(by, source) and (at is None or (when(at) or 0) > (when(p.get("at")) or 0))
+    return (choice in ("fix", "repair") and p.get("choice") in ACCEPTS and signer.is_person(by, source) and (at is None or later(at, p))
             and any(f"[item:{item}]" in x for f in ACCEPT_FILES for x in read_lines(os.path.join(w, f)) or []))
 
 
@@ -225,7 +270,9 @@ def late_answer(rows, item, choice, by, source, w=None, at=None, reason=None):
     if p.get("takes_back") and choice in ACCEPTS:
         return None, f"not saved: {p.get('by')} took the accept of {item} back ({p.get('at')}) and the final check has not run since: run the diff step first, then answer the question it asks"
     if choice != p.get("choice"):
-        return None, f"not saved: {first}; your answer '{choice}' differs, ask the agent to change it"
+        went = " (the run already went on with the agent's answer)" if signer.is_person(by, source) and not person_row(p) else ""
+        same = ", in the same second" if when(at) is not None and when(p.get("at")) is not None and int(when(at)) == int(when(p.get("at"))) else ""
+        return None, f"not saved: {first}; your answer '{choice}'{f' ({at}{same})' if same else ''} differs, ask the agent to change it{went}"
     row = {"item": item, "choice": choice, "by": clean(by), "at": at if when(at) is not None else now(), "source": source, "consumed": True, "confirms": True}
     return row, f"{first}; your answer is the same and is kept as a confirmation"
 
@@ -302,6 +349,10 @@ def cmd_add(a):
         die(f"not saved: {a.item} needs a person's own answer, not '{by}' via {a.source}. Leave the question open until a named person "
             f"answers it (an unattended run too, steps/decide.md): {signer.HOWTO}", 2)
     rows = load(w)
+    why = agent_after_person(rows, a.item, by, a.source)
+    if why:
+        die(f"not saved: {a.item}: {why}. A person changes it: --by NAME", 2)
+    note = replaced_agent(w, rows, a.item, it, a.choice, by, a.source)
     row = {"item": a.item, "choice": a.choice, "by": by, "at": now(), "source": a.source}
     if a.reason:
         row["reason"] = clean(a.reason)
@@ -311,6 +362,8 @@ def cmd_add(a):
     save(w, rows)
     sync_steps(w, rows)
     print(f"decisions: {a.item} = {a.choice} by {by} via {a.source}")
+    if note:
+        print(f"decisions: {note}")
     return 0
 
 
@@ -371,11 +424,14 @@ def cmd_import(a):
         k = (row["item"], row["choice"], row["by"], row["at"])
         if k in seen:
             continue
-        old = older_answer(rows, item, d.get("at"), bool((known.get(item) or {}).get("signer")))
+        old = older_answer(rows, item, d.get("at"), by)
         if old:
-            print(f"decisions: skipped '{d['choice']}' by {clean(by)} for '{item}': {old}", file=sys.stderr)
+            print(f"decisions: skipped '{d['choice']}' by {clean(by)}{' (' + clean(d['at']) + ')' if d.get('at') else ''} for '{item}': {old}", file=sys.stderr)
             skipped += 1
             continue
+        note = replaced_agent(w, rows, item, known.get(item), d["choice"], by, "page")
+        if note:
+            print(f"decisions: {clean(by)}'s answer '{d['choice']}' for {note}")
         seen.add(k)
         rows.append(row)
         added += 1

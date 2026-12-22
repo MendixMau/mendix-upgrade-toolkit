@@ -10479,7 +10479,7 @@ done
 SH
 # an ordinary module question: the page's export never replaces a later "keep" with an older "update" (review of #398)
 PLN="bash $PL/names.sh $PR $PLI"
-ctl decisions-import-older-click-keeps-answer-catch 0 "^decisions: skipped 'o\S+' by Ana Jansen for '$PLI': not later than the last answer, '\S+' by Owner via chat" "^keep-then-older 'Ana Jansen': approvals 0, waits 0$" -- $PLN "$PLY" keep-then-older "Ana Jansen"
+ctl decisions-import-older-click-keeps-answer-catch 0 "^decisions: skipped 'o\S+' by Ana Jansen \(\S+\) for '$PLI': not later than the last answer, '\S+' by Owner via chat" "^keep-then-older 'Ana Jansen': approvals 0, waits 0$" -- $PLN "$PLY" keep-then-older "Ana Jansen"
 ctl decisions-import-click-without-time-keeps-answer-catch 0 "it has no usable time, and the last answer is '\S+' by Owner via chat" "^keep-then-notime 'Ana Jansen': approvals 0, waits 0$" -- $PLN "$PLY" keep-then-notime "Ana Jansen"
 ctl decisions-import-newer-click-replaces-answer-pass 0 'imported 1 row' "^keep-then-newer 'Ana Jansen': approvals [1-9]" -- $PLN "$PLY" keep-then-newer "Ana Jansen"
 NOBODIES=("the agent" auto unattended assumed claude "Claude Code" AI orchestrator); PEOPLE=("Jan de Vries" "Claude Monet" "Ai Weiwei" Owner "José Núñez" "Louis Botha")
@@ -13213,6 +13213,13 @@ ctl doctor-wsl2-clean-pass 0 'ok    platform +WSL2' '!wsl-path' '!wsl-memory' '!
 ctl doctor-slow-spawn-warns-pass 0 'WARN  spawn +[0-9]+ ms per process start' 'Defender exclusion' -- sh -c "env UPG_SPAWN_WARN_MS=-1 DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh; exit 0"
 ctl cockpit-flag-regenerates-only-pass 0 'COCKPIT\.html written' -- $CK cockpit-flag
 ctl decisions-add-last-wins-pass 0 'P-1 = o2 by Ana via chat' 'P-1 = rec by Ben via chat' '"by": "Ana"' '"by": "Ben"' -- $CK add
+# a person's answer always beats an agent's, whatever the time; what the run already did on the agent's answer is said (review of #398)
+ctl decisions-import-older-person-beats-agent-pass 0 "^decisions: Ana Jansen's answer 'rec' for P-1: replaces the agent's answer 'o2' by agent \(auto\) via chat \(.*\)$" '^P-1 .* by Ana Jansen via page' '!ATTENTION' -- $CK agent-then-person
+ctl decisions-import-person-after-update-made-says-so-catch 0 'ATTENTION: the update was already made \(Gridmod 3\.0\.0\); this answer alone does not change the app' '^P-1 .* by Ana Jansen via page' -- $CK agent-then-made
+ctl decisions-import-person-after-update-step-says-so-catch 0 "ATTENTION: the update step already ran with the agent's answer; this answer alone does not change the app" -- $CK agent-then-ran
+ctl decisions-import-person-same-as-agent-pass 0 "the update step already ran with the agent's answer, and this answer is the same" '^P-1 .* by Ana Jansen via page' '!ATTENTION' -- $CK agent-then-same
+ctl decisions-agent-never-replaces-person-catch 0 "^decisions: not saved: P-1: a person answered, 'o2' by Ana Jansen" '^rc=2$' "^decisions: skipped 'rec' by agent \(auto\) .*an agent never replaces that" '^P-1 .* by Ana Jansen via chat' -- $CK person-then-agent
+ctl decisions-import-same-second-chat-stands-catch 0 "^decisions: skipped 'rec' by Ana Jansen \(\S+\.900Z\) for 'P-1': given in the same second as the answer in chat, 'o2' by Ben de Wit via chat .*the chat answer stands" '^P-1 .* by Ben de Wit via chat' -- $CK same-second
 ctl decisions-add-unknown-item-catch 2 'unknown item' -- $CK add-bad
 ctl decisions-signoff-chat-refused-catch 0 'sign the plan with the page button' 'rc=2' 'ledger untouched' -- $CK signoff-chat
 ctl decisions-signoff-chat-never-signs-pass 0 '^0$' -- $CK signoff-chat-apply
@@ -13856,7 +13863,7 @@ ctl accept-regression-old-run-unknown-rest-catch 0 'image2: .*no measured failur
   '!^    (accept|old-wrong)' -- $RAC six-old-run
 # the page's export holds every click ever made: one that is not later than a person's "fix" never undoes it (review of #398)
 ctl accept-import-again-keeps-fix-catch 0 '^accepted first: 1$' '^reason kept: 1$' '^run the diff step first$' '^after fix: rung journeys: FAIL$' '^rung journeys: FAIL$' '!^  ACCEPTED' -- $RAC import-confirmed
-ctl accept-import-older-keeps-fix-catch 0 "^decisions: skipped 'accept' by Ana Jansen for 'regression:overlay\S*: not later than the last answer, 'fix' by Ben de Wit" '^rung journeys: FAIL$' '!^  ACCEPTED' -- $RAC import-older
+ctl accept-import-older-keeps-fix-catch 0 "^decisions: skipped 'accept' by Ana Jansen \(\S+\) for 'regression:overlay\S*: not later than the last answer, 'fix' by Ben de Wit" '^rung journeys: FAIL$' '!^  ACCEPTED' -- $RAC import-older
 ctl accept-import-no-time-keeps-fix-catch 0 "^decisions: skipped 'accept' .*it has no usable time, and the last answer is 'fix' by Ben de Wit" '^rung journeys: FAIL$' '!^  ACCEPTED' -- $RAC import-no-time
 ctl accept-import-same-answer-keeps-click-time-catch 0 '^click time kept: 1$' '^rung journeys: PASS\*$' "$ACJ" -- $RAC import-same
 ctl accept-import-newer-counts-pass 0 '^rung journeys: PASS\*$' "$ACJ" -- $RAC import-newer

@@ -432,6 +432,15 @@ PY
   nohard)   ck >/dev/null; ! grep -Eq 'HTMLSnippet|run2' "$T/out.html" && echo "no hard-coded run names" ;;
   pattern)  ck >/dev/null; for p in 'claude.use\("db"\)' 'claude.use\("user"\)' 'collection\("decisions"\).doc\(it.id\).set' 'collection\("signoffs"\).doc\(await user.id\(\)\).set' 'collection\("decisions"\).onSnapshot'; do grep -Eq "$p" "$T/out.html" && echo "has $p" | tr -d '\\'; done; ! grep -q 'window.claude.db' "$T/out.html" && echo "never reads window.claude.db" ;;
   add)      dec add --item P-1 --choice o2 --by Ana --source chat && dec add --item P-1 --choice rec --by Ben --source chat && cat "$W/decisions.json" ;;
+  agent-then-*) # the agent answers a module question, then an older click of a person comes in with the page's export: the person's answer counts
+            old=$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S.250Z"))'); c=rec
+            dec add --item P-1 --choice o2 --by "agent (auto)" --source chat > /dev/null
+            case $case_ in *-made) (cd "$T/run/app" && echo x >> f.txt && git commit -q -am "step: Gridmod 3.0.0 (stepupdate, idcheck PASS)") ;; *-same) c=o2; mkdir -p "$W/state"; echo done > "$W/state/update.done" ;; *-ran) mkdir -p "$W/state"; echo done > "$W/state/update.done" ;; esac
+            echo '{"decisions":[{"item":"P-1","choice":"'$c'","by":"Ana Jansen","at":"'$old'"}]}' > "$T/e.json"; dec import --json "$T/e.json" 2>&1; dec apply > /dev/null; grep '^P-1 ' "$W/DECISIONS.md" ;;
+  person-then-agent) dec add --item P-1 --choice o2 --by "Ana Jansen" --source chat > /dev/null; dec add --item P-1 --choice rec --by "agent (auto)" --source chat 2>&1; echo "rc=$?"
+            echo '{"decisions":[{"item":"P-1","choice":"rec","by":"agent (auto)","at":"2099-01-02T00:00:00Z"}]}' > "$T/e.json"; dec import --json "$T/e.json" 2>&1; dec apply > /dev/null; grep '^P-1 ' "$W/DECISIONS.md" ;;
+  same-second) dec add --item P-1 --choice o2 --by "Ben de Wit" --source chat > /dev/null; at=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[-1]["at"].replace("Z", ".900Z"))' "$W/decisions.json")
+            echo '{"decisions":[{"item":"P-1","choice":"rec","by":"Ana Jansen","at":"'$at'"}]}' > "$T/e.json"; dec import --json "$T/e.json" 2>&1; dec apply > /dev/null; grep '^P-1 ' "$W/DECISIONS.md" ;;
   add-bad)  dec add --item nope --choice x --by Ana --source chat ;;
   signoff-chat) dec add --item signoff --choice sign --by Ana --source chat; echo "rc=$?"; test ! -f "$W/decisions.json" && echo "ledger untouched" ;;
   signoff-chat-apply) dec add --item signoff --choice sign --by Ana --source chat >/dev/null 2>&1; dec apply; cnt '^Signed-off:' "$W/PROPOSAL.md" ;;
