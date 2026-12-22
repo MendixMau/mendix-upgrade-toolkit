@@ -183,6 +183,17 @@ def no_package(cache, cid, version):
     return f"the {version} package is not in the cache"
 
 
+def planned_package(cache, module, own_id, plan_id, version):
+    """(model, "") of the plan version's package, or (None, why). An id that only the plan line gives counts when that package holds the
+    module: a wrong number in the plan may name another cached package, whose content would read as clean or as GONE lines."""
+    pkg = package_model(cache, own_id or plan_id, version)
+    if pkg is None:
+        return None, no_package(cache, own_id or plan_id, version)
+    if not own_id and module not in pkg.modules:
+        return None, f"the id {plan_id} on its plan line is another package, without a module {module}"
+    return pkg, ""
+
+
 def gone_targets(pkg, callers):
     """[(kind, source doc, target)] the package does not have. Only targets that exist in the installed model count (kind
     "name" is a string that merely looks like a qualified name, a module role for one)."""
@@ -324,8 +335,7 @@ def main():
             parts.append(f"{k} ({len(v)} refs, e.g. {eg})")
         res[pm] = {"installed": inst, "plan": pv, "callers": {k: [list(x) for x in sorted(set(v))] for k, v in callers.items()}}
         if pv and mj is not None and major(pv) == mj:
-            cid = model.modules[pm].get("package_id") or ids.get(pm)
-            pkg = package_model(a.cache, cid, pv)
+            pkg, why = planned_package(a.cache, pm, model.modules[pm].get("package_id"), ids.get(pm), pv)
             gone = gone_targets(pkg, callers) if pkg else None
             if gone:
                 print(f"CAP {pm} at {inst} (installed {inst}, plan {pv}): same major, but the {pv} package no longer has "
@@ -337,7 +347,7 @@ def main():
                 caps += 1
                 continue
             how = ("every target exists in the plan version package" if pkg else
-                   f"targets NOT checked against the plan version: {no_package(a.cache, cid, pv)}, so a page, flow or "
+                   f"targets NOT checked against the plan version: {why}, so a page, flow or "
                    "entity the new version dropped would show only as CE1613 at mx check")
             notes.append(f"NOTE {pm} {inst} -> {pv} keeps its major: called by kept " + ", ".join(parts) + f" (not capped; {how})")
             res[pm]["cap"] = False
@@ -364,10 +374,9 @@ def main():
             if not callers:
                 continue
             inst = model.modules[pm].get("version") or ""
-            cid = model.modules[pm].get("package_id") or ids.get(pm)
-            pkg = package_model(a.cache, cid, pv)
+            pkg, why = planned_package(a.cache, pm, model.modules[pm].get("package_id"), ids.get(pm), pv)
             if pkg is None:
-                print(f"NOTE {pm} {inst} -> {pv or '?'}: used by own {', '.join(callers)}; targets NOT checked, {no_package(a.cache, cid, pv)}")
+                print(f"NOTE {pm} {inst} -> {pv or '?'}: used by own {', '.join(callers)}; targets NOT checked, {why}")
                 unchecked.append(pm)
                 continue
             gone = gone_targets(pkg, callers) + gone_params(model, pkg, set(own), pm)

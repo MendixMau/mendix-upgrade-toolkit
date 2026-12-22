@@ -13,11 +13,13 @@ Read: the web layouts of every module that is not from the Marketplace (Excluded
 on their widgets, and Atlas_Core's SCSS on both sides: the installed version (the package in the cache, else the app's own
 themesource/atlas_core when its .version is that version) and the plan's version (the package in the cache; nothing is downloaded).
   LAYOUT <Module.Name> (<n> page(s); copied from the Atlas 3 top bar | own layout)
-    GONE <class>      Atlas 3 defines it, the plan's version does not
+    GONE <class>      Atlas 3 gives it a rule that places or sizes things, the plan's version does not define it (a lost colour is no finding)
     CHANGED <class>   both define it, but the plan's version drops its `flex` (the box no longer takes the free width)
 A class the app itself defines (`.x { }` in theme/ or an own themesource module), or that another module of the app defines, is not
-reported. Copied from the top bar = the layout has Atlas's `region-topbar` region. A layout no page uses is UNUSED, not a finding.
-Nothing to do (exit 0) when the app is already on Atlas 4, when the plan stays below 4, or when it has no own web layout.
+reported. Copied from the top bar = the layout has the class `layout-atlas-responsive-topbar` of Atlas_TopBar (most Atlas layouts have a
+`region-topbar`). A layout no page uses is UNUSED, not a finding.
+Nothing to do (exit 0) when the app is already on Atlas 4, when the plan does not bring 4, or when it has no own web layout. An app without
+Atlas_Core (Atlas 2) whose plan brings 4 is NOT CHECKED: there is no Atlas 3 side to compare with.
 
 Exit: 0 nothing found, 1 at least one LAYOUT, 3 NOT CHECKED (one side of Atlas_Core cannot be read: never clean), 2 input error.
 LIMITS: it reads classes, not the drawn page; a copy whose classes all still exist is not reported; class names built by
@@ -33,13 +35,17 @@ import theme_clash as tc  # noqa: E402
 ATLAS = "Atlas_Core"
 INTERP = re.compile(r"\.([A-Za-z_][\w-]*)#\{")
 SIMPLE = re.compile(r"^\.(-?[A-Za-z_][\w-]*)$")
+# a declaration that places or sizes a box; @extend and @include count too, what they bring is not read here
+PLACES = re.compile(r"(display|flex|justify|align|place|order|gap|(row|column)-gap|grid|position|top|right|bottom|left|inset|float|clear|(min-|max-)?(width|height)|"
+                    r"margin|padding|overflow|transform|vertical-align|box-sizing|white-space)(-[\w-]+)?\s*:|@(extend|include)\b")
 
 
 class Css:
-    """What a set of SCSS texts defines: class names, interpolated prefixes, and per class whether a rule of its own sets `flex`."""
+    """What a set of SCSS texts defines: class names, interpolated prefixes, the classes with a rule of their own, those
+    whose own rule sets `flex`, and those a rule places or sizes."""
 
     def __init__(self, texts):
-        self.names, self.prefixes, self.own, self.flex = set(), set(), set(), set()
+        self.names, self.prefixes, self.own, self.flex, self.places = set(), set(), set(), set(), set()
         for t in texts:
             code = tc.scss_code(t)
             self.names |= {n[1:] for n, _ in tc.analyse(t)["classes"]}
@@ -47,17 +53,28 @@ class Css:
             stack = []
             for term, pre, _ in tc.statements(code):
                 p = pre.strip()
-                if stack and term in ";}" and re.match(r"flex\s*:", p):
-                    self.flex |= stack[-1]
-                if term == "{":
-                    ms = [SIMPLE.match(x.strip()) for x in p.split(",")]
-                    stack.append({m.group(1) for m in ms if m})
-                    self.own |= stack[-1]
+                if stack and term in ";}":
+                    if re.match(r"flex\s*:", p):
+                        self.flex |= stack[-1][0]
+                    if PLACES.match(p):
+                        self.places |= stack[-1][1]
+                if term == "{" and p.startswith("@") and stack:   # @media, @if: still the rule around it
+                    stack.append(stack[-1])
+                elif term == "{":
+                    sel = [x.strip() for x in p.split(",")]
+                    ms = [SIMPLE.match(x) for x in sel]
+                    last = {c for x in sel for c in re.findall(r"\.(-?[A-Za-z_][\w-]*)", re.split(r"[\s>+~]+", x)[-1])}
+                    stack.append(({m.group(1) for m in ms if m}, last))
+                    self.own |= stack[-1][0]
                 elif term == "}" and stack:
                     stack.pop()
 
+    def built(self, c):
+        """c may be a name the SCSS builds in a loop (`.col#{$suffix}-#{$i}`); its rule is not readable under that name."""
+        return any(c.startswith(p) for p in self.prefixes)
+
     def has(self, c):
-        return c in self.names or any(c.startswith(p) for p in self.prefixes)
+        return c in self.names or self.built(c)
 
 
 def zip_scss(mpk):
@@ -133,8 +150,6 @@ def main(argv=None):
                 json.dump(res, f, indent=1)
         return rc
 
-    if not core:
-        return done(0, "the app has no Atlas_Core: nothing to check")
     if (crosscalls.major(old) or 0) >= 4:
         return done(0, f"Atlas_Core is already {old}: nothing to check")
     if (crosscalls.major(new) or 0) < 4:
@@ -143,6 +158,9 @@ def main(argv=None):
     if not lays:
         return done(0, "the app has no own web layout: nothing to check")
 
+    if not core:
+        res["not_checked"] = f"the app has no Atlas_Core (Atlas 2 or its own theme) and the plan brings {new}"
+        return done(3, f"NOT CHECKED: {res['not_checked']}; {len(lays)} own layout(s) not judged: {', '.join(sorted(lays))}")
     cid = core.get("package_id") or ids.get(ATLAS)
     pkg = lambda v: os.path.join(a.cache, f"{cid}-{v}.mpk")
     ts = os.path.join(a.app, "themesource")
@@ -165,7 +183,10 @@ def main(argv=None):
         for w, c in cl:
             if c in app.own or not before.has(c):
                 continue
-            kind = "GONE" if not after.has(c) and not other.has(c) else "CHANGED" if c in before.flex and c in after.own and c not in after.flex else ""
+            if not after.has(c) and not other.has(c):
+                kind = "GONE" if c in before.places or c not in before.names else ""
+            else:
+                kind = "CHANGED" if c in before.flex and c in after.own and c not in after.flex and not after.built(c) else ""
             if kind:
                 rows.setdefault((kind, c), []).append(w or "region")
         if not rows:
@@ -174,7 +195,7 @@ def main(argv=None):
             res["unused"].append(q)
             print(f"UNUSED {q}: uses {', '.join(c for _, c in rows)}, but no page is built on it")
             continue
-        top = any(c == "region-topbar" for _, c in cl)
+        top = any(c == "layout-atlas-responsive-topbar" for _, c in cl)
         res["layouts"].append({"layout": q, "pages": used[q], "topbar": top,
                                "gone": sorted(c for k, c in rows if k == "GONE"), "changed": sorted(c for k, c in rows if k == "CHANGED"),
                                "widgets": {c: ws for (_, c), ws in rows.items()}})

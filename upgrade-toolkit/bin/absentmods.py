@@ -99,14 +99,15 @@ def main():
     needs, unchecked, checked, skipped = collections.OrderedDict(), [], 0, 0
     for pm, ver in plan:
         inst = (model.modules.get(pm) or {}).get("version") or ""
-        cid = (model.modules.get(pm) or {}).get("package_id") or ids.get(pm)
         if pm not in model.modules or (inst and inst == ver):
             skipped += 1   # not in the app (a new module is no update) or already at the plan version
             continue
-        pkg = crosscalls.package_model(a.cache, cid, ver)
+        cid = model.modules[pm].get("package_id")
+        pkg, why = crosscalls.planned_package(a.cache, pm, cid, ids.get(pm), ver)
         if pkg is None:
-            unchecked.append((pm, ver, f"the package {cid or '<content id unknown>'}-{ver}.mpk is not in the cache {a.cache} "
-                                       "or cannot be read; nothing was downloaded here"))
+            unchecked.append((pm, ver, why if "another package" in why else
+                              f"the package {cid or ids.get(pm) or '<content id unknown>'}-{ver}.mpk is not in the cache {a.cache} "
+                              "or cannot be read; nothing was downloaded here"))
             continue
         checked += 1
         for x, rows in refs_to_modules(pkg, have | set(pkg.modules)).items():

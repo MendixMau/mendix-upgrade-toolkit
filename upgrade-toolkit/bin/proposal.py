@@ -379,23 +379,25 @@ class Facts:
             return
         try:
             d = json.loads(t)
-            rows = [(x["layout"], int(x["pages"]), bool(x["topbar"]), list(x["gone"]), list(x["changed"])) for x in d.get("layouts") or []]
+            rows = [(x["layout"], int(x["pages"]), bool(x["topbar"])) for x in d.get("layouts") or []]
         except (ValueError, AttributeError, KeyError, TypeError):
             self.not_measured.append(("atlaslayouts.json", "not valid JSON; the app's own layouts were not checked against Atlas 4"))
             return
         self.measured.append("atlaslayouts.json")
         if d.get("not_checked"):
-            self.not_measured.append(("atlaslayouts.py", f"{d['not_checked']}; own layouts copied from Atlas 3 not checked"))
+            self.not_measured.append(("atlaslayouts.py", f"{d['not_checked']}; own layouts built on Atlas 3 not checked"))
         if not rows:
             return
-        ev = "; ".join(f"{q} ({n} page(s)" + (", copied from the Atlas 3 top bar" if top else "") + ")"
-                       + (f" uses {', '.join(gone)}, gone in {d.get('plan')}" if gone else "")
-                       + (f"{' and' if gone else ' uses'} {', '.join(chg)}, which no longer takes the free width" if chg else "") for q, n, top, gone, chg in rows)
-        self.add3("theme", "own layouts on Atlas 3 classes: " + ", ".join(r[0] for r in rows),
-                  f"atlaslayouts.json, Atlas_Core {d.get('installed') or '?'} -> {d.get('plan') or '?'}: {ev}",
-                  "small: keep the look and fix the classes in the layout | bigger: rebuild the layout from the Atlas 4 one | hand to a named person",
-                  "bigger: rebuild the layout from the Atlas 4 one", "M",
-                  f"no build error: parts of the layout move or cover each other on {sum(r[1] for r in rows)} page(s)")
+        bars, rest = [r for r in rows if r[2]], [r for r in rows if not r[2]]
+        many = lambda rs: ", ".join(f"{q} ({n} page(s))" for q, n, _ in rs)
+        ev = "; ".join(([f"the app has its own copy of the Atlas 3 top bar: {many(bars)}. After the update to Atlas 4 the group on the right (help, avatar, Sign Out) "
+                         "can move next to the menu and cover the logo"] if bars else [])
+                       + ([f"own layout(s) with parts that Atlas 4 no longer keeps in place: {many(rest)}. After the update these can move or cover each other"] if rest else []))
+        self.add3("theme", "own layouts built on Atlas 3: " + ", ".join(r[0] for r in rows),
+                  f"{ev} (Atlas_Core {d.get('installed') or '?'} -> {d.get('plan') or '?'}; the details are in atlaslayouts.out)",
+                  "small: keep the look and repair the layout | bigger: rebuild the layout from the matching Atlas 4 layout | hand to a named person",
+                  "bigger: rebuild the layout from the matching Atlas 4 layout", "M",
+                  f"the build stays green, only a screen shows it, on {sum(r[1] for r in rows)} page(s)")
 
     def planloss(self):
         """11.18 field run (T11, T16): planloss.py report (planloss.json). Planned updates whose new versions need each other, where one

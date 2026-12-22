@@ -8,7 +8,7 @@
         "Appearance": {"$Type": "Forms$Appearance", "Class": "region-topbar shadow"}, "Widgets": [2, {"$Type": "Forms$DivContainer", "Name": "container2",
           "Appearance": {"$Type": "Forms$Appearance", "Class": "topbar-content"}, "Widgets": [2, {"$Type": "Forms$DivContainer", "Name": "container1",
             "Appearance": {"$Type": "Forms$Appearance", "Class": "flexcontainer justify-content-between shop-bar"}, "Widgets": [2, {"$Type": "Forms$DivContainer", "Name": "container5",
-              "Appearance": {"$Type": "Forms$Appearance", "Class": "flexcontainer justify-content-end offset-md-2"}}]}]}]}}]}}},
+              "Appearance": {"$Type": "Forms$Appearance", "Class": "flexcontainer justify-content-end offset-md-2 col-md-6 sidebar-heading"}}]}]}]}}]}}},
     {"type": "Forms$Layout", "name": "Shop_Unused", "data": {"Content": {"$Type": "Forms$WebLayoutContent", "Widgets": [2, {"$Type": "Forms$DivContainer", "Name": "box1",
       "Appearance": {"$Type": "Forms$Appearance", "Class": "justify-content-end"}}]}}},
     {"type": "Forms$Layout", "name": "Shop_Native", "data": {"Content": {"$Type": "Forms$NativeLayoutContent", "Widgets": [2, {"$Type": "Forms$DivContainer", "Name": "box2",
