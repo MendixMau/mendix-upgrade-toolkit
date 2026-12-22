@@ -1487,6 +1487,18 @@ def entry_suspect(state, left):
                for ek, st in state.items())
 
 
+def entry_load(path):
+    """The entry state an earlier part of the same sample left ({role key: {entry key: state}}); empty without a readable file."""
+    try:
+        return {k: {ek: {**st, "sigs": {tuple(s) for s in st["sigs"]}} for ek, st in v.items()} for k, v in json.load(open(path)).items()} if path else {}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def entry_save(path, estate):
+    Path(path).write_text(json.dumps({k: {ek: {**st, "sigs": sorted(st["sigs"])} for ek, st in v.items()} for k, v in estate.items()}) + "\n")
+
+
 def write_summary(out, summary):
     """summary.json written whole or not at all: a stop between two writes leaves the last complete file (GF-50: 93 journeys
     walked and lost because the file was only written at the end)."""
@@ -1670,6 +1682,9 @@ def main():
     ap.add_argument("--no-entry-probe", action="store_true",
                     help="SW-15: walk every journey even when the same first step failed identically on %d before it "
                          "(default: the rest that start with that step are listed INVALID BLOCKED-BY-ENTRY, not walked)" % ENTRY_PROBE_K)
+    ap.add_argument("--entry-state", metavar="FILE",
+                    help="with --only: keep the entry probe on and remember in FILE which first steps failed or passed, so the next "
+                         "part of the same sample does not walk behind a step that is already broken (oldapp_check.py looks)")
     ap.add_argument("--impact", help="impact.json (triage): the coverage line counts the impacted actions apart "
                                      "(default: impact.json next to the journeys folder)")
     ap.add_argument("--compare", help="the same journey set on the old app: work folder, label folder or summary.json (gate)")
@@ -1852,8 +1867,8 @@ def main():
             prog = journeys_progress.Progress(a.label, sum(len(w[3]) for w in waves), os.environ.get("UPG_PROGRESS_FILE") or str(out / "progress.json"),
                                               os.environ.get("UPG_PROGRESS_LOG"), os.environ.get("UPG_PACE_FILE"))
             prog.start()
-        probing = not (a.no_entry_probe or a.positive_control or a.only or harness)   # SW-15: an explicit --only is a recheck: walked as asked
-        estate, eblocked, walk_s, walk_n = {}, {}, 0.0, 0
+        probing = not (a.no_entry_probe or a.positive_control or (a.only and not a.entry_state) or harness)   # SW-15: an explicit --only is a recheck: walked as asked
+        estate, eblocked, walk_s, walk_n = entry_load(a.entry_state), {}, 0.0, 0
         queue = collections.deque(waves)
         while queue:
             key, role, role_dir, files = queue.popleft()
@@ -2046,6 +2061,8 @@ def main():
                     entry_note(estate[key], jid, w, ek)
         if prog:
             prog.finish(prog.base)
+        if a.entry_state:
+            entry_save(a.entry_state, estate)
         if eblocked:   # SW-15: what was not walked, why, and what that saved; the journeys themselves are INVALID BLOCKED-BY-ENTRY above
             nb = sum(len(g["blocked"]) for g in eblocked.values())
             each = (walk_s / walk_n) if walk_n else sec   # measured on this run's walked journeys, else the pace / default
