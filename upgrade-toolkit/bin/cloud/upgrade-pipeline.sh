@@ -1908,6 +1908,30 @@ own_gone_report() {
   esac
 }
 
+# issue #397 T24: own layouts with classes the plan's Atlas 4 drops (a copied Atlas 3 top bar) are a section-3 item before the sign-off. Kept
+# while the plan is the same, like planloss: after the repair the app's own styling no longer shows what was asked.
+atlas_layout_report() {
+  local pf=() rc=0 f j="$WORK/atlaslayouts.json"
+  [ ! -f "$WORK/plan-pre.txt" ] || pf+=(--plan-file "$WORK/plan-pre.txt")   # pre-convert plan first: the last version of a module wins
+  pf+=(--plan-file "$WORK/plan.txt")
+  [ "$DRY" != 1 ] || { say "+ atlaslayouts.py $WORK/original.mpr --app $APP ${pf[*]} --json $j"; return 0; }
+  [ -f "$WORK/plan.txt" ] && [ -e "$WORK/original.mpr" ] || return 0
+  if [ -s "$j" ] && grep -q '"not_checked": ""' "$j"; then
+    for f in "$WORK/plan.txt" "$WORK/plan-pre.txt" "$WORK/original.mpr" "$B/atlaslayouts.py"; do [ ! "$f" -nt "$j" ] || rc=1; done
+    [ "$rc" = 1 ] || return 0
+  fi
+  rm -f "$j"; rc=0
+  xo "$WORK/atlaslayouts.out" python3 "$B/atlaslayouts.py" "$WORK/original.mpr" --app "$APP" "${pf[@]}" --json "$j" || rc=$?
+  # a Python traceback also exits 1: it is a finding only when the output has a LAYOUT line
+  if [ "$rc" = 1 ] && ! grep -q '^LAYOUT ' "$WORK/atlaslayouts.out" 2> /dev/null; then rc=9; fi
+  case "$rc" in
+    0) ;;
+    1) note "atlaslayouts.py: $(grep -c '^LAYOUT ' "$WORK/atlaslayouts.out") own layout(s) use classes Atlas 4 drops or changes (section 3 of the proposal), see $WORK/atlaslayouts.out" ;;
+    3) note "atlaslayouts.py: Atlas_Core's styling cannot be read on both sides: own layouts NOT CHECKED, not clean, see $WORK/atlaslayouts.out" ;;
+    *) note "atlaslayouts.py failed (exit $rc): own layouts NOT CHECKED against Atlas 4, see $WORK/atlaslayouts.out" ;;
+  esac
+}
+
 # 11.18 field run: planned updates that need each other (design properties of the packages) and the stored data they drop, one owner
 # question before the first update. Kept while the plan is the same: after an update the app no longer shows what it needed.
 plan_loss_report() {
@@ -1981,6 +2005,7 @@ step_propose() {
   local rc=0
   absent_modules_report
   own_gone_report
+  atlas_layout_report
   plan_loss_report
   tc_connector_report
   # a run whose triage predates the report

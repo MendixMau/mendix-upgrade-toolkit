@@ -83,6 +83,7 @@ The brain's practice and pitfall notes are shown for you: every stop in `$W/NEED
    `python3 $B/planorder.py app/ $W/plan.txt` lists each pair in the wrong order and `--write` reorders the plan.
    So LAST holds for a target with no planned owner; with a planned owner the target goes before that owner and the two rules agree (`modplan.py --app` applies only the pair rule; use `--last` for the rest).
    Own callers of dropped targets (GF-39): the pipeline also runs `crosscalls.py app/ --kept '' --own --plan-file $W/plan.txt` at propose (`$W/owngone.out`); `proposal.py` makes each planned module with GONE rows a section-3 item before the sign-off.
+   Own layouts copied from Atlas 3 (issue #397): when the plan moves Atlas_Core from 3 to 4 the pipeline runs `atlaslayouts.py $W/original.mpr --app app/ --plan-file $W/plan.txt --json $W/atlaslayouts.json` at propose; an own layout with classes Atlas 4 drops (`justify-content-*`) or changes (`flexcontainer`) is one section-3 item with a small and a bigger option (RA-5). Exit 3 = NOT CHECKED, never clean (a package not read, or an Atlas 2 app whose plan brings Atlas 4).
    Linked updates and data they drop (11.18 field run): at triage and propose the pipeline runs `planloss.py report` (`$W/planloss.json`). Planned
    modules whose new versions need each other (a package's pages use design properties only another planned package brings) are one section-3
    item when one of them loses stored data or holds local edits. It names every element whose data goes, under a list id, also those of the
