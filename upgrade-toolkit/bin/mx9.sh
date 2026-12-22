@@ -18,7 +18,8 @@ img=${UPG_IMAGE9:-e5-mx9}
 if grep -qs mono-shim $tools/mxbuild-$v/modeler/$tool; then
   img=${UPG_IMAGE9:-e5-mx9-mono}
   if [[ -z $UPG_DRYRUN ]] && ! docker image inspect $img > /dev/null 2>&1; then
-    echo "mx9.sh: $tools/mxbuild-$v is a Mono-era toolset (before 9.20) and needs the image $img: docker build --network host -t $img -f ${0:A:h}/docker/Dockerfile.mx9-mono ${0:A:h}/docker" >&2; exit 3
+    dk=${0:A:h}/docker  # "ERROR" is what the pipeline's stop lists from the log
+    echo "mx9.sh: ERROR: $tools/mxbuild-$v is a Mono-era toolset (before 9.20) and needs the image $img: docker build --platform linux/amd64 --network host -t $img -f ${(qq)dk}/Dockerfile.mx9-mono ${(qq)dk}" >&2; exit 3
   fi
 fi
 if [[ $tool == mxbuild && -z ${UPG_IMAGE9:-} && $img == e5-mx9 ]]; then  # AGO1: the project's own Java version raises the JDK
@@ -27,7 +28,8 @@ if [[ $tool == mxbuild && -z ${UPG_IMAGE9:-} && $img == e5-mx9 ]]; then  # AGO1:
     if [[ $jv == <-> && $jv -gt 11 ]]; then
       img=e5-mx9-j$jv; echo "mx9.sh: the project sets Java $jv: mxbuild image $img" >&2
       if [[ -z $UPG_DRYRUN ]] && ! docker image inspect $img > /dev/null 2>&1; then
-        echo "mx9.sh: the project sets Java $jv and needs the image $img: docker build --network host --build-arg JDK=$jv -t $img -f ${0:A:h}/docker/Dockerfile.mx9 ${0:A:h}/docker" >&2; exit 3
+        dk=${0:A:h}/docker
+        echo "mx9.sh: ERROR: the project sets Java $jv and needs the image $img: docker build --platform linux/amd64 --network host --build-arg JDK=$jv -t $img -f ${(qq)dk}/Dockerfile.mx9 ${(qq)dk}" >&2; exit 3
       fi
     fi
     break
