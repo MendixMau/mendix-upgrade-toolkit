@@ -6869,7 +6869,9 @@ ctl signout-clash-blank-logout-all-catch 0 '^todo no tested role has a sign-out 
 ctl signout-clash-page-body-menu-catch 0 '^click menuBar2-0 ' '!^nav' -- sclash Body
 ctl signout-clash-ssologout-catch 0 '^nav Leave ' '!^todo' -- sclash Sso
 ctl signout-clash-ssologout-icon-catch 0 '^click menuBar2-0 ' '!^todo' -- sclash BlankSso
-ctl signout-plain-names-pass 0 '^plain: ACT_Logout OIDC_Logout SignOut LogOutUser IVK_User_LogOff ssologout LOGOUT ExecuteLogout$' '^other: ACT_LogoutAllUsers All_Logout DialogOut CatalogOut LogOutput ACT_SignOff ACT_ForceLogout LogoutUsers$' -- python3 -c "import sys; sys.path.insert(0,'$B'); import impact_map as I; n='ACT_Logout OIDC_Logout SignOut LogOutUser IVK_User_LogOff ssologout LOGOUT ExecuteLogout ACT_LogoutAllUsers All_Logout DialogOut CatalogOut LogOutput ACT_SignOff ACT_ForceLogout LogoutUsers'.split(); f=lambda x: bool(I.SIGN_OUT_PLAIN.search(x)); print('plain:', *[x for x in n if f(x)]); print('other:', *[x for x in n if not f(x)])"
+ctl signout-plain-names-pass 0 '^plain: ACT_Logout OIDC_Logout SignOut LogOutUser IVK_User_LogOff ssologout LOGOUT ExecuteLogout$' '^other: ACT_LogoutAllUsers All_Logout DialogOut CatalogOut LogOutput ACT_SignOff ACT_ForceLogout LogoutUsers FORCE_Logout ACT_ALL_Logout ACT_Force_Logout KICK_Logout BULK_Logout USERS_Logout SUB_Session_Logout$' -- python3 -c "import sys; sys.path.insert(0,'$B'); import impact_map as I; n='ACT_Logout OIDC_Logout SignOut LogOutUser IVK_User_LogOff ssologout LOGOUT ExecuteLogout ACT_LogoutAllUsers All_Logout DialogOut CatalogOut LogOutput ACT_SignOff ACT_ForceLogout LogoutUsers FORCE_Logout ACT_ALL_Logout ACT_Force_Logout KICK_Logout BULK_Logout USERS_Logout SUB_Session_Logout'.split(); f=lambda x: bool(I.SIGN_OUT_PLAIN.search(x)); print('plain:', *[x for x in n if f(x)]); print('other:', *[x for x in n if not f(x)])"
+# a long chain of neutral words can be split in many ways: the pattern is bounded (before: minutes)
+ctl signout-plain-long-name-catch 0 '^fast$' -- timeout 20 python3 -c "import sys; sys.path.insert(0,'$B'); import impact_map as I; [I.SIGN_OUT_PLAIN.search(n) for n in ('ACT_'*40+'x', 'Logout'+'1'*60+'x', 'Logout'+'app'*60+'x')]; print('fast')"
 if command -v node > /dev/null; then
   ctl signout-says-lists-equal-pass 0 '^equal$' -- python3 -c "import subprocess, sys; sys.path.insert(0,'$B'); import impact_map as I; j=subprocess.run(['node','-e','process.stdout.write(require(process.argv[1]).SIGN_OUT_SAYS)','$B/journey-verbs.js'],capture_output=True,text=True,encoding='utf-8').stdout; print('equal' if j==I.SIGN_OUT_SAYS.pattern else 'differ: '+j)"
 else skip signout-says-lists-equal-pass "no node"; fi
@@ -10363,7 +10365,7 @@ ctl pipeline-commit-app-trailers-catch 0 '^convert 11\.12\.6$' '^Changed-By: too
 # The work folders are built by the REAL triage tools over fixture models (localedits.py, replacement_check.py,
 # dojo_report.py, release_impact.py), so the parsers in bin/proposal.py read real output; plan.txt, kept.txt and stranded.md
 # are written by hand because a person or the triage skill writes them. Each must-catch has a must-pass next to it.
-if [ -z "$only" ] || printf '%s\n' proposal-x gh397-proposal-x gf39-x planloss-x proposal-planloss-x proposal-ahead-x pipeline-planloss-x pipeline-answers-ahead-x pipeline-propose-x gate-proposal-x gm12-proposal-x gm21-proposal-x gh217-x mc11-proposal-x gf-proposal-x gf23-x gf24-x gf25-x gf27-x gf30-x gf32-x tcu2-x extdocs-x | grep -Eq "$only"; then
+if [ -z "$only" ] || printf '%s\n' proposal-x gh397-proposal-x gf39-x planloss-x proposal-planloss-x proposal-ahead-x pipeline-planloss-x pipeline-answers-ahead-x pipeline-propose-x gate-proposal-x gm12-proposal-x gm21-proposal-x gh217-x mc11-proposal-x gf-proposal-x gf23-x gf24-x gf25-x gf27-x gf30-x gf32-x tcu2-x extdocs-x oldapp-proposal-x | grep -Eq "$only"; then
 PR=$T/proposal; rm -rf $PR; mkdir -p $PR
 for m in dojo-react replace-wc3 local-edit pkg-administration replace-snippet replace-oidc2 replace-java-m2ee-old; do model $m > /dev/null; done
 # mkw NAME [kept]: work folder $PR/NAME with the triage outputs; with "kept" DataWidgets is on kept.txt
@@ -10952,6 +10954,16 @@ done
 python3 $B/tcconnector.py $M/tc-quoted-map --plan-file $T/tc-plan.txt --cache $T/cache-tc --json $PR/tcu2-sg-new/tcconnector.json > /dev/null || true
 ctl tcu2-proposal-same-findings-stays-signed-pass 0 '^proposal: signed by Tester on 2026-10-15' '!awaits sign-off' -- bash $PR/prop.sh $PR/tcu2-sg-same
 ctl tcu2-proposal-changed-findings-clears-signoff-catch 14 '^proposal awaits sign-off' '!proposal: signed by' -- bash $PR/prop.sh $PR/tcu2-sg-new
+# #402: the owner reads the old-app warning in the proposal, before the sign-off: no question, and a signed proposal stays signed
+for v in nd ln; do w=$PR/oa-$v; mkw oa-$v; bash $PR/prop.sh $w > /dev/null; grep -c '^- \[P-' $w/PROPOSAL.md > $w.items; cp $w/PROPOSAL.md $w.before
+  bash $here/oldapp_check_control.sh proposal-$v $w > /dev/null; done
+oa='bash '$PR'/prop.sh $0 > $0.out; bash '$PR'/sec.sh $0 1; echo items $(cat $0.items) $(grep -c "^- \[P-" $0/PROPOSAL.md); echo hash $(cat $0.before $0/PROPOSAL.md | grep -E "proposal (inputs-hash|items|scope):" | sort -u | grep -c .)'
+ctl oldapp-proposal-needs-data-shown-catch 0 '^\*\*Read this before you sign: .*WARNING, NOT SURE: 12 of a sample of 15 ' '`oldapp-check\.md` in the work folder.*nothing to answer here' '^items ([0-9]+) \1$' '^hash 3$' -- bash -c "$oa" $PR/oa-nd
+ctl oldapp-proposal-likely-not-shown-catch 0 '^\*\*Read this before you sign: .*PROBABLY NOT: 15 of a sample of 40 ' '`oldapp-check\.md` in the work folder.*nothing to answer here' '^items ([0-9]+) \1$' '^hash 3$' -- bash -c "$oa" $PR/oa-ln
+mkw oa-sg; bash $PR/prop.sh $PR/oa-sg > /dev/null; sed -i.sedi 's/^Status: open$/Signed-off: Tester 2026-10-15/' $PR/oa-sg/PROPOSAL.md; bash $here/oldapp_check_control.sh proposal-nd $PR/oa-sg > /dev/null
+ctl oldapp-proposal-warning-keeps-signoff-catch 0 '^proposal: signed by Tester on 2026-10-15' '^Signed-off: Tester 2026-10-15$' '^\*\*Read this before you sign: ' '!awaits sign-off' -- bash -c "bash $PR/prop.sh $PR/oa-sg && cat $PR/oa-sg/PROPOSAL.md"
+mkw oa-ok; bash $here/oldapp_check_control.sh proposal-ok $PR/oa-ok > /dev/null
+ctl oldapp-proposal-good-answer-silent-pass 0 '^## 1\. Summary' '!Read this before you sign' -- bash -c "bash $PR/prop.sh $PR/oa-ok > /dev/null; cat $PR/oa-ok/PROPOSAL.md"
 ctl gf39-pipeline-dry-both-plan-files-catch 0 'plan-pre\.txt --plan-file .*/plan\.txt >' -- bash -c "B=$B WORK=$GG/w DRY=1 bash $GG/fn.sh"
 # LV-7: the pipeline runs extdocs.py at triage (the real function over the extdocs-* fixtures) and each UNPROVIDED, NOT COMMITTED and
 # BROKEN is one section-3 item a person reads; provided = no item; a check that failed is "not measured", an older run has no item.
@@ -14402,6 +14414,65 @@ ctl mxnote-push-remote-has-notes-new-note-there-pass 0 '"ModelerVersion":"10\.24
 ctl mxnote-push-remote-has-notes-no-temp-ref-pass 0 '!remote' -- git -C $MN/d for-each-ref --format='%(refname)' refs/notes
 # the pipeline and the other committers call the one writer
 ctl mxnote-wired-pipeline-gate-and-stepupdate-pass 0 '^upgrade-pipeline.sh:mxnote.sh write$' '^upgrade-pipeline.sh:mxnote.sh check$' '^stepupdate.sh:mxnote.sh write$' '^appcommit.sh:mxnote.sh write$' -- bash -c 'cd $1; for f in cloud/upgrade-pipeline.sh stepupdate.sh appcommit.sh; do grep -o "mxnote.sh\"\? \(write\|check\)" $f | sed "s/\"//" | sort -u | sed "s|^|$(basename $f):|"; done' _ $B
+
+# VNV-1 (FEEDBACK WK-5): can the unchanged old app pass its own click paths? bin/oldapp_check.py judges an old-app summary (the gate's own
+# share for the full set; the 95% lower bound for a sample), names the cause of each failing path and what the owner must bring; the
+# pipeline's oldapp_sample walks a sample right after the baseline and stops (exit 11) before propose. Synthetic summaries, one field case.
+OAC="bash $here/oldapp_check_control.sh"
+ctl oldapp-full-over-bar-catch 3 '^old app: CANNOT JUDGE: NO: the old app cannot pass its own tests\. 6 of 10 actions fail' '^- \*\*Roles\*\* \(6 paths\)' 'the gate will call it not measured' -- $OAC full-over-bar $T/oac/full-over
+ctl oldapp-full-under-bar-pass 0 '^old app: CAN JUDGE: YES: 2 of 10 actions' '!CANNOT' -- $OAC full-under-bar $T/oac/full-under
+ctl oldapp-full-deferred-out-of-denominator-catch 3 '3 of 6 actions fail .*\(50%' -- $OAC full-cap-out $T/oac/full-cap
+ctl oldapp-sample-over-bar-stops-catch 3 '^old app: CANNOT JUDGE: .*24 of a sample of 40 click paths .*\(60%' 'the run stops here, before any change to the app' '^  cause no-data 24:' -- $OAC sample-stop $T/oac/s-stop
+ctl oldapp-sample-borderline-goes-on-pass 0 '^old app: LIKELY NOT: .*15 of a sample of 40 .*too small to be sure' '!CANNOT' -- $OAC sample-borderline $T/oac/s-border
+ctl oldapp-sample-too-few-never-stops-pass 0 '^old app: TOO FEW: NOT SAID: only 6 click paths walked' -- $OAC sample-too-few $T/oac/s-few
+ctl oldapp-sample-not-run-rows-not-counted-catch 3 '18 of a sample of 20 click paths' -- $OAC sample-dir $T/oac/s-dir
+ctl oldapp-causes-one-per-class-catch 0 '^\| no-data \| 1 \|' '^\| refused \| 2 \|' '^\| page-error \| 1 \|' '^\| not-shown \| 1 \|' '^\| field \| 1 \| .* toolkit \(the generator\), not the owner \|$' '^- 1 x login FAIL' '^\| guest \| 1 \|' '^\| other \| 1 \|' -- $OAC causes $T/oac/causes
+ctl oldapp-causes-owner-groups-pass 0 '^- \*\*Test data\*\* \(4 paths\)' '^- \*\*Roles\*\* \(1 path\)' '^- \*\*Routes\*\* \(1 path\)' '^Not the owner.s job: 2 paths fail on the toolkit' -- $OAC causes $T/oac/causes2
+ctl oldapp-unreadable-not-judged-catch 2 '^oldapp_check: cannot read' -- $OAC unreadable $T/oac/unread
+ctl oldapp-pick-own-share-stable-pass 0 '^same pick twice$' '^picked 40$' '^own share$' '^empty pick$' '!LOGIN PICKED' -- $OAC pick $T/oac/pick
+# only a PASS and a real FAIL are measured; a mostly blocked sample is its own stop (exit 4) that names the step
+ctl oldapp-setup-half-not-counted-pass 0 '^old app: CAN JUDGE: YES: 0 of a sample of 30 .*30 more not measured, a set-up fault' -- $OAC setup-half $T/oac/su-half
+ctl oldapp-setup-all-not-measured-pass 0 '^old app: NOT MEASURED: .*60 of a sample of 60' '^  not measured 60: runner did not run' '!^old app: CANNOT' -- $OAC setup-all $T/oac/su-all
+ctl oldapp-setup-login-not-counted-pass 0 '^old app: CAN JUDGE: YES: 1 of a sample of 31 .*20 more not measured' -- $OAC setup-login $T/oac/su-login
+ctl oldapp-entry-broken-own-stop-catch 4 '^old app: ENTRY BROKEN: NO, very likely: 57 of a sample of 60 .*Approver, role home Shop\.Inbox \(57 paths\)' '^- Approver: role home Shop\.Inbox \(57 paths not walked\)' '!TOO FEW' -- $OAC entry-broken $T/oac/entry
+ctl oldapp-field-purchase-request-catch 3 '39 of a sample of 52 click paths fail .*\(75%.*8 more not walked' '^- open PurchaseApprovals\.WorkflowDefinition_View \(23 of 39 failing paths\)' '^- PurchaseOrderCreator: role home PurchaseApprovals\.TaskInbox \(5 paths' -- $OAC field-pr $T/oac/pr
+ctl pipeline-oldapp-entry-broken-stops-catch 11 '^NJ_FILE 11 Most click paths cannot start on the old app' '^NJ_META person ' '^NJ_FLUSH$' '!went on' -- $OAC pipe-entry $T/oac/p-entry
+ctl pipeline-oldapp-unattended-parks-catch 0 '^PARKED  basewalk: exit 11 parked' '^went on$' '!NJ_FLUSH' -- $OAC pipe-park $T/oac/p-park
+ctl pipeline-oldapp-bar-processes-warns-pass 0 '^NOTE: WARNING, no stop \(JOURNEY_BAR=processes' '^went on$' '!NJ_FILE' -- $OAC pipe-bar $T/oac/p-bar
+# time: at most 4 looks with a rule fixed before the walk; the exact error over all looks stays at or under 2.5%, reading a fixed bound each time does not
+ctl oldapp-looks-error-bound-catch 0 '^over ok ' '^fine early ok ' '^limits 10 17 23 27$' '^peeking worse ' -- $OAC rule-error $T/oac/rule
+ctl oldapp-early-yes-pass 0 '^old app: CAN JUDGE: YES: 1 of a sample of 30 .*Clear after 33 of 60 paths' -- $OAC early-yes $T/oac/e-yes
+ctl oldapp-early-unclear-walks-on-catch 5 '^old app: GO ON: NOT CLEAR YET after 18 of 60 paths: 6 of a sample of 15 ' -- $OAC early-unclear $T/oac/e-un
+ctl oldapp-early-unseen-deletes-catch 0 '^late share 0\.0: rc 3$' '^late share 0\.2: rc 5$' -- $OAC early-late $T/oac/e-late
+# review of #402: the sample leaves paths out, so a failure that may only miss another path's record never makes the stop by itself
+ctl oldapp-field-purchase-request-needs-data-warns-pass 0 '^old app: NEEDS DATA: WARNING, NOT SURE: 10 of a sample of 13 .*10 of the 10 failing paths need a record .*takes hours.*Said after 15 of 60 paths' 'A database copy with running workflows brought now' '^- \*\*Open tasks\*\* \(11 paths\): SQL cannot build a workflow with a waiting task.*--seed-from YOUR_DATABASE.*JOURNEY_BAR=processes' '!CANNOT' '^- \*\*Roles\*\* \(1 path\)' -- $OAC field-pr-early $T/oac/pr1
+ctl oldapp-needs-record-decides-catch 0 '^12 12 0: rc 0 old app: NEEDS DATA' '^12 2 0: rc 3 old app: CANNOT JUDGE: NO, very likely.*2 of the failing paths need a record' '^12 6 0: rc 5 old app: GO ON' '^12 0 0: rc 3 ' '^30 20 3: rc 0 old app: NEEDS DATA: .*without them 10 of 60 fail' '^30 1 3: rc 3 ' -- $OAC needs $T/oac/needs
+ctl oldapp-entry-needs-record-catch 0 '^all: rc 0 old app: NEEDS DATA: WARNING, NOT SURE: 57 of a sample of 60 click paths could not start' '^none: rc 4 old app: ENTRY BROKEN' -- $OAC needs-entry $T/oac/needs-e
+# a path that needs an open task or a workflow is never sent to a SQL file; a path that needs a plain row still is
+ctl oldapp-open-task-advice-catch 0 '^\| no-data \| 3 \| .* owner: open tasks, test data \|$' '^- \*\*Open tasks\*\* \(2 paths\): SQL cannot build .*running workflows: load it in the container box .*docker exec box dropdb -U mendix f`.*--from baseline --seed-from .*/w/processes\.md.*JOURNEY_BAR=processes' '^- \*\*Test data\*\* \(1 path\): .*/w/test-setup\.sql' -- $OAC open-tasks $T/oac/open-tasks
+ctl oldapp-browser-gone-not-measured-catch 0 '^old app: CAN JUDGE: YES: 2 of a sample of 32 .*20 more not measured' '^  not measured 10: .*browser has been closed' '^  not measured 10: .*net::ERR_CONNECTION_REFUSED' -- $OAC infra $T/oac/infra
+ctl pipeline-oldapp-needs-record-warns-pass 0 '^NOTE: old app: NEEDS DATA: WARNING, NOT SURE' '^went on$' '!NJ_FLUSH' -- $OAC pipe-needs $T/oac/p-needs
+# the run is stopped while the sample walks: the app it started is stopped too; stopped before the start, no app is started
+ctl pipeline-oldapp-stopped-run-stops-app-catch 0 '^killed: exit 143$' '^calls: app_up oldjs$' '^calls: walk 15$|^calls: walk [0-9]+$' '^calls: runapp stop oldjs$' '^walks 1$' '!went on' -- bash -c "$OAC pipe-kill-walk $T/oac/p-kw > $T/oac-kw.txt; cat $T/oac-kw.txt; echo walks \$(grep -c 'calls: walk' $T/oac-kw.txt)"
+ctl pipeline-oldapp-stopped-run-starts-no-app-catch 0 '^killed: exit 143$' '^calls: gen ' '!calls: app_up' '!went on' -- bash -c "$OAC pipe-kill-early $T/oac/p-ke; true"
+# the route the stop prints, on the real step_baseline: the kept frozen database gives the stored NO again; after the printed drop the new data is walked
+ctl pipeline-oldapp-new-data-route-catch 0 '^first: NJ_FLUSH$' '^printed: docker exec pg dropdb -U mendix x_frozen$' '^kept-database: NOTE: old-app sample not walked again' '^kept-database: NJ_FLUSH$' '^after-drop: NOTE: old-app sample walked again: changed since the stored walk: the test data$' '^after-drop: went on$' '^test-setup: NOTE: old-app sample walked again: changed since the stored walk: the test data$' '^own database still there: own$' -- $OAC pipe-route $T/oac/p-route
+ctl pipeline-oldapp-standin-same-setup-catch 0 '^calls: gen .* --standin' '^NOTE: old-app sample not walked again' '^NOTE: old-app sample walked again: changed since the stored walk: the stand-in APIs$' '^starts 2 stops 2$' -- bash -c "$OAC pipe-standin $T/oac/p-si > $T/oac-si.txt; cat $T/oac-si.txt; echo starts \$(grep -c 'calls: standin-start' $T/oac-si.txt) stops \$(grep -c 'calls: standin-stop' $T/oac-si.txt)"
+ctl pipeline-oldapp-app-start-fault-goes-on-catch 0 '^NOTE: old-app sample NOT MEASURED: a fault in this optional check \(exit 4' '^went on$' '^queued 11 always-on row$' '^calls: drop x_smoke_jsample$' -- $OAC pipe-fault-app $T/oac/p-fa
+ctl pipeline-oldapp-generator-fault-goes-on-catch 0 '^NOTE: old-app sample NOT MEASURED: a fault in this optional check \(exit 4' '^went on$' '^queued 11 always-on row$' -- $OAC pipe-fault-gen $T/oac/p-fg
+ctl oldapp-looks-deletes-last-pass 0 '^sizes 15 15 15 15 late share 0\.1 same paths True$' '^deletes before the last look 0$' -- $OAC plan $T/oac/plan
+ctl oldapp-looks-entry-probe-kept-catch 0 '^look 2 rc ' 'blocked_by_entry 4$' -- bash $here/entry_probe_control.sh $B $T/oac/looks looks
+# reuse: nothing changed = nothing started (one app start, the same stop); a changed input walks again and is named
+ctl pipeline-oldapp-reuse-catch 0 '^NOTE: old-app sample not walked again: .*rm .*oldapp-sample\.json' '^appstarts 1$' '^went on 2$' -- bash -c "$OAC pipe-reuse $T/oac/p-reuse > $T/oac-reuse.txt; cat $T/oac-reuse.txt; echo appstarts \$(grep -c 'calls: app_up' $T/oac-reuse.txt); echo went on \$(grep -c '^went on' $T/oac-reuse.txt)"
+ctl pipeline-oldapp-reuse-stops-again-catch 0 '^appstarts 1$' '^flush 2$' -- bash -c "$OAC pipe-reuse-stop $T/oac/p-reuse-s > $T/oac-reuse-s.txt; echo appstarts \$(grep -c 'calls: app_up' $T/oac-reuse-s.txt); echo flush \$(grep -c '^NJ_FLUSH' $T/oac-reuse-s.txt)"
+ctl pipeline-oldapp-changed-input-named-catch 0 'changed since the stored walk: the old app$' 'changed since the stored walk: the click paths$' 'changed since the stored walk: the test data$' 'changed since the stored walk: the test users$' 'changed since the stored walk: the app settings$' '^NOTE: old-app sample not walked again' '^appstarts 6$' -- bash -c "$OAC pipe-changed $T/oac/p-chg > $T/oac-chg.txt; grep '^NOTE' $T/oac-chg.txt; echo appstarts \$(grep -c 'calls: app_up' $T/oac-chg.txt)"
+ctl oldapp-field-fsm-rung1-catch 3 '231 of 454 actions fail .*\(50%' '^\| not-shown \| 140 \|' '^\| no-data \| 70 \|' '^\| refused \| 9 \|' -- $OAC field-fsm $T/oac/fsm
+ctl pipeline-oldapp-sample-stops-before-propose-catch 11 '^NJ_META person \| The unchanged old app already fails too many' '^NJ_WRITES go\|oldapp-accept\.txt\|go: ' '^NJ_FILE 11 The old app very likely cannot pass its own tests' '^OPTION go.*Step basewalk runs again first.*The full walk .* still runs and decides, and it takes hours' '^NJ_FLUSH$' '^calls: walk 10$' '^calls: drop x_smoke_jsample$' '!went on' '^old-app sample: 10 to 40 paths, about 7 to 27 min \(earlier walks here: 40 s per path\)' '^old-app sample: took [0-9]+ min for 10 paths' 'Clear after 10 of 40 paths' -- $OAC pipe-stop $T/oac/p-stop
+ctl pipeline-oldapp-sample-under-bar-goes-on-pass 0 '^NOTE: old app: CAN JUDGE' '^went on$' '!NJ_FLUSH' -- $OAC pipe-pass $T/oac/p-pass
+ctl pipeline-oldapp-sample-accepted-not-walked-pass 0 'the owner chose to go on without .*the full walk in the journeys step decides' '^went on$' '!calls: walk' -- $OAC pipe-accepted $T/oac/p-acc
+ctl pipeline-oldapp-sample-off-pass 0 'old-app sample off \(UPG_OLDAPP_SAMPLE=0\)' '^went on$' '!calls: walk' -- env OFF=1 $OAC pipe-off $T/oac/p-off
+ctl pipeline-oldapp-sample-wired-pass 0 '^  oldapp_sample "\$old" "\$roles"' -- sed -n '/^step_basewalk() {/,/^}/p' $B/cloud/upgrade-pipeline.sh
+ctl pipeline-oldapp-full-report-wired-pass 0 'oldapp_check\.py" judge "\$WORK/e2e-before-picked"' -- sed -n '/^step_journeys() {/,/^}/p' $B/cloud/upgrade-pipeline.sh
 
 echo
 echo "controls: $npass passed, $nfail failed, $nskip skipped"

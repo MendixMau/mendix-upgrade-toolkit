@@ -155,6 +155,68 @@ unique per run, so a reused database cannot satisfy the check with a row from an
 `"delta": 0` in the create spec (default 1) and the data rung asks for no change in the count; the own-row check on `attr` then
 carries the proof that the save landed, so `"delta": 0` without a field that has `attr` is refused (RM-2).
 
+### Can the old app pass its own click paths? (VNV-1, WK-5)
+
+The always-on set has no denominator, so it cannot say whether the gate's 30% bar is reachable. Right after it, the pipeline's
+basewalk generates the action paths from the OLD model and walks a sample of them on the old app (`oldapp_sample`):
+
+```
+python3 $B/gen_journeys.py $W/impact-base.json --actions $W/actions.json --out-dir $W/journeys-pre --roles-with-users <roles> --users $W/users.json --data-rung [--scope ...]
+python3 $B/oldapp_check.py pick $W/journeys-pre --n 60 --plan looks.json   # a fixed random sample of the act-* paths, cut into 4 looks
+python3 $B/run_journeys.py $W/journeys-pre --label look1 --only <paths of the look> --entry-state entry-state.json ... --work $W/e2e-oldapp
+python3 $B/oldapp_check.py judge $W/e2e-oldapp --sample --plan looks.json --look 0 --md $W/oldapp-check.md --json $W/oldapp-check.json
+```
+
+The walk has the journeys step's old-app set-up (a copy of X_frozen, test-setup rows, sole-target smoke users, the stand-in APIs with
+`UPG_STANDIN=1`). `judge` says YES
+or NO in plain words, classes each failing path (no-data, refused, page-error, not-shown, login, guest, field, not-run, other) and
+says what the owner must bring: test data, test users per role, guest and sign-out routes; paths the toolkit must fix are listed
+apart, and the steps where most paths break are named. Only a PASS and a real FAIL are measured. A path that never ran (the
+runner, the session limit, a failed login, the app went down, the browser closed, `net::ERR_*`) is "not measured": it never counts against the old app, and a sample
+that is mostly not measured stops nothing. Two results stop (the pipeline's stop 11, before propose):
+
+- exit 3, CANNOT JUDGE: the sample's fail share is surely above the bar (at most 2.5% error, all looks together).
+- exit 4, ENTRY BROKEN: more than half of the sample could not start, because the first step of a role fails; the stop names the
+  role and the step.
+
+Both mean "very likely", not "certain". The sample leaves paths out, so a path that needs a record another path creates can fail here and pass
+in the full walk (109 of the 132 paths of a Purchase Request run need a record first). So the stop must hold without those paths:
+they are counted as passed. When only they put the share over the bar, the result is NEEDS DATA: a warning that says how many, no stop.
+That warning, and a share that is probably over the bar (LIKELY NOT), is in PROPOSAL.md section 1, so the owner reads it before signing. It asks
+nothing and leaves an existing sign-off as it is.
+
+Fewer than 10 measured paths, or a share above the bar that is not sure, is said and the run goes on. In Interview mode auto the
+stop is parked like the always-on one. With `JOURNEY_BAR=processes` (environment or `$W/gate.conf`) it is a warning only, because
+the confirmed key-user processes decide there.
+The stop asks one of two things:
+
+- Bring what the old app needs. A few rows: SQL in `$W/test-setup.sql` (or `$W/test-setup-users.sql` for rows of the test users), then rerun
+  with `--from basewalk`. A whole database: load it in the container under its own name, drop the kept one yourself
+  (`docker exec mig-pg dropdb -U mendix X_frozen`; the toolkit never does), then rerun with `--from baseline --seed-from YOUR_DATABASE`.
+  Without that drop the baseline uses the kept database again and the same stop comes back.
+  Paths that need an open task or a workflow: SQL cannot build one (steps/baseline.md, test data route c). Bring a database copy with
+  running workflows by the same drop and `--seed-from`, or confirmed key-user processes with `JOURNEY_BAR=processes`.
+- `go` (in `$W/oldapp-accept.txt`): step basewalk runs again without the sample. The full walk in the journeys step still runs and decides,
+  and that takes hours.
+
+Confirmed key-user processes help here only with `JOURNEY_BAR=processes`: the sample does not walk them. A fault in this check itself (the
+generator, the app start) is a note, and the run goes on.
+ `UPG_OLDAPP_SAMPLE=N` sets the sample size, 0 turns it off. After the full old-app pass in the journeys step the same
+report is written for the whole set (`$W/oldapp-check-full.md`, the gate's own share), as a note only.
+
+**How long it takes.** The pipeline says the expected minutes before the walk and the real minutes after it.
+
+- It stops early when the answer is clear: after 15, 30, 45 or 60 paths, exit 5 = walk the next look. The limits are fixed
+  before the walk (10 of 15, 17 of 30, 23 of 45, 27 of 60 failing) and share one 2.5% error, so looking four times does not
+  loosen the bound. Paths that delete go last. The rule is in the header of `oldapp_check.py`.
+- A rerun with nothing changed starts no app and takes the stored result (`$W/state/oldapp-sample.json`). Compared: the old app, the click paths,
+  the test data (the content of X_frozen, the test-setup files, demo files), the test users, the app settings, the stand-in APIs and the toolkit's
+  walker. When one changed the walk runs again and the note names it. Remove that file to force a walk.
+- The journeys step does NOT take these results over. The full walk runs every path in order on one database copy, so a path
+  finds what earlier paths made or deleted; the sample leaves out most of them. The new app is compared path by path with that walk
+  (verdict, effects, screens), so a result from another data state can give a false regression or hide a real one. The two
+  sets also differ: in a Purchase Request run 118 of 132 paths had the same text.
+
 ## At the gate (new app, on a copy of X_frozen)
 
 ```
