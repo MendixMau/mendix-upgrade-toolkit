@@ -76,7 +76,7 @@ The brain's practice and pitfall notes are shown for you: every stop in `$W/NEED
    for them: Studio Pro shows unknown-type errors while mx check and mxbuild say 0) or NOT COMMITTED (the add-on exists
    but git does not track it, so a clean clone lacks it) or BROKEN (an agent whose JSON lacks a tool or entity
    document id or a model version, as mxcli wrote them: Studio Pro errors, mx check 0): fix these before the convert. The
-   cloud pipeline runs it at triage and makes each finding an "extension" item in section 3 of the proposal. Whenever such
+   cloud pipeline runs it at triage and again at propose, and makes each finding an "extension" item in section 3 of the proposal. Whenever such
    documents exist, plan one look in Studio Pro on the CONVERTED copy (trust the module, enable the extension, read the
    Errors pane and the Extensions Overview); until then the extension documents are not checked, and the gate can't see it.
    "OWN" modules that are really Marketplace (NS-4): a module without a content id or the FromAppStore flag is not
@@ -105,7 +105,7 @@ The brain's practice and pitfall notes are shown for you: every stop in `$W/NEED
    was built against. Once the plan and the kept/stranded list exist: `python3 $B/crosscalls.py app/ --kept <A,B> --planned <C,D>`
    (or `--kept-file .stepupdate/kept.txt --plan-file $W/plan.txt`; `--kept ''` when nothing stays). A `CAP <P> at <newest
    version of current major>` line (exit 1) means hold P at that version, or update the caller too; Bedrock 3.0.0 on
-   AWSAuthentication 4.x broke at javac, Administration on MendixSSO at mx check (CE0117). Rerun it whenever the plan changes.
+   AWSAuthentication 4.x broke at javac, Administration on MendixSSO at mx check (CE0117). Exit 3 means a planned package could not be read (the NOTE says why): not checked, not clean. Rerun it whenever the plan changes.
    crosscalls judges kept callers against the plan; the reverse (an updated module that needs what a kept one lacks, T6R-7)
    is checked after the steps by `keptdeps.py` (steps/upgrade.md, step 1).
    Caps while another module is installed (GM-14): `python3 $B/atlascap.py $W/localedits.json $W/plan.txt --app app/` reads

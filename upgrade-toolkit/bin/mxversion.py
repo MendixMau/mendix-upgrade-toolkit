@@ -89,7 +89,7 @@ def addon_extensions(path):
             if "package.xml" not in z.namelist():
                 return []
             xml = z.read("package.xml").decode("utf-8", "replace")
-    except (OSError, zipfile.BadZipFile):
+    except Exception:   # no zip, encrypted (RuntimeError), a damaged stream (zlib.error): not known
         return None
     m = re.search(r"<extensions\b[^>]*>(.*?)</extensions>", xml, re.S)
     return re.findall(r'<extension\b[^>]*\bname="([^"]+)"', m.group(1)) if m else []

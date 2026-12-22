@@ -79,6 +79,16 @@ def _rank(t):
     return PRIMARY.index(t) if t in PRIMARY else len(PRIMARY)
 
 
+def package_id(module):
+    """The Marketplace package id of a module unit as an int, 0 when it has none. Mendix 10 stores AppStorePackageId (a number); the convert
+    to Mendix 11 renames it to AppStorePackageIdString (a string, empty after `mx module-import`). Not a positive number = no id."""
+    for k in ("AppStorePackageId", "AppStorePackageIdString"):
+        v = str(module.get(k) or "").strip()
+        if v.isascii() and v.isdigit() and int(v):
+            return int(v)
+    return 0
+
+
 class Model:
     def __init__(self, path):
         self.path = path
@@ -162,7 +172,7 @@ class Model:
                 self.modules[d.get("Name")] = {
                     "version": d.get("AppStoreVersion") or "",
                     "from_appstore": bool(d.get("FromAppStore")),
-                    "package_id": d.get("AppStorePackageId") or 0,
+                    "package_id": package_id(d),
                 }
                 continue
             if t in ("Settings$ProjectSettings", "Security$ProjectSecurity", "Navigation$NavigationDocument",

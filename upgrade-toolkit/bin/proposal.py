@@ -49,7 +49,7 @@ update step writes kept.txt and people close release rows after the sign-off.
 Producer of the inputs: the pipeline steps fetch..basewalk (steps/triage.md) and step_propose, which runs
 action_inventory.py and apimock.py inventory on original.mpr.
 """
-import argparse, base64, datetime, hashlib, json, os, re, sys
+import argparse, base64, datetime, hashlib, json, os, re, shlex, sys
 
 # cold test WM1 (2026-11-16): an edited Marketplace module is updated, not kept. Editing a module does not stop its update; an old
 # module misses fixes and may not run on the next Mendix version. editroute.py carries the edits over (bin/editroute.py routes).
@@ -346,7 +346,7 @@ class Facts:
     def owngone(self):
         """GF-39: crosscalls.py --own output (owngone.out). An own document that uses a page, microflow or Java action the plan version of a
         module no longer has is CE1613 after the update; one section-3 item per planned module, naming each target and the own document.
-        Optional (an older run has none); a NOTE line (package not cached) is listed as not measured, never as clean."""
+        Optional (an older run has none); a NOTE line (package not read, with the reason) is listed as not measured, never as clean."""
         t = read(self.p("owngone.out"))
         if t is None:
             return
@@ -355,13 +355,13 @@ class Facts:
         for ln in t.splitlines():
             m = re.match(r"OWN (\S+) (\S*) -> (\S+): (\d+) target", ln)
             g = re.match(r"\s+GONE (.+?) (\S+) \(used by own (.+)\)", ln)
-            n = re.match(r"NOTE (\S+) (\S*) -> (\S+): .*NOT checked", ln)
+            n = re.match(r"NOTE (\S+) (\S*) -> (\S+): .*NOT checked(?:, (.+))?", ln)
             if m:
                 cur = (m.group(1), m.group(2), m.group(3)); by[cur] = []; cnt[cur] = int(m.group(4))
             elif g and cur:
                 by[cur].append((g.group(1), g.group(2), g.group(3)))
             elif n:
-                self.not_measured.append((f"crosscalls.py --own {n.group(1)} {n.group(3)}", "the plan version's package is not in the cache: own use of dropped targets not checked"))
+                self.not_measured.append((f"crosscalls.py --own {n.group(1)} {n.group(3)}", f"{n.group(4) or 'its package was not read'}: own use of dropped targets not checked"))
         for (pm, inst, pv), gone in sorted(by.items()):
             total = max(cnt.get((pm, inst, pv), 0), len(gone))   # the OWN header line states the count; rows are only the examples
             ex = "; ".join(f"{k} {tgt} used by own {src}" for k, tgt, src in gone[:12]) + (f"; and {total - min(len(gone), 12)} more, all in owngone.out" if total > min(len(gone), 12) else "")
@@ -438,8 +438,9 @@ class Facts:
         if t is None and read(self.p("extdocs.out")) is None:
             return
         try:
-            exts = json.loads(t or "")["extensions"]
-            rows = [(x["extension"], x["status"], x["documents"], [str(n) for n in x["names"]], [p["source"] for p in x["providers"]],
+            d = json.loads(t or "")
+            exts, lost = d["extensions"], [str(f) for f in d.get("unreadable_addons") or []]
+            rows = [(x["extension"], x["status"], f"{x['documents']} document(s)" + (", all excluded from the project," if x.get("all_excluded") else ""), [str(n) for n in x["names"]], [p["source"] for p in x["providers"]],
                      [f"{g['name']}: {', '.join(g['gaps'])}" for g in x["gaps"]]) for x in exts]
         except (ValueError, KeyError, TypeError):
             self.not_measured.append(("extdocs.py", "no readable extdocs.json (see extdocs.out): documents a Studio Pro extension made (agents) were not checked, "
@@ -452,12 +453,15 @@ class Facts:
             if status == "UNPROVIDED":
                 fix = "install the add-on that ships the extension, in the version the team uses, and commit it before the convert"
                 self.add3("extension", f"the add-on for the {ext} documents is not in the app",
-                          f"{n} document(s) made by the Studio Pro extension {ext} ({some(names, ', ')}); no readable add-on in modules/ and no extensions/ folder provides it (extdocs.out)",
+                          f"{n} made by the Studio Pro extension {ext} ({some(names, ', ')}); no readable add-on in modules/ and no extensions/ folder provides it" + (f"; could not be read: {', '.join(lost)}" if lost else "") + " (extdocs.out)",
                           f"{fix} | go on without the add-on, these documents stay unreadable in Studio Pro | hand to a named person", fix, "S", unseen)
             elif status == "NOT COMMITTED":
-                fix = "commit the add-on before the convert (git add -f when .gitignore hides it)"
+                # -f only for the one file: on a folder it stages what .gitignore keeps out on purpose (.env, node_modules)
+                files, dirs = [x for x in src if not x.endswith("/")], [x for x in src if x.endswith("/")]
+                fix = "commit the add-on before the convert: " + "; ".join(
+                    [f"git add -f {shlex.quote(f)}" for f in files] or [f"git add {shlex.quote(x)}, and a person looks at what .gitignore keeps out of it" for x in dirs])
                 self.add3("extension", f"the add-on for the {ext} documents is not committed",
-                          f"{n} document(s) made by the Studio Pro extension {ext} ({some(names, ', ')}) need {', '.join(src)}, which git does not track (extdocs.out)",
+                          f"{n} made by the Studio Pro extension {ext} ({some(names, ', ')}) need {', '.join(src)}, which git does not track (extdocs.out)",
                           f"{fix} | leave it out of git, each clone installs the add-on itself | hand to a named person", fix, "S",
                           "a clean clone lacks the add-on: Studio Pro shows an error there; mx check, the build and the gate do not")
             if gaps:

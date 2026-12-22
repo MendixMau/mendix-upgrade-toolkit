@@ -59,13 +59,17 @@ def agent_gaps(contents):
     error ("Document state could not be determined", AE018) while mx check says 0; the editor itself always writes them."""
     try:
         j = json.loads(contents or "{}")
-    except ValueError:
+    except (ValueError, RecursionError):
         return ["agent JSON unreadable"]
     if not isinstance(j, dict):
         return ["agent JSON unreadable"]
     gaps = []
-    for t in j.get("tools") or []:
-        if isinstance(t, dict) and t.get("toolType") == "Microflow" and not (t.get("document") or {}).get("documentId"):
+    tools = j.get("tools") or []
+    if not isinstance(tools, list) or not all(isinstance(t, dict) for t in tools):
+        gaps.append("its tools are not in a shape this check knows")
+    for t in tools if isinstance(tools, list) else []:
+        d = t.get("document") if isinstance(t, dict) else None
+        if isinstance(t, dict) and t.get("toolType") == "Microflow" and not (isinstance(d, dict) and d.get("documentId")):
             gaps.append(f"tool {t.get('name') or '?'} has no document id")
     e = j.get("entity")
     if isinstance(e, dict) and (e.get("qualifiedName") or e.get("documentId") is not None) and not e.get("documentId"):
@@ -83,7 +87,7 @@ def ext_docs(mpr):
             continue
         made = bson_str(blob, "CreatedByExtension") or ""
         typ = bson_str(blob, "CustomDocumentType") or "?"
-        out.append({"name": bson_str(blob, "Name") or "?", "type": typ,
+        out.append({"name": bson_str(blob, "Name") or "?", "type": typ, "excluded": b"\x08Excluded\x00\x01" in blob,
                     "extension": made.split("/", 1)[1] if made.startswith("extension/") else made,
                     "gaps": agent_gaps(bson_str(blob, "Contents")) if typ == "agenteditor.agent" else []})
     return sorted(out, key=lambda d: (d["extension"], d["type"], d["name"]))
@@ -96,9 +100,7 @@ def tracked(project, rel):
                            capture_output=True, text=True)
     except OSError:
         return None
-    if r.returncode == 0:
-        return True
-    return None if "not a git repository" in r.stderr.lower() else False
+    return {0: True, 1: False}.get(r.returncode)   # 1 = git looked and does not know the file; anything else (128: no repository, dubious ownership) = git did not look
 
 
 def report(project):
@@ -130,6 +132,7 @@ def report(project):
                   "NOT COMMITTED" if all(t is False for _s, _v, t in ps) else "PROVIDED")
         rows.append({"extension": e or "(unnamed)", "documents": len(ds), "types": types, "status": status,
                      "providers": [{"source": s, "built_with": v, "tracked": t} for s, v, t in ps],
+                     "all_excluded": all(d["excluded"] for d in ds),
                      "names": [d["name"] for d in ds],
                      "gaps": [{"name": d["name"], "gaps": d["gaps"]} for d in ds if d["gaps"]]})
     return {"project": project, "documents": len(docs), "extensions": rows, "unreadable_addons": unreadable}
@@ -138,7 +141,7 @@ def report(project):
 def lines(r):
     out = []
     for x in r["extensions"]:
-        head = f"{x['status']} extension {x['extension']}: {x['documents']} document(s) ({', '.join(x['types'])})"
+        head = f"{x['status']} extension {x['extension']}: {x['documents']} document(s) ({', '.join(x['types'])})" + (", all excluded from the project" if x["all_excluded"] else "")
         src = "; ".join(p["source"] + (f" built with {p['built_with']}" if p["built_with"] else "")
                         + {True: "", False: ", NOT tracked by git", None: ", git unknown"}[p["tracked"]] for p in x["providers"])
         if x["status"] == "UNPROVIDED":
@@ -150,6 +153,8 @@ def lines(r):
                        f"Commit the add-on before the upgrade")
         else:
             out.append(f"{head}: provided by {src}")
+    for f in r["unreadable_addons"] if r["documents"] else []:
+        out.append(f"UNREADABLE {f}: the extensions it ships are not known (encrypted or damaged file)")
     for x in r["extensions"]:
         for g in x["gaps"]:
             out.append(f"BROKEN {x['extension']} document {g['name']}: {'; '.join(g['gaps'])}. Studio Pro shows an error, mx check "

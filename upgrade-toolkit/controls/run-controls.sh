@@ -156,6 +156,17 @@ sedi() { sed -i.sedi "$1" "$2" && rm -f "$2.sedi"; }
 skip() { if [ -n "$only" ] && ! echo "$1" | grep -Eq "$only"; then return; fi; nskip=$((nskip + 1)); skipped="$skipped $1"; printf 'SKIP  %s (%s)\n' "$1" "$2"; }
 model() { [ -f "$T/m/$1/App.mpr" ] || python3 "$here/lib/mkmodel.py" "$FX/models/$1.json" "$T/m/$1" > /dev/null || { echo "mkmodel $1 failed"; exit 2; }; echo "$T/m/$1"; }
 
+# model11 NAME [ID]: the same model (NAME-mx11) as the convert to Mendix 11 leaves it, package ids as strings (#390); fixtures/mx11-module-units.json holds real units;
+# with ID every package id is that text (NAME-mx11-noid)
+model11() { python3 - "$here/lib" "$FX/models/$1.json" "$T/m/$1-mx11${2+-noid}" ${2+"$2"} > /dev/null <<'PY' || { echo "mkmodel $1-mx11 failed"; exit 2; }
+import sys; sys.path.insert(0, sys.argv[1]); import mkmodel
+spec = mkmodel.load_spec(sys.argv[2])
+for m in spec["modules"]:
+    if m.get("appstore"): m["appstore_id_string"] = True; m["appstore"] = [m["appstore"][0] if len(sys.argv) < 5 else sys.argv[4], m["appstore"][1]]
+print(mkmodel.build(spec, sys.argv[3]))
+PY
+}
+
 echo "== synthetic controls ($T)"
 for v in base guid-changed const-reset const-default-only missing-deps widget-descriptor widget-crc local-edit step1-adds \
          cid-zero pkg-administration xmod v9 ui-edit nav sched-old sched-new sched-gone \
@@ -364,7 +375,8 @@ printf 'KeptConn target package made before 9.18\n' > $T/xc-kept.txt
 printf '# plan\n2222 3.9.0 AuthMod\n1111 3.5.0 KeptConn\n' > $T/xc-plan-minor.txt
 printf '2222 4.1.0 AuthMod\n' > $T/xc-plan-major.txt
 ctl crosscalls-files-catch 1 '^CAP AuthMod .*plan 4\.1\.0\)' -- python3 $B/crosscalls.py $M/xcall --kept-file $T/xc-kept.txt --plan-file $T/xc-plan-major.txt
-ctl crosscalls-same-major-pass 0 '^NOTE AuthMod 3\.2\.0 -> 3\.9\.0 keeps its major' '!CAP ' -- python3 $B/crosscalls.py $M/xcall --kept-file $T/xc-kept.txt --plan-file $T/xc-plan-minor.txt
+# #390: a NOTE whose targets were not checked used to exit 0; it is exit 3 (not clean), with the reason
+ctl crosscalls-same-major-unchecked-catch 3 '^NOTE AuthMod 3\.2\.0 -> 3\.9\.0 keeps its major' '!CAP ' -- python3 $B/crosscalls.py $M/xcall --kept-file $T/xc-kept.txt --plan-file $T/xc-plan-minor.txt
 # an input that cannot be judged is exit 2, never a silent pass: no kept option, a module that is not in the model
 # PV-3: a same-major plan version is judged against its cached package: a page the kept module shows and the package no
 # longer has is GONE and caps; the same page still in the package is a NOTE; no package in the cache says it was not checked
@@ -375,7 +387,7 @@ for k in gone here; do mkdir -p $T/cache-xc-$k; done
 mkdir -p $T/cache-xc-none
 ctl crosscalls-page-gone-catch 1 '^CAP AuthMod at 3\.2\.0 .*plan 3\.9\.0\): same major, but the 3\.9\.0 package no longer has 1 target' '^  GONE page AuthMod\.Login_Page \(used by KeptConn\.ACT_Show\)' '!GONE .*ACT_Sign' -- python3 $B/crosscalls.py $M/xcall-page --kept-file $T/xc-kept.txt --plan-file $T/xc-plan-minor.txt --cache $T/cache-xc-gone
 ctl crosscalls-page-present-pass 0 '^NOTE AuthMod 3\.2\.0 -> 3\.9\.0 keeps its major.*every target exists in the plan version package' '!CAP |GONE' -- python3 $B/crosscalls.py $M/xcall-page --kept-file $T/xc-kept.txt --plan-file $T/xc-plan-minor.txt --cache $T/cache-xc-here
-ctl crosscalls-page-unchecked-pass 0 '^NOTE AuthMod .*targets NOT checked against the plan version' '!CAP |GONE' -- python3 $B/crosscalls.py $M/xcall-page --kept-file $T/xc-kept.txt --plan-file $T/xc-plan-minor.txt --cache $T/cache-xc-none
+ctl crosscalls-page-unchecked-catch 3 '^NOTE AuthMod .*targets NOT checked against the plan version: the 3\.9\.0 package is not in the cache' '^crosscalls: targets NOT CHECKED for 1 planned module\(s\), not clean: AuthMod' '!CAP |GONE' -- python3 $B/crosscalls.py $M/xcall-page --kept-file $T/xc-kept.txt --plan-file $T/xc-plan-minor.txt --cache $T/cache-xc-none
 ctl crosscalls-page-listed-first-catch 1 'e\.g\. page KeptConn\.ACT_Show -> AuthMod\.Login_Page; ' -- python3 $B/crosscalls.py $M/xcall-page --kept KeptConn --planned AuthMod
 ctl crosscalls-no-kept-invalid 2 'give --kept' -- python3 $B/crosscalls.py $M/xcall --planned AuthMod
 ctl crosscalls-unknown-module-invalid 2 'not a module of the model: Typo' -- python3 $B/crosscalls.py $M/xcall --kept KeptConn --planned Typo
@@ -388,7 +400,18 @@ mkdir -p $T/cache-xc-own-gone $T/cache-xc-own-here $T/cache-xc-own-none
 cp $T/cache-xc-gone/2222-3.9.0.mpk $T/cache-xc-own-gone/2222-4.1.0.mpk; cp $T/cache-xc-here/2222-3.9.0.mpk $T/cache-xc-own-here/2222-4.1.0.mpk
 ctl crosscalls-own-gone-catch 1 '^OWN AuthMod 3\.2\.0 -> 4\.1\.0: 1 target\(s\) own modules use are gone from the 4\.1\.0 package' '^  GONE page AuthMod\.Login_Page \(used by own Shop\.ACT_Open\)' '!GONE .*ACT_Sign' '!GONE .*KeptConn' 'repair\.md row 28' -- python3 $B/crosscalls.py $M/xcall-own --kept '' --own --plan-file $T/xc-plan-major.txt --cache $T/cache-xc-own-gone
 ctl crosscalls-own-present-pass 0 '^crosscalls: 0 target\(s\) used by own modules are gone' '!GONE' -- python3 $B/crosscalls.py $M/xcall-own --kept '' --own --plan-file $T/xc-plan-major.txt --cache $T/cache-xc-own-here
-ctl crosscalls-own-unchecked-pass 0 '^NOTE AuthMod 3\.2\.0 -> 4\.1\.0: used by own Shop; targets NOT checked' '!GONE' -- python3 $B/crosscalls.py $M/xcall-own --kept '' --own --plan-file $T/xc-plan-major.txt --cache $T/cache-xc-own-none
+ctl crosscalls-own-unchecked-catch 3 '^NOTE AuthMod 3\.2\.0 -> 4\.1\.0: used by own Shop; targets NOT checked, the 4\.1\.0 package is not in the cache' '^crosscalls: targets NOT CHECKED for 1 planned' '!GONE' -- python3 $B/crosscalls.py $M/xcall-own --kept '' --own --plan-file $T/xc-plan-major.txt --cache $T/cache-xc-own-none
+# #390: a model converted to Mendix 11 holds the package id as a string; it read as "no id", so nothing was checked, the cache got the blame and
+# the exit was 0. The units are real (mx 10.24.0 app, the same after mx convert 11.18.0, and a module mx module-import added: no id at all)
+model11 xcall-own > /dev/null; model11 gm12-app > /dev/null
+ctl mx11-package-id-real-units-catch 0 '^mendix_10_24_0 23513$' '^converted_11_18_0 23513$' '^module_import_11_18_0 0$' '^not-a-number 0$' -- python3 -c "import json, sys; sys.path.insert(0, '$B'); import mprmodel
+for k, u in {**json.load(open('$FX/mx11-module-units.json')), 'not-a-number': {'AppStorePackageIdString': 'n/a'}}.items(): print(k, mprmodel.package_id(u))"
+ctl crosscalls-own-mx11-id-catch 1 '^OWN AuthMod 3\.2\.0 -> 4\.1\.0: 1 target\(s\) own modules use are gone' '^  GONE page AuthMod\.Login_Page' '!NOT checked' -- python3 $B/crosscalls.py $M/xcall-own-mx11 --kept '' --own --plan-file $T/xc-plan-major.txt --cache $T/cache-xc-own-gone
+model11 xcall-own '' > /dev/null
+ctl crosscalls-own-no-id-not-clean-catch 3 'targets NOT checked, the model records no Marketplace package id for it' '!not in the cache' -- python3 $B/crosscalls.py $M/xcall-own-mx11-noid --kept '' --own --plan-file $T/xc-plan-major.txt --cache $T/cache-xc-own-here
+mkdir -p $T/cache-xc-bad; echo 'not a zip' > $T/cache-xc-bad/2222-4.1.0.mpk
+ctl crosscalls-own-unreadable-package-catch 3 'targets NOT checked, the 4\.1\.0 package is in the cache but cannot be read' -- python3 $B/crosscalls.py $M/xcall-own --kept '' --own --plan-file $T/xc-plan-major.txt --cache $T/cache-xc-bad
+ctl crosscalls-own-no-plan-version-catch 3 'targets NOT checked, the plan names no version for it' -- python3 $B/crosscalls.py $M/xcall-own --kept '' --own --planned AuthMod --cache $T/cache-xc-own-here
 # 11.18 field run: WorkflowCommons 4 kept a microflow and dropped one of its parameters; 2 of the 7 CE1613 were named by no GONE row
 XP=$T/xc-param; mkdir -p $XP/cache $XP/old $XP/new
 python3 - $XP <<'PY'
@@ -420,6 +443,7 @@ printf '4444 4.1.0 NotifProd\n' > $T/gm12-plan.txt
 printf '4444 4.1.0 NotifProd\n7777 1.0.0 NewMod\n' > $T/gm12-plan-newmod.txt
 printf '4444 3.1.0 NotifProd\n' > $T/gm12-plan-same.txt
 ctl gm12-absent-module-catch 1 '^NEEDS MxTokenModule: called by NotifProd 3\.1\.0 -> 4\.1\.0 \(3 refs, e\.g\. ' 'MxTokenModule\.ACT_Refresh' '1 package\(s\) read, 0 NOT CHECKED' '1 absent module\(s\) needed' '!GhostMod' -- python3 $B/absentmods.py $M/gm12-app --plan-file $T/gm12-plan.txt --cache $T/cache-gm12-absent
+ctl absentmods-mx11-id-catch 1 '^NEEDS MxTokenModule: called by NotifProd 3\.1\.0 -> 4\.1\.0' '!NOT CHECKED NotifProd' -- python3 $B/absentmods.py $M/gm12-app-mx11 --plan-file $T/gm12-plan.txt --cache $T/cache-gm12-absent   # #390
 ctl gm12-module-in-app-pass 0 '1 package\(s\) read, 0 NOT CHECKED' '0 absent module\(s\) needed' '!NEEDS' -- python3 $B/absentmods.py $M/gm12-app --plan-file $T/gm12-plan.txt --cache $T/cache-gm12-inapp
 ctl gm12-module-in-plan-pass 0 '0 absent module\(s\) needed' '!NEEDS' -- python3 $B/absentmods.py $M/gm12-app --plan-file $T/gm12-plan-newmod.txt --cache $T/cache-gm12-inplan
 ctl gm12-module-not-in-plan-catch 1 '^NEEDS NewMod: called by NotifProd' -- python3 $B/absentmods.py $M/gm12-app --plan-file $T/gm12-plan.txt --cache $T/cache-gm12-inplan
@@ -507,7 +531,7 @@ cp $M/tcr-pkg-2512/App.mpr $T/cache-tcr/111627-2512.1.4/project.mpr; cp $M/tcr-p
 TCR="$TC --cache $T/cache-tcr --no-download"
 ctl tcu5-association-owner-both-catch 1 '^CLASH attribute Plm\.A1rev\.release_status_list .*TcConnector\.WorkspaceObject now has the association release_status_list: duplicate member name \(CE0069\)' '^CLASH association Plm\.top_line \(used by Plm\.A3line\): TcConnector\.BOMLine now has the association top_line' ' 2 CLASH, ' '!CLASH .*A4status' '!CLASH .*bl_revision' -- $TCR $M/tcr-app-370 --target 2512.1.4
 ctl tcu5-2606-associations-catch 1 '^CLASH association Plm\.BOMLine_BOMLine_Parent ' '^CLASH association Plm\.BOMLine_BOMLine_Children ' '^CLASH attribute Plm\.A7input\.actionableObject .*has the association actionableObject' '^CLASH association Plm\.fnd0Status .*TcConnector\.EPMTask now has the attribute fnd0Status' '^CLASH attribute Plm\.A2task\.fnd0Status ' ' 6 CLASH, ' '!CLASH .*A6model' '!CLASH .*release_status_list' '!CLASH .*top_line' '!CLASH association Plm2\.actionableObject' -- $TCR $M/tcr-app-2512 --target 2606.1.1
-ctl tcu5-owner-both-into-connector-catch 1 '^CLASH association Plm2\.fnd0Status \(used by TcConnector\.WorkspaceObject\): TcConnector\.EPMTask now has the attribute fnd0Status' -- $TCR $M/tcr-app-2512 --target 2606.1.1
+ctl tcu5-owner-both-into-connector-catch 1 '^CLASH association Plm2\.fnd0Status \(used by TcConnector\.WorkspaceObject\): TcConnector\.EPMTask now has the attribute fnd0Status: .*; own parent entity Plm2\.Other \(owner Both\)$' '!CLASH association Plm\.fnd0Status .*own parent' -- $TCR $M/tcr-app-2512 --target 2606.1.1
 ctl tcu6-real-attribute-length-catch 1 '^CHANGED TYPE attribute TcConnector\.BOMLine\.bl_quantity \(used by Plm\.ACT_Quantity\): String\(200\) -> String\(24\)' -- $TCR $M/tcr-app-2512 --target 2606.1.1
 ctl tcu6-real-attribute-length-same-pass 1 '!CHANGED TYPE attribute' ' 0 CHANGED TYPE, ' -- $TCR $M/tcr-app-370 --target 2512.1.4
 ctl tcu6-mendix11-package-id-catch 1 'finding\(s\) comparing TcConnector 2512\.1\.4 with 2606\.1\.1' '!NOT COMPARED' -- $TCR $M/tcr-app-2512 --target 2606.1.1
@@ -1364,6 +1388,8 @@ ctl localedits-edit-catch 1 'RED.*Administration\.Account\.Department' -- python
 ctl localedits-clean-pass 0 'unchanged' '!^ +RED ' -- python3 $B/localedits.py $M/base/App.mpr --module Administration
 # NR2-3 / NR2-10: an MPR v2 project (Contents column gone, units in mprcontents/) is read like an MPR v1 by localedits and smokewalk_gen
 python3 $here/lib/mkv2.py $M/base $M/base-v2; model guard > /dev/null; python3 $here/lib/mkv2.py $M/guard $M/guard-v2
+model11 local-edit > /dev/null   # #390: a Mendix 11 source; every module was UNKNOWN ("give --cid")
+ctl localedits-mx11-id-catch 1 'RED.*Administration\.Account\.Department' '\(content 23513\)' 'UNKNOWN \(not judged\): 0' '!give --cid' -- python3 $B/localedits.py $M/local-edit-mx11/App.mpr --module Administration
 ctl localedits-mpr-v2-pass 0 'unchanged' '!^ +RED ' '!no such column' -- python3 $B/localedits.py $M/base-v2/App.mpr --module Administration
 ctl smokewalk-gen-mpr-v2-pass 0 '^Worker: 3 page steps' '^Planner: 1 page steps, 1 microflow steps' '!no such column' -- python3 $B/smokewalk_gen.py $M/guard-v2/App.mpr -o $T/guard-v2-plan.json
 # PV-6: a role whose home is a microflow gets a WARN (the runner skips microflow steps without --microflows)
@@ -2061,7 +2087,13 @@ if python3 -c 'import bson' 2>/dev/null; then
   ctl jarclean-package-leftover-removed 1 'REMOVE +userlib/pdfbox-2\.0\.24\.jar .*leftover marker: CommunityCommons.s installed package 170-11\.5\.1\.mpk ships no pdfbox-2\.0\.24\.jar' 'REMOVE +userlib/fontbox-2\.0\.24\.jar' '!CONFLICT' -- env UPG_CACHE=$T/jarpkg-c1 python3 $B/repair/jardedupe.py $JP --cid CommunityCommons=170
   ctl jarclean-package-no-cid-kept 0 'KEEP +userlib/pdfbox-2\.0\.24\.jar +CONFLICT .*CommunityCommons' '!REMOVE +userlib/pdfbox' -- env UPG_CACHE=$T/jarpkg-c1 python3 $B/repair/jardedupe.py $JP
   ctl jarclean-package-ships-jar-kept 0 'KEEP +userlib/pdfbox-2\.0\.24\.jar +CONFLICT .*CommunityCommons' '!REMOVE +userlib/pdfbox' -- env UPG_CACHE=$T/jarpkg-c2 python3 $B/repair/jardedupe.py $JP --cid CommunityCommons=170 --updated CommunityCommons
-else for c in jarclean-package-leftover-removed jarclean-package-no-cid-kept jarclean-package-ships-jar-kept; do skip $c 'no bson'; done; fi
+  # #390: the same two verdicts with the id read from a Mendix 11 model, no --cid. Checked on real packages too (mx convert 11.18.0): the nimbus-jose-jwt 9 that an
+  # installed MendixSSO 4.2.0 ships was REMOVED as "was updated", and CommunityCommons 10's leftover pdfbox 2 was kept next to 11.5.2 (javac: Misc.java:643)
+  echo '{"version": "11.18.0", "modules": [{"name": "CommunityCommons", "appstore": [170, "11.5.1"], "appstore_id_string": true}]}' > $T/jarpkg11.json
+  cp -r $JP $T/jarpkg11; rm $T/jarpkg11/App.mpr; python3 $here/lib/mkmodel.py $T/jarpkg11.json $T/jarpkg11 > /dev/null
+  ctl jarclean-mx11-id-leftover-removed 1 'REMOVE +userlib/pdfbox-2\.0\.24\.jar .*installed package 170-11\.5\.1\.mpk ships no pdfbox-2\.0\.24\.jar' '!CONFLICT' -- env UPG_CACHE=$T/jarpkg-c1 python3 $B/repair/jardedupe.py $T/jarpkg11
+  ctl jarclean-mx11-id-ships-jar-kept-catch 0 'KEEP +userlib/pdfbox-2\.0\.24\.jar +CONFLICT .*CommunityCommons' '!REMOVE +userlib/pdfbox' -- env UPG_CACHE=$T/jarpkg-c2 python3 $B/repair/jardedupe.py $T/jarpkg11 --updated CommunityCommons
+else for c in jarclean-package-leftover-removed jarclean-package-no-cid-kept jarclean-package-ships-jar-kept jarclean-mx11-id-leftover-removed jarclean-mx11-id-ships-jar-kept-catch; do skip $c 'no bson'; done; fi
 ctl jarclean-duplicate-older-removed 1 'REMOVE +userlib/pdfbox-2\.0\.30\.jar .*older than vendorlib/pdfbox-3\.0\.7' 'REMOVE +userlib/commons-logging-1\.2\.jar' \
     'REMOVE +vendorlib/commons-logging-1\.2\.jar' 'KEEP +userlib/guava-32\.0\.jar +CONFLICT .*PresentMod' '!REMOVE +userlib/guava-32' 'KEEP +vendorlib/guava-33\.0\.jar +newest' \
     '!REMOVE +vendorlib/commons-logging-1\.3\.5' -- python3 $B/repair/jardedupe.py $JC
@@ -2424,6 +2456,8 @@ agent = doc([("$ID", "a1"), ("$Type", "CustomBlobDocuments$CustomBlobDocument"),
              ("CustomDocumentType", "agenteditor.agent"),
              ("Metadata", [("$Type", "CustomBlobDocuments$CustomBlobDocumentMetadata"), ("CreatedByExtension", "extension/agent-editor"),
                            ("ReadableTypeName", "Agent")]), ("Name", "SummarizationAgent")])
+if kind == "excluded":
+    agent = agent[4:-1] + b"\x08Excluded\x00\x01"; agent = struct.pack("<i", len(agent) + 5) + agent + b"\x00"
 # a microflow whose text mentions the document type deep inside is no extension document
 mf = doc([("$ID", "m1"), ("$Type", "Microflows$Microflow"), ("Documentation", "x" * 500 + " CustomBlobDocuments$CustomBlobDocument"), ("Name", "ACT_Agent")])
 os.makedirs(out, exist_ok=True)
@@ -2431,7 +2465,7 @@ c = sqlite3.connect(os.path.join(out, "App.mpr"))
 c.execute("create table Unit (UnitID blob primary key, ContainerID blob, ContainmentName text, Contents blob)")
 c.execute("create table _MetaData (_ProductVersion text, _BuildVersion text, _SchemaHash text)")
 c.execute("insert into _MetaData values ('11.15.0', '11.15.0', '')")
-for u in ([agent, mf] if kind in ("agent", "broken") else [mf]):
+for u in ([agent, mf] if kind in ("agent", "broken", "excluded") else [mf]):
     c.execute("insert into Unit values (?, NULL, 'Documents', ?)", (uuid.uuid4().bytes, u))
 c.commit(); c.close()
 PYEOF
@@ -7031,6 +7065,8 @@ ctl release-impact-plan-by-cid-pass 0 '## Module DataGrid \(1\.0\.0 to 3\.0\.0, 
 ctl release-impact-plan-by-name-catch 2 'UNKNOWN DataGrid: no brain file for DataGrid' -- python3 $B/release_impact.py --brain $RA --from 10.8.0 --to 10.8.0 --plan $RF/plan-by-name.txt --out $RI/name.md
 # T1-31: the plan from the two projects: paired by content id (DataGrid -> DataWidgets), kept / new / removed listed
 model ri-old > /dev/null; model ri-new > /dev/null
+model11 ri-old > /dev/null; model11 ri-new > /dev/null   # #390: without the ids a renamed module read as new plus removed
+ctl release-impact-from-mpr-mx11-id-catch 0 '\| DataWidgets \(was DataGrid\) \| 116540 \| 1\.0\.0 \| 3\.0\.0 \| updated' '!\| DataGrid \|.*removed' -- sh -c "python3 $B/release_impact.py --brain $RA --from 10.8.0 --to 10.8.0 --from-mpr $M/ri-old-mx11/App.mpr --to-mpr $M/ri-new-mx11/App.mpr --out $RI/mpr11.md; cat $RI/mpr11.md"
 ctl release-impact-from-mpr-pass 0 '## Module DataWidgets \(1\.0\.0 to 3\.0\.0, 4 rows, brain file modules/data-widgets\.md by content id 116540\)' '\| DataWidgets \(was DataGrid\) \| 116540 \| 1\.0\.0 \| 3\.0\.0 \| updated' '\| FixtureKept \| 900001 \| 1\.0\.0 \| 1\.0\.0 \| kept' '\| NanoNew \| 900003 \|  \| 2\.0\.0 \| new' '\| GoneModule \| 900002 \| 1\.0\.0 \|  \| removed' '!Module FixtureKept' '!MyOwn' -- sh -c "python3 $B/release_impact.py --brain $RA --from 10.8.0 --to 10.8.0 --from-mpr $M/ri-old/App.mpr --to-mpr $M/ri-new/App.mpr --out $RI/mpr.md; cat $RI/mpr.md"
 # T6R-4: a module updated by mxcli/stepupdate has no content id in the new project: the old project's id finds the brain
 # file (AnyChart_BuildingBlocks is anychart.md); --slug Module=slug for what neither finds; --from-mpr still needs --from/--to
@@ -10660,6 +10696,10 @@ GG=$T/gf39pipe; rm -rf $GG; mkdir -p $GG/w; cp $M/xcall-own/App.mpr $GG/w/origin
 { sed -n '/^own_gone_report() {/,/^}/p' ${PIPE:-$B/cloud/upgrade-pipeline.sh}
   printf '%s\n' 'say() { echo "SAY: $*"; }' 'xo() { local o=$1; shift; "$@" > "$o" 2>&1; }' 'note() { echo "NOTE: $*"; }' 'own_gone_report'; } > $GG/fn.sh
 ctl gf39-pipeline-plan-pre-comment-only-catch 0 '^NOTE: crosscalls --own: own modules use 1 target\(s\) the plan versions drop' '^  GONE page AuthMod\.Login_Page' -- bash -c "(B=$B WORK=$GG/w DRY=0 UPG_CACHE=$T/cache-xc-own-gone bash $GG/fn.sh) 2>&1; cat $GG/w/owngone.out"
+# #390: a planned package that could not be read is said in the note, with the module, and the proposal gives the real reason
+ctl gf39-pipeline-own-unchecked-note-catch 0 '^NOTE: crosscalls --own: targets NOT CHECKED for 1 planned module\(s\), not clean: AuthMod, see ' -- bash -c "(B=$B WORK=$GG/w DRY=0 UPG_CACHE=$T/cache-xc-own-none bash $GG/fn.sh) 2>&1"
+mkw gf39-noid; python3 $B/crosscalls.py $M/xcall-own-mx11-noid --kept '' --own --plan-file $T/xc-plan-major.txt --cache $T/cache-xc-own-here > $PR/gf39-noid/owngone.out; bash $PR/prop.sh $PR/gf39-noid > /dev/null
+ctl gf39-proposal-own-no-id-reason-catch 0 'crosscalls\.py --own AuthMod 4\.1\.0.*records no Marketplace package id' '!own AuthMod.*not in the cache' -- sh -c "sed -n '/^## 5\\./,/^## 6\\./p' $PR/gf39-noid/PROPOSAL.md"
 # TCU-2: tcconnector.json (tcconnector.py --json, real output over the fixtures) makes one section-3 item per kind of finding, naming
 # the element and the own document, plus one item for the property names only the Teamcenter server confirms; no package in the cache
 # is "not measured" in section 5; no file, no item. The proposal states findings and never decides.
@@ -10703,6 +10743,27 @@ ctl extdocs-triage-none-no-item-pass 0 '!^SAY|^NOTE' '!\] extension:' '!extdocs\
 ctl extdocs-triage-failed-not-measured-catch 0 '^NOTE: extdocs\.py exit 2: .*NOT CHECKED' '!\] extension:' 'extdocs\.py.*no readable extdocs\.json' -- extshow lv7-err
 ctl extdocs-unreadable-addon-named-catch 1 '^UNPROVIDED extension agent-editor.*\(modules/AgentEditor\.mxmodule could not be read\)' -- python3 $B/extdocs.py $T/ext-bad
 ctl extdocs-triage-older-run-no-item-pass 0 '!extdocs' '!\] extension:' '^## 5' -- cat $PR/plain/PROPOSAL.md
+# review of #399: -f names one file, never a folder; git that did not look is unknown; odd JSON or an encrypted add-on stops nothing
+XF=$T/ext-folder; mkextapp $XF agent; mkdir -p $XF/extensions/agent-editor; echo x > $XF/extensions/agent-editor/.env; echo 'extensions/' > $XF/.gitignore
+git -C $XF init -q && git -C $XF add -A && git -C $XF -c user.name=c -c user.email=c@c commit -qm base
+extrun lv7-folder $XF
+ctl extdocs-triage-add-file-exact-catch 0 'git add -f modules/AgentEditor\.mxmodule' '!when \.gitignore hides it' -- extshow lv7-nc
+ctl extdocs-triage-add-folder-no-force-catch 0 'git add extensions/agent-editor/, and a person looks at what \.gitignore keeps out' '!add -f' -- extshow lv7-folder
+mkdir -p $T/ext-git; printf '#!/bin/sh\necho "fatal: eigenaar van de map klopt niet" >&2\nexit 128\n' > $T/ext-git/git; chmod +x $T/ext-git/git
+ctl extdocs-git-refuses-unknown-catch 0 '^PROVIDED extension agent-editor: .*, git unknown$' '!NOT COMMITTED' -- env PATH=$T/ext-git:$PATH python3 $B/extdocs.py $XG
+ctl extdocs-odd-json-catch 0 '^ok$' -- python3 -c "import sys, json; sys.path.insert(0,'$B'); import extdocs as x; g=[x.agent_gaps(json.dumps(j)) for j in ({'tools': 5}, {'tools': ['a']}, {'tools': [{'name': 't', 'toolType': 'Microflow', 'document': 'M.t'}]}, {'entity': 'M.In'}, [1])]; print('ok' if g[0] and g[1] and g[2] == ['tool t has no document id'] and g[4] else g)"
+XE=$T/ext-encrypted; mkextapp $XE agent; mkdir -p $XE/modules; mkextaddon $XE/modules/AgentEditor.mxmodule ext; mkextaddon $XE/modules/Locked.mxmodule ext
+python3 -c "import sys; p=sys.argv[1]; b=bytearray(open(p,'rb').read())
+for sig, off in ((b'PK\x03\x04', 6), (b'PK\x01\x02', 8)):
+    i = b.find(sig)
+    while i >= 0: b[i + off] |= 1; i = b.find(sig, i + 4)
+open(p,'wb').write(b)" $XE/modules/Locked.mxmodule   # the encrypted flag of every entry
+ctl extdocs-encrypted-addon-named-catch 0 '^PROVIDED extension agent-editor' '^UNREADABLE modules/Locked\.mxmodule' '!Traceback' -- python3 $B/extdocs.py $XE
+XX=$T/ext-excluded; mkextapp $XX excluded; extrun lv7-excluded $XX
+ctl extdocs-all-excluded-said-catch 0 '^SAY:   UNPROVIDED .*, all excluded from the project' '1 document\(s\), all excluded from the project, made by' -- extshow lv7-excluded
+ctl extdocs-propose-wired-catch 0 '^  ext_docs_report' -- sh -c "sed -n '/^step_propose() {/,/^}/p' ${PIPE:-$B/cloud/upgrade-pipeline.sh}"
+extrun lv7-gone $XG; git -C $XG add -f modules/AgentEditor.mxmodule; git -C $XG -c user.name=c -c user.email=c@c commit -qm addon; extrun lv7-gone $XG
+ctl extdocs-item-gone-after-commit-pass 0 '!^SAY' '!\] extension:' '^## 5' -- extshow lv7-gone
 ctl extdocs-triage-dry-catch 0 '^SAY: \+ extdocs\.py /a/app --json /w/extdocs\.json$' -- env B=$B WORK=/w APP=/a/app DRY=1 bash $PR/extfn.sh
 ctl extdocs-triage-wired-catch 0 '^  ext_docs_report$' -- sh -c "sed -n '/^step_triage() {/,/^}/p' ${PIPE:-$B/cloud/upgrade-pipeline.sh}"
 # GM-15: keptvendor.json (bin/keptvendor.py --json, real output over the keptvendor fixture) makes one section-3 item per planned

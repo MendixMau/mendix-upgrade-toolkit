@@ -1917,6 +1917,7 @@ own_gone_report() {
   case "$rc" in
     0) ;;
     1) note "crosscalls --own: own modules use $(grep -c '^  GONE' "$WORK/owngone.out" 2> /dev/null || true) target(s) the plan versions drop (section 3 of the proposal), see $WORK/owngone.out" ;;
+    3) note "crosscalls --own: $(sed -n 's/^crosscalls: \(targets NOT CHECKED for .*\) (the NOTE lines say why)$/\1/p' "$WORK/owngone.out"), see $WORK/owngone.out" ;;
     *) note "crosscalls --own exit $rc: own modules NOT checked against the plan versions, see $WORK/owngone.out" ;;
   esac
 }
@@ -1989,6 +1990,7 @@ step_propose() {
   own_gone_report
   plan_loss_report
   tc_connector_report
+  ext_docs_report   # again: the item goes away once someone committed the add-on
   # a run whose triage predates the report
   [ -s "$WORK/dojo-react.md" ] || dojo_report
   [ -s "$WORK/replacements.md" ] || replacement_report
@@ -2365,8 +2367,8 @@ step_update() {
     xo "$WORK/owngone.out" python3 "$B/crosscalls.py" "$WORK/original.mpr" --kept '' --own "${opf[@]}" || orc=$?
     if grep -q '^  GONE' "$WORK/owngone.out" 2> /dev/null; then
       note "own modules use $(grep -c '^  GONE' "$WORK/owngone.out") target(s) the plan versions drop: CE1613 after the update, see $WORK/owngone.out (steps/repair.md row 28)"
-    elif [ "$orc" = 2 ]; then
-      note "crosscalls --own exit 2: own modules not checked against the plan versions, see $WORK/owngone.out"
+    elif [ "$orc" != 0 ]; then   # 2 = input error, 3 = a planned package could not be read, 1 without a GONE line = a crash
+      note "crosscalls --own exit $orc: own modules not (all) checked against the plan versions, see $WORK/owngone.out"
     fi
   else
     local opf=()
