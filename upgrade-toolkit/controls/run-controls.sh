@@ -13631,7 +13631,17 @@ ctl accept-regression-older-page-fix-keeps-accept-catch 0 'not saved: regression
 ctl accept-agent-fix-keeps-question-open-catch 0 '^same failure: regression:module-db\S* regression:overlay\S* stop:diff:1\.2 stop:diff:2\.2 $' '^grown loss: regression:module-db\S* regression:overlay\S* stop:diff:1\.3 stop:diff:2\.3 $' -- $RAC agent-fix
 ctl accept-person-fix-stands-pass 0 '^cards asked again: 0$' -- $RAC person-fix
 ctl accept-regression-every-failing-check-catch 0 '\(8 failing checks in all\)' '^rung journeys: PASS\*$' '^rung journeys: FAIL$' "$ACJ" '^  FAIL +act-Shop\.Home\.image2 .*\(8 in all\) \[REGRESSION\]' -- $RAC seventh
-ctl accept-regression-old-run-unknown-rest-catch 0 'image2: .*no measured failure: an answer does not cover it' '^rung journeys: FAIL$' '!^  ACCEPTED' -- $RAC six-old-run
+ctl accept-regression-old-run-unknown-rest-catch 0 'image2: .*no measured failure, an answer does not cover it: run the user paths again first' '^stop: run the user paths again first$' '^    fix \(recommended\)' '^rung journeys: FAIL$' '!^  ACCEPTED' \
+  '!^    (accept|old-wrong)' -- $RAC six-old-run
+# the page's export holds every click ever made: one that is not later than a person's "fix" never undoes it (review of #398)
+ctl accept-import-again-keeps-fix-catch 0 '^accepted first: 1$' '^reason kept: 1$' '^run the diff step first$' '^after fix: rung journeys: FAIL$' '^rung journeys: FAIL$' '!^  ACCEPTED' -- $RAC import-confirmed
+ctl accept-import-older-keeps-fix-catch 0 "^decisions: skipped 'accept' by Ana Jansen for 'regression:overlay\S*: older than the answer 'fix' by Ben de Wit" '^rung journeys: FAIL$' '!^  ACCEPTED' -- $RAC import-older
+ctl accept-import-no-time-keeps-fix-catch 0 "^decisions: skipped 'accept' .*it has no usable time, and Ben de Wit answered 'fix'" '^rung journeys: FAIL$' '!^  ACCEPTED' -- $RAC import-no-time
+ctl accept-import-newer-counts-pass 0 '^rung journeys: PASS\*$' "$ACJ" -- $RAC import-newer
+ctl accept-import-beats-agent-fix-pass 0 '^rung journeys: PASS\*$' "$ACJ" -- $RAC import-agent-fix
+ctl accept-card-fix-beats-stop-accept-catch 0 '^rung journeys: FAIL$' '^rung data: PASS\*$' '!^  ACCEPTED' -- $RAC stop-then-card-fix
+ctl accept-card-fix-names-stop-catch 2 'was not answered on its own card\. Regressions were accepted at stop:diff:2' -- $RAC card-after-stop
+ctl accept-hand-line-still-covers-said-catch 0 'this line in allow\.txt still accepts the same row, remove it too: db\.entity\.Shop\.\* # cleaned by hand' -- $RAC hand-line
 ctl accept-rest-operations-all-named-catch 0 '^a: - PASS\* http.*r5.*r6.*r7.*by Ana Jansen' '^b: - FAIL http.*r6.*r8' -- $RAC contract
 ctl accept-list-no-name-said-catch 0 '^- PASS\* db\.entity\.Shop\.Order' '^Accepted regressions \(1\).*0 accepted by a person, 1 by an allow\.txt line without' "^- data db\.entity\.Shop\.Order: .*no person's name on this accept\$" '!a person accepted each' -- $RAC names
 ctl accept-regression-close-number-stays-open-catch 0 '^open: accept\|allow\.txt\|db\.entity\.Shop\.Order rows 5000 -> 4$' -- $RAC close-number

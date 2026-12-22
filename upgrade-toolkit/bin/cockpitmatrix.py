@@ -1861,7 +1861,7 @@ def brief(work, model, rows, g, tl):
             act["list"] = i.get("list") or []
             if i.get("asked") and i["id"].startswith("stop:"):   # a stop section written for a person: say the run waits and that nobody else can answer
                 act["time"] = "The run is paused until you answer. " + act["time"]
-            act["rec"] = ("We recommend: " + plainwords(rl)) if rl and len(i["options"]) > 1 else "No recommendation: this one is your call." + (f" {i['norec_why']}" if i.get("norec_why") else "")
+            act["rec"] = ("We recommend: " + plainwords(rl)) if rl and (len(i["options"]) > 1 or i["kind"] == "regression") else "No recommendation: this one is your call." + (f" {i['norec_why']}" if i.get("norec_why") else "")
             if i["kind"] == "signoff":
                 act["rec"] = "We recommend: approve, once the other answers are in."
         else:

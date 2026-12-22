@@ -34,7 +34,7 @@ A sign-off is never a step approval here: proposal.py approves the steps that no
 
 Exit: 0 ok, 2 usage or refused input.
 """
-import argparse, contextlib, datetime, io, json, os, re, subprocess, sys
+import argparse, contextlib, datetime, fnmatch, io, json, os, re, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cockpitpage  # noqa: E402
@@ -106,12 +106,78 @@ def answered_before(rows, item):
 
 
 ACCEPT_FILES = (regaccept.FILE, "allow.txt")   # what accepting a regression writes
+ACCEPTS = ("accept", "old", "old-wrong")
+
+
+def when(at):
+    """A ledger or page time as a number to compare, or None when it is missing or unreadable."""
+    try:
+        t = datetime.datetime.fromisoformat(str(at).strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (t if t.tzinfo else t.replace(tzinfo=datetime.timezone.utc)).timestamp()
+
+
+def family(item):
+    """A regression card without the hash of its failures: "fix" stands for the whole card (cockpitpage.py)."""
+    return re.sub(r"\.[0-9a-f]{8}$", "", item) if str(item).startswith("regression:") else item
+
+
+def older_accept(rows, item, choice, at):
+    """Why an accept of a regression from the page's export does not count, or "": the export holds every click ever made, and one that is
+    not later than a person's last real answer must not undo it. Without a usable time it never beats a "fix"."""
+    if choice not in ACCEPTS or not str(item).startswith(("regression:", "stop:")):
+        return ""
+    p = next((r for r in reversed(rows) if (r.get("item") == item or r.get("choice") == "fix" and family(r.get("item")) == family(item))
+              and not r.get("confirms") and signer.is_person(r.get("by"), r.get("source"))), None)
+    if not p:
+        return ""
+    t, last = when(at), when(p.get("at"))
+    if (t is None and p.get("choice") not in ACCEPTS) or (t is not None and last is not None and t <= last):
+        return f"older than the answer '{p.get('choice')}' by {p.get('by')} ({p.get('at')})" if t is not None else f"it has no usable time, and {p.get('by')} answered '{p.get('choice')}' ({p.get('at')})"
+    return ""
+
+
+def fix_beats_older_accept(w, rows, items):
+    """The stop and the card write the same line. A person's "fix" on an open card removes the lines an older answer elsewhere wrote for it."""
+    n, last = 0, lastmap(rows)
+    pos = lambda r: (when(r.get("at")) or 0, next(i for i, x in enumerate(rows) if x is r))
+    for item, it in items.items():
+        r = last.get(item)
+        if it["kind"] != "regression" or not r or r.get("choice") != "fix" or not signer.is_person(r.get("by"), r.get("source")):
+            continue
+        mine = {(wr["file"], wr["line"]) for o in it["options"] for wr in o.get("writes") or []}
+        for f in ACCEPT_FILES:
+            p = os.path.join(w, f)
+            old = read_lines(p) or []
+            drop = []
+            for x in old:
+                t = regaccept.TAG.search(x)
+                a = answered_before(rows, t.group(1)) if t else None
+                if a and (f, x.partition(" # ")[0]) in mine and pos(a) < pos(r):
+                    drop.append(x)
+            for tag in {regaccept.TAG.search(x).group(0) for x in drop}:
+                n += set_tagged(p, tag, *[x for x in old if tag in x and x not in drop])
+    return n
+
+
+def still_covers(pats, lines):
+    """The allow.txt lines that still accept one of the rows whose own accept lines (pats) were removed."""
+    out = []
+    for pat in pats:
+        check, _, det = pat.partition(" ")
+        det = re.sub(r"\[([*?\[])\]", r"\1", det)
+        for x in lines:
+            c, _, d = x.partition(" # ")[0].strip().partition(" ")
+            if x.strip() and not x.startswith("#") and x not in out and fnmatch.fnmatch(check, c) and (not d.strip() or fnmatch.fnmatch(det, d.strip())):
+                out.append(x)
+    return out
 
 
 def takes_back(w, p, item, choice, by, source, at=None):
     """A person's "fix" after this item's accept (p) of a regression that is closed by it now. `at`: when a page answer was given, so an
     older click in the page's export never undoes a newer accept."""
-    return (choice in ("fix", "repair") and p.get("choice") in ("accept", "old", "old-wrong") and signer.is_person(by, source) and not (at and at <= str(p.get("at")))
+    return (choice in ("fix", "repair") and p.get("choice") in ACCEPTS and signer.is_person(by, source) and not (when(at) is not None and when(at) <= (when(p.get("at")) or 0))
             and any(f"[item:{item}]" in x for f in ACCEPT_FILES for x in read_lines(os.path.join(w, f)) or []))
 
 
@@ -122,7 +188,7 @@ def take_back(w, rows):
     for r in rows:
         if not r.get("takes_back") or r.get("done"):
             continue
-        others = set()
+        others, still = set(), []
         for f in ACCEPT_FILES:
             p = os.path.join(w, f)
             old = read_lines(p) or []
@@ -131,16 +197,20 @@ def take_back(w, rows):
             others |= {regaccept.TAG.search(x).group(1) for x in gone} - {r["item"]}
             for tag in {regaccept.TAG.search(x).group(0) for x in gone}:
                 n += set_tagged(p, tag, *[x for x in old if tag in x and x not in gone])
+            if f == "allow.txt":
+                still = still_covers(pats, [x for x in old if x not in gone])
         r["done"] = True
         r["consumed"] = r["item"].startswith("stop:")
         for x in rows:
-            if x.get("item") in others and x.get("choice") in ("accept", "old", "old-wrong"):
+            if x.get("item") in others and x.get("choice") in ACCEPTS:
                 x["consumed"] = True
+        for x in still:
+            notes.append(f"{r['item']}: this line in allow.txt still accepts the same row, remove it too: {x[:200]}")
         notes.append(f"{r['item']}: accept taken back by {r['by']}; its lines are removed, the next final check shows the regression again")
     return n, notes
 
 
-def late_answer(rows, item, choice, by, source, w=None, at=None):
+def late_answer(rows, item, choice, by, source, w=None, at=None, reason=None):
     """TCR-15: an answer on an item that is no longer open (the stop closed: the agent recorded it from chat and the run resumed)
     while the page still showed it. The same choice is kept as a confirmation row (consumed, so it re-asks and re-writes nothing);
     another choice is refused, naming who answered first. Returns (row or None, message), or None when the item was never answered."""
@@ -149,11 +219,14 @@ def late_answer(rows, item, choice, by, source, w=None, at=None):
         return None
     first = f"{item} was already answered by {p.get('by')} via {p.get('source')} ({p.get('choice')}, {p.get('at')}) and that stop is closed"
     if w and takes_back(w, p, item, choice, by, source, at):
-        row = {"item": item, "choice": choice, "by": clean(by), "at": at or now(), "source": source, "takes_back": True, **({"q": p["q"]} if p.get("q") else {})}
+        row = {"item": item, "choice": choice, "by": clean(by), "at": at if when(at) is not None else now(), "source": source, "takes_back": True,
+               **({"reason": clean(str(reason))[:200]} if reason else {}), **({"q": p["q"]} if p.get("q") else {})}
         return row, f"{item} = {choice} by {clean(by)} via {source}: takes back the accept by {p.get('by')}; run apply, then the diff step"
+    if p.get("takes_back") and choice in ACCEPTS:
+        return None, f"not saved: {p.get('by')} took the accept of {item} back ({p.get('at')}) and the final check has not run since: run the diff step first, then answer the question it asks"
     if choice != p.get("choice"):
         return None, f"not saved: {first}; your answer '{choice}' differs, ask the agent to change it"
-    row = {"item": item, "choice": choice, "by": clean(by), "at": now(), "source": source, "consumed": True, "confirms": True}
+    row = {"item": item, "choice": choice, "by": clean(by), "at": at if when(at) is not None else now(), "source": source, "consumed": True, "confirms": True}
     return row, f"{first}; your answer is the same and is kept as a confirmation"
 
 
@@ -206,7 +279,7 @@ def cmd_add(a):
         if sid_of(w, a.item):
             die(f"'{a.item}' is a step: the choice is approve or reject, not '{a.choice}'")
         rows = load(w)
-        late = late_answer(rows, a.item, a.choice, a.by, a.source, w) if clean(a.by) else None
+        late = late_answer(rows, a.item, a.choice, a.by, a.source, w, reason=a.reason) if clean(a.by) else None
         if late:
             row, msg = late
             if not row:
@@ -215,6 +288,9 @@ def cmd_add(a):
             save(w, rows)
             print(f"decisions: {msg}")
             return 0
+        at_stop = sorted({m.group(1) for f in ACCEPT_FILES for x in read_lines(os.path.join(w, f)) or [] for m in [regaccept.TAG.search(x)] if m and m.group(1).startswith("stop:")})
+        if a.item.startswith("regression:") and a.choice == "fix" and at_stop:
+            die(f"'{a.item}' is not open and was not answered on its own card. Regressions were accepted at {', '.join(at_stop)}: a \"fix\" on that id takes that whole answer back")
         die(f"unknown item '{a.item}' (decisions.py pending lists the ids)")
     keys = [o["key"] for o in it["options"]]
     if a.choice not in keys:
@@ -266,7 +342,7 @@ def cmd_import(a):
             continue
         by = names.get(d.get("by"), d.get("by"))
         keys = [o["key"] for o in known[item]["options"]] if item in known else list(STEP_CHOICES) if step_item(w, item, d.get("choice")) else []
-        late = late_answer(rows, item, d.get("choice"), by, "page", w, d.get("at")) if not keys and by else None
+        late = late_answer(rows, item, d.get("choice"), by, "page", w, d.get("at"), d.get("reason")) if not keys and by else None
         if late:
             row, msg = late
             print(f"decisions: {msg}", file=sys.stderr if not row else sys.stdout)
@@ -294,6 +370,11 @@ def cmd_import(a):
             row["q"] = known[item]["q"]
         k = (row["item"], row["choice"], row["by"], row["at"])
         if k in seen:
+            continue
+        old = older_accept(rows, item, d["choice"], d.get("at"))
+        if old:
+            print(f"decisions: skipped '{d['choice']}' by {clean(by)} for '{item}': {old}", file=sys.stderr)
+            skipped += 1
             continue
         seen.add(k)
         rows.append(row)
@@ -452,7 +533,7 @@ def cmd_apply(a):
     changed, notes = 0, []
     for r in rows:   # a ledger row written around `add`: never applied, and the question stays open
         it = items.get(r.get("item"))
-        if it and not r.get("consumed") and not r.get("refused") and person_only(it, r.get("choice")) and not signer.is_person(r.get("by"), r.get("source")):
+        if it and not r.get("consumed") and person_only(it, r.get("choice")) and not signer.is_person(r.get("by"), r.get("source")):
             r["refused"] = True
             notes.append(f"{r['item']}: REFUSED, '{r.get('by')}' is not a person; nothing written, the question stays open")
             for f in {wr["file"] for o in it["options"] for wr in o.get("writes") or [] if "file" in wr}:
@@ -493,6 +574,7 @@ def cmd_apply(a):
                     changed += set_tagged(os.path.join(w, wr["file"]), tag)
         if not opt.get("writes"):
             notes.append(f"{item}: recorded ({opt['label']}), nothing to write for the pipeline")
+    changed += fix_beats_older_accept(w, rows, items)
     # a stop's answer is acted on once: the run reads what it wrote. A later pipeline stop at the same step now carries ".<seq>" (cockpitpage.stop_seq: stop:update:1.2),
     # so "consumed" only covers re-asking the same id (an in-flight run's second stop, or the same stop rewritten)
     lm = lastmap(rows)

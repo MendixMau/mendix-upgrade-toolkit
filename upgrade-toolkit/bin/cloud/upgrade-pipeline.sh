@@ -3363,8 +3363,8 @@ step_diff() {
     python3 "$B/heal.py" finalize --work "$WORK" > /dev/null 2>&1 || true
     local hn; hn=$(python3 "$B/heal.py" nj --work "$WORK" 2> /dev/null || true)
     local ho=("accept|Accept the change as intended, in writing|A reason per row (steps/heal.md)." "old|The old behaviour was wrong: say so in writing|A reason per row.")
-    case "$hn" in *real-regression*) ho=("accept|Accept every regression listed here as intended|Written with your name and reason, for exactly what failed now; another failure or a bigger loss asks again. For one of them, answer its own card."
-      "old|The old behaviour was wrong, for every regression listed here|Written with your name and reason, for exactly what failed now.") ;; esac
+    [ -z "$(python3 "$B/heal.py" writes --work "$WORK" 2> /dev/null || true)" ] || ho=("accept|Accept every regression listed here as intended|Written with your name and reason, for exactly what failed now; another failure or a bigger loss asks again. For one of them, answer its own card."
+      "old|The old behaviour was wrong, for every regression listed here|Written with your name and reason, for exactly what failed now.")
     case "$hn" in *real-regression*"likely-real: "*) ho=("${ho[@]/listed here/under real-regression}"); ho[0]="${ho[0]} The likely-real rows are not covered: each needs its own look (steps/heal.md)." ;; esac
     [ -z "$hn" ] || { nj_meta person "Some checks may be real defects of the upgrade; no automatic fix applies. What should we do?" "fix" "fix|Fix the app, then rerun|The old version passes it, so a person must see why the new one does not." "${ho[@]}"; reg_writes; [ -z "$hn" ] || nj_add 12 "Heal: rows that may be real defects of the upgrade (no automatic fix)" "$hn"; }
   fi

@@ -757,7 +757,7 @@ def nj_text(W):
         out.append(f"{cls}: {len(rows)} row(s) the heal step could not explain away\n")
         if cls == "real-regression":   # an answer covers them all, so every one is named with what failed
             js = jload(W / "e2e-after/after/summary.json", {"journeys": {}})["journeys"]
-            out += [f"- `{x['id']}`: {regaccept.named(x, js).split(': ', 1)[1]} (result: {x['result']})" + ("" if regaccept.write_for(x, js, "accepted") else " | no measured failure: an answer does not cover it") for x in rows]
+            out += [f"- `{x['id']}`: {regaccept.named(x, js).split(': ', 1)[1]} (result: {x['result']})" + ("" if regaccept.write_for(x, js, "accepted") else " | no measured failure, an answer does not cover it: run the user paths again first") for x in rows]
         else:
             out += [f"- `{x['id']}`: {x['evidence'][:240]} (result: {x['result']})" for x in rows[:12]]
             if len(rows) > 12:

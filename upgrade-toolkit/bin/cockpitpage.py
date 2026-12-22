@@ -373,8 +373,8 @@ def regression_accept(e, journeys):
     import hashlib
     w = {v: [x for x in (regaccept.write_for(r, journeys, v) for r in e["rows"]) if x] for v in ("accepted", "old-behaviour-wrong")}
     n, of = len(w["accepted"]), len(e["rows"])
-    if not n:
-        return "", w, "Recorded only: the run holds no measured failure text for it, so the final check cannot count an answer. Run the user paths again first."
+    if not n:   # nothing the final check could count: only "fix" is offered, and the list says to run the user paths again
+        return "", w, ""
     says = ("The final check counts it as accepted (PASS*) with your name and reason, for exactly what failed now; another failure or a bigger loss asks again."
             + (f" {of - n} of {of} have no measured failure and stay open." if n < of else ""))
     return "." + hashlib.sha256("\n".join(sorted(x["line"] for x in w["accepted"])).encode()).hexdigest()[:8], w, says
@@ -799,11 +799,11 @@ def build_model(work):
         sfx, acc, says = regression_accept(e, sumj)
         add({"id": f"regression:{e['key']}{sfx}", "group": e["key"], "signer": "accept,old-wrong", "kind": "regression", "dot": "bad", "title": e["title"], "step": "diff",
              "meta": e["meta"], "problem": e["problem"], "tech": e["ids"],
-             "list": [regaccept.named(r, sumj) + ("" if regaccept.write_for(r, sumj, "accepted") else " | no measured failure: an answer does not cover it") for r in e["rows"]],
+             "list": [regaccept.named(r, sumj) + ("" if regaccept.write_for(r, sumj, "accepted") else " | no measured failure, an answer does not cover it: run the user paths again first") for r in e["rows"]],
              "rec": "fix", "rec_text": e["rec_text"],
              "options": [{"key": "fix", "label": "Fix the app", "causes": "The row stays open until the new app passes it."},
                          {"key": "accept", "label": "Accept the change as intended", "causes": says, "writes": acc["accepted"]},
-                         {"key": "old-wrong", "label": "The old behaviour was wrong", "causes": says, "writes": acc["old-behaviour-wrong"]}]})
+                         {"key": "old-wrong", "label": "The old behaviour was wrong", "causes": says, "writes": acc["old-behaviour-wrong"]}][:3 if sfx else 1]})
     for j in djo:
         if regs and j.get("step") in ("journeys", "diff", "gate"):
             continue   # folded into the regression rows above

@@ -39,6 +39,8 @@ item() { dec pending | grep -oE "^$1[^ ]*" | head -n 1; }
 yes_() { local i; for i in $(dec pending | grep -oE '^regression:[^ ]*'); do dec add --item "$i" --choice "${2:-accept}" --by "$1" --source chat --reason "the new home page is on purpose"; done; }
 accept_() { if [ "$1" = withdrawn ]; then dec pending | grep -oE '^regression:[^ ]*' > "$T/ids"; yes_ "Ana Jansen" > /dev/null; else dec add --item stop:diff:2 --choice accept --by "Ana Jansen" --source chat --reason "on purpose" > /dev/null; fi; }
 show_ids() { dec pending | sed -n '/^regression:/,/^    fix/p' | grep -E '^regression:|^      - '; }
+# click ID CHOICE NAME AT: the page's export with one answer
+click() { python3 -c 'import json, sys; i, c, b, at = sys.argv[1:5]; print(json.dumps({"decisions": [dict({"item": i, "choice": c, "by": b, "source": "page"}, **({"at": at} if at else {}))], "signoffs": []}))' "$@" > "$T/e.json"; }
 # many WORD: the journey fails 8 checks and the last one says WORD, through run_journeys.py's own summary fields
 many() { python3 - "$W" "$B" "$1" <<'PY'
 import json, sys
@@ -85,13 +87,29 @@ PY
   old-click) # an older "fix" in the page's export never undoes a newer accept
     accept_ withdrawn; diffstep; printf '{"decisions":[{"item":"%s","choice":"fix","by":"Ben de Wit","at":"2026-01-02T00:00:00Z","source":"page"}],"signoffs":[]}' "$(grep overlay "$T/ids")" > "$T/e.json"
     dec import --json "$T/e.json" 2>&1 | cut -c1-120; diffstep; show ;;
+  import-confirmed) # Ana accepts in chat and on the page, Ben says "fix" later: importing the same export again never brings the accept back
+    dec pending | grep -oE '^regression:[^ ]*' > "$T/ids"; ov=$(grep overlay "$T/ids"); click "$ov" accept "Ana Jansen" "$(date -u +%Y-%m-%dT%H:%M:%S.250Z)"
+    yes_ "Ana Jansen" > /dev/null; diffstep; dec import --json "$T/e.json" 2>&1 | tail -n 1; echo "accepted first: $(grep -c '^  ACCEPTED' "$W/journeys.out")"; sleep 1.1
+    dec add --item "$ov" --choice fix --by "Ben de Wit" --source chat --reason "the header must be clickable" > /dev/null; grep -c 'header must be clickable' "$W/decisions.json" | sed 's/^/reason kept: /'
+    dec add --item "$ov" --choice accept --by "Ana Jansen" --source chat 2>&1 | grep -o 'run the diff step first'; dec import --json "$T/e.json" 2>&1 | tail -n 1; diffstep; show | sed 's/^/after fix: /'
+    dec import --json "$T/e.json" 2>&1 | cut -c1-200; diffstep; show ;;
+  import-older|import-no-time|import-newer|import-agent-fix) # Ben's "fix" on the open card, then an export with an accept that was never imported
+    dec pending | grep -oE '^regression:[^ ]*' > "$T/ids"; ov=$(grep overlay "$T/ids"); who="Ben de Wit"; [ "$case_" != import-agent-fix ] || who="agent (auto)"
+    dec add --item "$ov" --choice fix --by "$who" --source chat > /dev/null
+    case $case_ in import-older) at=2026-01-02T00:00:00Z ;; import-no-time) at= ;; import-newer) at=2099-01-02T00:00:00.500Z ;; import-agent-fix) at=2026-01-02T00:00:00Z ;; esac
+    click "$ov" accept "Ana Jansen" "$at"; dec import --json "$T/e.json" 2>&1 | cut -c1-200; diffstep; show ;;
+  stop-then-card-fix) # accepted at the stop, then "fix" on one open card: that one stays a regression, the rest is accepted
+    dec pending | grep -oE '^regression:[^ ]*' > "$T/ids"; accept_ withdrawn-stop; dec add --item "$(grep overlay "$T/ids")" --choice fix --by "Ben de Wit" --source chat > /dev/null; diffstep; show ;;
+  card-after-stop) dec pending | grep -oE '^regression:[^ ]*' > "$T/ids"; accept_ withdrawn-stop; diffstep; dec add --item "$(grep overlay "$T/ids")" --choice fix --by "Ben de Wit" --source chat ;;
+  hand-line) accept_ withdrawn; diffstep; echo 'db.entity.Shop.* # cleaned by hand' >> "$W/allow.txt"
+    for i in $(cat "$T/ids"); do dec add --item "$i" --choice fix --by "Ben de Wit" --source chat > /dev/null; done; diffstep; grep 'still accepts' "$T/apply.out" ;;
   agent-fix) # an agent's "fix" and "repair" do not close the question for the person, also not when the loss grows
     for i in $(dec pending | grep -oE '^regression:[^ ]*') stop:diff:2; do dec add --item "$i" --choice fix --by "agent (auto)" --source chat > /dev/null; done; dec add --item stop:diff:1 --choice repair --by "agent (auto)" --source chat > /dev/null
     diffstep; echo "same failure: $(asked)"; world "$MSG" 2 12; diffstep; echo "grown loss: $(asked)" ;;
   person-fix) yes_ "Ana Jansen" fix > /dev/null; diffstep; echo "cards asked again: $(asked | grep -o regression: | wc -l | tr -d ' ')" ;;
   seventh) # 8 failing checks, the first 6 the same: another 8th is another failure
     many "one"; diffstep; show_ids; yes_ "Ana Jansen" > /dev/null; diffstep; show | grep -E 'rung journeys|ACCEPTED|FAIL '; many "two"; diffstep; show | grep -E 'rung journeys|ACCEPTED|FAIL ' ;;
-  six-old-run) many "old-run"; diffstep; show_ids; yes_ "Ana Jansen" > /dev/null 2>&1; diffstep; show ;;
+  six-old-run) many "old-run"; diffstep; show_ids; dec pending | sed -n '/^regression:module-Shop /,/chat:/p' | grep -E '^    (fix|accept|old)' ; grep -o 'run the user paths again first' "$W/NEEDS-JUDGMENT.md" | sed 's/^/stop: /'; yes_ "Ana Jansen" > /dev/null 2>&1; diffstep; show ;;
   contract) # 8 lost REST operations; accepting them does not accept 8 others with the same first 6
     for v in a b; do python3 - "$here/fixtures/snaps/before.json" "$T" $v <<'PY'
 import copy, json, sys
