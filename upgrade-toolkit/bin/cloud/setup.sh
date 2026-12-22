@@ -99,9 +99,13 @@ need_mx9() { [ "$SRC_MAJOR" = 9 ]; }
 need_mono() { [ "$SRC_MAJOR" = 9 ] && [ "$(echo "$SOURCE_FULL" | cut -d. -f2)" -lt 20 ]; }
 # Java 11 variant (mig-mx10-j11, CHK-1): a 10.0 to 10.6 source has Gradle 7.6 in its mxbuild (dies on JDK 21) and a runtime that wants Java 11; mx10.sh picks the image.
 need_j11() { [ "$SRC_MAJOR" = 10 ] && [ "$(echo "$SOURCE_FULL" | cut -d. -f2)" -le 23 ]; }  # 10.9 bundles Gradle 7.6.3 as 10.6 does (DVS); 10.24 has Gradle 8.5
+# Java 25 variant (mig-mx10-j25, LV-3): only a source of 11.14 or newer can hold an app already on Java 25. An app converted to 11.18 keeps
+# its Java 21, so an 11.18 target alone does not cost this image; set Java 25 during a run and mx10.sh stops with the docker build command.
+need_j25() { [ "$SRC_MAJOR" = 11 ] && [ "$(echo "$SOURCE_FULL" | cut -d. -f2)" -ge 14 ]; }
 base_images() {
   echo "eclipse-temurin:21-jdk postgres:16"
   if need_mx9 || need_j11; then echo "eclipse-temurin:11-jdk"; fi
+  if need_j25; then echo "eclipse-temurin:25-jdk"; fi   # LV-3: runapp.py starts a Java 25 app on it
 }
 
 # ---- each step has chk_<name> (0 = done) and step_<name> ----
@@ -175,6 +179,7 @@ chk_build() {
   docker image inspect mig-mx10 >/dev/null 2>&1 || return 1
   if need_mx9; then docker image inspect e5-mx9 >/dev/null 2>&1 || return 1; fi
   if need_j11; then docker image inspect mig-mx10-j11 >/dev/null 2>&1 || return 1; fi
+  if need_j25; then docker image inspect mig-mx10-j25 >/dev/null 2>&1 || return 1; fi
   if need_mono; then docker image inspect e5-mx9-mono >/dev/null 2>&1 || return 1; fi
 }
 step_build() {
@@ -188,6 +193,10 @@ step_build() {
   if need_j11; then
     docker image inspect mig-mx10-j11 >/dev/null 2>&1 ||
       retry docker build -q --network host -t mig-mx10-j11 -f "$TK/bin/docker/Dockerfile.mx10-j11" "$TK/bin/docker"
+  fi
+  if need_j25; then
+    docker image inspect mig-mx10-j25 >/dev/null 2>&1 ||
+      retry docker build -q --network host --build-arg JDK=25 -t mig-mx10-j25 -f "$TK/bin/docker/Dockerfile.mx10" "$TK/bin/docker"
   fi
   if need_mono; then
     docker image inspect e5-mx9-mono >/dev/null 2>&1 ||
