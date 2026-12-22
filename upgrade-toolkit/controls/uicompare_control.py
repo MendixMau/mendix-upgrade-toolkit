@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""uicompare_control.py OUT MODULE [caption|class|widget|size|text|newprop [ELEMENT]]: the 11.18 field run's own copies of what mxcli diff called modified.
+"""uicompare_control.py OUT MODULE [caption|class|widget|size|text|newprop|selection [ELEMENT]]: the 11.18 field run's own copies of what mxcli diff called modified.
 
 fixtures/unsaved/elements.bson.xz holds, for WorkflowCommons (8 snippets), FeedbackModule (3 pages) and
 Atlas_Core (1 of its 6 elements, the layout Phone_Sidebar), the stored document of the app
@@ -9,6 +9,7 @@ localedits.py --mxcli-diff with that run's recorded mxcli answer, and writes OUT
   size      another size for a region of a layout
   text      the text of a widget's emptyOptionText ("All tasks", not the widget's default) removed
   newprop   another value in selectedItemsSorting, a property only the app's version of that widget has
+  selection another selection type (Multi for Single) in optionsSourceDatabaseItemSelection, also only in the app's version
 """
 import bson, json, lzma, os, sqlite3, subprocess, sys, uuid, zipfile
 
@@ -41,6 +42,8 @@ def plant(doc, what):
             x["Value"]["TextTemplate"] = None; return
         if what == "newprop" and key == "selectedItemsSorting":
             x["Value"]["PrimitiveValue"] = "caption"; return
+        if what == "selection" and key == "optionsSourceDatabaseItemSelection":
+            x["Value"]["Selection"] = "Multi"; return
     sys.exit(f"nothing to plant {what} in")
 
 

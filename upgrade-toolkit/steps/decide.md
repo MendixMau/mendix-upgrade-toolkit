@@ -45,6 +45,8 @@ stored data its update removes, or the app's own edits). When the recorded facts
   the list is shorter than what the run recorded (the stop says what is missing). When the run could not tell whether there are any
   (`UNSAVED ... nothing shows whether it had UI edits`) and you find none, the list is one line: what you compared, and that you found none. A yes holds for that list and that kind of loss (screen changes, or settings) only: when either
   changes it is asked again. A line without a list's hash (what `editroute.py` writes for files with saved copies) is no yes to such changes. Put them back by hand after the update.
+- **Screens nobody could compare** (triage.md item 4) have one question before the updates. When a module kept without an answer to it blocks the build, the
+  stop asks about that module alone; its yes covers that list only, never a change the run did record.
 - **A yes that needs your work first** (own logic in the module, or a reason no switch covers) is kept in `update-chosen.txt`. Do that work, then
   rerun from the update step as the stop says; it is not asked again.
 

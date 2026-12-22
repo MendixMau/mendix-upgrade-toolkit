@@ -47,6 +47,13 @@ def judged(e):
     return real, same, [n for n in mod if n not in real and n not in same]
 
 
+def confirmed(e):
+    """What mxcli diff lists as modified and counts as an edit of the app: a screen only when the comparison with the package found it
+    different (judged), any other kind of element as mxcli lists it. Jar rows are the package's own."""
+    mod = names((e.get("elements") or {}).get("modified"))
+    return judged(e)[0] + [n for n in mod if n.partition(" ")[0] not in UI | {"JAR_DEPENDENCY"}]
+
+
 def verdict(report, mod):
     try:
         with open(report, encoding="utf-8") as f:

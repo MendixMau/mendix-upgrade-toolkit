@@ -587,6 +587,8 @@ PY
       # saving 0 files lost nothing. It was KEPT as UNSAVED, MendixSSO moved on without it and mx check had 2 CE0117
       echo "   $mod: the --no-baseline route saved 0 files; ${uiv#* }: nothing to save"
     elif [ "${uiv%% *}" = NOTCOMPARED ]; then
+      # #387: unattended, a person's yes is needed first: to the one question before the updates (:screens), or to a list (:ui)
+      case "$acceptun" in *",$mod,"*|*",$mod:ui,"*|*",$mod:screens,"*) ;; *) keep "$mod" "UNSAVED: no-baseline route, its screens were not fully compared with the package" && continue;; esac
       ncmp_run="$ncmp_run $mod"; ncmp_why=${uiv##*mxcli diff: }   # one line for all of them in the summary, no stop per module: on a 9.x source that is every module here
     else
       [ $fstate = edited ] && echo "   (its theme/JavaScript FILE edits ARE saved: $st/saved/$mod)"
@@ -599,8 +601,9 @@ PY
         echo "   UNSAVED: $mod updated through --no-baseline and saved 0 files; nothing shows whether it had UI edits: ${uiv#* }"
         echo "   If it had, the update replaced them. Compare the module of the previous commit with its package, or ask who maintains the app."
       fi
-      case "$acceptun" in
-        *",$mod,"*|*",$mod:ui,"*) rec unsaved.txt "$mod" "$mod $ver no-baseline route saved 0 files (--accept-unsaved): replay its UI edits by hand"
+      # :screens is the one question's yes (#387): it covers what nobody could see, never edits the report lists
+      case "${uiv%% *}$acceptun" in
+        *",$mod,"*|*",$mod:ui,"*|UNKNOWN*",$mod:screens,"*) rec unsaved.txt "$mod" "$mod $ver no-baseline route saved 0 files (--accept-unsaved): replay its UI edits by hand"
                     echo "   accepted (--accept-unsaved $mod): committing; listed in .stepupdate/unsaved.txt";;
         *) keep "$mod" "UNSAVED: no-baseline route saved 0 of its UI edits" && continue
            echo "STOP: $mod would lose its UI edits unsaved$iff ($log). Keep the module (git checkout -- . && git clean -fd), or rerun"

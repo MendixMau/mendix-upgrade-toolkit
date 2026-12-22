@@ -187,12 +187,18 @@ def cmd_add(a):
             f"answers it (an unattended run too, steps/decide.md): {signer.HOWTO}", 2)
     rows = load(w)
     row = {"item": a.item, "choice": a.choice, "by": by, "at": now(), "source": a.source}
+    if a.keep:   # the modules a person named to keep, checked against the list the question is about
+        row["keep"] = [x for x in re.split(r"[,\s]+", a.keep) if x]
+        try:
+            planloss.keep_some(next((o.get("label", "") for o in it["options"] if o["key"] == a.choice), ""), row["keep"], w)
+        except ValueError as e:
+            die(f"not saved: {e}", 2)
     if a.reason:
         row["reason"] = clean(a.reason)
     rows.append(row)
     save(w, rows)
     sync_steps(w, rows)
-    print(f"decisions: {a.item} = {a.choice} by {by} via {a.source}")
+    print(f"decisions: {a.item} = {a.choice}{' keeping ' + ', '.join(row['keep']) if a.keep else ''} by {by} via {a.source}")
     return 0
 
 
@@ -433,7 +439,14 @@ def cmd_apply(a):
         wrote = {}   # file -> its lines: one answer can need several in one file (each stored element an update removes)
         for wr in opt.get("writes", []):
             if "decisions_md" in wr:
-                changed += apply_decisions_md(w, wr["decisions_md"], by)
+                op = wr["decisions_md"]
+                if r.get("keep"):
+                    try:
+                        op = dict(op, option=planloss.keep_some(op["option"], r["keep"], w))
+                    except ValueError as e:
+                        notes.append(f"{item}: not applied, {e}")
+                        continue
+                changed += apply_decisions_md(w, op, by)
             else:
                 wrote.setdefault(wr["file"], []).append(f"{wr['line']} # {tag} {by}")
         for f, lines in wrote.items():
@@ -498,6 +511,8 @@ def cmd_pending(a):
         for o in sorted(i["options"], key=lambda o: o["key"] != i["rec"]):   # the recommended option first
             print(f"    {o['key']}{' (recommended)' if o['key'] == i['rec'] else ''}: {o['label']}")
         choice = i["rec"] or "<" + "|".join(o["key"] for o in i["options"]) + ">"   # a stop with no recommended option: name the keys, never a blank --choice (run DVS)
+        if i.get("keep_some"):
+            print(f"    keep only some: decisions.py add --work {w} --item {i['id']} --choice {i['keep_some']} --keep A,B --by NAME --source chat")
         # a plan choice's recommended key is the placeholder "rec": the line must also say WHAT is recommended (run SITS)
         said = next((o["label"] for o in i["options"] if o["key"] == i["rec"]), "") if i["rec"] else ""
         print(f"    chat: decisions.py add --work {w} --item {i['id']} --choice {choice} --by NAME --source chat" + (f"   # {i['rec']} = {said}" if said and i["rec"] == "rec" else ""))
@@ -516,6 +531,7 @@ def main():
             s.add_argument("--by", required=True)
             s.add_argument("--source", required=True, choices=["chat", "page"])
             s.add_argument("--reason")
+            s.add_argument("--keep", help="with the update option of the question about screens that could not be fully compared: the modules to keep, A,B")
         if n == "import":
             s.add_argument("--json", required=True)
             s.add_argument("--names")

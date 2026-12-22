@@ -3018,7 +3018,7 @@ def h_questions(model, matrix=None, cases_=None, live=False):
         if cs:   # a case written by the agent replaces the generic context: the case says what is wrong, shows it, and why
             ctx = h_case(cs)
         dlgs.append(f'<dialog class="qdlg{" wide" if cs else ""}" id="q{n}"><div class="qcard" data-item="{E(i["id"])}"><div class="qk">Question {n} of {len(qs)} · '
-                    f'blocks step {E(i.get("step") or "")}</div><h3>{E(question_of(i))}</h3>{ctx}{rec}'
+                    f'{"the run does not wait for it" if i.get("keep_some") else "blocks step " + E(i.get("step") or "")}</div><h3>{E(question_of(i))}</h3>{ctx}{rec}'
                     + (f'{BY_FIELD}<div class="qopts">{"".join(btns)}</div>' if live else
                        f'<p class="chatonly">{COPY_SAYS}</p><ul class="qopts copy">{"".join(btns)}</ul>') +
                     '<div class="qmsg" data-qmsg aria-live="polite"></div>' + ('<p class="qhint">The buttons work once the page has reached its server.</p>' if live else "") +

@@ -4508,7 +4508,8 @@ ctl stepupdate-unsaved-not-forced-attended-catch 2 'STOP: NoBaseUi would lose it
 # with an edit planted in the app's copy (controls/uicompare_control.py)
 UC="python3 $here/uicompare_control.py"
 for uc in wc:WorkflowCommons fb:FeedbackModule 'cap:WorkflowCommons caption' 'cls:WorkflowCommons class Snip_Workflow_MoreActions' 'wid:FeedbackModule widget' \
-    ac:Atlas_Core 'siz:Atlas_Core size' 'txt:WorkflowCommons text Snip_WorkflowDashboard_TaskNumbers' 'new:WorkflowCommons newprop Snip_WorkflowDashboard_TaskNumbers'; do
+    ac:Atlas_Core 'siz:Atlas_Core size' 'txt:WorkflowCommons text Snip_WorkflowDashboard_TaskNumbers' 'new:WorkflowCommons newprop Snip_WorkflowDashboard_TaskNumbers' \
+    'sel:WorkflowCommons selection Snip_WorkflowDashboard_TaskNumbers'; do
   rm -rf $V/uc-${uc%%:*}; bash -c "$UC $V/uc-${uc%%:*} ${uc#*:}" > $V/uc-${uc%%:*}.txt 2>&1
 done
 newapp nbu '1 1.0 NoBaseUi\n'
@@ -4529,6 +4530,8 @@ ctl stepupdate-unsaved-planted-text-removed-catch 1 'localedits lists 1: SNIPPET
 newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-planted-new-property-catch 1 'localedits lists 1: SNIPPET Snip_WorkflowDashboard_TaskNumbers$' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/uc-new/le.json
 newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-planted-selection-catch 1 'localedits lists 1: SNIPPET Snip_WorkflowDashboard_TaskNumbers$' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/uc-sel/le.json
+newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-diff-noise-layout-commits-pass 0 'committed [0-9a-f]{7}' '!KEPT' '!UNSAVED' -- nbu --unattended --localedits $V/uc-ac/le.json
 ctl localedits-mxdiff-equal-said-catch 0 'mxcli diff: 8 modified.*, 8 of them equal to the package' -- cat $V/uc-wc.txt
 ctl localedits-page-content-catch 0 'ui +CHANGED +page +FeedbackModule\.PopupFailure +content differs from the package; local: .*Own' -- cat $V/uc-wid.txt
@@ -4541,11 +4544,18 @@ newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-not-forced-diff-failed-catch 1 'mxcli diff failed, so what is inside its pages was not compared \(rc=1\)' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/le-difffail.json
 newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-not-forced-unverified-catch 1 'its answer is not complete and does not say what is missing' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/le-unver.json
-# a 9.x source: mxcli diff cannot run on the model, so this is every module on the route: no stop per module, one line in the summary
+# a 9.x source: mxcli diff cannot run on the model, so this is every module on the route: no stop per module, one line in the summary.
+# #387: unattended they are replaced only on a person's yes to the one question before the updates (<Module>:screens)
 newapp nbu '1 1.0 NoBaseUi\n2 1.0 NoBaseUiTwo\n'
-ctl stepupdate-unsaved-not-forced-9x-commits-pass 0 'committed [0-9a-f]{7}' '!KEPT' '!UNSAVED' -- nbu --unattended --localedits $V/le-nodiff.json
+ctl stepupdate-unsaved-9x-no-yes-kept-catch 1 'KEPT: NoBaseUi .*screens were not fully compared' 'KEPT: NoBaseUiTwo ' '!committed [0-9a-f]{7}' -- nbu --unattended --localedits $V/le-nodiff.json
 newapp nbu '1 1.0 NoBaseUi\n2 1.0 NoBaseUiTwo\n'
-ctl stepupdate-unsaved-9x-one-line-catch 0 '^1:   screens not fully compared .*only which widgets a page has and what they point at was compared; texts, styling, data filters, attribute bindings and visibility were not\): NoBaseUi NoBaseUiTwo$' -- bash -c "$(declare -f nbu); B=$B; S=$S; nbu --unattended --localedits $V/le-nodiff.json | grep 'not fully compared' | uniq -c | sed 's/^ *//; s/ /:/'"
+ctl stepupdate-unsaved-not-forced-9x-commits-pass 0 'committed [0-9a-f]{7}' '!KEPT' '!UNSAVED' -- nbu --unattended --localedits $V/le-nodiff.json --accept-unsaved NoBaseUi:screens,NoBaseUiTwo:screens
+newapp nbu '1 1.0 NoBaseUi\n2 1.0 NoBaseUiTwo\n'
+ctl stepupdate-unsaved-9x-one-line-catch 0 '^1:   screens not fully compared .*only which widgets a page has and what they point at was compared; texts, styling, data filters, attribute bindings and visibility were not\): NoBaseUi NoBaseUiTwo$' -- bash -c "$(declare -f nbu); B=$B; S=$S; nbu --unattended --localedits $V/le-nodiff.json --accept-unsaved NoBaseUi:screens,NoBaseUiTwo:screens | grep 'not fully compared' | uniq -c | sed 's/^ *//; s/ /:/'"
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-screens-yes-covers-unknown-catch 0 'accepted \(--accept-unsaved NoBaseUi\)' 'committed [0-9a-f]{7}' -- nbu --unattended --localedits $V/le-unread.json --accept-unsaved NoBaseUi:screens
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-screens-yes-not-for-listed-pass 1 'KEPT: NoBaseUi .*UNSAVED' '!committed [0-9a-f]{7}' -- nbu --unattended --localedits $V/le-ui.json --accept-unsaved NoBaseUi:screens
 newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-not-forced-no-entry-catch 1 'has no entry for NoBaseUi' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $LEC
 newapp nbu '1 1.0 NoBaseUi\n'
@@ -12412,6 +12422,25 @@ mkdir -p $TP/w0; python3 $B/proposal.py --work $TP/w0 --source 10.24.13 --target
 ctl proposal-testing-plan-no-inventory-says-so-pass 0 'external calls: not measured \(no apimock-inventory\.json\)' 'action count not measured' -- cat $TP/w0/PROPOSAL.md
 
 
+# #387: one question for all modules whose screens could not be fully compared, before the first update
+UNC="bash $here/unseen_control.sh"
+ctl planloss-unseen-only-unusable-packages-catch 0 '^UNSEEN list=[0-9a-f]{8} modules=Encryption,ExcelImporter,NanoflowCommons$' '^NOTE: .*screens of 3 module\(s\) could not be fully compared; one question' -- $UNC report
+ctl planloss-unseen-same-major-only-missing-catch 0 '^UNSEEN list=[0-9a-f]{8} modules=NanoflowCommons$' -- $UNC report 9.24.1
+ctl planloss-unseen-one-item-catch 0 'options: update all 3, the package replaces any screen change \(list [0-9a-f]{8}\) \| keep all 3 at their installed versions until' 'recommendation: keep all 3' 'ExcelImporter 9\.0\.0 to 10\.0\.0 \(its installed package was made in Mendix 9\.6, too old to import into 10\.24\)' '!CommunityCommons' '!hand to a named' -- $UNC item
+ctl planloss-unseen-pending-catch 0 '^      - NanoflowCommons 6\.0\.0 -> 10\.0\.0: its installed package could not be read$' '^    o1-[0-9a-f]{8}: update all 3' 'keep only some: .*--choice o1-[0-9a-f]{8} --keep A,B' -- $UNC pending
+ctl planloss-unseen-page-catch 0 '^modules listed: 3$' 'the run does not wait for it May 3 module updates replace screen changes the run could not see\?' 'say which in chat' '^cockpitcheck: nothing about it$' -- $UNC page
+ctl planloss-unseen-nobody-answers-kept-catch 0 'KEPT, 3 module\(s\) whose screens could not be fully compared, nobody answered whether they may be updated: Encryption, ExcelImporter, NanoflowCommons' '^convert waits for it: 0$' '^switch: Encryption,ExcelImporter,NanoflowCommons$' '^switch: Encryption=nobody answered' '!accept-unsaved' '!CommunityCommons' '!APPLIED' -- $UNC run
+ctl planloss-unseen-signed-plan-is-no-update-catch 0 '^switch: Encryption,ExcelImporter,NanoflowCommons$' '!accept-unsaved' -- $UNC signed
+ctl planloss-unseen-update-all-catch 0 '^switch: Encryption:screens,ExcelImporter:screens,NanoflowCommons:screens$' '!step-keep' '!--skip' '^still open: 0$' -- $UNC answer update Owner
+ctl planloss-unseen-keep-all-catch 0 '^step-keep\.txt: Encryption # kept by Owner' '^switch: Encryption,ExcelImporter,NanoflowCommons$' '!accept-unsaved' '!nobody answered' '^still open: 0$' -- $UNC answer keep Owner
+ctl planloss-unseen-keep-named-catch 0 '^switch: ExcelImporter:screens$' '^switch: Encryption,NanoflowCommons$' '^still open: 0$' -- $UNC answer update Owner Encryption,NanoflowCommons
+ctl planloss-unseen-keep-name-not-listed-catch 0 'not in the list: CommunityCommons; it holds Encryption, ExcelImporter, NanoflowCommons' '^add: exit 2$' '!accept-unsaved' '^still open: 1$' -- $UNC answer update Owner Encryption,CommunityCommons
+ctl planloss-unseen-agent-cannot-answer-catch 0 "needs a person's own answer, not 'Claude'" '^add: exit 2$' '!accept-unsaved' '^still open: 1$' -- $UNC answer update Claude
+ctl planloss-unseen-other-list-asks-again-catch 0 'STALE module updates whose screens' '^switch: CommunityCommons,Encryption,ExcelImporter,NanoflowCommons$' '!accept-unsaved\.txt: ' '^convert waits for it: 0$' '^still open: 1$' -- $UNC changed Owner
+ctl planloss-unseen-build-stop-lets-one-go-catch 0 'Q.May the update of Encryption to 10\.0\.0 replace screen changes nobody could see\?.*nobody answered this before the update' '^switch: Encryption:screens$' '^switch: ExcelImporter,NanoflowCommons$' -- $UNC afterwards Ana
+# the 11.18 field run's own entries: a row only mxcli diff lists is no edit (Atlas_Web_Content holds a real one)
+ctl planloss-edits-confirmed-only-catch 0 '^WorkflowCommons planloss: unedited proposal: unedited$' '^FeedbackModule planloss: unedited' '^Atlas_Web_Content planloss: edited proposal: edited$' -- $UNC edits $FX/unsaved/localedits.json
+ctl planloss-edits-confirmed-difference-catch 0 '^NoBaseUi planloss: edited proposal: edited$' -- $UNC edits $V/uc-sel/le.json
 # build loop (steps/heal.md): the fixed repair rows run again while they lower the error count, at most UPG_BUILD_ROUNDS (default 2) more rounds
 # T7/T12 (11.18 field run): who a build stop waits for, over the check logs, kept list and routes that run recorded
 BOC=controls/build_owner_control.sh

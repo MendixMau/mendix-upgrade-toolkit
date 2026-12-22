@@ -14,12 +14,16 @@ versions drop (LoginContext no longer stored, 6 stored elements of WorkflowCommo
                                                 attribute that changes type or becomes calculated (idcheck.py reports neither)
         GROUP list=<id> modules=...             modules linked by NEEDS where one of them loses data or holds local edits
         NOTE M V: NOT CHECKED ...               no package in the cache: never read as "no loss"
-      Exit 0 = no group, 1 = at least one group, 2 = the original model could not be read.
+        UNSEEN list=<id> modules=...            modules whose screens the run could not fully compare with their package, and whose
+                                                installed package mxcli cannot use either (missing, or too old to import): its update
+                                                replaces a screen change without noticing it (issue #387)
+      Exit 0 = no group, 1 = at least one group, 2 = the original model could not be read. --target V: the Mendix version plan.txt runs on.
   planloss.py apply --work W
       turns a PERSON's answer on a group's plan item (DECISIONS.md: signed by a person, signer.py; DECIDED/CONFIRMED/APPROVED) into the files the
       update step reads: "update ... approve list <id>" writes one approved.txt line per LOSS row of that list, "keep" writes the
       modules to step-keep.txt. Each run writes its own lines (tagged [planloss]) anew: a changed, withdrawn or outdated answer takes
-      its earlier lines away, every other line stays. An unattended ASSUMED line, a hand-off, an answer for another list (STALE) or a
+      its earlier lines away, every other line stays. The UNSEEN modules are one question of their own: "update" writes
+      accept-unsaved.txt lines for that list, "keep", and no answer, write step-keep.txt lines. An unattended ASSUMED line, a hand-off, an answer for another list (STALE) or a
       planloss.json that no longer gives its own list id (REFUSED) approves nothing. Exit 0; 1 = a STALE or REFUSED answer.
   planloss.py fresh --work W
       exit 0 = planloss.json is there, gives its own list ids, and no package that was missing has arrived in the cache since; else 1.
@@ -31,17 +35,20 @@ LOSS is by name: a Marketplace package carries other GUIDs than the installed co
 the step's own idcheck then finds nothing to approve.
 Producer: the pipeline's plan_loss_report at triage and propose. Consumers: proposal.py, cockpitpage.py, plan_loss_apply.
 """
-import argparse, collections, hashlib, json, os, re, subprocess, sys, zipfile
+import argparse, collections, hashlib, json, os, re, sqlite3, subprocess, sys, zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import crosscalls  # noqa: E402  (package_model: the plan version's model from the cache)
 import signer  # noqa: E402  who counts as a person
 import idcheck  # noqa: E402
 import localedits  # noqa: E402  (CACHE)
+import uiedits  # noqa: E402  (which of the app's screen edits are known, and which are not)
 
 DP = "web/design-properties.json"
 TAG = "[planloss]"   # on every line apply writes: only these are ever taken away again
 NAME = "linked module updates: "
+UNSEEN = "module updates whose screens could not be fully compared"
+NOBODY = "nobody answered whether its update may replace screen changes"   # the reason on a kept line; buildowner.py reads it
 
 
 def read(p):
@@ -151,7 +158,55 @@ def elements(g):
 
 
 def edits(entry):
-    return bool(entry and (any(entry.get(k) for k in ("ui", "logic", "domain", "files")) or (entry.get("elements") or {}).get("modified")))
+    return bool(entry and (any(entry.get(k) for k in ("ui", "logic", "domain", "files")) or uiedits.confirmed(entry)))
+
+
+def mendix(mpr):
+    """(major, minor) of the Mendix version a project file was saved in, or None."""
+    try:
+        con = sqlite3.connect(f"file:{mpr}?mode=ro", uri=True)
+        try:
+            v = con.execute("select _ProductVersion from _MetaData").fetchone()[0]
+        finally:
+            con.close()
+        return tuple(int(x) for x in v.split(".")[:2])
+    except (sqlite3.Error, TypeError, ValueError, AttributeError):
+        return None
+
+
+def too_old(pkg, app):
+    """A package made in Mendix PKG cannot be imported into an app on APP: mx takes the app's own major version, and of the one before
+    it only 9.18 and later (into 10) or 10.21 and later (into 11), the two ranges its refusal names (stepupdate.sh BASELINE_GONE)."""
+    return pkg[0] < app[0] and not (pkg[0] == app[0] - 1 and pkg[1] >= {9: 18, 10: 21}.get(pkg[0], 0))
+
+
+def unseen(W, plan, first, cache, source, target):
+    """The planned modules no comparison can clear before their update: uiedits cannot tell (UNKNOWN, NOTCOMPARED), and mxcli has no usable
+    package of the installed version, so the update runs without its own check for local edits. A module mxcli can check is not listed."""
+    report, out = os.path.join(W, "localedits.json"), []
+    try:
+        led = [e for e in json.load(open(report, encoding="utf-8")) if isinstance(e, dict) and e.get("name") in plan]
+    except (OSError, ValueError, TypeError):
+        return {"list": "", "modules": []}
+    for e in led:
+        m = e["name"]
+        if uiedits.verdict(report, m)[0] not in ("UNKNOWN", "NOTCOMPARED"):
+            continue
+        app = source if first[m] else target
+        made = mendix(os.path.join(cache, f"{e.get('cid')}-{e.get('version')}", "project.mpr"))
+        if e.get("ui") is None or e.get("compared_with") != e.get("version") or made is None:
+            why = "its installed package could not be read"
+        elif app and too_old(made, app):
+            why = f"its installed package was made in Mendix {made[0]}.{made[1]}, too old to import into {app[0]}.{app[1]}"
+        else:
+            continue
+        out.append({"name": m, "from": str(e.get("version")), "version": plan[m][1], "why": why})
+    u = {"modules": sorted(out, key=lambda x: x["name"])}
+    return {"list": unseen_id(u) if out else "", **u}
+
+
+def unseen_id(u):
+    return hashlib.sha256("\n".join(["screens"] + [f"{m['name']} {m['from']} {m['version']}" for m in u["modules"]]).encode()).hexdigest()[:8]
 
 
 def has_package(mpk):
@@ -181,12 +236,13 @@ def first_props(W, app, original):
 def cmd_report(a):
     W = os.path.abspath(a.work)
     cache = a.cache or os.environ.get("UPG_CACHE") or localedits.CACHE
-    plan = {}
+    plan, first = {}, {}   # first: the module's first update runs before the convert, on the source version
     for p in a.plan_file:
         for ln in read(p).splitlines():
             f = ln.split()
             if len(f) >= 3 and f[0].isdigit():
                 plan[f[2]] = (f[0], f[1])   # the last file wins: the version the module ends on
+                first.setdefault(f[2], os.path.basename(p) == "plan-pre.txt")
     out_file = os.path.join(W, "planloss.json")
     if os.path.exists(out_file):
         os.remove(out_file)   # a report that fails leaves no older answer behind
@@ -265,8 +321,12 @@ def cmd_report(a):
         print(ln)
     for g in groups:
         print(f"GROUP list={g['list']} modules={','.join(m['name'] for m in g['modules'])}")
+    source = mendix(a.original if os.path.isfile(a.original) else "")
+    u = unseen(W, plan, first, cache, source, tuple(int(x) for x in re.findall(r"\d+", a.target)[:2]) if a.target else source)
+    if u["modules"]:
+        print(f"UNSEEN list={u['list']} modules={','.join(m['name'] for m in u['modules'])}")
     with open(out_file, "w") as f:
-        json.dump({"groups": groups, "notes": notes, "missing": missing,
+        json.dump({"groups": groups, "unseen": u, "notes": notes, "missing": missing,
                    "outside": [{"name": m, "version": x["version"], "loss": [text(y) for y in x["loss"]]} for m, x in alone.items() if x["loss"]]}, f, indent=1)
     print(f"planloss: {len(mods)} of {len(plan)} planned module(s) read, {len(groups)} linked group(s) for one owner decision")
     return 1 if groups else 0
@@ -289,6 +349,9 @@ def covered(g):
 def covers(work, name):
     """The whole list behind the plan item NAME, for `decisions.py pending`, the page and the convert stop; [] when nothing stored goes
     (or planloss.json cannot be trusted: outdated() says so). What no answer covers comes last."""
+    if name == UNSEEN:
+        u = (load(work) or {}).get("unseen") or {"modules": []}
+        return [f"{m['name']} {m['from']} -> {m['version']}: {m['why']}" for m in u["modules"]]
     g = next((g for g in (load(work) or {}).get("groups") or [] if item_name(g) == name), None)
     if not g or list_id(g) != g["list"] or not elements(g):
         return []
@@ -333,6 +396,42 @@ def item(g, notes=()):
     return "data", item_name(g), ev, f"{yes} | {keep} | {hand}", hand, "M", f"data loss: {len(loss)} stored element(s) are dropped and cannot be read back"
 
 
+def unseen_item(d):
+    """The plan item of the UNSEEN list, or None. Its recommendation is to keep: no hand-off, so the convert does not wait for it."""
+    u = (d or {}).get("unseen") or {}
+    ms = u.get("modules")
+    if not ms:
+        return None
+    n = len(ms)
+    ev = (f"{n} planned module update(s): " + "; ".join(f"{m['name']} {m['from']} to {m['version']} ({m['why']})" for m in ms)
+          + f". {uiedits.SHALLOW[0].upper()}{uiedits.SHALLOW[1:]}, or not even that; and mxcli cannot check these modules itself. An update puts the "
+          "package's screens in place of the app's, so a change of that kind goes without a trace. Not answered: these modules stay at their "
+          "installed versions and the convert goes on. To keep only some, name them in chat (decisions.py add --choice KEY --keep A,B)")
+    both = sorted({m["name"] for m in ms} & {m["name"] for g in d.get("groups") or [] for m in g["modules"]})
+    if both:
+        ev += f". {', '.join(both)} {'is' if len(both) == 1 else 'are'} in a linked update too, a question of its own: kept back here, the modules it is linked with may not build"
+    keep = f"keep all {n} at their installed versions until a person has looked at their screens"
+    yes = f"update all {n}, the package replaces any screen change (list {u['list']})"
+    return "module", UNSEEN, ev, f"{yes} | {keep}", keep, "S", "a screen change of the app's own is replaced, or a module stays on an old version"
+
+
+def keep_some(option, names, work):
+    """The update option of the UNSEEN question with the modules a person named to keep, or a ValueError that says what is wrong."""
+    ms = [m["name"] for m in ((load(work) or {}).get("unseen") or {}).get("modules") or []]
+    bad = [x for x in names if x not in ms]
+    if not option.startswith("update all "):
+        raise ValueError("--keep goes with the update option of the question about screens that could not be fully compared")
+    if bad or not names:
+        raise ValueError(f"not in the list: {', '.join(bad) or '(no name)'}; it holds {', '.join(ms)}")
+    if set(names) == set(ms):
+        raise ValueError("that is every module of the list: choose the keep option")
+    return re.sub(r"^update all \d+", f"update {len(ms) - len(set(names))} of {len(ms)} and keep {' '.join(m for m in ms if m in names)}", option)
+
+
+def is_item(name):
+    return name.startswith(NAME) or name == UNSEEN
+
+
 def item_name(g):
     return NAME + ", ".join(m["name"] for m in g["modules"])
 
@@ -340,11 +439,20 @@ def item_name(g):
 def outdated(work, name, option):
     """Why this answer on a linked-updates item cannot be acted on, else None. The hold before the convert (proposal.py open_handoffs), the
     list of open questions (cockpitpage.py) and apply all ask here, so an answer apply will not write is never treated as given."""
-    if not name.startswith(NAME) or re.match(r"keep all \d+ at their installed versions", option):
+    if not is_item(name) or re.match(r"keep all \d+ at their installed versions", option):
         return None
     d = load(work)
     if d is None:
         return "there is no readable planloss.json to check it against, rerun from triage"
+    if name == UNSEEN:
+        u = d.get("unseen") or {"modules": []}
+        if u["modules"] and unseen_id(u) != u["list"]:
+            return "planloss.json was changed after the report, delete it and rerun from triage"
+        if not re.match(r"update (all \d+|\d+ of \d+ and keep [\w ]+), ", option):
+            return "it is none of the options of this question"
+        if not u["modules"] or f"(list {u['list']})" not in option:
+            return "it is for another list, the modules in question have changed since"
+        return None
     g = next((g for g in d.get("groups") or [] if item_name(g) == name), None)
     if g is None:
         return "the plan changed: these modules are no longer one group, rerun from propose"
@@ -396,9 +504,10 @@ def apply(work):
     rows = {}
     for lines in proposal.decisions_all(W).values():
         d = proposal.deciding_line(lines)
-        if d and d[0].startswith(NAME):
+        if d and is_item(d[0]):
             rows[d[0]] = d
-    want = {"approved.txt": [], "step-keep.txt": []}
+    want = {"approved.txt": [], "step-keep.txt": [], "accept-unsaved.txt": []}
+    rc = max(rc, apply_unseen(W, rows.pop(UNSEEN, None), want))
     for name, d in rows.items():
         if not answered(d):
             continue   # nobody answered, a hand-off, or an unattended ASSUMED line: nothing is approved in a person's name
@@ -415,14 +524,37 @@ def apply(work):
         n, gone = retag(os.path.join(W, f), new)
         if gone:
             print(f"TAKEN BACK: {gone} line(s) of an earlier answer in {f}")
-        if n:
-            print(f"APPLIED: {n} line(s) in {f}, " + ", ".join(sorted({ln.split(' # ', 1)[1] for ln in new})))
+        who = sorted({ln.split(" # ", 1)[1] for ln in new} - {NOBODY})   # what nobody answered has its own line
+        if n and who:
+            print(f"APPLIED: {n} line(s) in {f}, " + ", ".join(who))
     return rc
+
+
+def apply_unseen(W, d, want):
+    """The UNSEEN question into WANT. Kept without an answer, and that is said in one line; a module a person let go later, at the build stop
+    (the last step-keep.txt line about it is "-Module"), is not put back."""
+    import buildowner
+    u = (load(W) or {}).get("unseen") or {"modules": []}
+    ms, given = [m["name"] for m in u["modules"]], bool(d) and answered(d)
+    why = outdated(W, UNSEEN, d[2]) if given else None
+    if why:
+        print(f"{'REFUSED' if 'planloss.json' in why else 'STALE'} {UNSEEN}: the answer of {d[4]} approves nothing: {why}")
+    if given and not why:
+        some = re.match(r"update \d+ of \d+ and keep ([\w ]+), ", d[2])
+        keep = ms if d[2].startswith("keep all ") else some.group(1).split() if some else []
+        want["step-keep.txt"] += [f"{m} # kept by {d[4]}: {UNSEEN}" for m in keep if m in ms]
+        want["accept-unsaved.txt"] += [f"{m} list=screens:{u['list']} # approved by {d[4]} before the update" for m in ms if m not in keep]
+        return 0
+    left = [m for m in ms if not buildowner.released(W, m)]
+    want["step-keep.txt"] += [f"{m} # {NOBODY}" for m in left]
+    if left:
+        print(f"KEPT, {len(left)} module(s) whose screens could not be fully compared, nobody answered whether they may be updated: {', '.join(left)}")
+    return 1 if why else 0
 
 
 def cmd_fresh(a):
     d = load(a.work)
-    if d is None or "missing" not in d or any(list_id(g) != g["list"] for g in d["groups"]):
+    if d is None or "missing" not in d or "unseen" not in d or any(list_id(g) != g["list"] for g in d["groups"]):
         return 1
     return 1 if any(not x["there"] and has_package(x["file"]) for x in d["missing"]) else 0
 
@@ -432,7 +564,7 @@ def main():
     sp = ap.add_subparsers(dest="cmd", required=True)
     r = sp.add_parser("report")
     r.add_argument("--work", required=True); r.add_argument("--original", required=True); r.add_argument("--app", required=True)
-    r.add_argument("--plan-file", action="append", default=[]); r.add_argument("--cache")
+    r.add_argument("--plan-file", action="append", default=[]); r.add_argument("--cache"); r.add_argument("--target")
     for c in ("apply", "fresh"):
         sp.add_parser(c).add_argument("--work", required=True)
     a = ap.parse_args()

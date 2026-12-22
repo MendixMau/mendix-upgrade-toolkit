@@ -19,6 +19,8 @@ Reads only what the run recorded, and names no module itself:
                                           the run recorded (the kept line's count, localedits.json) = not asked yet. The yes carries the list's
                                           hash (accept-unsaved.txt: "<Module> list=<ui|settings>:<hash>"), so it holds for no other list and no other loss
 
+                                          "list=screens:<id>": a yes to planloss.py's question about screens nobody could fully compare, for that list
+
   buildowner.py --work W --accepted list|files   the modules accept-unsaved.txt accepts now, one per line, for run_stepupdate:
      list    lines with the hash of the list as it is now, as <Module>:<kind of loss> -> stepupdate --accept-unsaved
      files   lines without a hash (editroute's FILES route, a yes about files) -> --accept-files: copies are saved, so no yes to a list
@@ -37,6 +39,7 @@ import argparse, fnmatch, hashlib, json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import idcheck  # noqa: E402
+import planloss  # noqa: E402  the one question about screens that could not be fully compared
 import uiedits  # noqa: E402
 
 THEME_CODE = "CE6083"   # "Design property X is not supported by your theme"
@@ -126,6 +129,13 @@ def list_hash(edits):
     return hashlib.sha256("\n".join(edits).encode()).hexdigest()[:12]
 
 
+def unseen(work):
+    """({module: why}, list id) of the one question about screens that could not be fully compared (planloss.py)."""
+    u = (planloss.load(work) or {}).get("unseen") or {"modules": [], "list": ""}
+    ok = u["modules"] and planloss.unseen_id(u) == u["list"]
+    return ({m["name"]: m["why"] for m in u["modules"]}, u["list"]) if ok else ({}, "")
+
+
 def accepted(work, kind):
     """The modules accept-unsaved.txt accepts, by kind: "files" (no list), or "list": <Module>:ui or <Module>:settings, a yes to a list
     of changes, for that list and that loss only (UNSAVED or FORCED-UNSAVED)."""
@@ -136,7 +146,12 @@ def accepted(work, kind):
         if not w or (h is None) != (kind == "files"):
             continue
         loss, _, digest = (h or "").partition(":")
-        if h is None or digest == list_hash(unsaved_list(work, w[0])):
+        if loss == "screens":
+            ms, uid = unseen(work)
+            if w[0] not in ms or digest != uid:
+                continue
+            out.append(f"{w[0]}:screens")
+        elif h is None or digest == list_hash(unsaved_list(work, w[0])):
             out.append(f"{w[0]}:{loss}" if h else w[0])
     return list(dict.fromkeys(out))
 
@@ -199,6 +214,15 @@ def question(mod, needs, new, why, route, app, work):
     if "skipped by --skip" in text:
         if released(work, mod):
             return None, again
+        ms, uid = unseen(work)
+        if mod in ms:   # its screens could not be fully compared: letting it go is the same yes as to the question before the updates
+            nobody = planloss.NOBODY in text
+            rows = [f"Q\tMay the update of {mod}{to} replace screen changes nobody could see? {who}, "
+                    + ("which was kept because nobody answered this before the update." if nobody else "which was kept on request."),
+                    "R\tnone:The run could not fully compare its screens with the package; only you know whether the app changed them.",
+                    f"O\tupdate|Yes, update {mod}|The package's screens replace the app's. A text, style, filter or visibility setting changed in the app goes; the last commit still has it", replan, hand,
+                    f"W\tupdate|step-keep.txt|-{mod}", f"W\tupdate|accept-unsaved.txt|{mod} list=screens:{uid}"]
+            return rows + [f"B\tWhy its screens could not be compared: {ms[mod]}"], None
         rows = [f"Q\t{who}, which was left at its version on request. What should we do?", "R\tnone:Someone chose to keep it; only you can change that.",
                 f"O\tupdate|Update {mod} after all|It comes off the keep list; the run then updates it and builds again", replan, hand, f"W\tupdate|step-keep.txt|-{mod}"]
         return rows + [f"B\tWhy it was kept: {why}"], None
@@ -275,7 +299,7 @@ def unsaved(mod, who, to, text, why, work, again, replan, hand):
         return None, f"You chose to update {mod}; the agent first has to list {what} in {name}, then asks whether they may be overwritten"
     rows = [f"Q\tShould {mod} be updated? {who}, which was kept because the update cannot save {what}.", "R\tupdate",
             f"O\tupdate|Prepare the update of {mod}{to}|Nothing is overwritten yet: the agent lists {what} first and then asks you", replan, hand]
-    blind = not n and uiedits.verdict(os.path.join(work, "localedits.json"), mod)[0] == "UNKNOWN"
+    blind = not n and uiedits.verdict(os.path.join(work, "localedits.json"), mod)[0] in ("UNKNOWN", "NOTCOMPARED")
     return rows + [f"W\tupdate|force-ui.txt|{mod}", f"B\tWhy it was kept: {why}"] \
         + ([f"B\tThe run could not tell whether the app changed any screen of {mod}; the agent looks and tells you."] if blind else []) + ["LIST\tfirst"], None
 

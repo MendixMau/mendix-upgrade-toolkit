@@ -1909,17 +1909,18 @@ own_gone_report() {
 plan_loss_report() {
   local pf=() rc=0 f
   [ ! -f "$WORK/plan-pre.txt" ] || pf+=(--plan-file "$WORK/plan-pre.txt")   # pre-convert plan first: the last version of a module wins
-  pf+=(--plan-file "$WORK/plan.txt")
+  pf+=(--plan-file "$WORK/plan.txt" --target "$TARGET")
   [ "$DRY" != 1 ] || { say "+ planloss.py report --work $WORK --original $WORK/original.mpr --app $APP ${pf[*]}"; return 0; }
   [ -f "$WORK/plan.txt" ] && [ -e "$WORK/original.mpr" ] || return 0
   if [ -s "$WORK/planloss.json" ]; then
-    for f in "$WORK/plan.txt" "$WORK/plan-pre.txt" "$WORK/original.mpr" "$B/planloss.py"; do [ ! "$f" -nt "$WORK/planloss.json" ] || rc=1; done
+    for f in "$WORK/plan.txt" "$WORK/plan-pre.txt" "$WORK/original.mpr" "$WORK/localedits.json" "$B/planloss.py"; do [ ! "$f" -nt "$WORK/planloss.json" ] || rc=1; done
     [ "$rc" = 1 ] || ! python3 "$B/planloss.py" fresh --work "$WORK" || return 0   # not fresh: a package that was missing is there now, or the file was changed
   fi
   rm -f "$WORK/planloss.json"; rc=0
   xo "$WORK/planloss.out" python3 "$B/planloss.py" report --work "$WORK" --original "$WORK/original.mpr" --app "$APP" "${pf[@]}" || rc=$?
   if [ "$rc" = 1 ] && grep -q '^GROUP ' "$WORK/planloss.out"; then note "planloss: $(grep -c '^GROUP ' "$WORK/planloss.out") group(s) of module updates that need each other are one question in section 3 of the proposal, see $WORK/planloss.out"
   elif [ "$rc" != 0 ]; then note "planloss.py exit $rc: linked updates and the data they drop NOT CHECKED before the update, see $WORK/planloss.out"; fi
+  ! grep -q '^UNSEEN ' "$WORK/planloss.out" || note "planloss: the screens of $(sed -n 's/^UNSEEN .*modules=//p' "$WORK/planloss.out" | tr ',' '\n' | grep -c .) module(s) could not be fully compared; one question in section 3 of the proposal, without an answer they stay at their version and the convert goes on"
 }
 # A person's answer on that question, into approved.txt / step-keep.txt; an unattended line approves nothing (planloss.py apply).
 plan_loss_apply() {
@@ -2149,6 +2150,7 @@ run_stepupdate() { # run_stepupdate PLAN label
   if [ -s "$WORK/step-keep.txt" ]; then
     local kmods; kmods=$( step_keeps "$WORK/step-keep.txt" | paste -sd, -)
     [ -z "$kmods" ] || sc+=(--skip "$kmods")
+    local un; while IFS= read -r un; do [ -z "$un" ] || sc+=(--skip-reason "$un"); done <<< "$(sed -n 's/^\([A-Za-z0-9_]*\) # \(nobody answered .*\) \[planloss\]$/\1=\2/p' "$WORK/step-keep.txt")"
   fi
   [ ! -f "$WORK/approved.txt" ] || sc+=(--approved-total "$WORK/approved.txt")
   xo "$WORK/stepupdate-$2.out" env "${envs[@]}" bash "$B/stepupdate.sh" "$APP" "$plan" --approved "$apf" \
