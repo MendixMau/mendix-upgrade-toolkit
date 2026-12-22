@@ -63,9 +63,9 @@ Goal: reach the target version with every step proven not to change a runtime id
      edits in that module are unproven, so localedits must have said its domain and logic layers are unchanged
      (E5b-27, E5b-26). `--no-fallback` turns the retry off. The no-baseline route saves NOTHING: for a `--force-ui`
      module it prints "UNSAVED: <Module> updated through --no-baseline and saved 0 files" and stops (unattended: keeps
-     the module), because its UI edits would be lost silently (E7-1: three layouts replayed by hand). After you have
-     the edits listed for a hand replay (localedits report of the previous commit), rerun with
-     `--accept-unsaved <Module>`: the step commits and the summary lists it under "UNSAVED (replay by hand)". When the TARGET package itself was made before 9.18 it
+     the module), because its UI edits would be lost silently (E7-1: three layouts replayed by hand). List the
+     edits for a hand replay (localedits report of the previous commit) and get the owner's yes to that list first (decide.md, changes the
+     update cannot save); only then rerun with `--accept-unsaved <Module>`: the step commits and the summary lists it under "UNSAVED (replay by hand)". When the TARGET package itself was made before 9.18 it
      cannot be imported on 10.x: stepupdate prints "SKIP", reverts, and records the module in `.stepupdate/kept.txt`
      (E4-16). Take the post-convert version instead.
    - Files outside the model (T5-17: brand colours in Atlas_Core `_variables.scss` were lost with no signal): before every
@@ -75,7 +75,7 @@ Goal: reach the target version with every step proven not to change a runtime id
      update every replaced file prints `FILES-OVERWRITTEN <path> (saved: ...)`, the changed `$var: value;` lines are appended
      to `theme/web/custom-variables.scss` when that file exists (`REPLAYED-VARS`; otherwise replay from the saved copy), and the
      summary lists the module. If the installed package cannot be compared (`FILES-UNKNOWN`) and the update replaced
-     files, the step STOPS until you have compared the saved copies (`--accept-unsaved <Module>`). Never take the
+     files, the step STOPS until you have compared the saved copies (`--accept-files <Module>`). Never take the
      `--no-baseline` route without reading these lines; re-run the screens rung after a theme module update.
      The plan line's content id goes to localedits as `--cid <Module>=<id>` (B4N1-4: an 11.x .mpr records none, so every
      module with files was `FILES-UNKNOWN`). JavaScript action files compare only what Studio Pro keeps when it

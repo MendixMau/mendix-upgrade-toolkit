@@ -4119,7 +4119,7 @@ ctl pipeline-build-javaapi-signed-applies-pass 0 '^Upgrade-Change: repair repair
 ctl pipeline-build-javaapi-signed-only-waits-catch 0 '^base$' 'rewrites waiting, not approved: the Java item P-3 needs an explicit answer: the proposal was signed without answering it' 'decisions\.py add --work <work> --item P-3 --choice rec' '!fixed by the toolkit' '!createXPathQuery' -- bash -c "cd $JR/signedonly && printf '# Proposal\\n\\n## 6. Sign-off\\n\\nSigned-off: owner 2026-12-01\\n' > w/PROPOSAL.md && printf 'P-3 | R18 Runtime Java API removals | Java | let the toolkit rewrite the mechanical calls and port the rest by hand: 3 of the 5 calls | accepted with the sign-off of owner (no separate answer) | owner | CONFIRMED | closes by: x\\n' > w/DECISIONS.md && B=$B APP=$JR/signedonly/app WORK=$JR/signedonly/w LOG=$JR/signedonly/w/log STEP=build DRY=0 TARGET=11.15.0.1 UPG_INTERVIEW_MODE= bash $JR/fn.sh; git -C app log -1 --format=%s; cat w/state/notes.txt; grep -h createXPathQuery app/javasource/myown/actions/Fetch.java; true"
 # ... and the stop the owner sees: a build that then fails (javac on the removed calls) names the unanswered Java item and the command
 # first, before the agent's "mxbuild failed" item (the real nj_meta/nj_add/java_wait_nj, the Java block and the build-stop block)
-{ for f in major say quoted x xo note die4 git_app storage_ok commit_app interview_unattended nj_meta nj_add java_wait_nj; do awk -v f="$f" 'index($0, f "() {") == 1 {p = 1; print; if (/}$/) exit; next} p {print} p && /^}$/ {exit}' ${PIPE:-$B/cloud/upgrade-pipeline.sh}; done
+{ for f in major say quoted x xo note die4 git_app storage_ok commit_app interview_unattended nj_meta nj_add java_wait_nj build_owner nj_meta_build; do awk -v f="$f" 'index($0, f "() {") == 1 {p = 1; print; if (/}$/) exit; next} p {print} p && /^}$/ {exit}' ${PIPE:-$B/cloud/upgrade-pipeline.sh}; done
   echo 'disk_cause() { :; }; nj_file() { nj_add "$1" "$2" "file: $3"; }; nj_flush() { :; }; mda_new() { echo "$WORK/none.mda"; }; NJ_CODE=0; NJ_TMP=$WORK/state/nj.tmp'
   awk '/# removed Java API, 1:1 rewrites/,/# all fixed rows done/' ${PIPE:-$B/cloud/upgrade-pipeline.sh}
   echo 'rc=2; n=1; printf "ERROR at x\nerror: cannot find symbol\n" > "$WORK/build-$TARGET.log"'
@@ -4319,6 +4319,12 @@ newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-catch 2 'UNSAVED: NoBaseUi updated through --no-baseline and saved 0 files' 'STOP: NoBaseUi would lose its UI edits' 'Nothing committed' '!saved edits for replay' -- bash $B/stepupdate.sh $S/nbu $S/nbu.plan --force-ui NoBaseUi
 newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-unattended-catch 1 'KEPT: NoBaseUi .*UNSAVED' 'kept: NoBaseUi UNSAVED' -- bash $B/stepupdate.sh $S/nbu $S/nbu.plan --force-ui NoBaseUi --unattended
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-accept-settings-no-yes-pass 2 'STOP: NoBaseUi would lose its UI edits' 'Nothing committed' -- bash $B/stepupdate.sh $S/nbu $S/nbu.plan --force-ui NoBaseUi --accept-unsaved NoBaseUi:settings
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-accept-ui-catch 0 'accepted \(--accept-unsaved NoBaseUi\)' 'committed' -- bash $B/stepupdate.sh $S/nbu $S/nbu.plan --force-ui NoBaseUi --accept-unsaved NoBaseUi:ui
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-accept-files-no-yes-catch 2 'STOP: NoBaseUi would lose its UI edits' 'Nothing committed' -- bash $B/stepupdate.sh $S/nbu $S/nbu.plan --force-ui NoBaseUi --accept-files NoBaseUi
 newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-accept-pass 0 'accepted \(--accept-unsaved NoBaseUi\)' 'committed' 'UNSAVED \(replay by hand\): NoBaseUi 1.0' -- bash $B/stepupdate.sh $S/nbu $S/nbu.plan --force-ui NoBaseUi --accept-unsaved NoBaseUi
 # cold CMM 2026-11-17: a module forced for another route (XASSOC) whose localedits list no UI edit loses nothing when the
@@ -4596,6 +4602,8 @@ ctl themefiles-authored-other-module-step-unproven-catch 3 'files were last comm
 # untracked, authored exit 2; or the newest commit is the pipeline's first "original" commit or a replay commit, authored exit 3)
 # the backstop stops, and --accept-drop <Module> overrides it
 ctl stepupdate-files-drop-git-clean-restructure-pass 0 '!FILES-DROP' 'accepted \(--accept-unsaved Administration\)' 'committed [0-9a-f]{7}' -- env FAKE_DROP=1 UPG_CACHE_TH=$TH/empty bash -c "$(declare -f thstep); thstep bash $B/stepupdate.sh $S/skel $S/skel.plan --accept-unsaved Administration"
+rm -rf $S/skelf; cp -R $TH/skel $S/skelf
+ctl stepupdate-files-accept-files-catch 0 'FILES-UNKNOWN: the update replaced' 'accepted \(--accept-files Administration\)' 'committed [0-9a-f]{7}' -- env FAKE_DROP=1 UPG_CACHE_TH=$TH/empty bash -c "$(declare -f thstep); thstep bash $B/stepupdate.sh $S/skelf $S/skel.plan --accept-files Administration"
 thapp sku $TH/vars-same.scss; cp $TH/sku.plan $S/sku.plan
 for i in 1 2 3 4 5 6 7 8 9 10 11 12; do printf '$v%s: 1;\n' $i > $TH/sku/themesource/administration/web/_part$i.scss; done
 (cd $TH/sku && git rm -rq --cached themesource javascriptsource && git -c user.email=c@c -c user.name=ctl commit -qm "untrack the module files")
@@ -11746,7 +11754,11 @@ ctl stepupdate-forced-nothing-saved-stop-catch 2 'UNSAVED-FORCED: the forced upd
 newapp fa2 '111349 10.6.2 MendixSSO\n'
 ctl stepupdate-forced-nothing-saved-unattended-catch 1 'KEPT: MendixSSO .*FORCED-UNSAVED' 'kept: MendixSSO FORCED-UNSAVED' '!committed [0-9a-f]{7}' -- env UPG_UPDATE_CMD="$FLG" FAKE_REFUSE=$L28/update-refused-constants.log FAKE_FORCE=$L28/update-force-constants-unsaved.log FAKE_FORCE_RC=0 FAKE_OK=$M/step1-adds/App.mpr bash -c "bash $B/stepupdate.sh $S/fa2 $S/fa2.plan --force-ui MendixSSO --unattended; rc=\$?; cat $S/fa2/.stepupdate/kept.txt | sed 's/^/kept: /'; exit \$rc"
 newapp fa3 '111349 10.6.2 MendixSSO\n'
+ctl stepupdate-forced-accept-ui-no-yes-pass 1 'KEPT: MendixSSO .*FORCED-UNSAVED' '!committed [0-9a-f]{7}' -- env UPG_UPDATE_CMD="$FLG" FAKE_REFUSE=$L28/update-refused-constants.log FAKE_FORCE=$L28/update-force-constants-unsaved.log FAKE_FORCE_RC=0 FAKE_OK=$M/step1-adds/App.mpr bash $B/stepupdate.sh $S/fa3 $S/fa3.plan --force-ui MendixSSO --accept-unsaved MendixSSO:ui --unattended
+ctl stepupdate-forced-accept-files-no-yes-catch 1 'KEPT: MendixSSO .*FORCED-UNSAVED' '!committed [0-9a-f]{7}' -- env UPG_UPDATE_CMD="$FLG" FAKE_REFUSE=$L28/update-refused-constants.log FAKE_FORCE=$L28/update-force-constants-unsaved.log FAKE_FORCE_RC=0 FAKE_OK=$M/step1-adds/App.mpr bash $B/stepupdate.sh $S/fa3 $S/fa3.plan --force-ui MendixSSO --accept-files MendixSSO --unattended
 ctl stepupdate-forced-nothing-saved-accept-pass 0 'accepted \(--accept-unsaved MendixSSO\)' 'committed [0-9a-f]{7}' 'UNSAVED \(replay by hand\): MendixSSO' -- env UPG_UPDATE_CMD="$FLG" FAKE_REFUSE=$L28/update-refused-constants.log FAKE_FORCE=$L28/update-force-constants-unsaved.log FAKE_FORCE_RC=0 FAKE_OK=$M/step1-adds/App.mpr bash $B/stepupdate.sh $S/fa3 $S/fa3.plan --force-ui MendixSSO --accept-unsaved MendixSSO
+newapp fa3 '111349 10.6.2 MendixSSO\n'
+ctl stepupdate-forced-accept-settings-catch 0 'accepted \(--accept-unsaved MendixSSO\)' 'committed [0-9a-f]{7}' 'UNSAVED \(replay by hand\): MendixSSO' -- env UPG_UPDATE_CMD="$FLG" FAKE_REFUSE=$L28/update-refused-constants.log FAKE_FORCE=$L28/update-force-constants-unsaved.log FAKE_FORCE_RC=0 FAKE_OK=$M/step1-adds/App.mpr bash $B/stepupdate.sh $S/fa3 $S/fa3.plan --force-ui MendixSSO --accept-unsaved MendixSSO:settings
 # review of GF-48: one element saved is no reason to ignore the ones that were not (a page saved, two constants lost), and a JAR_DEPENDENCY
 # row ("not evidence of an edit" in the log itself) is no loss at all
 newapp fa4 '111349 10.6.2 MendixSSO\n'
@@ -12100,6 +12112,85 @@ ctl proposal-testing-plan-no-inventory-says-so-pass 0 'external calls: not measu
 
 
 # build loop (steps/heal.md): the fixed repair rows run again while they lower the error count, at most UPG_BUILD_ROUNDS (default 2) more rounds
+# T7/T12 (11.18 field run): who a build stop waits for, over the check logs, kept list and routes that run recorded
+BOC=controls/build_owner_control.sh
+ctl build-owner-stored-data-asks-catch 0 'Paused, waiting for 1 answer from you' '!Nothing for you to answer' -- bash $TK/$BOC data
+ctl build-owner-stored-data-options-catch 0 'May 4 fields and 2 links between records be deleted\?' '^    update: Yes, update WorkflowCommons' '^    replan: ' '!\(recommended\)' -- bash $TK/$BOC data pending
+ctl build-owner-stored-data-writes-all-six-catch 0 '^6$' -- bash -c "bash $TK/$BOC data writes | grep -c '^approved.txt: REMOVED .* by Ana via chat'"
+ctl build-owner-replan-writes-nothing-pass 0 'nothing to write for the pipeline' '!^approved.txt' -- bash $TK/$BOC data writes replan
+ctl build-owner-held-theme-asks-catch 0 'Paused, waiting for 1 answer from you' 'We recommend: Update Atlas_Core to 4\.8\.0' '!Nothing for you to answer' -- bash $TK/$BOC files
+ctl build-owner-held-theme-reruns-update-catch 0 'pipeline --work w --from update' '^owner: person' '!^owner: agent' -- bash $TK/$BOC files stop
+ctl build-owner-answered-not-asked-again-catch 0 'already approved; the update step has to run again' '!waiting for' '!Nothing for you to answer' -- bash $TK/$BOC answered-files
+ctl build-owner-data-answered-not-asked-again-catch 0 'already approved; the update step has to run again' '!waiting for' -- bash $TK/$BOC answered-data
+ctl build-owner-unknown-error-not-claimed-catch 0 'It is not known yet whether you have to answer|the agent looks at the errors first' '!Nothing for you to answer' '!Nothing you can answer' -- bash $TK/$BOC none
+ctl build-owner-tool-fails-not-claimed-catch 0 'did not run' '!Nothing for you to answer' -- bash $TK/$BOC nofacts
+ctl build-owner-network-kept-not-asked-pass 0 '^owner: agent' 'pipeline --work w --from build' '!^owner: person' -- bash $TK/$BOC network stop
+ctl build-owner-repairable-stays-agent-pass 0 'Nothing for you to answer' '!not known' -- bash $TK/$BOC repair
+ctl build-owner-mxbuild-in-held-module-catch 0 'sit in Atlas_Core, which was kept' '!Nothing for you to answer' -- bash $TK/$BOC mxbuild-held
+ctl build-owner-mxbuild-own-code-pass 0 'Nothing for you to answer' -- bash $TK/$BOC mxbuild-free
+# review of PR #377: the resume command, who may answer, what the card shows, changes the update cannot save, --skip
+ctl build-owner-only-build-dropped-catch 0 'pipeline --work w --from update$' '!--only' -- bash $TK/$BOC only stop
+ctl build-owner-only-kept-same-step-pass 0 'pipeline --work w --only build --from build$' -- bash $TK/$BOC repair-only stop
+ctl build-owner-agent-add-refused-catch 0 "needs a person's own answer, not 'agent'" '^add: exit 2$' '!^approved.txt' -- bash $TK/$BOC data writes update agent
+ctl build-owner-unattended-add-refused-catch 0 '^add: exit 2$' '!^force-ui.txt' -- bash $TK/$BOC files writes update 'ASSUMED (unattended)'
+ctl build-owner-agent-apply-refused-catch 0 "REFUSED, 'agent' is not a person" '^approved lines: none$' -- bash $TK/$BOC data ledger agent
+ctl build-owner-toolkit-apply-refused-catch 0 "REFUSED, 'toolkit" '^approved lines: none$' -- bash $TK/$BOC data ledger 'toolkit (night run)'
+ctl build-owner-unattended-source-apply-refused-catch 0 'REFUSED' '^approved lines: none$' -- bash $TK/$BOC data ledger Ana unattended
+ctl build-owner-person-apply-pass 0 '^approved lines: 6$' '!REFUSED' -- bash $TK/$BOC data ledger Ana
+ctl build-owner-unsaved-not-accepted-at-once-catch 0 '^force-ui.txt: Atlas_Core ' '!^accept-unsaved.txt' -- bash $TK/$BOC unsaved writes
+ctl build-owner-unsaved-list-first-catch 0 '^unsure: You chose to update Atlas_Core; the agent first has to list' '--from build$' '!^owner: person' -- bash $TK/$BOC answered-unsaved stop
+ctl build-owner-unsaved-listed-asks-catch 0 'overwrite 6 changes of your own\?' '^      - layout Atlas_Core.Phone_Sidebar: own logo$' -- bash $TK/$BOC unsaved-listed pending
+ctl build-owner-unsaved-listed-writes-accept-catch 0 '^accept-unsaved.txt: Atlas_Core ' -- bash $TK/$BOC unsaved-listed writes
+ctl build-owner-forced-unsaved-names-settings-catch 0 "cannot save 3 settings of the app's own" '!screen changes' -- bash $TK/$BOC forced pending
+ctl build-owner-person-line-before-editroute-catch 0 'already approved' '!waiting for' -- bash $TK/$BOC answered-both
+ctl build-owner-skip-released-catch 0 '^kept: MendixSSO$' '!^kept: -?Atlas_Core' -- bash $TK/$BOC answered-skipped keeps
+ctl build-owner-skip-not-asked-again-catch 0 'already approved' '!waiting for' -- bash $TK/$BOC answered-skipped
+ctl build-owner-pending-lists-all-20-catch 0 'May 20 fields be deleted' 'OldSetting1$' 'OldSetting20$' -- bash $TK/$BOC many-data pending
+ctl build-owner-page-lists-all-20-catch 0 '^card: 20$' '^question whole: 1$' -- bash $TK/$BOC many-data card
+ctl build-owner-long-list-names-file-catch 0 '60 items, too many to show here' 'work/NEEDS-JUDGMENT.md$' '!OldSetting2$' -- bash $TK/$BOC long-data pending
+ctl build-owner-agent-card-names-real-step-catch 0 'It reruns from update' '!reruns from build' -- bash $TK/$BOC answered-files card
+# the page for the person: copied where the harness can send it, a picture at a stop, never a stopped run
+# the update after all is asked again when the module went back on the keep list: its last line counts (step_keeps)
+ctl build-owner-kept-again-asks-again-catch 0 'waiting for 1 answer from you' '!already approved' -- bash $TK/$BOC answered-rekept
+# a yes to a list never covers a change the list does not name, and holds for that list only
+ctl build-owner-unsaved-short-list-not-asked-catch 0 'misses 5 of the 6 changes the run recorded in Atlas_Core \(.*layout NativePhone_TopBarOnly' '--from build$' '!^owner: person' -- bash $TK/$BOC unsaved-short stop
+ctl build-owner-forced-short-list-not-asked-catch 0 'misses 2 of the 3 changes the run recorded in Atlas_Core;' '!^owner: person' -- bash $TK/$BOC forced-short stop
+ctl build-owner-forced-full-list-asks-pass 0 'overwrite 3 changes of your own\?' '^      - constant Atlas_Core.C: 3$' -- bash $TK/$BOC forced-listed pending
+ctl build-owner-unsaved-uncounted-said-catch 0 'The run did not record how many there are' -- bash $TK/$BOC unsaved-uncounted card
+ctl build-owner-listed-yes-carries-hash-catch 0 '^accept-unsaved.txt: Atlas_Core list=ui:[0-9a-f]{12} # ' -- bash $TK/$BOC unsaved-listed writes
+ctl build-owner-listed-yes-passed-pass 0 '^args: --accept-unsaved Atlas_Core:ui$' -- bash $TK/$BOC answered-unsaved-listed args
+ctl build-owner-listed-yes-not-asked-again-pass 0 'already approved' '!waiting for' -- bash $TK/$BOC answered-unsaved-listed
+ctl build-owner-yes-to-settings-not-to-screens-catch 0 '^args: --accept-unsaved Atlas_Core:settings$' -- bash $TK/$BOC answered-forced-listed-other args
+ctl build-owner-other-loss-asks-again-catch 0 'overwrite 3 changes of your own\?' "cannot save the app's own screen changes" '!already approved' -- bash $TK/$BOC answered-forced-listed-other stop-text
+ctl build-owner-changed-list-asks-again-catch 0 'overwrite 7 changes of your own\?' -- bash $TK/$BOC answered-unsaved-listed-changed pending
+ctl build-owner-changed-list-yes-not-passed-catch 0 '^args: none$' -- bash $TK/$BOC answered-unsaved-listed-changed args
+# editroute's FILES line has no list hash: the pipeline still passes it for the files, and it is no yes to a list of unsaved changes
+ctl build-owner-files-line-still-passed-pass 0 '^args: .*--accept-(files|unsaved) Atlas_Core$' -- bash $TK/$BOC unsaved-bare args
+ctl build-owner-files-line-no-yes-to-list-pass 0 'overwrite 6 changes of your own\?' -- bash $TK/$BOC unsaved-bare pending
+ctl build-owner-files-line-not-as-unsaved-catch 0 '^args: --accept-files Atlas_Core$' '!--accept-unsaved' -- bash $TK/$BOC unsaved-bare args
+# an answer is recorded where the rerun reads it: these three wrote nothing, or something the pipeline never passed, and came back
+ctl build-owner-logic-answer-recorded-catch 0 'You chose to update Atlas_Core; the agent first moves that logic into a module .*Atlas_Core_Ext' '--from update$' '!^owner: person' -- bash $TK/$BOC answered-logic stop
+ctl build-owner-logic-agent-first-catch 0 '--from build$' '^owner: person' -- bash $TK/$BOC logic stop
+ctl build-owner-files-unknown-answer-acts-catch 0 '^args: --accept-files Atlas_Core$' -- bash $TK/$BOC answered-unknown args
+ctl build-owner-files-unknown-not-asked-again-catch 0 'already approved' '!waiting for' -- bash $TK/$BOC answered-unknown
+ctl build-owner-files-drop-asks-with-counts-catch 0 'cut its style and script files from 35 to 4\?' '!\(recommended\)' -- bash $TK/$BOC drop pending
+ctl build-owner-files-drop-answer-acts-catch 0 '^args: --accept-files Atlas_Core --accept-drop Atlas_Core$' -- bash $TK/$BOC answered-drop args
+ctl build-owner-files-drop-not-asked-again-catch 0 'already approved' '!waiting for' -- bash $TK/$BOC answered-drop
+ctl build-owner-files-drop-agent-refused-pass 0 '^add: exit 2$' '!^accept-' -- bash $TK/$BOC drop writes update agent
+# the served page where the machine's Git name is the agent's (a cloud session): it asks for a name, and takes a person's
+ctl cockpit-name-asked-catch 0 '^who: .*"ask": true' "^no name: .*'Claude' is not a person's name: type your name.*answer in chat.*\[422\]" '^typed: .*by Ana de Vries.*\[200\]' '^ledger: update by Ana de Vries via page$' -- bash $TK/$BOC data serve Claude
+ctl cockpit-name-agent-typed-refused-catch 0 '^typed: .*type your name.*\[422\]' '^ledger: empty$' -- bash $TK/$BOC data serve Claude 'Claude Code'
+ctl cockpit-name-real-person-accepted-catch 0 '^typed: .*by Claude Monet.*\[200\]' -- bash $TK/$BOC data serve Claude 'Claude Monet'
+ctl cockpit-name-git-person-not-asked-pass 0 '^who: .*"ask": false' '^no name: .*by Cleo Vos.*\[200\]' -- bash $TK/$BOC data serve 'Cleo Vos'
+ctl cockpit-name-phone-catch 0 '^name field: shown|^SKIP' '^after a reload: Ana de Vries$|^SKIP' '^answer: Saved: .* by Ana de Vries|^SKIP' '!sideways scroll: yes' -- bash $TK/$BOC data click Claude
+ctl cockpit-copy-no-dead-buttons-catch 0 '^copy: 0 answer buttons; says: .*Answer in chat|^SKIP' '^copy closes: yes$|^SKIP' '^name field: hidden$|^SKIP' '!sideways scroll: yes' -- bash $TK/$BOC data click 'Cleo Vos'
+CSC=controls/cockpitshot_control.sh
+ctl cockpitshot-copy-then-unchanged-catch 0 '^cockpitshot: page .*/COCKPIT\.html$' '^cockpitshot: unchanged' '^changed: cockpitshot: page' -- bash $TK/$CSC copy
+ctl cockpitshot-header-clock-is-no-change-catch 0 '^cockpitshot: page' '^cockpitshot: unchanged' '^header: 22 h 5' '^header: 24 h ' -- bash $TK/$CSC clock
+ctl cockpitshot-no-browser-never-stops-catch 0 '^cockpitshot: no picture \(' '^exit 0$' '^picture file: no$' -- bash $TK/$CSC nobrowser
+ctl cockpitshot-no-page-never-stops-catch 0 '^cockpitshot: no page' '^exit 0$' -- bash $TK/$CSC nopage
+ctl cockpitshot-picture-top-of-page-pass 0 '^cockpitshot: picture|^SKIP no browser' '^width: 780|^SKIP' -- bash $TK/$CSC shot
+ctl skill-show-the-page-once-pass 0 '^SKILL\.md:1$' '^elsewhere:0$' '^unless the owner asks$' -- bash -c "cd $TK; grep -c 'Show the page\.' SKILL.md | sed 's/^/SKILL.md:/'; grep -l 'SendUserFile' SETUP-PROMPT.md steps/*.md | wc -l | tr -d ' ' | sed 's/^/elsewhere:/'; grep -o 'unless the owner asks' SKILL.md"
 ctl pipeline-build-loop-bounded-pass 0 'UPG_BUILD_ROUNDS:-2' 'no progress: stop' -- sh -c "sed -n '/^step_build() {/,/^}/p' $B/cloud/upgrade-pipeline.sh | grep -oE 'UPG_BUILD_ROUNDS:-2|no progress: stop' | sort -u"
 ctl pipeline-build-loop-skipped-in-dry-run-pass 0 'DRY" != 1 .*UPG_BUILD_ROUNDS' -- sh -c "sed -n '/^step_build() {/,/^}/p' $B/cloud/upgrade-pipeline.sh | grep -E 'DRY.* != 1 .*UPG_BUILD_ROUNDS'"
 ctl pipeline-heal-step-order-pass 0 'journeys heal apidirect diff gate' -- sh -c "grep -E '^STEPS=' $B/cloud/upgrade-pipeline.sh | sed 's/.*afterwalk //; s/)//'"
@@ -12140,7 +12231,7 @@ ctl cockpit-render-time-from-timing-pass 0 'Shop|App upgrade' '1 h 40|1 h 30' --
 # ONE action with its recommended choice, who changed what; the rest is folded. Stop files are real captures with paths replaced (fixtures/cockpit/stops).
 ctl cockpit-brief-status-sentence-catch 0 '^Upgrade from Mendix 10\.24\.1 to 11\.1\.0: 13 of 14 steps done\. Paused, waiting for 6 answers from you\.$' -- $CK brief
 ctl cockpit-brief-broken-apart-from-unmeasured-catch 0 '^Broken for your users$' '^2 things worked on the old app and fail on the new one\.$' '^Not measured yet$' -- $CK brief
-ctl cockpit-brief-one-action-with-choice-catch 0 '^Do this now$' '^Decide: Overlay blocks 2 clicks$' '^We recommend: Fix the app$' '^One click, then 5 more$' -- $CK brief
+ctl cockpit-brief-one-action-with-choice-catch 0 '^Do this now$' '^Decide: Overlay blocks 2 clicks$' '^We recommend: Fix the app$' '^Answer in chat, then 5 more$' -- $CK brief
 ctl cockpit-brief-gate-lines-pass 0 '^Upgrade from Mendix 10\.24\.1 to 11\.1\.0: 5 of 10 checks closed \(50%\)\.' '^2 checks have not run yet\. That is not a failure: nobody knows yet\. 1 needs a decision\.$' "^30 changes to the app so far: 5 by the toolkit's automatic tools, 1 by the AI agent, 0 by a person, 24 not labelled" -- $CK brief-who
 ctl cockpit-brief-agent-stop-not-yours-catch 0 '^Upgrade from Mendix 9\.24\.23 to 10\.24\.0: just started\. Paused: the agent has to do something and rerun\. Nothing for you to answer\.$' '^Nothing you can answer here\. The agent has to finish this \(Module plan missing\) and rerun\.$' '!Resolve' '!waiting for' -- $CK brief-stop-agent
 ctl cockpit-brief-stop-title-plain-catch 0 '^Decide: Journeys on the upgraded app$' '!NEW app' '!REGRESSION' '!INVALID' '!exit 1' '^The run stopped during this step: Running the user paths on old and new\.$' '!user user' -- $CK brief-stop-judgment
@@ -13025,7 +13116,7 @@ ctl cockpit-allow-unmatched-fold-catch 0 'fold section: 1' 'allow line 1 matched
 ctl cockpit-allow-matched-no-section-pass 0 'fold section: 0' -- $CK allow-all-matched
 
 # --- cockpit clarity, round 7 (SNOW, issue 25): a decision for a person is the top card, with its choices said in it ---
-ctl cockpit-person-stop-card-names-choices-catch 0 '^The update rerun finds replay commits already in the app\. What should we do\?$' '^Your choices: Rewind the app to the convert commit or Keep the replays\.$' '^The run is paused until you answer\. One click$' '^cards: 1$' '!Nothing you can answer' -- $CK p7-replay
+ctl cockpit-person-stop-card-names-choices-catch 0 '^The update rerun finds replay commits already in the app\. What should we do\?$' '^Your choices: Rewind the app to the convert commit or Keep the replays\.$' '^The run is paused until you answer\. Answer in chat$' '^cards: 1$' '!Nothing you can answer' -- $CK p7-replay
 ctl cockpit-person-stop-three-choices-catch 0 '^Your choices: Update the kept module, Put the old widget back or Accept the skew\.$' '!Nothing you can answer' -- $CK p7-widgetskew
 ctl cockpit-one-option-question-no-choices-line-pass 0 '^Continue with the old jar\?$' '!Your choices' -- $CK p7-one-option
 ctl cockpit-agent-stop-headline-no-file-name-catch 0 '^Nothing you can answer here\. The agent has to finish this \(the list of add-on updates that go before the Mendix 11 conversion is missing\) and rerun\.$' '!plan-pre' -- $CK p7-agent-file

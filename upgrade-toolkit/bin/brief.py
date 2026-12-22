@@ -27,7 +27,7 @@ def fields(work):
     b = cockpitmatrix.build(work, model)["brief"]
     a = b["act"]
     act = " ".join(x for x in (a["text"], a.get("rec"), a.get("time")) if x)
-    return {"act_parts": [x for x in (a["text"], a.get("rec")) if x], "status": b["status"], "broken": b["broken"]["text"], "unmeasured": b["unmeasured"] or "nothing; every check has run.", "act": act,
+    return {"act_parts": [x for x in (re.sub(r"\? .*", "?", a["text"]), a.get("rec")) if x], "status": b["status"], "broken": b["broken"]["text"], "unmeasured": b["unmeasured"] or "nothing; every check has run.", "act": act,
             "who": b["who"], "n": b["n"], "kind": a["kind"], "cmd": a.get("cmd") or ""}
 
 

@@ -1,0 +1,48 @@
+[
+ {
+  "name": "Atlas_Core",
+  "cid": 117187,
+  "version": "3.14.4",
+  "compared_with": "3.14.4",
+  "contents_compared": true,
+  "domain": [],
+  "ui": [
+   {
+    "change": "CHANGED",
+    "kind": "snippet",
+    "name": "Atlas_Core.FeedbackWidget",
+    "detail": "content differs from the package; local: FeedbackModule.ACT_Open_Feedback_Modal (the update puts the package version back: save with --force-ui and replay)"
+   }
+  ],
+  "logic": [],
+  "config": [],
+  "jars_verified": true,
+  "files": [
+   {
+    "change": "CHANGED",
+    "kind": "theme",
+    "path": "themesource/atlas_core/web/core/helpers/_navigation-bar.scss",
+    "detail": "differs from the installed package",
+    "vars": []
+   }
+  ],
+  "files_error": null,
+  "elements": {
+   "module": "Atlas_Core",
+   "installedVersion": "3.14.4",
+   "mendixVersion": "10.24.0.73019",
+   "locallyModified": true,
+   "verified": true,
+   "modified": [
+    "LAYOUT NativePhone_Default",
+    "LAYOUT NativePhone_TopBarOnly",
+    "LAYOUT Phone_Sidebar",
+    "LAYOUT Tablet_Sidebar",
+    "SNIPPET FeedbackWidget",
+    "SNIPPET LanguageSelectorWidget"
+   ],
+   "unchangedCount": 23
+  },
+  "elements_error": null
+ }
+]
