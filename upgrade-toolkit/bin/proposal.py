@@ -140,6 +140,7 @@ class Facts:
         self.a = a
         self.W = a.work
         self.measured, self.not_measured = [], []
+        self.loss_outside = ""   # planloss.py: one line, no item of its own
         self.plan = []          # (module, from, to, when)
         self.kv_seen = False    # keptvendor.json read (GM-15)
         self.ks_seen = False    # keptstyle.json read (MC-11)
@@ -375,10 +376,14 @@ class Facts:
         import planloss
         d = planloss.load(self.W)
         if d is None:
+            if self.plan:
+                self.not_measured.append(("planloss.py", "no readable planloss.json (the report failed or did not run, see planloss.out): which planned "
+                                          "updates need each other and what stored data they drop was not checked before the update"))
             return
         self.measured.append("planloss.json")
+        self.loss_outside = planloss.outside(d)
         for g in d.get("groups") or []:
-            self.add3(*planloss.item(g))
+            self.add3(*planloss.item(g, d.get("notes") or []))
             self.items3[-1]["no_ra"] = True   # fixed options: the evidence names WorkflowCommons, which RA-14 claimed, and its options approve nothing
         for n in d.get("notes") or []:
             self.not_measured.append(("planloss.py", n.replace("NOTE ", "", 1)))
@@ -1087,7 +1092,9 @@ def open_handoffs(work):
     """Section-3 items whose standing choice is "hand to a named person" and that no person has answered with another option: the
     convert waits for them (GH-97). The item is held when the recommendation in PROPOSAL.md or the option on its deciding line (deciding_line) is a hand-off
     (the sign-off and an unattended run take the recommendation, so ASSUMED and signed-off lines never release it).
-    Answered = an answers_handoff line (another option, a named signer, status CONFIRMED, APPROVED or DECIDED). Returns ["P-n kind: name", ...]; none when PROPOSAL.md has no item."""
+    Answered = an answers_handoff line (another option, a named signer, status CONFIRMED, APPROVED or DECIDED). An answer on linked module
+    updates that planloss.py will not act on (another list, a changed file) is not an answer: held, with the reason. Returns ["P-n kind: name", ...]; none when PROPOSAL.md has no item."""
+    import planloss
     text = read(os.path.join(work, "PROPOSAL.md")) or ""
     sec = re.search(r"^## 3\. .*?(?=^## 4\. |\Z)", text, re.M | re.S)
     allq = decisions_all(work)
@@ -1097,8 +1104,11 @@ def open_handoffs(work):
         rec = re.search(r"^  - recommendation: (.*)$", body, re.M)
         d = deciding_line(allq.get(iid, []))
         standing = [rec.group(1) if rec else "", d[2] if d and len(d) > 2 else ""]
+        again = planloss.reopened(work, head.partition(": ")[2], d) if d else ""
         if any(HANDOFF.search(o) for o in standing) and not answers_handoff(d):
             out.append(f"{iid} {head}")
+        elif again:
+            out.append(f"{iid} {head} ({again})")
     return out
 
 
@@ -1262,6 +1272,7 @@ def render(F, hashval, changed_block, signoff_text):
     L += ["", "## 3. Needs your decision before we start", "",
           "Answer each item in chat (steps/decide.md options); the toolkit records it in DECISIONS.md as the P-n line. "
           "Signing section 6 without an answer accepts the recommendation of that item.", ""]
+    L += [F.loss_outside, ""] if F.loss_outside else []
     for it in F.items3:
         L.append(f"- [{it['id']}] {it['kind']}: {it['name']}")
         L.append(f"  - evidence: {it['evidence']}")

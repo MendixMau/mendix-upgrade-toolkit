@@ -26,6 +26,7 @@ Exit: 0 written, 2 usage.
 import argparse, datetime, glob, html, json, os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import evidence  # noqa: E402  (what exactly sits behind a plan item)
+import planloss  # noqa: E402  (which answer on linked module updates still counts)
 import javaapi  # noqa: E402  (owner decision: the Java rewrite needs an explicit answer)
 import runlog  # noqa: E402  (machine time and person wait, one reader of state/timing.tsv)
 
@@ -838,6 +839,17 @@ def build_model(work):
         for n, o in enumerate(opts_txt, 1):
             if short(o, 110) != opts[0]["label"]:   # the recommended option is already the first one (WM1: "keep old version" twice)
                 opts.append({"key": f"o{n}", "label": short(o, 110), "causes": ""})
+        lopen = ""
+        if it["name"].startswith(planloss.NAME):
+            # the ledger keeps only the key of an answer: the key names the list, so an answer to an earlier list never becomes one to this list
+            for o in opts:
+                m = re.search(r"approve the loss of list (\w+)", o["label"])
+                o["key"] += f"-{m.group(1)}" if m else ""
+            if not last.get(pid) or last[pid].get("choice") not in [o["key"] for o in opts]:
+                old = last.pop(pid, None)
+                lopen = planloss.reopened(work, it["name"], row) if row else ""
+                if old and not (row and planloss.answered(row)):
+                    lopen = f"the answer of {old.get('by')} is for an earlier list"
         for o in opts:
             o["writes"] = [{"decisions_md": {"id": pid, "name": it["name"], "kind": it["kind"], "option": o["label"]}}]
         is_assumed = bool(row and "ASSUMED" in (row[5] if len(row) > 5 else "")) or not row
@@ -848,7 +860,7 @@ def build_model(work):
                  and row[2].lower().startswith(javaapi.REWRITE_OPTION) and row[3].lower().startswith(javaapi.SIGNOFF_REASON))
         # an item the sign-off accepted at its recommendation is answered (cold test WM1: seven module cards stayed in
         # Blocked on you while DECISIONS.md held them CONFIRMED with the sign-off)
-        if not jopen and not last.get(pid) and signed and row and len(row) > 5 and row[5] in ("CONFIRMED", "DECIDED"):
+        if not jopen and not lopen and not last.get(pid) and signed and row and len(row) > 5 and row[5] in ("CONFIRMED", "DECIDED"):
             last[pid] = {"item": pid, "choice": row[2], "by": row[4], "via": "sign-off"}
         if is_assumed and not last.get(pid):
             assumed.append(pid)
@@ -857,8 +869,10 @@ def build_model(work):
             java_open.add(pid)
             need = ("Needs your explicit answer: the plan was signed without answering this item, and signing alone does not approve "
                     "the Java rewrite. ")
-        items.append({"id": pid, "kind": "plan-choice", "hidden": not jopen, "dot": "warn", "title": f"{it['name']} ({it['kind']})", "step": "propose",
-                      "meta": "Plan choice" + (": needs your explicit answer" if jopen else ""), "problem": need + short(it["sub"].get("evidence", ""), 260),
+        elif lopen:
+            need = f"Needs your answer again: {lopen}. "
+        items.append({"id": pid, "kind": "plan-choice", "hidden": not (jopen or lopen), "reopened": bool(lopen), "dot": "warn", "title": f"{it['name']} ({it['kind']})", "step": "propose",
+                      "meta": "Plan choice" + (": needs your explicit answer" if jopen else ": needs your answer again" if lopen else ""), "problem": need + short(it["sub"].get("evidence", ""), 260),
                       "rec": "rec", "rec_text": need + short(rec_txt, 320),
                       "options": opts, "decided": last.get(pid), "assumed": is_assumed,
                       "unattended": bool(row and len(row) > 5 and "ASSUMED (unattended)" in row[5]),   # nobody was asked: listed for review, no card (issue 11 item 4) "effort": effort_of(rec_txt),

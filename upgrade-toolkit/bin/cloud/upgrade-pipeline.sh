@@ -1824,7 +1824,7 @@ plan_loss_report() {
   [ -f "$WORK/plan.txt" ] && [ -e "$WORK/original.mpr" ] || return 0
   if [ -s "$WORK/planloss.json" ]; then
     for f in "$WORK/plan.txt" "$WORK/plan-pre.txt" "$WORK/original.mpr" "$B/planloss.py"; do [ ! "$f" -nt "$WORK/planloss.json" ] || rc=1; done
-    [ "$rc" = 1 ] || return 0
+    [ "$rc" = 1 ] || ! python3 "$B/planloss.py" fresh --work "$WORK" || return 0   # not fresh: a package that was missing is there now, or the file was changed
   fi
   rm -f "$WORK/planloss.json"; rc=0
   xo "$WORK/planloss.out" python3 "$B/planloss.py" report --work "$WORK" --original "$WORK/original.mpr" --app "$APP" "${pf[@]}" || rc=$?
@@ -1834,8 +1834,7 @@ plan_loss_report() {
 # A person's answer on that question, into approved.txt / step-keep.txt; an unattended line approves nothing (planloss.py apply).
 plan_loss_apply() {
   if [ "$DRY" = 1 ]; then x python3 "$B/planloss.py" apply --work "$WORK"; return 0; fi
-  [ -s "$WORK/planloss.json" ] || return 0
-  local rc=0
+  local rc=0   # also without a planloss.json: the lines of an answer that can no longer be checked are taken back
   xo "$WORK/planloss-apply.out" python3 "$B/planloss.py" apply --work "$WORK" || rc=$?
   [ ! -s "$WORK/planloss-apply.out" ] || note "planloss: $(head -3 "$WORK/planloss-apply.out" | tr '\n' ';')"
   [ "$rc" -le 1 ] || note "planloss.py apply exit $rc: the answer on linked updates was not read, see $WORK/planloss-apply.out"

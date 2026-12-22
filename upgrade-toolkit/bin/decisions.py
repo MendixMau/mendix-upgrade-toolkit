@@ -33,10 +33,11 @@ A sign-off is never a step approval here: proposal.py approves the steps that no
 
 Exit: 0 ok, 2 usage or refused input.
 """
-import argparse, datetime, json, os, re, subprocess, sys
+import argparse, contextlib, datetime, io, json, os, re, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cockpitpage  # noqa: E402
+import planloss  # noqa: E402  approvals that follow the answer on linked module updates
 import steps  # noqa: E402  step records: a ledger row for a step writes that step's approval
 
 LEDGER = "decisions.json"
@@ -424,6 +425,10 @@ def cmd_apply(a):
             if r.get("item") in done and not r.get("consumed"):
                 r["consumed"] = True
         save(w, rows)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):   # an answer changed or withdrawn here takes its approvals back now, not at the next update pass
+        planloss.apply(w)
+    notes += out.getvalue().splitlines()
     sent = send_learnings(w, rows, items)
     if sent:
         notes.append(sent)
@@ -442,7 +447,7 @@ def open_items(w, model=None):
     model = model or cockpitpage.build_model(w)
     last = lastmap(load(w))
     # the page asks only what is neither in the ledger nor already decided by the signed plan (i["decided"]); chat asks the same list
-    return [i for i in model["items"] if not (i["id"] in last) and not i.get("decided") and i["kind"] != "confirmgroup"]   # the group row is only a page heading; its changes are the items
+    return [i for i in model["items"] if (i["id"] not in last or i.get("reopened")) and not i.get("decided") and i["kind"] != "confirmgroup"]   # the group row is only a page heading; its changes are the items
 
 
 def cmd_pending(a):
