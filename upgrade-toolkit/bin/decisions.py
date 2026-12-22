@@ -37,6 +37,7 @@ import argparse, datetime, json, os, re, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cockpitpage  # noqa: E402
+import signer  # noqa: E402  who counts as a person (one rule, also for cockpitserve.py and targetpick.py)
 import steps  # noqa: E402  step records: a ledger row for a step writes that step's approval
 
 LEDGER = "decisions.json"
@@ -74,22 +75,13 @@ def now():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-# who is no person: an agent, the toolkit, an unattended or assumed answer. One rule with the page's own reading of an agent's answer,
-# where cockpitpage has it (AGENTISH, PR #332)
-AGENTISH = getattr(cockpitpage, "AGENTISH", None) or re.compile(r"^(?:agent|toolkit|claude|ai)\b", re.I)
-NOBODY = re.compile(r"^(?:-|(?:the |an )?(?:agent|toolkit)|unattended|assumed|auto|nobody|unknown)\b|\b(?:unattended|assumed)\b|^-?$", re.I)
-PERSON_FILES = ("approved.txt", "accept-unsaved.txt")   # stored data, or the app's own changes, that go for good
+PERSON_FILES = ("approved.txt", "accept-unsaved.txt", "accept-drop.txt")   # stored data, or the app's own changes, that go for good
 
 
 def person_only(it, choice):
     """Only a person may give this answer: the stop says so (signer: person), or the option writes one of PERSON_FILES."""
     opt = next((o for o in it.get("options") or [] if o["key"] == choice), {})
     return it.get("signer") == "person" or any(w.get("file") in PERSON_FILES for w in opt.get("writes") or [])
-
-
-def is_person(by, source):
-    by = clean(by or "")
-    return not (AGENTISH.match(by) or NOBODY.search(by)) and str(source or "") in ("chat", "page")
 
 
 def lastmap(rows):
@@ -189,9 +181,9 @@ def cmd_add(a):
     by = clean(a.by)
     if not by:
         die("--by NAME is required")
-    if person_only(it, a.choice) and not is_person(by, a.source):
-        die(f"not saved: {a.item} needs a person's own answer, not '{by}'. Leave the question open until a named person answers it "
-            "(an unattended run too, steps/decide.md)", 2)
+    if person_only(it, a.choice) and not signer.is_person(by, a.source):
+        die(f"not saved: {a.item} needs a person's own answer, not '{by}' via {a.source}. Leave the question open until a named person "
+            f"answers it (an unattended run too, steps/decide.md): {signer.HOWTO}", 2)
     rows = load(w)
     row = {"item": a.item, "choice": a.choice, "by": by, "at": now(), "source": a.source}
     if a.reason:
@@ -248,8 +240,8 @@ def cmd_import(a):
             print(f"decisions: skipped row for '{item}': unknown item, option or name", file=sys.stderr)
             skipped += 1
             continue
-        if item in known and person_only(known[item], d["choice"]) and not is_person(by, "page"):
-            print(f"decisions: skipped row for '{item}': it needs a person's own answer, not '{clean(by)}'", file=sys.stderr)
+        if item in known and person_only(known[item], d["choice"]) and not signer.is_person(by, "page"):
+            print(f"decisions: skipped row for '{item}': it needs a person's own answer, not '{clean(by)}': {signer.HOWTO}", file=sys.stderr)
             skipped += 1
             continue
         row = {"item": item, "choice": d["choice"], "by": clean(by), "at": d.get("at") or now(), "source": "page"}
@@ -415,7 +407,7 @@ def cmd_apply(a):
     changed, notes = 0, []
     for r in rows:   # a ledger row written around `add`: never applied, and the question stays open
         it = items.get(r.get("item"))
-        if it and not r.get("consumed") and not r.get("refused") and person_only(it, r.get("choice")) and not is_person(r.get("by"), r.get("source")):
+        if it and not r.get("consumed") and not r.get("refused") and person_only(it, r.get("choice")) and not signer.is_person(r.get("by"), r.get("source")):
             r["refused"] = True
             notes.append(f"{r['item']}: REFUSED, '{r.get('by')}' is not a person; nothing written, the question stays open")
             for f in {wr["file"] for o in it["options"] for wr in o.get("writes") or [] if "file" in wr}:

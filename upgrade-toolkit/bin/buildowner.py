@@ -13,8 +13,14 @@ Reads only what the run recorded, and names no module itself:
   .stepupdate/keptdeps.json               which updated module needs which kept one, and what is missing there
   the kept line's .idcheck file           the stored data the update would remove or stop storing, minus what approved.txt accepts
   steps/repair.md     the error codes the agent has a repair row for
-  force-ui.txt, accept-unsaved.txt, java-port.txt, step-keep.txt (-Module)   an update a person already chose is not asked again
-  unsaved-edits-<Module>.txt              one line per change of the app that the update cannot save, written by the agent
+  force-ui.txt, accept-unsaved.txt, accept-drop.txt, java-port.txt, step-keep.txt (-Module; its last line counts), update-chosen.txt
+                                          an update a person already chose is not asked again; update-chosen.txt: the agent's work comes first
+  unsaved-edits-<Module>.txt              one line per change of the app that the update cannot save, written by the agent. Fewer lines than
+                                          the run recorded (the kept line's count, localedits.json) = not asked yet. The yes carries the list's
+                                          hash (accept-unsaved.txt: "<Module> list=<hash>"), so it does not hold for another list
+
+  buildowner.py --work W --accepted       the modules accept-unsaved.txt accepts now, one per line: a line whose list has changed is left
+                                          out (run_stepupdate in upgrade-pipeline.sh passes them to stepupdate --accept-unsaved)
 
 A held module blocks the build when (a) an open error sits in it that no repair row covers, or (b) an open error sits in an updated
 module that needs it and either says the theme lacks something that held module's themesource defines, or is a missing reference and
@@ -26,7 +32,7 @@ Prints tab-separated rows for the pipeline (build_owner in upgrade-pipeline.sh):
   then per question: Q question, R recommended key or none:why, O key|label|what it does, W key|file|line, B body line
 Producer of its input: the update step (stepupdate, route_kept) and the build step's mxcheck. Exit: 0 printed, 2 input error.
 """
-import argparse, fnmatch, json, os, re, sys
+import argparse, fnmatch, hashlib, json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import idcheck  # noqa: E402
@@ -102,6 +108,43 @@ def by_person(work, name, mod):
     return any(ln.split()[:1] == [mod] and "# editroute" not in ln for ln in rd(os.path.join(work, name)).splitlines())
 
 
+def released(work, mod):
+    """A person took the module off step-keep.txt, and nobody put it back since: the last line about it counts (step_keeps)."""
+    last = [ln for ln in rd(os.path.join(work, "step-keep.txt")).splitlines() if ln.split()[:1] in ([mod], ["-" + mod])][-1:]
+    return bool(last) and last[0].split()[0] == "-" + mod
+
+
+def unsaved_list(work, mod):
+    """The agent's list of the changes the update of `mod` overwrites, each once."""
+    lines = (ln.strip() for ln in rd(os.path.join(work, f"unsaved-edits-{mod}.txt")).splitlines())
+    return list(dict.fromkeys(ln for ln in lines if ln and not ln.startswith("#")))
+
+
+def list_hash(edits):
+    return hashlib.sha256("\n".join(edits).encode()).hexdigest()[:12]
+
+
+def accepted(work):
+    """The modules accept-unsaved.txt accepts: a yes to a list of changes holds for that list only."""
+    out = []
+    for ln in rd(os.path.join(work, "accept-unsaved.txt")).splitlines():
+        w = ln.split("#")[0].split()
+        h = next((x[5:] for x in w[1:] if x.startswith("list=")), None)
+        if w and w[0] not in out and (h is None or h == list_hash(unsaved_list(work, w[0]))):
+            out.append(w[0])
+    return out
+
+
+def recorded_edits(work, mod):
+    """{name: kind} of the module's changed elements in localedits.json (jar rows are no edit); None when the run did not compare it."""
+    e = next((x for x in rj(os.path.join(work, "localedits.json")) or [] if isinstance(x, dict) and x.get("name") == mod), None)
+    if not e or e.get("ui") is None:
+        return None
+    rows = [(str(x.get("name", "")), x.get("kind", "")) for k in ("ui", "domain", "logic", "config") for x in e.get(k) or []]
+    rows += [(str(x).partition(" ")[2], str(x).partition(" ")[0].lower()) for x in (e.get("elements") or {}).get("modified") or []]
+    return {n[len(mod) + 1:] if n.startswith(mod + ".") else n: k for n, k in rows if n and k != "jar_dependency"}
+
+
 def count_words(reds):
     n = {}
     for _f, k, _x in reds:
@@ -143,12 +186,12 @@ def question(mod, needs, new, why, route, app, work):
         rows = [f"Q\t{who}, and the planned {mod} package cannot be imported here. What should we do?", "R\treplan", replan, hand]
         return rows + [f"B\tWhy it was kept: {why}"], None
     if "skipped by --skip" in text:
-        if by_person(work, "step-keep.txt", "-" + mod):
+        if released(work, mod):
             return None, again
         rows = [f"Q\t{who}, which was left at its version on request. What should we do?", "R\tnone:Someone chose to keep it; only you can change that.",
                 f"O\tupdate|Update {mod} after all|It comes off the keep list; the run then updates it and builds again", replan, hand, f"W\tupdate|step-keep.txt|-{mod}"]
         return rows + [f"B\tWhy it was kept: {why}"], None
-    files, held, does = [], "the app has changes of its own in it", ""
+    held, does = "the app has changes of its own in it", ""
     if re.search(r"FILES-EDITED javasource|Java user code", text):
         files, held = ["java-port.txt"], "the app has its own Java code in it"
         does = "The old Java files are saved first; the agent moves your code onto the new version and shows you the result"
@@ -157,16 +200,33 @@ def question(mod, needs, new, why, route, app, work):
     elif "FILES-EDITED" in text or "theme/javascript file edits" in text:
         files, held = ["force-ui.txt"], "the app has its own changes in its style or script files"
         does = "The changed files are saved first; the agent puts your changes back on the new version. The look may shift a little"
-    elif "local edits refuse" in text:
-        held = "the app has logic of its own in it"
-        does = f"The agent first moves that logic into a module of the app's own ({mod}_Ext), then updates {mod}"
+    elif "FILES-DROP" in text:
+        if by_person(work, "accept-drop.txt", mod) and mod in accepted(work):
+            return None, again
+        m = re.search(r"files from (\d+) to (\d+)", text)
+        n = f" from {m.group(1)} to {m.group(2)}" if m else ""
+        rows = [f"Q\tMay the update of {mod}{to} cut its style and script files{n}? {who}.",
+                "R\tnone:The files that go may be your own work; only you know whether they are still needed.",
+                f"O\tupdate|Yes, update {mod}; the agent puts back what is yours|The old files are saved first (.stepupdate/saved/{mod}); the agent compares them with the new version and shows you what it put back",
+                replan, hand]
+        return rows + [f"W\tupdate|{f}|{mod}" for f in ("accept-drop.txt", "accept-unsaved.txt")] + [f"B\tWhy it was kept: {why}"], None
+    elif "FILES-UNKNOWN" in text:
+        files, held = ["accept-unsaved.txt"], "nothing can show whether its style or script files hold changes of your own"
+        does = f"The replaced files are saved first (.stepupdate/saved/{mod}); the agent compares them with the new version and puts your changes back"
     else:
+        # nothing the update step could act on yet: the answer is recorded, and the agent's work comes before the next update
+        files, first = ["update-chosen.txt"], f"settles why it was kept ({route or why})"
         does = f"The agent first settles why it was kept, then updates {mod}"
-    if files and all(by_person(work, f, mod) for f in files):
+        if "local edits refuse" in text:
+            held, first = "the app has logic of its own in it", f"moves that logic into a module of the app's own ({mod}_Ext)"
+            does = f"The agent first {first}, then updates {mod}"
+        if by_person(work, files[0], mod):
+            return None, f"You chose to update {mod}; the agent first {first}, then runs the update step again"
+    if all(by_person(work, f, mod) and (f != "accept-unsaved.txt" or mod in accepted(work)) for f in files):
         return None, again
     rows = [f"Q\tShould {mod} be updated? {who}, which was kept because {held}.", "R\tupdate",
             f"O\tupdate|Update {mod}{to} and carry your changes over|{does}", replan, hand]
-    return rows + [f"W\tupdate|{f}|{mod}" for f in files] + [f"B\tWhy it was kept: {route or why}"], None
+    return rows + [f"W\tupdate|{f}|{mod}" for f in files] + [f"B\tWhy it was kept: {route or why}"] + (["LIST\tfirst"] if files == ["update-chosen.txt"] else []), None
 
 
 def unsaved(mod, who, to, text, why, work, again, replan, hand):
@@ -177,16 +237,27 @@ def unsaved(mod, who, to, text, why, work, again, replan, hand):
         what = f"{n.group(1)} {'setting' if n.group(1) == '1' else 'settings'} of the app's own (such as constant values)"
     else:
         what = "the app's own screen changes"
-    if by_person(work, "accept-unsaved.txt", mod):
+    name, edits = f"unsaved-edits-{mod}.txt", unsaved_list(work, mod)
+    known = None if n else recorded_edits(work, mod)
+    total = int(n.group(1)) if n else len(known) if known else 0
+    gone = [x for x in known or {} if not re.search(rf"(?<!\w){re.escape(x)}(?!\w)", "\n".join(edits))]
+    short = max(total - len(edits), len(gone))
+    if edits and short:   # a yes to a short list would cover changes it does not name
+        if not by_person(work, "force-ui.txt", mod):
+            edits = []
+        else:
+            return None, (f"The list in {name} misses {short} of the {total} changes the run recorded in {mod}"
+                          + (f" ({', '.join(f'{known[x]} {x}'.strip() for x in gone[:8])}{' and more' if len(gone) > 8 else ''})" if gone else "")
+                          + "; the agent completes it before you are asked")
+    if mod in accepted(work) and by_person(work, "accept-unsaved.txt", mod):
         return None, again
-    name = f"unsaved-edits-{mod}.txt"
-    edits = [ln.strip() for ln in rd(os.path.join(work, name)).splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
     if edits:
         rows = [f"Q\tMay the update of {mod}{to} overwrite {len(edits)} {'change' if len(edits) == 1 else 'changes'} of your own? {who}.",
-                "R\tnone:Only you know whether each of them still matters.",
+                "R\tnone:Only you know whether each of them still matters."
+                + ("" if total else " The run did not record how many there are, so this is the agent's own list."),
                 f"O\tupdate|Yes, update {mod}; the agent puts them back by hand|The update overwrites everything listed; the agent then sets each one again from the list",
                 replan, hand]
-        rows += [f"W\tupdate|{f}|{mod}" for f in ("force-ui.txt", "accept-unsaved.txt")]
+        rows += [f"W\tupdate|force-ui.txt|{mod}", f"W\tupdate|accept-unsaved.txt|{mod} list={list_hash(edits)}"]
         return rows + [f"B\tThe update cannot save {what}. A yes covers every item listed here."] + [f"B\t- {e.lstrip('- ')}" for e in edits], None
     if by_person(work, "force-ui.txt", mod):
         return None, f"You chose to update {mod}; the agent first has to list {what} in {name}, then asks whether they may be overwritten"
@@ -248,7 +319,7 @@ def classify(work, app, check=None, build=None):
             again = again or not first
         else:
             notes.insert(0, note)
-            agent, again = True, again or "already approved" in note
+            agent, again = True, again or "update step" in note
     out = ["OWNER\t" + ("person" if qs else "unsure" if notes else "agent"), "AGENT\t" + ("yes" if agent else "no")]
     out += [f"NOTE\t{notes[0]}"] if notes else []
     return out + (["RERUN\tupdate"] if again else []) + qs
@@ -257,11 +328,17 @@ def classify(work, app, check=None, build=None):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--work", required=True)
-    ap.add_argument("--app", required=True)
+    ap.add_argument("--app")
     g = ap.add_mutually_exclusive_group(required=True)
+    g.add_argument("--accepted", action="store_true")
     g.add_argument("--check")
     g.add_argument("--build")
     a = ap.parse_args()
+    if a.accepted:
+        print("\n".join(accepted(a.work)))
+        return 0
+    if not a.app:
+        ap.error("--app is needed with --check and --build")
     if not os.path.isfile(a.check or a.build):
         print(f"buildowner: no log {a.check or a.build}", file=sys.stderr)
         return 2

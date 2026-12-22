@@ -37,16 +37,20 @@ A build stop asks a person too when a module held at its old version is what kee
 stored data its update removes, or the app's own edits). When the recorded facts do not say who has to act, the stop carries an
 `unsure:` line and the page says so: find the cause, and ask if it is a person's choice.
 - **Only a person answers it.** An unattended run leaves this stop open and reports it: the recommendation is not taken, also not the one to
-  update a held module. The same goes for any option that writes `approved.txt` or `accept-unsaved.txt`. `decisions.py add`, `import` and
-  `apply` refuse an answer by an agent, the toolkit, or an unattended or assumed one. Never put a person's name on your own choice.
+  update a held module. The same goes for any option that writes `approved.txt`, `accept-unsaved.txt` or `accept-drop.txt`. `decisions.py add`, `import` and
+  `apply` refuse an answer by an agent, the toolkit, or an unattended or assumed one (`bin/signer.py`). Never put a person's name on your own choice.
 - **Changes the update cannot save** take two answers. After the first one, write `$W/unsaved-edits-<Module>.txt`, one line per change (from
   `localedits.json` and the update's log: the element, and its value or what was changed), and rerun the build step. The stop then shows that
-  list and asks whether those changes may be overwritten; only that answer writes `accept-unsaved.txt`. Put them back by hand after the update.
+  list and asks whether those changes may be overwritten; only that answer writes `accept-unsaved.txt`. It is not asked while
+  the list is shorter than what the run recorded (the stop says what is missing), and a yes holds for that list only: change the list and it is
+  asked again. Put them back by hand after the update.
+- **A yes that needs your work first** (own logic in the module, or a reason no switch covers) is kept in `update-chosen.txt`. Do that work, then
+  rerun from the update step as the stop says; it is not asked again.
 
 The live cockpit asks the same questions: "Blocked on you" in the sidebar lists one row per open item, and Resolve opens
 the question with its context, one button per option and what each option does; the plan approval comes last (cold test
 WM1: the questions were two or three clicks deep in drawers and nobody found them). The approval carries the person's Git
-name; nobody types a name. A click posts to cockpitserve.py /decide, which runs decisions.py import and apply, so the page
+name; nobody types a name, except where the Git name is no person's (a cloud session: the page then asks for one, once). A click posts to cockpitserve.py /decide, which runs decisions.py import and apply, so the page
 and the chat write one ledger. The session that drives the run watches `<cockpit dir>/.cockpit-decided` every 15 s
 (Monitor on `tail -F`), says what came in, and reruns from the stop once the plan is approved. A person can answer in
 either place.

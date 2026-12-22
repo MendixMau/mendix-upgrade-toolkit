@@ -11616,7 +11616,7 @@ ctl build-owner-unattended-source-apply-refused-catch 0 'REFUSED' '^approved lin
 ctl build-owner-person-apply-pass 0 '^approved lines: 6$' '!REFUSED' -- bash $TK/$BOC data ledger Ana
 ctl build-owner-unsaved-not-accepted-at-once-catch 0 '^force-ui.txt: Atlas_Core ' '!^accept-unsaved.txt' -- bash $TK/$BOC unsaved writes
 ctl build-owner-unsaved-list-first-catch 0 '^unsure: You chose to update Atlas_Core; the agent first has to list' '--from build$' '!^owner: person' -- bash $TK/$BOC answered-unsaved stop
-ctl build-owner-unsaved-listed-asks-catch 0 'overwrite 2 changes of your own\?' '^      - layout Atlas_Core.Phone_Sidebar: own logo$' -- bash $TK/$BOC unsaved-listed pending
+ctl build-owner-unsaved-listed-asks-catch 0 'overwrite 6 changes of your own\?' '^      - layout Atlas_Core.Phone_Sidebar: own logo$' -- bash $TK/$BOC unsaved-listed pending
 ctl build-owner-unsaved-listed-writes-accept-catch 0 '^accept-unsaved.txt: Atlas_Core ' -- bash $TK/$BOC unsaved-listed writes
 ctl build-owner-forced-unsaved-names-settings-catch 0 "cannot save 3 settings of the app's own" '!screen changes' -- bash $TK/$BOC forced pending
 ctl build-owner-person-line-before-editroute-catch 0 'already approved' '!waiting for' -- bash $TK/$BOC answered-both
@@ -11627,6 +11627,34 @@ ctl build-owner-page-lists-all-20-catch 0 '^card: 20$' '^question whole: 1$' -- 
 ctl build-owner-long-list-names-file-catch 0 '60 items, too many to show here' 'work/NEEDS-JUDGMENT.md$' '!OldSetting2$' -- bash $TK/$BOC long-data pending
 ctl build-owner-agent-card-names-real-step-catch 0 'It reruns from update' '!reruns from build' -- bash $TK/$BOC answered-files card
 # the page for the person: copied where the harness can send it, a picture at a stop, never a stopped run
+# the update after all is asked again when the module went back on the keep list: its last line counts (step_keeps)
+ctl build-owner-kept-again-asks-again-catch 0 'waiting for 1 answer from you' '!already approved' -- bash $TK/$BOC answered-rekept
+# a yes to a list never covers a change the list does not name, and holds for that list only
+ctl build-owner-unsaved-short-list-not-asked-catch 0 'misses 5 of the 6 changes the run recorded in Atlas_Core \(.*layout NativePhone_TopBarOnly' '--from build$' '!^owner: person' -- bash $TK/$BOC unsaved-short stop
+ctl build-owner-forced-short-list-not-asked-catch 0 'misses 2 of the 3 changes the run recorded in Atlas_Core;' '!^owner: person' -- bash $TK/$BOC forced-short stop
+ctl build-owner-forced-full-list-asks-pass 0 'overwrite 3 changes of your own\?' '^      - constant Atlas_Core.C: 3$' -- bash $TK/$BOC forced-listed pending
+ctl build-owner-unsaved-uncounted-said-catch 0 'The run did not record how many there are' -- bash $TK/$BOC unsaved-uncounted card
+ctl build-owner-listed-yes-carries-hash-catch 0 '^accept-unsaved.txt: Atlas_Core list=[0-9a-f]{12} # ' -- bash $TK/$BOC unsaved-listed writes
+ctl build-owner-listed-yes-passed-pass 0 '^args: --accept-unsaved Atlas_Core$' -- bash $TK/$BOC answered-unsaved-listed args
+ctl build-owner-listed-yes-not-asked-again-pass 0 'already approved' '!waiting for' -- bash $TK/$BOC answered-unsaved-listed
+ctl build-owner-changed-list-asks-again-catch 0 'overwrite 7 changes of your own\?' -- bash $TK/$BOC answered-unsaved-listed-changed pending
+ctl build-owner-changed-list-yes-not-passed-catch 0 '^args: none$' -- bash $TK/$BOC answered-unsaved-listed-changed args
+# an answer is recorded where the rerun reads it: these three wrote nothing, or something the pipeline never passed, and came back
+ctl build-owner-logic-answer-recorded-catch 0 'You chose to update Atlas_Core; the agent first moves that logic into a module .*Atlas_Core_Ext' '--from update$' '!^owner: person' -- bash $TK/$BOC answered-logic stop
+ctl build-owner-logic-agent-first-catch 0 '--from build$' '^owner: person' -- bash $TK/$BOC logic stop
+ctl build-owner-files-unknown-answer-acts-catch 0 '^args: --accept-unsaved Atlas_Core$' -- bash $TK/$BOC answered-unknown args
+ctl build-owner-files-unknown-not-asked-again-catch 0 'already approved' '!waiting for' -- bash $TK/$BOC answered-unknown
+ctl build-owner-files-drop-asks-with-counts-catch 0 'cut its style and script files from 35 to 4\?' '!\(recommended\)' -- bash $TK/$BOC drop pending
+ctl build-owner-files-drop-answer-acts-catch 0 '^args: --accept-unsaved Atlas_Core --accept-drop Atlas_Core$' -- bash $TK/$BOC answered-drop args
+ctl build-owner-files-drop-not-asked-again-catch 0 'already approved' '!waiting for' -- bash $TK/$BOC answered-drop
+ctl build-owner-files-drop-agent-refused-pass 0 '^add: exit 2$' '!^accept-' -- bash $TK/$BOC drop writes update agent
+# the served page where the machine's Git name is the agent's (a cloud session): it asks for a name, and takes a person's
+ctl cockpit-name-asked-catch 0 '^who: .*"ask": true' "^no name: .*'Claude' is not a person's name: type your name.*answer in chat.*\[422\]" '^typed: .*by Ana de Vries.*\[200\]' '^ledger: update by Ana de Vries via page$' -- bash $TK/$BOC data serve Claude
+ctl cockpit-name-agent-typed-refused-catch 0 '^typed: .*type your name.*\[422\]' '^ledger: empty$' -- bash $TK/$BOC data serve Claude 'Claude Code'
+ctl cockpit-name-real-person-accepted-catch 0 '^typed: .*by Claude Monet.*\[200\]' -- bash $TK/$BOC data serve Claude 'Claude Monet'
+ctl cockpit-name-git-person-not-asked-pass 0 '^who: .*"ask": false' '^no name: .*by Cleo Vos.*\[200\]' -- bash $TK/$BOC data serve 'Cleo Vos'
+ctl cockpit-name-phone-catch 0 '^name field: shown|^SKIP' '^after a reload: Ana de Vries$|^SKIP' '^answer: Saved: .* by Ana de Vries|^SKIP' '!sideways scroll: yes' -- bash $TK/$BOC data click Claude
+ctl cockpit-copy-no-dead-buttons-catch 0 '^copy: 0 answer buttons; says: .*Answer in chat|^SKIP' '^copy closes: yes$|^SKIP' '^name field: hidden$|^SKIP' '!sideways scroll: yes' -- bash $TK/$BOC data click 'Cleo Vos'
 CSC=controls/cockpitshot_control.sh
 ctl cockpitshot-copy-then-unchanged-catch 0 '^cockpitshot: page .*/COCKPIT\.html$' '^cockpitshot: unchanged' '^changed: cockpitshot: page' -- bash $TK/$CSC copy
 ctl cockpitshot-header-clock-is-no-change-catch 0 '^cockpitshot: page' '^cockpitshot: unchanged' '^header: 22 h 5' '^header: 24 h ' -- bash $TK/$CSC clock
@@ -11674,7 +11702,7 @@ ctl cockpit-render-time-from-timing-pass 0 'Shop|App upgrade' '1 h 40|1 h 30' --
 # ONE action with its recommended choice, who changed what; the rest is folded. Stop files are real captures with paths replaced (fixtures/cockpit/stops).
 ctl cockpit-brief-status-sentence-catch 0 '^Upgrade from Mendix 10\.24\.1 to 11\.1\.0: 13 of 14 steps done\. Paused, waiting for 6 answers from you\.$' -- $CK brief
 ctl cockpit-brief-broken-apart-from-unmeasured-catch 0 '^Broken for your users$' '^2 things worked on the old app and fail on the new one\.$' '^Not measured yet$' -- $CK brief
-ctl cockpit-brief-one-action-with-choice-catch 0 '^Do this now$' '^Decide: Overlay blocks 2 clicks$' '^We recommend: Fix the app$' '^One click, then 5 more$' -- $CK brief
+ctl cockpit-brief-one-action-with-choice-catch 0 '^Do this now$' '^Decide: Overlay blocks 2 clicks$' '^We recommend: Fix the app$' '^Answer in chat, then 5 more$' -- $CK brief
 ctl cockpit-brief-gate-lines-pass 0 '^Upgrade from Mendix 10\.24\.1 to 11\.1\.0: 5 of 10 checks closed \(50%\)\.' '^2 checks have not run yet\. That is not a failure: nobody knows yet\. 1 needs a decision\.$' "^30 changes to the app so far: 5 by the toolkit's automatic tools, 1 by the AI agent, 0 by a person, 24 not labelled" -- $CK brief-who
 ctl cockpit-brief-agent-stop-not-yours-catch 0 '^Upgrade from Mendix 9\.24\.23 to 10\.24\.0: just started\. Paused: the agent has to do something and rerun\. Nothing for you to answer\.$' '^Nothing you can answer here\. The agent has to finish this \(Module plan missing\) and rerun\.$' '!Resolve' '!waiting for' -- $CK brief-stop-agent
 ctl cockpit-brief-stop-title-plain-catch 0 '^Decide: Journeys on the upgraded app$' '!NEW app' '!REGRESSION' '!INVALID' '!exit 1' '^The run stopped during this step: Running the user paths on old and new\.$' '!user user' -- $CK brief-stop-judgment
@@ -12545,7 +12573,7 @@ ctl cockpit-allow-unmatched-fold-catch 0 'fold section: 1' 'allow line 1 matched
 ctl cockpit-allow-matched-no-section-pass 0 'fold section: 0' -- $CK allow-all-matched
 
 # --- cockpit clarity, round 7 (SNOW, issue 25): a decision for a person is the top card, with its choices said in it ---
-ctl cockpit-person-stop-card-names-choices-catch 0 '^The update rerun finds replay commits already in the app\. What should we do\?$' '^Your choices: Rewind the app to the convert commit or Keep the replays\.$' '^The run is paused until you answer\. One click$' '^cards: 1$' '!Nothing you can answer' -- $CK p7-replay
+ctl cockpit-person-stop-card-names-choices-catch 0 '^The update rerun finds replay commits already in the app\. What should we do\?$' '^Your choices: Rewind the app to the convert commit or Keep the replays\.$' '^The run is paused until you answer\. Answer in chat$' '^cards: 1$' '!Nothing you can answer' -- $CK p7-replay
 ctl cockpit-person-stop-three-choices-catch 0 '^Your choices: Update the kept module, Put the old widget back or Accept the skew\.$' '!Nothing you can answer' -- $CK p7-widgetskew
 ctl cockpit-one-option-question-no-choices-line-pass 0 '^Continue with the old jar\?$' '!Your choices' -- $CK p7-one-option
 ctl cockpit-agent-stop-headline-no-file-name-catch 0 '^Nothing you can answer here\. The agent has to finish this \(the list of add-on updates that go before the Mendix 11 conversion is missing\) and rerun\.$' '!plan-pre' -- $CK p7-agent-file

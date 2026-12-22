@@ -2005,8 +2005,14 @@ run_stepupdate() { # run_stepupdate PLAN label
   # prove their theme/JavaScript files unedited (stepupdate --accept-unsaved; NanoflowCommons 6.0.0 is not in the catalog)
   local au=()
   if [ -f "$WORK/accept-unsaved.txt" ]; then
-    local amods; amods=$( { grep -vE '^[[:space:]]*(#|$)' "$WORK/accept-unsaved.txt" || true; } | awk '{print $1}' | paste -sd, -)
+    # buildowner.py --accepted: a person's yes to a list of changes holds for that list only (a line without a hash always counts)
+    local amods; amods=$(python3 "$B/buildowner.py" --work "$WORK" --accepted 2>> "$LOG" | paste -sd, - || true)
     [ -z "$amods" ] || au=(--accept-unsaved "$amods")
+  fi
+  # accept-drop.txt: modules whose update a person let cut the number of theme/JavaScript files (FILES-DROP, asked at the build stop)
+  if [ -f "$WORK/accept-drop.txt" ]; then
+    local dmods; dmods=$(awk 'NF && $1 !~ /^#/ { print $1 }' "$WORK/accept-drop.txt" | paste -sd, -)
+    [ -z "$dmods" ] || au+=(--accept-drop "$dmods")
   fi
   # cold rfq: $WORK/java-port.txt names modules whose local Java edits a person ports by hand onto the newer version
   # (stepupdate --port-java); the build waits for $WORK/java-port-done.txt

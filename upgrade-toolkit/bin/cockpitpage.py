@@ -1123,15 +1123,29 @@ b.querySelector("b").textContent="Running now: "+r.text+" ("+r.step+")";b.queryS
 setInterval(function(){fetch("status",{cache:"no-store"}).then(function(r){return r.json();}).then(run).catch(function(){});},3000);
 setInterval(function(){var dr=document.getElementById("drawer"),qo=document.querySelector("dialog.qdlg[open]");if(due){if((!dr||dr.hidden)&&!qo)reload();return;}
 fetch("stamp",{cache:"no-store"}).then(function(r){return r.text();}).then(function(t){if(s===null)s=t;else if(t!==s){due=true;if((!dr||dr.hidden)&&!qo)reload();}}).catch(function(){});},3000);})();
-(function(){document.querySelectorAll(".resolve").forEach(function(r){r.addEventListener("click",function(){var d=document.getElementById(r.dataset.q);if(d&&d.showModal&&!d.open)d.showModal();});});
-document.querySelectorAll(".qclose").forEach(function(c){c.addEventListener("click",function(){c.closest("dialog").close();});});
-document.querySelectorAll(".qcard button[data-choice]").forEach(function(b){b.disabled=false;b.addEventListener("click",function(){
-var c=b.closest(".qcard"),m=c.querySelector("[data-qmsg]");c.querySelectorAll("button[data-choice]").forEach(function(x){x.disabled=true;});m.textContent="Saving...";
-fetch("decide",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({item:c.dataset.item,choice:b.dataset.choice})})
+(function(){var root=document.documentElement,names=function(){return document.querySelectorAll("input.byname");};
+document.addEventListener("input",function(e){if(!e.target.matches("input.byname"))return;var v=e.target.value;
+names().forEach(function(i){if(i!==e.target)i.value=v;});try{localStorage.setItem("upg-name",v.trim());}catch(_){}});
+window.upgName=function(){try{return localStorage.getItem("upg-name")||"";}catch(_){return "";}};
+names().forEach(function(i){i.value=window.upgName();});
+// what an answer sends as its name: nothing (the server takes the Git name), or the typed one; null = asked for it, nothing to send yet
+window.upgBy=function(box){if(!root.classList.contains("askname"))return {};var i=box.querySelector("input.byname"),v=i?i.value.trim():"";
+if(!v&&i)i.focus();return v?{by:v}:null;};
+window.upgSaid=function(r,box){if(r.ask){root.classList.add("askname");var i=box.querySelector("input.byname");if(i)i.focus();}return "Not saved: "+r.said;};
+window.upgGone="Not saved: this page has lost its server. Answer in chat.";
+var hint=function(s){document.querySelectorAll(".qhint").forEach(function(h){h.textContent=s;});};
+var cards=document.querySelectorAll(".qcard button[data-choice]");
+cards.forEach(function(b){b.addEventListener("click",function(){
+var c=b.closest(".qcard"),m=c.querySelector("[data-qmsg]"),by=window.upgBy(c),on=function(v){c.querySelectorAll("button[data-choice]").forEach(function(x){x.disabled=!v;});};
+if(!by){m.textContent="Type your name first; the answer is saved with it.";return;}
+on(false);m.textContent="Saving...";
+fetch("decide",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(Object.assign({item:c.dataset.item,choice:b.dataset.choice},by))})
 .then(function(r){return r.json();}).then(function(r){if(r.ok){c.classList.add("done");m.textContent=r.said+". The agent picks it up within 15 seconds.";setTimeout(function(){location.reload();},1200);}
-else{c.querySelectorAll("button[data-choice]").forEach(function(x){x.disabled=false;});m.textContent="Not saved: "+r.said;}})
-.catch(function(e){c.querySelectorAll("button[data-choice]").forEach(function(x){x.disabled=false;});m.textContent="Not saved: "+e;});});});
-document.querySelectorAll(".qhint").forEach(function(h){h.textContent="Saved into the run with your Git name; the agent picks it up within 15 seconds.";});})();
+else{on(true);m.textContent=window.upgSaid(r,c);}})
+.catch(function(){on(true);m.textContent=window.upgGone;});});});
+fetch("who",{cache:"no-store"}).then(function(r){return r.ok?r.json():{};}).then(function(w){if(w.ask)root.classList.add("askname");
+cards.forEach(function(b){b.disabled=false;});hint("Saved into the run with your "+(w.ask?"":"Git ")+"name; the agent picks it up within 15 seconds.");})
+.catch(function(){hint("This page has no server behind it, so it cannot save an answer. Answer in chat.");});})();
 </script>
 """
 
@@ -1149,7 +1163,7 @@ def main():
     import cockpitmatrix
     model = build_model(a.work)
     matrix = cockpitmatrix.build(a.work, model)
-    page = cockpitmatrix.render(model, matrix)
+    page = cockpitmatrix.render(model, matrix, live=a.live)
     if a.standalone:
         page = '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">\n' + page.replace("<style>", "<style>", 1).replace("\n<div class=\"wrap\">", "\n</head><body>\n<div class=\"wrap\">", 1) + (LIVE_JS if a.live else "") + "</body></html>\n"
     tmp = a.out + ".tmp"

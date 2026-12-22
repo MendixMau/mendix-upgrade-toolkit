@@ -12,12 +12,17 @@
 #         unsaved, unsaved-listed, forced   the theme module kept as the run's third pass recorded it (UNSAVED), with the agent's list of
 #                 the changes there, and with stepupdate's FORCED-UNSAVED line instead
 #         answered-unsaved   unsaved after the answer "update"; no list yet
+#         unsaved-short, forced-short   the person said yes to preparing it, and the agent's list has 1 line for 6 (3) recorded changes
+#         unsaved-uncounted  a list, and no localedits.json to compare it with;  forced-listed   all 3 settings listed
+#         answered-unsaved-listed, answered-unsaved-listed-changed   the yes to the list of 6; then a line is added to the list
+#         logic, unknown, drop, answered-*   kept for a logic edit, for files nobody can compare, for a cut in the number of files
+#         answered-rekept    skipped, answered "update", then kept again by the person
 #         answered-both      files, answered by a person, with editroute's own line for the module after it
 #         skipped, answered-skipped   the theme module kept by step-keep.txt
 #         only, answered-only   files, with the run started with --only build
 #         many-data, long-data   data with 20 and with 60 stored elements
 #         mxbuild-held, mxbuild-free   a failed mxbuild whose javac error does / does not sit in a held module
-#   VIEW  brief (default) | pending | stop | writes [KEY [NAME]] | card | ledger NAME (a row put in decisions.json by hand, then apply) | keeps | png DIR
+#   VIEW  brief (default) | pending | stop | writes [KEY [NAME]] | card | args | serve GITNAME [NAME] | click GITNAME [NAME [DIR]] | ledger NAME (a row put in decisions.json by hand, then apply) | keeps | png DIR
 set -u
 here=$(cd "$(dirname "$0")" && pwd); B=$(cd "$here/.." && pwd)/bin; F=$here/fixtures/cockpit/build-stop; PL=$B/cloud/upgrade-pipeline.sh
 case_=${1:?case}; view=${2:-brief}
@@ -32,11 +37,25 @@ case "$case_" in
   none) rm "$APP/.stepupdate/"kept* ;;
   repair|repair-only) sed -i.b 's/CE6083/CE6779/' "$WORK/check-1.log" ;;
   nofacts) mkdir "$T/bin"; cp -R "$B/." "$T/bin/"; cp -R "$B/../steps" "$T/"; echo 'raise SystemExit(1)' > "$T/bin/buildowner.py"; B=$T/bin ;;
-  unsaved*|forced|answered-unsaved)
-    w='UNSAVED: no-baseline route saved 0 of its UI edits'; [ "$case_" != forced ] || w='FORCED-UNSAVED: --force replaced 3 element(s) and did not save them'
+  *unsaved*|*forced*)   # localedits.json: the run's own entry of that module (6 changed elements)
+    cp "$F/$src/localedits.json" "$WORK/"; L=$WORK/unsaved-edits-Atlas_Core.txt
+    w='UNSAVED: no-baseline route saved 0 of its UI edits'; [ "${case_%forced*}" = "$case_" ] || w='FORCED-UNSAVED: --force replaced 3 element(s) and did not save them'
     sed -i.b "s/^Atlas_Core .*/Atlas_Core $w/" "$APP/.stepupdate/kept.txt"; sed -i.b "s/^ROUTE Atlas_Core .*/ROUTE Atlas_Core HOLD: $w/" "$WORK/editroute.out"
-    [ "$case_" != unsaved-listed ] || printf '# from localedits.json\nsnippet Atlas_Core.FeedbackWidget: opens the feedback window\nlayout Atlas_Core.Phone_Sidebar: own logo\n' > "$WORK/unsaved-edits-Atlas_Core.txt" ;;
-  *skipped) sed -i.b 's/^Atlas_Core .*/Atlas_Core skipped by --skip/' "$APP/.stepupdate/kept.txt"; sed -i.b '/^ROUTE Atlas_Core /d' "$WORK/editroute.out"
+    six='# from localedits.json\nsnippet Atlas_Core.FeedbackWidget: opens the feedback window\nlayout Atlas_Core.Phone_Sidebar: own logo\nlayout Atlas_Core.Tablet_Sidebar: own logo\nlayout Atlas_Core.NativePhone_Default: own header\nlayout Atlas_Core.NativePhone_TopBarOnly: own header\nsnippet Atlas_Core.LanguageSelectorWidget: two languages\n'
+    yes1='Atlas_Core # [item:stop:build:1] by Ana via chat: Prepare the update'
+    case "$case_" in
+      *unsaved-listed*) printf "$six" > "$L" ;;
+      unsaved-short) printf "$six" | sed -n 1,2p > "$L"; echo "$yes1" > "$WORK/force-ui.txt" ;;
+      unsaved-uncounted) printf "$six" | sed -n 1,3p > "$L"; rm "$WORK/localedits.json" ;;
+      forced-short) echo 'constant Atlas_Core.LogoUrl: own address' > "$L"; echo "$yes1" > "$WORK/force-ui.txt" ;;
+      forced-listed) printf 'constant Atlas_Core.A: 1\nconstant Atlas_Core.B: 2\nconstant Atlas_Core.C: 3\n' > "$L" ;;
+    esac ;;
+  *logic|*unknown|*drop)   # the other lines stepupdate writes for a module it kept
+    w='local edits refuse the update'; r='real logic edit: microflow Atlas_Core.ACT_Open (move it to Atlas_Core_Ext, then update)'
+    [ "${case_%unknown}" = "$case_" ] || { w='FILES-UNKNOWN: update replaced 3 theme/javascript/java file(s), unproven unedited'; r="the routed update kept it again for the same reason: $w"; }
+    [ "${case_%drop}" = "$case_" ] || { w="FILES-DROP: the update cut Atlas_Core's files from 35 to 4 (unproven, treated as edited)"; r=$w; }
+    sed -i.b "s#^Atlas_Core .*#Atlas_Core $w#" "$APP/.stepupdate/kept.txt"; sed -i.b "s#^ROUTE Atlas_Core .*#ROUTE Atlas_Core HOLD: $r#" "$WORK/editroute.out" ;;
+  *skipped|answered-rekept) sed -i.b 's/^Atlas_Core .*/Atlas_Core skipped by --skip/' "$APP/.stepupdate/kept.txt"; sed -i.b '/^ROUTE Atlas_Core /d' "$WORK/editroute.out"
     printf 'Atlas_Core # [item:stop:update:1] by Ana via chat: Keep\nMendixSSO # [item:stop:update:2] by Ana via chat: Keep\n' > "$WORK/step-keep.txt" ;;
   many-data|long-data) n=20; [ "$case_" = many-data ] || n=60
     { i=0; while [ $i -lt $n ]; do i=$((i + 1)); echo "RED  REMOVED      attribute   WorkflowCommons.Configuration.OldSetting$i  (column/table dropped; intended?)"; done; } > "$APP/.stepupdate/step4-WorkflowCommons.idcheck" ;;
@@ -60,13 +79,15 @@ case "$case_" in answered-*)
   id=$(dec pending | sed -n 's/^\(stop:build:[^ ]*\) .*/\1/p' | head -1)
   dec add --item "$id" --choice update --by Ana --source chat > /dev/null; dec apply > /dev/null
   [ "$case_" != answered-both ] || echo "Atlas_Core # editroute REPLAY" >> "$WORK/force-ui.txt"
+  [ "$case_" != answered-rekept ] || echo "Atlas_Core # [item:stop:update:3] by Ana via chat: Keep" >> "$WORK/step-keep.txt"
+  [ "$case_" != answered-unsaved-listed-changed ] || echo "snippet Atlas_Core.NewOne: found later" >> "$L"
   stop "$blk" ;;
 esac
 case "$view" in
   brief) python3 "$B/brief.py" --work "$WORK" | sed -n '1,/^$/p' | tr '\n' ' ' | sed 's/   */ /g'; echo ;;
   pending) dec pending ;;
   stop) sed -n '/^    pipeline/p;/^## /p;/^owner:/p;/^unsure:/p' "$WORK/NEEDS-JUDGMENT.md" ;;
-  writes) dec add --item "$(dec pending | sed -n 's/^\(stop:build:[^ ]*\) .*/\1/p' | head -1)" --choice "${3:-update}" --by "${4:-Ana}" --source chat; echo "add: exit $?"; dec apply; for f in approved.txt force-ui.txt accept-unsaved.txt step-keep.txt; do [ ! -f "$WORK/$f" ] || sed "s/^/$f: /" "$WORK/$f"; done ;;
+  writes) dec add --item "$(dec pending | sed -n 's/^\(stop:build:[^ ]*\) .*/\1/p' | head -1)" --choice "${3:-update}" --by "${4:-Ana}" --source chat; echo "add: exit $?"; dec apply; for f in approved.txt force-ui.txt accept-unsaved.txt accept-drop.txt update-chosen.txt step-keep.txt; do [ ! -f "$WORK/$f" ] || sed "s/^/$f: /" "$WORK/$f"; done ;;
   ledger) id=$(dec pending | sed -n 's/^\(stop:build:[^ ]*\) .*/\1/p' | head -1)
     printf '[{"item": "%s", "choice": "update", "by": "%s", "at": "2026-12-22T00:00:00Z", "source": "%s"}]' "$id" "$3" "${4:-chat}" > "$WORK/decisions.json"; dec apply
     echo "approved lines: $(grep -c . "$WORK/approved.txt" 2> /dev/null || echo none)" ;;
@@ -79,6 +100,25 @@ print("question whole:", len(re.findall(r'class="atext">May [^<]*does not build 
 print(re.sub(r"<[^>]+>", " ", b))
 PY
     ;;
+  args) # what the pipeline hands stepupdate.sh: its own lines, cut out of run_stepupdate
+    eval "$(echo 'cut_() {'; sed -n '/^  local au=()/,/^  # cold rfq/p' "$PL"; echo 'echo "args: ${au[*]-none}"; }')"; cut_ ;;
+  serve|click) # the served page on a machine whose Git name is $3 (never the host's own); click = a phone-width browser answers on it
+    d=$T/srv; mkdir -p "$d"; echo "$WORK" > "$d/.cockpit-work"
+    export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0="$3"
+    python3 "$B/cockpitpage.py" --work "$WORK" --out "$d/COCKPIT-view.html" --standalone --live > /dev/null
+    python3 "$B/cockpitserve.py" --dir "$d" --idle-exit 90 > /dev/null 2>&1 & sp=$!; trap 'kill $sp 2> /dev/null; rm -rf "$T"' EXIT
+    for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$d/.cockpit-port" ] && break; sleep 0.3; done; u=http://127.0.0.1:$(cat "$d/.cockpit-port")
+    if [ "$view" = serve ]; then
+      id=$(dec pending | sed -n 's/^\(stop:build:[^ ]*\) .*/\1/p' | head -1)
+      post() { curl -s -w ' [%{http_code}]\n' -X POST -H 'Content-Type: application/json' -d "$1" "$u/decide"; }
+      echo "who: $(curl -s "$u/who")"
+      echo "no name: $(post "{\"item\":\"$id\",\"choice\":\"update\"}")"
+      echo "typed: $(post "{\"item\":\"$id\",\"choice\":\"update\",\"by\":\"${4:-Ana de Vries}\"}")"
+    else
+      python3 "$B/cockpitpage.py" --work "$WORK" --out "$T/copy.html" --standalone > /dev/null
+      node "$here/cockpit_click.js" "$u/" "$T/copy.html" "${4:-Ana de Vries}" "${5:-}"
+    fi
+    echo "ledger: $(python3 -c 'import json,sys; print(*[r["choice"]+" by "+r["by"]+" via "+r["source"] for r in json.load(open(sys.argv[1]))])' "$WORK/decisions.json" 2> /dev/null || echo empty)" ;;
   keeps) step_keeps "$WORK/step-keep.txt" | sed 's/^/kept: /' ;;
   png) python3 "$B/cockpitpage.py" --work "$WORK" --out "$WORK/COCKPIT.html" --standalone; node "$B/cockpitshot.js" --work "$WORK" --to "$3" --shot ;;
 esac
