@@ -1692,7 +1692,7 @@ ctl pipeline-patch-window-owner-no-superseded-refused-catch 2 '^upgrade-pipeline
 cp -R $PWC/ono $PWC/orej; python3 $B/decisions.py add --work $PWC/orej --item S-1 --choice reject --by Owner --source chat > /dev/null
 ctl pipeline-patch-window-owner-no-rejected-later-refused-pass 2 '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' -- pwown $PWC/orej app
 # one rule for who is a person (bin/signer.py), both ways, from one table; a row that disagrees is printed
-ctl signer-names-table-catch 0 '^signer: 17 persons, 56 not, 0 wrong$' -- python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import signer
+ctl signer-names-table-catch 0 '^signer: 27 persons, 95 not, 0 wrong$' -- python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import signer
 rows = [l.rstrip("\n").split("\t") for l in open(sys.argv[2], encoding="utf-8") if not l.startswith("#")]
 bad = [(v, n) for v, n in rows if signer.is_person(n.replace("\\u200b", "\u200b"), "chat") != (v == "person")]
 [print("WRONG", *b) for b in bad]; p = sum(v == "person" for v, _ in rows); print(f"signer: {p} persons, {len(rows) - p} not, {len(bad)} wrong")' $B $FX/signer-names.tsv
