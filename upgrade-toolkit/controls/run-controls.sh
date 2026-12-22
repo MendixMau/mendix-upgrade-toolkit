@@ -10329,6 +10329,10 @@ for who in "$@"; do
     reason) echo "$I | linked module updates: Atlas_Core, Atlas_Web_Content, WorkflowCommons | data | $O | by $who via chat | Jan de Vries | DECIDED | closes by: x" >> "$W/DECISIONS.md" ;;
     add) python3 "$B/decisions.py" add --work "$W" --item "$I" --choice "$key" --by "$who" --source chat > /dev/null 2>&1; echo "add '$who': exit $?" ;;
     import) printf '{"decisions": [{"item": "%s", "choice": "%s", "by": "%s", "at": "2026-12-01T10:00:00Z"}]}' "$I" "$key" "$who" > "$W/in.json"; python3 "$B/decisions.py" import --work "$W" --json "$W/in.json" 2> /dev/null ;;
+    keep-then-*) keep=$(python3 "$B/decisions.py" pending --work "$W" | sed -n "/^$I  /,/^\$/p" | sed -n 's/^    \([a-z0-9]*\)[^:]*: keep all .*/\1/p')
+      python3 "$B/decisions.py" add --work "$W" --item "$I" --choice "$keep" --by Owner --source chat || echo "no keep option: '$keep'"
+      case "$HOW" in *older) at=2026-01-02T10:00:00Z ;; *newer) at=2099-01-02T10:00:00Z ;; *) at= ;; esac
+      printf '{"decisions": [{"item": "%s", "choice": "%s", "by": "%s", "at": "%s"}]}' "$I" "$key" "$who" "$at" > "$W/in.json"; python3 "$B/decisions.py" import --work "$W" --json "$W/in.json" 2>&1 ;;
     ledger) printf '[{"item": "%s", "choice": "%s", "by": "%s", "at": "2026-12-01T10:00:00Z", "source": "chat"}]' "$I" "$key" "$who" > "$W/decisions.json" ;;
   esac
   case "$HOW" in line|reason) ;; *) python3 "$B/decisions.py" apply --work "$W" > /dev/null 2>&1 ;; esac
@@ -10336,6 +10340,11 @@ for who in "$@"; do
   n=$(grep -c . "$W/approved.txt" 2> /dev/null); h=$(python3 "$B/proposal.py" --handoffs --work "$W" | grep -c 'linked module updates'); echo "$HOW '$who': approvals ${n:-0}, waits $h"
 done
 SH
+# an ordinary module question: the page's export never replaces a later "keep" with an older "update" (review of #398)
+PLN="bash $PL/names.sh $PR $PLI"
+ctl decisions-import-older-click-keeps-answer-catch 0 "^decisions: skipped 'o\S+' by Ana Jansen for '$PLI': not later than the last answer, '\S+' by Owner via chat" "^keep-then-older 'Ana Jansen': approvals 0, waits 0$" -- $PLN "$PLY" keep-then-older "Ana Jansen"
+ctl decisions-import-click-without-time-keeps-answer-catch 0 "it has no usable time, and the last answer is '\S+' by Owner via chat" "^keep-then-notime 'Ana Jansen': approvals 0, waits 0$" -- $PLN "$PLY" keep-then-notime "Ana Jansen"
+ctl decisions-import-newer-click-replaces-answer-pass 0 'imported 1 row' "^keep-then-newer 'Ana Jansen': approvals [1-9]" -- $PLN "$PLY" keep-then-newer "Ana Jansen"
 NOBODIES=("the agent" auto unattended assumed claude "Claude Code" AI orchestrator); PEOPLE=("Jan de Vries" "Claude Monet" "Ai Weiwei" Owner "José Núñez" "Louis Botha")
 for h in line reason add import ledger; do
   ctl planloss-signer-$h-no-person-catch 0 "!approvals [1-9]" "!waits 0" "^$h 'the agent': approvals 0, waits 1$" "^$h 'orchestrator': approvals 0, waits 1$" "!exit 0" -- bash "$PL/names.sh" "$PR" "$PLI" "$PLY" $h "${NOBODIES[@]}"
@@ -13635,8 +13644,9 @@ ctl accept-regression-old-run-unknown-rest-catch 0 'image2: .*no measured failur
   '!^    (accept|old-wrong)' -- $RAC six-old-run
 # the page's export holds every click ever made: one that is not later than a person's "fix" never undoes it (review of #398)
 ctl accept-import-again-keeps-fix-catch 0 '^accepted first: 1$' '^reason kept: 1$' '^run the diff step first$' '^after fix: rung journeys: FAIL$' '^rung journeys: FAIL$' '!^  ACCEPTED' -- $RAC import-confirmed
-ctl accept-import-older-keeps-fix-catch 0 "^decisions: skipped 'accept' by Ana Jansen for 'regression:overlay\S*: older than the answer 'fix' by Ben de Wit" '^rung journeys: FAIL$' '!^  ACCEPTED' -- $RAC import-older
-ctl accept-import-no-time-keeps-fix-catch 0 "^decisions: skipped 'accept' .*it has no usable time, and Ben de Wit answered 'fix'" '^rung journeys: FAIL$' '!^  ACCEPTED' -- $RAC import-no-time
+ctl accept-import-older-keeps-fix-catch 0 "^decisions: skipped 'accept' by Ana Jansen for 'regression:overlay\S*: not later than the last answer, 'fix' by Ben de Wit" '^rung journeys: FAIL$' '!^  ACCEPTED' -- $RAC import-older
+ctl accept-import-no-time-keeps-fix-catch 0 "^decisions: skipped 'accept' .*it has no usable time, and the last answer is 'fix' by Ben de Wit" '^rung journeys: FAIL$' '!^  ACCEPTED' -- $RAC import-no-time
+ctl accept-import-same-answer-keeps-click-time-catch 0 '^click time kept: 1$' '^rung journeys: PASS\*$' "$ACJ" -- $RAC import-same
 ctl accept-import-newer-counts-pass 0 '^rung journeys: PASS\*$' "$ACJ" -- $RAC import-newer
 ctl accept-import-beats-agent-fix-pass 0 '^rung journeys: PASS\*$' "$ACJ" -- $RAC import-agent-fix
 ctl accept-card-fix-beats-stop-accept-catch 0 '^rung journeys: FAIL$' '^rung data: PASS\*$' '!^  ACCEPTED' -- $RAC stop-then-card-fix

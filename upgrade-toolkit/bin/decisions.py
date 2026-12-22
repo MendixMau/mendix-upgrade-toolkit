@@ -123,19 +123,19 @@ def family(item):
     return re.sub(r"\.[0-9a-f]{8}$", "", item) if str(item).startswith("regression:") else item
 
 
-def older_accept(rows, item, choice, at):
-    """Why an accept of a regression from the page's export does not count, or "": the export holds every click ever made, and one that is
-    not later than a person's last real answer must not undo it. Without a usable time it never beats a "fix"."""
-    if choice not in ACCEPTS or not str(item).startswith(("regression:", "stop:")):
-        return ""
+def older_answer(rows, item, at, person=False):
+    """Why an answer from the page's export does not count, or "": the export holds every click ever made, and one that is not later than
+    the item's last real answer never replaces it. Without a usable time it never beats a person's answer. `person`: the item names answers
+    only a person may give, so an agent's answer is not a real one there (it leaves the question open)."""
     p = next((r for r in reversed(rows) if (r.get("item") == item or r.get("choice") == "fix" and family(r.get("item")) == family(item))
-              and not r.get("confirms") and signer.is_person(r.get("by"), r.get("source"))), None)
+              and not r.get("confirms") and not r.get("refused") and (not person or signer.is_person(r.get("by"), r.get("source")))), None)
     if not p:
         return ""
     t, last = when(at), when(p.get("at"))
-    if (t is None and p.get("choice") not in ACCEPTS) or (t is not None and last is not None and t <= last):
-        return f"older than the answer '{p.get('choice')}' by {p.get('by')} ({p.get('at')})" if t is not None else f"it has no usable time, and {p.get('by')} answered '{p.get('choice')}' ({p.get('at')})"
-    return ""
+    said = f"'{p.get('choice')}' by {p.get('by')} via {p.get('source')} ({p.get('at')})"
+    if t is None:
+        return f"it has no usable time, and the last answer is {said}" if signer.is_person(p.get("by"), p.get("source")) else ""
+    return f"not later than the last answer, {said}" if last is not None and t <= last else ""
 
 
 def fix_beats_older_accept(w, rows, items):
@@ -176,8 +176,8 @@ def still_covers(pats, lines):
 
 def takes_back(w, p, item, choice, by, source, at=None):
     """A person's "fix" after this item's accept (p) of a regression that is closed by it now. `at`: when a page answer was given, so an
-    older click in the page's export never undoes a newer accept."""
-    return (choice in ("fix", "repair") and p.get("choice") in ACCEPTS and signer.is_person(by, source) and not (when(at) is not None and when(at) <= (when(p.get("at")) or 0))
+    older click in the page's export, or one without a usable time, never undoes a newer accept."""
+    return (choice in ("fix", "repair") and p.get("choice") in ACCEPTS and signer.is_person(by, source) and (at is None or (when(at) or 0) > (when(p.get("at")) or 0))
             and any(f"[item:{item}]" in x for f in ACCEPT_FILES for x in read_lines(os.path.join(w, f)) or []))
 
 
@@ -342,7 +342,7 @@ def cmd_import(a):
             continue
         by = names.get(d.get("by"), d.get("by"))
         keys = [o["key"] for o in known[item]["options"]] if item in known else list(STEP_CHOICES) if step_item(w, item, d.get("choice")) else []
-        late = late_answer(rows, item, d.get("choice"), by, "page", w, d.get("at"), d.get("reason")) if not keys and by else None
+        late = late_answer(rows, item, d.get("choice"), by, "page", w, d.get("at") or "", d.get("reason")) if not keys and by else None
         if late:
             row, msg = late
             print(f"decisions: {msg}", file=sys.stderr if not row else sys.stdout)
@@ -371,7 +371,7 @@ def cmd_import(a):
         k = (row["item"], row["choice"], row["by"], row["at"])
         if k in seen:
             continue
-        old = older_accept(rows, item, d["choice"], d.get("at"))
+        old = older_answer(rows, item, d.get("at"), bool((known.get(item) or {}).get("signer")))
         if old:
             print(f"decisions: skipped '{d['choice']}' by {clean(by)} for '{item}': {old}", file=sys.stderr)
             skipped += 1

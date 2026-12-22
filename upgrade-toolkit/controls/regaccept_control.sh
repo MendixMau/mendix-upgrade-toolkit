@@ -101,6 +101,9 @@ PY
   stop-then-card-fix) # accepted at the stop, then "fix" on one open card: that one stays a regression, the rest is accepted
     dec pending | grep -oE '^regression:[^ ]*' > "$T/ids"; accept_ withdrawn-stop; dec add --item "$(grep overlay "$T/ids")" --choice fix --by "Ben de Wit" --source chat > /dev/null; diffstep; show ;;
   card-after-stop) dec pending | grep -oE '^regression:[^ ]*' > "$T/ids"; accept_ withdrawn-stop; diffstep; dec add --item "$(grep overlay "$T/ids")" --choice fix --by "Ben de Wit" --source chat ;;
+  import-same) # the same accept from chat and from the page: importing the page's click keeps it, with the time of the click
+    accept_ withdrawn; diffstep; ov=$(grep overlay "$T/ids"); click "$ov" accept "Ana Jansen" 2099-01-02T00:00:00Z; dec import --json "$T/e.json" | tail -n 1; grep -c '"at": "2099-01-02T00:00:00Z"' "$W/decisions.json" | sed 's/^/click time kept: /'
+    diffstep; show ;;
   hand-line) accept_ withdrawn; diffstep; echo 'db.entity.Shop.* # cleaned by hand' >> "$W/allow.txt"
     for i in $(cat "$T/ids"); do dec add --item "$i" --choice fix --by "Ben de Wit" --source chat > /dev/null; done; diffstep; grep 'still accepts' "$T/apply.out" ;;
   agent-fix) # an agent's "fix" and "repair" do not close the question for the person, also not when the loss grows
