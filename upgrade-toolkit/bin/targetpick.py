@@ -3,7 +3,7 @@
 
 Two LTS lines are valid final rungs: 11.18 (latest LTS, released 2026-12-18) and 11.12 (the previous LTS, at its newest
 patch). The recommendation comes from evidence, never from habit:
-  - 11.12 when the app uses client-certificate authentication (REST, OData, web services): the 11.16.0 to 11.18.0 notes carry
+  - 11.12 when the app uses client-certificate authentication (REST, OData, web services): the 11.17.0 to 11.18.0 notes carry
     the known issue "the client certificate is not sent; do not upgrade until a fixed version is released"
     (playbooks/patch-windows.tsv PW8), when a module the app needs is not ready for 11.18, or when customer policy says so
     (--hold REASON);
@@ -191,8 +191,7 @@ def recommend(src, cert, hold, said=""):
     if s > prev:   # 11.13 to 11.17: formerly parked; 11.12 would be a downgrade
         opts = [(LATEST, f"{LATEST} (latest LTS)"), ("stay", f"stay on {src} for now (the run ends with a report, no convert)")]
         if cert is True:
-            own = (f"; the source {src} itself already has this known issue (11.16.0 to 11.18.0)" if s[:2] in ((11, 16), (11, 17))
-                   else "")
+            own = f"; the source {src} itself already has this known issue (11.17.0 to 11.18.0)" if s == (11, 17) else ""
             return "stay", (f"the app uses client certificates and {LATEST}.0 does not send them (known issue, no fixed version "
                             f"yet){own}; {PREVIOUS} would be a downgrade from {src}: stay until a fixed {LATEST} patch"), opts
         if hold:
@@ -201,7 +200,7 @@ def recommend(src, cert, hold, said=""):
     opts = [(LATEST, f"{LATEST} (latest LTS)"), (PREVIOUS, f"{PREVIOUS} at its newest patch (previous LTS)")]
     if cert is True:
         return PREVIOUS, (f"the app uses client certificates and {LATEST}.0 does not send them (known issue: do not upgrade "
-                          f"until a fixed version; also on 11.16 and 11.17); {PREVIOUS} at its newest patch has the fix"), opts
+                          f"until a fixed version; also on 11.17); {PREVIOUS} at its newest patch has the fix"), opts
     if hold:
         return PREVIOUS, hold, opts
     if cert is False and not said:
