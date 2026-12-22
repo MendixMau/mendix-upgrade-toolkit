@@ -249,11 +249,13 @@ SIGN_OUT_WORD = re.compile(r"(?:(?<![A-Za-z])[sl]|[SL])(?:ign|og)_?(?:[Oo]ut|[Oo
 # journey-verbs.js holds the same list for an icon's tooltip (control signout-says-lists-equal).
 SIGN_OUT_SAYS = re.compile(r"^\s*(?:sign\s*-?\s*out|log\s*-?\s*(?:out|off)|afmelden|uitloggen|abmelden|ausloggen|(?:se\s+)?d[ée]connecter|d[ée]connexion|cerrar\s+sesi[óo]n|terminar\s+sess[ãa]o|disconnetti(?:ti)?|wyloguj(?:\s+si[ęe])?|logga\s+ut|logg\s+ut|log\s+ud|kirjaudu\s+ulos)\s*[.!]?\s*$", re.I)
 # a flow named as a plain sign-out and nothing else: neutral words around it only. ACT_LogoutAllUsers, ACT_ForceLogout and
-# ACT_SignOff_Invoice are no plain sign-out; ssologout, ACT_Logout, OIDC_Logout and SignOutUser are.
+# ACT_SignOff_Invoice are no plain sign-out; ssologout, ACT_Logout, OIDC_Logout and SignOutUser are. The capitals prefix is a module's
+# short name, not a word that changes what it does (FORCE_Logout, ACT_ALL_Logout). The counts are bounds: one name can be split in
+# many ways, and without them a long chain of prefixes takes minutes.
 SIGN_OUT_PLAIN = re.compile(
-    r"^(?!(?i:all|no)_)(?:[A-Z]{1,5}\d?_|(?i:act|ivk|mf|nf|nan|sub|js|ja|btn|button|on|click|do|execute|perform|handle|call|start|trigger|sso|oidc|saml2?|oauth2?|openid|"
-    r"mendix|keycloak|entra(?:id)?|azure(?:ad)?|okta|auth0|user|account|current|session|app|custom|my|nav|menu|portal|web|mobile|native)_?)*"
-    r"(?i:sign_?out|log_?(?:out|off))(?:_?(?i:current|user|account|flow|action|microflow|nanoflow|button|app|sso|oidc|saml2?|\d+))*$")
+    r"^(?!(?:[A-Za-z0-9]+_)*(?i:all|no|not|any|every|other|others|force|forced|kill)_)(?:[A-Z]{1,5}\d?_|(?i:act|ivk|mf|nf|nan|sub|js|ja|btn|button|on|click|do|execute|perform|handle|call|start|trigger|sso|oidc|saml2?|oauth2?|openid|"
+    r"mendix|keycloak|entra(?:id)?|azure(?:ad)?|okta|auth0|user|account|current|session|app|custom|my|nav|menu|portal|web|mobile|native)_?){0,6}"
+    r"(?i:sign_?out|log_?(?:out|off))(?:_?(?i:current|user|account|flow|action|microflow|nanoflow|button|app|sso|oidc|saml2?|\d+(?!\d))){0,4}$")
 
 
 def _qns(x):

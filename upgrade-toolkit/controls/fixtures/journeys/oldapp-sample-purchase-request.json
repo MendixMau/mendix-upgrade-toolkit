@@ -1,0 +1,477 @@
+{
+"label": "before-picked",
+"journeys": {
+"act-WorkflowCommons.Snip_UserTaskView_Details.actionButton5": {
+"role": "Administrator",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL open PurchaseApprovals.WorkflowDefinition_View: reached \".mx-name-actionButton19\" never appeared \u2014 screenshot act-WorkflowCommons.Snip_UserTaskView_Details.actionButton5-step3-NOT-REACHED.png",
+"INVALID open PurchaseApprovals.WorkflowDefinition_View: downstream rungs not reached; nothing measured"
+]
+},
+"act-WorkflowCommons.Snip_Workflow_MoreActions.actionButton18": {
+"role": "Administrator",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL open PurchaseApprovals.WorkflowDefinition_View: actions completed dataGrid21: row 6 asked for, the list shows 1: the data the journey needs is not there (a fixture gap)"
+]
+},
+"act-PurchaseApprovals.NewRequest_Step3.navigationList2": {
+"role": "Requester",
+"verdict": "PASS"
+},
+"act-PurchaseApprovals.Attachments.container12": {
+"role": "Approver",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL role home PurchaseApprovals.TaskInbox: reached \".mx-name-container25\" never appeared \u2014 screenshot act-PurchaseApprovals.Attachments.container12-step1-NOT-REACHED.png",
+"INVALID role home PurchaseApprovals.TaskInbox: downstream rungs not reached; nothing measured"
+]
+},
+"act-WorkflowCommons.Snip_WorkflowView_CommentsAndAttachments_Admin.actionButton3": {
+"role": "Administrator",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL open PurchaseApprovals.WorkflowDefinition_View: reached \".mx-name-actionButton19\" never appeared \u2014 screenshot act-WorkflowCommons.Snip_WorkflowView_CommentsAndAttachments_Admin.actionButton3-step3-NOT-REACHED.png",
+"INVALID open PurchaseApprovals.WorkflowDefinition_View: downstream rungs not reached; nothing measured"
+]
+},
+"act-PurchaseApprovals.Vendor_Overview.grid1": {
+"role": "Administrator",
+"verdict": "PASS"
+},
+"act-PurchaseApprovals.Task_Receiver.actionButton9": {
+"role": "Receiver",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL role home PurchaseApprovals.TaskInbox: reached \".mx-name-container25\" never appeared \u2014 screenshot act-PurchaseApprovals.Task_Receiver.actionButton9-step1-NOT-REACHED.png",
+"INVALID role home PurchaseApprovals.TaskInbox: downstream rungs not reached; nothing measured"
+]
+},
+"act-PurchaseApprovals.Task_POCreator.actionButton13": {
+"role": "PurchaseOrderCreator",
+"verdict": "INVALID",
+"why": "BLOCKED-BY-ENTRY: not walked: its first step \"role home PurchaseApprovals.TaskInbox\" failed the same way on 3 journeys of this role (act-PurchaseApprovals.ProductLine_Edit_POCreator.actionButton1, act-PurchaseApprovals.PurchaseOrder_Edit.actionButton1, act-PurchaseApprovals.Task_POCreator.actionButton1) and passed on none: FAIL role home PurchaseApprovals.TaskInbox: reached \".mx-name-container25\" never appeared \u2014 screenshot act-PurchaseApprovals.ProductLine_Edit_POCreator.actionButton1-step1-NOT-REACHED.png; fix that step, or run with --no-entry-probe to walk it anyway",
+"blocked_by_entry": {
+"step": "role home PurchaseApprovals.TaskInbox",
+"probes": [
+"act-PurchaseApprovals.ProductLine_Edit_POCreator.actionButton1",
+"act-PurchaseApprovals.PurchaseOrder_Edit.actionButton1",
+"act-PurchaseApprovals.Task_POCreator.actionButton1"
+],
+"failure": "FAIL role home PurchaseApprovals.TaskInbox: reached \".mx-name-container25\" never appeared \u2014 screenshot act-PurchaseApprovals.ProductLine_Edit_POCreator.actionButton1-step1-NOT-REACHED.png"
+}
+},
+"act-WorkflowCommons.Snip_Workflow_Header.actionButton1": {
+"role": "Administrator",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL open PurchaseApprovals.WorkflowDefinition_View: reached \".mx-name-actionButton19\" never appeared \u2014 screenshot act-WorkflowCommons.Snip_Workflow_Header.actionButton1-step3-NOT-REACHED.png",
+"INVALID open PurchaseApprovals.WorkflowDefinition_View: downstream rungs not reached; nothing measured"
+]
+},
+"act-PurchaseApprovals.Atlas_TopBar_Customized.container6": {
+"role": "Administrator",
+"verdict": "PASS"
+},
+"act-WorkflowCommons.Snip_UserTaskView_Details.actionButton11": {
+"role": "Administrator",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL open PurchaseApprovals.WorkflowDefinition_View: reached \".mx-name-actionButton19\" never appeared \u2014 screenshot act-WorkflowCommons.Snip_UserTaskView_Details.actionButton11-step3-NOT-REACHED.png",
+"INVALID open PurchaseApprovals.WorkflowDefinition_View: downstream rungs not reached; nothing measured"
+]
+},
+"act-PurchaseApprovals.TaskInbox.actionButton9": {
+"role": "Approver",
+"verdict": "INVALID",
+"why": "BLOCKED-BY-ENTRY: not walked: its first step \"role home PurchaseApprovals.TaskInbox\" failed the same way on 3 journeys of this role (act-PurchaseApprovals.Attachment_NewEdit.actionButton1, act-PurchaseApprovals.Attachments.actionButton2, act-PurchaseApprovals.Attachments.container12) and passed on none: FAIL role home PurchaseApprovals.TaskInbox: reached \".mx-name-container25\" never appeared \u2014 screenshot act-PurchaseApprovals.Attachment_NewEdit.actionButton1-step1-NOT-REACHED.png; fix that step, or run with --no-entry-probe to walk it anyway",
+"blocked_by_entry": {
+"step": "role home PurchaseApprovals.TaskInbox",
+"probes": [
+"act-PurchaseApprovals.Attachment_NewEdit.actionButton1",
+"act-PurchaseApprovals.Attachments.actionButton2",
+"act-PurchaseApprovals.Attachments.container12"
+],
+"failure": "FAIL role home PurchaseApprovals.TaskInbox: reached \".mx-name-container25\" never appeared \u2014 screenshot act-PurchaseApprovals.Attachment_NewEdit.actionButton1-step1-NOT-REACHED.png"
+}
+},
+"act-WorkflowCommons.UserTask_Assign.actionButton2": {
+"role": "Administrator",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL open PurchaseApprovals.WorkflowDefinition_View: reached \".mx-name-actionButton19\" never appeared \u2014 screenshot act-WorkflowCommons.UserTask_Assign.actionButton2-step3-NOT-REACHED.png",
+"INVALID open PurchaseApprovals.WorkflowDefinition_View: downstream rungs not reached; nothing measured"
+]
+},
+"act-PurchaseApprovals.Task_Receiver.actionButton15": {
+"role": "Receiver",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL role home PurchaseApprovals.TaskInbox: reached \".mx-name-container25\" never appeared \u2014 screenshot act-PurchaseApprovals.Task_Receiver.actionButton15-step1-NOT-REACHED.png",
+"INVALID role home PurchaseApprovals.TaskInbox: downstream rungs not reached; nothing measured"
+]
+},
+"act-PurchaseApprovals.TaskInbox.actionButton7": {
+"role": "Approver",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL role home PurchaseApprovals.TaskInbox > tab 'Open tasks': reached \".mx-name-actionButton7\" never appeared \u2014 screenshot act-PurchaseApprovals.TaskInbox.actionButton7-step1-NOT-REACHED.png",
+"INVALID role home PurchaseApprovals.TaskInbox > tab 'Open tasks': downstream rungs not reached; nothing measured"
+]
+},
+"act-PurchaseApprovals.NewRequest_Step3.container7": {
+"role": "Requester",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL microflow 'container7' on PurchaseApprovals.NewRequest_Step3 (no-db-effect): actions completed .mx-name-container7 not visible"
+]
+},
+"act-WorkflowCommons.Snip_Workflow_MoreActions.actionButton19": {
+"role": "Administrator",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL open PurchaseApprovals.WorkflowDefinition_View: reached \".mx-name-actionButton19\" never appeared \u2014 screenshot act-WorkflowCommons.Snip_Workflow_MoreActions.actionButton19-step3-NOT-REACHED.png",
+"INVALID open PurchaseApprovals.WorkflowDefinition_View: downstream rungs not reached; nothing measured"
+]
+},
+"act-PurchaseApprovals.Task_POCreator.actionButton12": {
+"role": "PurchaseOrderCreator",
+"verdict": "INVALID",
+"why": "BLOCKED-BY-ENTRY: not walked: its first step \"role home PurchaseApprovals.TaskInbox\" failed the same way on 3 journeys of this role (act-PurchaseApprovals.ProductLine_Edit_POCreator.actionButton1, act-PurchaseApprovals.PurchaseOrder_Edit.actionButton1, act-PurchaseApprovals.Task_POCreator.actionButton1) and passed on none: FAIL role home PurchaseApprovals.TaskInbox: reached \".mx-name-container25\" never appeared \u2014 screenshot act-PurchaseApprovals.ProductLine_Edit_POCreator.actionButton1-step1-NOT-REACHED.png; fix that step, or run with --no-entry-probe to walk it anyway",
+"blocked_by_entry": {
+"step": "role home PurchaseApprovals.TaskInbox",
+"probes": [
+"act-PurchaseApprovals.ProductLine_Edit_POCreator.actionButton1",
+"act-PurchaseApprovals.PurchaseOrder_Edit.actionButton1",
+"act-PurchaseApprovals.Task_POCreator.actionButton1"
+],
+"failure": "FAIL role home PurchaseApprovals.TaskInbox: reached \".mx-name-container25\" never appeared \u2014 screenshot act-PurchaseApprovals.ProductLine_Edit_POCreator.actionButton1-step1-NOT-REACHED.png"
+}
+},
+"act-WorkflowCommons.UserTask_Target.actionButton4": {
+"role": "Administrator",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL open PurchaseApprovals.WorkflowDefinition_View: reached \".mx-name-actionButton19\" never appeared \u2014 screenshot act-WorkflowCommons.UserTask_Target.actionButton4-step3-NOT-REACHED.png",
+"INVALID open PurchaseApprovals.WorkflowDefinition_View: downstream rungs not reached; nothing measured"
+]
+},
+"act-PurchaseApprovals.Vendor_Select.actionButton4": {
+"role": "PurchaseOrderCreator",
+"verdict": "INVALID",
+"why": "BLOCKED-BY-ENTRY: not walked: its first step \"role home PurchaseApprovals.TaskInbox\" failed the same way on 3 journeys of this role (act-PurchaseApprovals.ProductLine_Edit_POCreator.actionButton1, act-PurchaseApprovals.PurchaseOrder_Edit.actionButton1, act-PurchaseApprovals.Task_POCreator.actionButton1) and passed on none: FAIL role home PurchaseApprovals.TaskInbox: reached \".mx-name-container25\" never appeared \u2014 screenshot act-PurchaseApprovals.ProductLine_Edit_POCreator.actionButton1-step1-NOT-REACHED.png; fix that step, or run with --no-entry-probe to walk it anyway",
+"blocked_by_entry": {
+"step": "role home PurchaseApprovals.TaskInbox",
+"probes": [
+"act-PurchaseApprovals.ProductLine_Edit_POCreator.actionButton1",
+"act-PurchaseApprovals.PurchaseOrder_Edit.actionButton1",
+"act-PurchaseApprovals.Task_POCreator.actionButton1"
+],
+"failure": "FAIL role home PurchaseApprovals.TaskInbox: reached \".mx-name-container25\" never appeared \u2014 screenshot act-PurchaseApprovals.ProductLine_Edit_POCreator.actionButton1-step1-NOT-REACHED.png"
+}
+},
+"act-PurchaseApprovals.NewRequest_Step2.actionButton1": {
+"role": "Requester",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL delete 'actionButton1' on PurchaseApprovals.NewRequest_Step2 (delete): reached \".mx-page\" never appeared \u2014 screenshot act-PurchaseApprovals.NewRequest_Step2.actionButton1-step4-NOT-REACHED.png",
+"INVALID delete 'actionButton1' on PurchaseApprovals.NewRequest_Step2 (delete): downstream rungs not reached; nothing measured"
+]
+},
+"act-PurchaseApprovals.Task_Approver.actionButton8": {
+"role": "Approver",
+"verdict": "INVALID",
+"why": "BLOCKED-BY-ENTRY: not walked: its first step \"role home PurchaseApprovals.TaskInbox\" failed the same way on 3 journeys of this role (act-PurchaseApprovals.Attachment_NewEdit.actionButton1, act-PurchaseApprovals.Attachments.actionButton2, act-PurchaseApprovals.Attachments.container12) and passed on none: FAIL role home PurchaseApprovals.TaskInbox: reached \".mx-name-container25\" never appeared \u2014 screenshot act-PurchaseApprovals.Attachment_NewEdit.actionButton1-step1-NOT-REACHED.png; fix that step, or run with --no-entry-probe to walk it anyway",
+"blocked_by_entry": {
+"step": "role home PurchaseApprovals.TaskInbox",
+"probes": [
+"act-PurchaseApprovals.Attachment_NewEdit.actionButton1",
+"act-PurchaseApprovals.Attachments.actionButton2",
+"act-PurchaseApprovals.Attachments.container12"
+],
+"failure": "FAIL role home PurchaseApprovals.TaskInbox: reached \".mx-name-container25\" never appeared \u2014 screenshot act-PurchaseApprovals.Attachment_NewEdit.actionButton1-step1-NOT-REACHED.png"
+}
+},
+"act-PurchaseApprovals.Attachments.actionButton6": {
+"role": "Approver",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL role home PurchaseApprovals.TaskInbox: reached \".mx-name-container25\" never appeared \u2014 screenshot act-PurchaseApprovals.Attachments.actionButton6-step1-NOT-REACHED.png",
+"INVALID role home PurchaseApprovals.TaskInbox: downstream rungs not reached; nothing measured"
+]
+},
+"act-PurchaseApprovals.WorkflowDefinition_View.actionButton1": {
+"role": "Administrator",
+"verdict": "PASS"
+},
+"act-PurchaseApprovals.TaskInbox.container20": {
+"role": "Approver",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL role home PurchaseApprovals.TaskInbox > tab 'Open tasks': reached \".mx-name-container20\" never appeared \u2014 screenshot act-PurchaseApprovals.TaskInbox.container20-step1-NOT-REACHED.png",
+"INVALID role home PurchaseApprovals.TaskInbox > tab 'Open tasks': downstream rungs not reached; nothing measured"
+]
+},
+"act-WorkflowCommons.Snip_AuditTrailViewer_Toolbar.actionButton1": {
+"role": "Administrator",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL open PurchaseApprovals.WorkflowDefinition_View: reached \".mx-name-actionButton19\" never appeared \u2014 screenshot act-WorkflowCommons.Snip_AuditTrailViewer_Toolbar.actionButton1-step3-NOT-REACHED.png",
+"INVALID open PurchaseApprovals.WorkflowDefinition_View: downstream rungs not reached; nothing measured"
+]
+},
+"act-PurchaseApprovals.Vendor_Overview.actionButton2": {
+"role": "Administrator",
+"verdict": "PASS"
+},
+"act-WorkflowCommons.Snip_WorkflowActivityRecord_Details.actionButton4": {
+"role": "Administrator",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL open PurchaseApprovals.WorkflowDefinition_View: reached \".mx-name-actionButton19\" never appeared \u2014 screenshot act-WorkflowCommons.Snip_WorkflowActivityRecord_Details.actionButton4-step3-NOT-REACHED.png",
+"INVALID open PurchaseApprovals.WorkflowDefinition_View: downstream rungs not reached; nothing measured"
+]
+},
+"act-PurchaseApprovals.NewRequest_Step3.actionButton3": {
+"role": "Requester",
+"verdict": "PASS"
+},
+"act-PurchaseApprovals.ProductLine_Edit_Receiver.actionButton4": {
+"role": "Receiver",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL role home PurchaseApprovals.TaskInbox: reached \".mx-name-container25\" never appeared \u2014 screenshot act-PurchaseApprovals.ProductLine_Edit_Receiver.actionButton4-step1-NOT-REACHED.png",
+"INVALID role home PurchaseApprovals.TaskInbox: downstream rungs not reached; nothing measured"
+]
+},
+"act-WorkflowCommons.Snip_Workflow_MoreActions.actionButton17": {
+"role": "Administrator",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL open PurchaseApprovals.WorkflowDefinition_View: actions completed dataGrid21: row 5 asked for, the list shows 1: the data the journey needs is not there (a fixture gap)"
+]
+},
+"act-PurchaseApprovals.MendixSSOUserOverview.grid1": {
+"role": "Administrator",
+"verdict": "PASS"
+},
+"act-PurchaseApprovals.TaskInbox.container25": {
+"role": "Approver",
+"verdict": "INVALID",
+"why": "BLOCKED-BY-ENTRY: not walked: its first step \"role home PurchaseApprovals.TaskInbox\" failed the same way on 3 journeys of this role (act-PurchaseApprovals.Attachment_NewEdit.actionButton1, act-PurchaseApprovals.Attachments.actionButton2, act-PurchaseApprovals.Attachments.container12) and passed on none: FAIL role home PurchaseApprovals.TaskInbox: reached \".mx-name-container25\" never appeared \u2014 screenshot act-PurchaseApprovals.Attachment_NewEdit.actionButton1-step1-NOT-REACHED.png; fix that step, or run with --no-entry-probe to walk it anyway",
+"blocked_by_entry": {
+"step": "role home PurchaseApprovals.TaskInbox",
+"probes": [
+"act-PurchaseApprovals.Attachment_NewEdit.actionButton1",
+"act-PurchaseApprovals.Attachments.actionButton2",
+"act-PurchaseApprovals.Attachments.container12"
+],
+"failure": "FAIL role home PurchaseApprovals.TaskInbox: reached \".mx-name-container25\" never appeared \u2014 screenshot act-PurchaseApprovals.Attachment_NewEdit.actionButton1-step1-NOT-REACHED.png"
+}
+},
+"act-WorkflowCommons.Snip_WorkflowView_CommentsAndAttachments_Admin.actionButton1": {
+"role": "Administrator",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL open PurchaseApprovals.WorkflowDefinition_View: reached \".mx-name-actionButton19\" never appeared \u2014 screenshot act-WorkflowCommons.Snip_WorkflowView_CommentsAndAttachments_Admin.actionButton1-step3-NOT-REACHED.png",
+"INVALID open PurchaseApprovals.WorkflowDefinition_View: downstream rungs not reached; nothing measured"
+]
+},
+"act-WorkflowCommons.UserTask_Assign.actionButton7": {
+"role": "Administrator",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL open PurchaseApprovals.WorkflowDefinition_View: reached \".mx-name-actionButton19\" never appeared \u2014 screenshot act-WorkflowCommons.UserTask_Assign.actionButton7-step3-NOT-REACHED.png",
+"INVALID open PurchaseApprovals.WorkflowDefinition_View: downstream rungs not reached; nothing measured"
+]
+},
+"act-PurchaseApprovals.NewRequest_Step2.navigationList2_2": {
+"role": "Requester",
+"verdict": "PASS"
+},
+"act-WorkflowCommons.Workflow_ActionConfirmation.actionButton2": {
+"role": "Administrator",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL open PurchaseApprovals.WorkflowDefinition_View: reached \".mx-name-actionButton19\" never appeared \u2014 screenshot act-WorkflowCommons.Workflow_ActionConfirmation.actionButton2-step3-NOT-REACHED.png",
+"INVALID open PurchaseApprovals.WorkflowDefinition_View: downstream rungs not reached; nothing measured"
+]
+},
+"act-WorkflowCommons.Snip_WorkflowView_CommentsAndAttachments_Admin.actionButton16": {
+"role": "Administrator",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL open PurchaseApprovals.WorkflowDefinition_View: reached \".mx-name-actionButton19\" never appeared \u2014 screenshot act-WorkflowCommons.Snip_WorkflowView_CommentsAndAttachments_Admin.actionButton16-step3-NOT-REACHED.png",
+"INVALID open PurchaseApprovals.WorkflowDefinition_View: downstream rungs not reached; nothing measured"
+]
+},
+"act-WorkflowCommons.Snip_WorkflowView_CommentsAndAttachments_Admin.actionButton4": {
+"role": "Administrator",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL open PurchaseApprovals.WorkflowDefinition_View: reached \".mx-name-actionButton19\" never appeared \u2014 screenshot act-WorkflowCommons.Snip_WorkflowView_CommentsAndAttachments_Admin.actionButton4-step3-NOT-REACHED.png",
+"INVALID open PurchaseApprovals.WorkflowDefinition_View: downstream rungs not reached; nothing measured"
+]
+},
+"act-PurchaseApprovals.Product_Overview.actionButton1": {
+"role": "Administrator",
+"verdict": "PASS"
+},
+"act-WorkflowCommons.WorkflowComment_Edit_Admin.actionButton5": {
+"role": "Administrator",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL open PurchaseApprovals.WorkflowDefinition_View: reached \".mx-name-actionButton19\" never appeared \u2014 screenshot act-WorkflowCommons.WorkflowComment_Edit_Admin.actionButton5-step3-NOT-REACHED.png",
+"INVALID open PurchaseApprovals.WorkflowDefinition_View: downstream rungs not reached; nothing measured"
+]
+},
+"act-PurchaseApprovals.Attachments.actionButton2": {
+"role": "Approver",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL role home PurchaseApprovals.TaskInbox: reached \".mx-name-container25\" never appeared \u2014 screenshot act-PurchaseApprovals.Attachments.actionButton2-step1-NOT-REACHED.png",
+"INVALID role home PurchaseApprovals.TaskInbox: downstream rungs not reached; nothing measured"
+]
+},
+"act-WorkflowCommons.WorkflowAttachment_View.actionButton1": {
+"role": "Administrator",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL open PurchaseApprovals.WorkflowDefinition_View: reached \".mx-name-actionButton19\" never appeared \u2014 screenshot act-WorkflowCommons.WorkflowAttachment_View.actionButton1-step3-NOT-REACHED.png",
+"INVALID open PurchaseApprovals.WorkflowDefinition_View: downstream rungs not reached; nothing measured"
+]
+},
+"act-PurchaseApprovals.Product_Overview.actionButton2": {
+"role": "Administrator",
+"verdict": "PASS"
+},
+"act-PurchaseApprovals.Task_POCreator.actionButton1": {
+"role": "PurchaseOrderCreator",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL role home PurchaseApprovals.TaskInbox: reached \".mx-name-container25\" never appeared \u2014 screenshot act-PurchaseApprovals.Task_POCreator.actionButton1-step1-NOT-REACHED.png",
+"INVALID role home PurchaseApprovals.TaskInbox: downstream rungs not reached; nothing measured"
+]
+},
+"act-PurchaseApprovals.Product_Overview.grid1": {
+"role": "Administrator",
+"verdict": "PASS"
+},
+"act-PurchaseApprovals.Task_POCreator.actionButton10": {
+"role": "PurchaseOrderCreator",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL role home PurchaseApprovals.TaskInbox: reached \".mx-name-container25\" never appeared \u2014 screenshot act-PurchaseApprovals.Task_POCreator.actionButton10-step1-NOT-REACHED.png",
+"INVALID role home PurchaseApprovals.TaskInbox: downstream rungs not reached; nothing measured"
+]
+},
+"act-WorkflowCommons.Snip_UserTaskView_Details.actionButton9": {
+"role": "Administrator",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL open PurchaseApprovals.WorkflowDefinition_View: reached \".mx-name-actionButton19\" never appeared \u2014 screenshot act-WorkflowCommons.Snip_UserTaskView_Details.actionButton9-step3-NOT-REACHED.png",
+"INVALID open PurchaseApprovals.WorkflowDefinition_View: downstream rungs not reached; nothing measured"
+]
+},
+"act-PurchaseApprovals.PurchaseOrder_Edit.actionButton1": {
+"role": "PurchaseOrderCreator",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL role home PurchaseApprovals.TaskInbox: reached \".mx-name-container25\" never appeared \u2014 screenshot act-PurchaseApprovals.PurchaseOrder_Edit.actionButton1-step1-NOT-REACHED.png",
+"INVALID role home PurchaseApprovals.TaskInbox: downstream rungs not reached; nothing measured"
+]
+},
+"act-PurchaseApprovals.Attachment_NewEdit.actionButton1": {
+"role": "Approver",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL role home PurchaseApprovals.TaskInbox: reached \".mx-name-container25\" never appeared \u2014 screenshot act-PurchaseApprovals.Attachment_NewEdit.actionButton1-step1-NOT-REACHED.png",
+"INVALID role home PurchaseApprovals.TaskInbox: downstream rungs not reached; nothing measured"
+]
+},
+"act-PurchaseApprovals.ProductLine_Edit_Receiver.actionButton1": {
+"role": "Receiver",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL role home PurchaseApprovals.TaskInbox: reached \".mx-name-container25\" never appeared \u2014 screenshot act-PurchaseApprovals.ProductLine_Edit_Receiver.actionButton1-step1-NOT-REACHED.png",
+"INVALID role home PurchaseApprovals.TaskInbox: downstream rungs not reached; nothing measured"
+]
+},
+"act-WorkflowCommons.Snip_AuditTrailViewer_Toolbar.actionButton5": {
+"role": "Administrator",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL open PurchaseApprovals.WorkflowDefinition_View: reached \".mx-name-actionButton19\" never appeared \u2014 screenshot act-WorkflowCommons.Snip_AuditTrailViewer_Toolbar.actionButton5-step3-NOT-REACHED.png",
+"INVALID open PurchaseApprovals.WorkflowDefinition_View: downstream rungs not reached; nothing measured"
+]
+},
+"act-PurchaseApprovals.Task_POCreator.actionButton2": {
+"role": "PurchaseOrderCreator",
+"verdict": "INVALID",
+"why": "BLOCKED-BY-ENTRY: not walked: its first step \"role home PurchaseApprovals.TaskInbox\" failed the same way on 3 journeys of this role (act-PurchaseApprovals.ProductLine_Edit_POCreator.actionButton1, act-PurchaseApprovals.PurchaseOrder_Edit.actionButton1, act-PurchaseApprovals.Task_POCreator.actionButton1) and passed on none: FAIL role home PurchaseApprovals.TaskInbox: reached \".mx-name-container25\" never appeared \u2014 screenshot act-PurchaseApprovals.ProductLine_Edit_POCreator.actionButton1-step1-NOT-REACHED.png; fix that step, or run with --no-entry-probe to walk it anyway",
+"blocked_by_entry": {
+"step": "role home PurchaseApprovals.TaskInbox",
+"probes": [
+"act-PurchaseApprovals.ProductLine_Edit_POCreator.actionButton1",
+"act-PurchaseApprovals.PurchaseOrder_Edit.actionButton1",
+"act-PurchaseApprovals.Task_POCreator.actionButton1"
+],
+"failure": "FAIL role home PurchaseApprovals.TaskInbox: reached \".mx-name-container25\" never appeared \u2014 screenshot act-PurchaseApprovals.ProductLine_Edit_POCreator.actionButton1-step1-NOT-REACHED.png"
+}
+},
+"act-PurchaseApprovals.MyRequests.actionButton2": {
+"role": "Requester",
+"verdict": "PASS"
+},
+"act-PurchaseApprovals.Vendor_Select.actionButton5": {
+"role": "PurchaseOrderCreator",
+"verdict": "INVALID",
+"why": "BLOCKED-BY-ENTRY: not walked: its first step \"role home PurchaseApprovals.TaskInbox\" failed the same way on 3 journeys of this role (act-PurchaseApprovals.ProductLine_Edit_POCreator.actionButton1, act-PurchaseApprovals.PurchaseOrder_Edit.actionButton1, act-PurchaseApprovals.Task_POCreator.actionButton1) and passed on none: FAIL role home PurchaseApprovals.TaskInbox: reached \".mx-name-container25\" never appeared \u2014 screenshot act-PurchaseApprovals.ProductLine_Edit_POCreator.actionButton1-step1-NOT-REACHED.png; fix that step, or run with --no-entry-probe to walk it anyway",
+"blocked_by_entry": {
+"step": "role home PurchaseApprovals.TaskInbox",
+"probes": [
+"act-PurchaseApprovals.ProductLine_Edit_POCreator.actionButton1",
+"act-PurchaseApprovals.PurchaseOrder_Edit.actionButton1",
+"act-PurchaseApprovals.Task_POCreator.actionButton1"
+],
+"failure": "FAIL role home PurchaseApprovals.TaskInbox: reached \".mx-name-container25\" never appeared \u2014 screenshot act-PurchaseApprovals.ProductLine_Edit_POCreator.actionButton1-step1-NOT-REACHED.png"
+}
+},
+"act-WorkflowCommons.Snip_AuditTrailViewer_Toolbar.actionButton3": {
+"role": "Administrator",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL open PurchaseApprovals.WorkflowDefinition_View: reached \".mx-name-actionButton19\" never appeared \u2014 screenshot act-WorkflowCommons.Snip_AuditTrailViewer_Toolbar.actionButton3-step3-NOT-REACHED.png",
+"INVALID open PurchaseApprovals.WorkflowDefinition_View: downstream rungs not reached; nothing measured"
+]
+},
+"act-WorkflowCommons.Snip_Workflow_MoreActions.actionButton14": {
+"role": "Administrator",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL open PurchaseApprovals.WorkflowDefinition_View: actions completed dataGrid21: row 2 asked for, the list shows 1: the data the journey needs is not there (a fixture gap)"
+]
+},
+"act-WorkflowCommons.Snip_AuditTrailViewer_Toolbar.actionButton2": {
+"role": "Administrator",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL open PurchaseApprovals.WorkflowDefinition_View: reached \".mx-name-actionButton19\" never appeared \u2014 screenshot act-WorkflowCommons.Snip_AuditTrailViewer_Toolbar.actionButton2-step3-NOT-REACHED.png",
+"INVALID open PurchaseApprovals.WorkflowDefinition_View: downstream rungs not reached; nothing measured"
+]
+},
+"act-PurchaseApprovals.MendixSSOUserOverview.actionButton1": {
+"role": "Administrator",
+"verdict": "PASS"
+},
+"act-PurchaseApprovals.NewRequest_Step3.actionButton4": {
+"role": "Requester",
+"verdict": "FAIL",
+"not_pass": [
+"FAIL open PurchaseApprovals.NewRequest_Step3: reached \".mx-name-actionButton4\" never appeared \u2014 screenshot act-PurchaseApprovals.NewRequest_Step3.actionButton4-step3-NOT-REACHED.png",
+"INVALID open PurchaseApprovals.NewRequest_Step3: downstream rungs not reached; nothing measured"
+]
+}
+}
+}
