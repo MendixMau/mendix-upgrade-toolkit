@@ -25,6 +25,11 @@ Goal: reach the target version with every step proven not to change a runtime id
    `step-keep.txt`, the next run skips it), carry on and repair the errors in step 4 (writes `stepcheck-accepted.txt`, `<Module>
    <CODES>`), or look first. `--unattended` does not keep the module on its own for this. A check that does not finish is
    `STEPCHECK NOT RUN` (exit 1, in the summary): the step was committed on the data check alone, never "0 errors".
+   Two kinds of new error do not stop a step in the pipeline (11.18 field run): `BUILD`, the codes the build's own repair rows 5 and 6
+   clear (CE0463, CE6087), and `KNOWN`, a CE1613 on a target the plan had already named as dropped by this version
+   (`owngone.out`), in a document it named with it, when that plan item was answered with one of its update options ("keep", "not
+   yet" or other free text still stops). Both are printed, `KNOWN` with a `FLOOR` line (more can show once they are repaired); any
+   other new error still stops.
    Cost: one full `mx check` per committed step, run under the heavy lock, so a long plan waits once per step; not yet measured on a
    field run (no number is claimed here). Off switch: `UPG_NO_STEPCHECK=1` in the environment of the pipeline run; the steps then
    commit on the data check alone and the build is where model errors first show.
@@ -89,6 +94,9 @@ Goal: reach the target version with every step proven not to change a runtime id
      uses, XASSOC other modules' associations replayed with their ids, HOLD), writes `force-ui.txt`, `accept-unsaved.txt`,
      `approved.txt`, `approved-step.txt` and `route-plan.txt`, runs a second stepupdate pass on `route-plan.txt`, and
      `editroute.py collect` builds `replay/<Module>.mdl` (and `.guids`) from the saved edits. Only HOLD modules stay kept.
+     A module only `plan-pre.txt` updates, kept before the convert, gets its line from that file.
+     Then `editroute.py assocs` puts back an association a module KEPT at its
+     version owns into a module that was updated: planorder updates the target first and leaves the restore to the owner's own import.
    - Tool and network errors are never a verdict on a module (batch 1: every worker lost a whole pass to "14 steps
      done, 14 kept" that was really a broken command). A TOOL ERROR (mxcli "accepts 1 arg(s)", x509 / certificate,
      "no credential for profile", proxy unreachable, docker exit 125 to 127) STOPS at once, also unattended: exit 3,

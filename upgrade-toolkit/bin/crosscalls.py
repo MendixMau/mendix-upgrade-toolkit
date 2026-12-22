@@ -166,6 +166,46 @@ def gone_targets(pkg, callers):
     return sorted({(kind, src, tgt) for v in callers.values() for kind, src, tgt in v if kind != "name" and tgt not in have})
 
 
+def flow_params(model):
+    """{flow qn: {parameter name}} of every microflow, nanoflow and rule."""
+    def walk(x):
+        if isinstance(x, dict):
+            if str(x.get("$Type", "")).endswith(("$MicroflowParameter", "$MicroflowParameterObject", "$NanoflowParameter")) and x.get("Name"):
+                yield x["Name"]
+            for v in x.values():
+                yield from walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                yield from walk(v)
+    return {d.qn: set(walk(d.data)) for d in model.all_docs if KIND.get(d.type) in ("microflow", "nanoflow", "rule")}
+
+
+def gone_params(model, pkg, own, pm):
+    """[("parameter", source doc, "Mod.Flow.Param")]: an own document passes a parameter to a flow of pm that the package still has,
+    without that parameter (11.18 field run: WorkflowCommons 4 kept ACT_WorkflowCommentHelper_SaveNew and dropped its
+    WorkflowView parameter, 2 CE1613 that no GONE row had named)."""
+    was, now, out = flow_params(model), flow_params(pkg), set()
+
+    def walk(x):
+        if isinstance(x, dict):
+            p = x.get("Parameter")
+            if str(x.get("$Type", "")).endswith("ParameterMapping") and isinstance(p, str) and p.count(".") == 2:
+                yield p
+            for v in x.values():
+                yield from walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                yield from walk(v)
+    for d in model.all_docs:
+        if d.module not in own or d.data.get("Excluded"):
+            continue
+        for p in walk(d.data):
+            flow, name = p.rsplit(".", 1)
+            if flow.split(".")[0] == pm and flow in now and name in was.get(flow, ()) and name not in now[flow]:
+                out.add(("parameter", f"{d.module}.{d.data.get('Name')}", p))
+    return sorted(out)
+
+
 def java_refs(jdir, kept, planned):
     """{(K, P): [("java import", file, import)]} from javasource/<k>/**.java importing a package named after P."""
     out, nfiles = {}, 0
@@ -300,7 +340,7 @@ def main():
             if pkg is None:
                 print(f"NOTE {pm} {inst} -> {pv}: used by own {', '.join(callers)}; targets NOT checked, the {pv} package is not in the cache")
                 continue
-            gone = gone_targets(pkg, callers)
+            gone = gone_targets(pkg, callers) + gone_params(model, pkg, set(own), pm)
             if gone:
                 print(f"OWN {pm} {inst} -> {pv}: {len(gone)} target(s) own modules use are gone from the {pv} package")
                 for kind, src, tgt in gone:

@@ -117,6 +117,8 @@
 #   A new CE1613 in an element of a module this plan steps LATER (TCR-16: a base module stepped before its dependants, whose new
 #   versions are built for it) waits for that module's step (stepcheck --later/--deferred, .stepupdate/stepcheck-deferred.txt):
 #   still there after it = that step's new error; still waiting at the end (the step was kept or never ran) = STEPCHECK DEFERRED, exit 1.
+#   --build-repairs, --known FILE and --decisions FILE go to stepcheck.py (the pipeline passes them): errors the build's own repair
+#   rows clear, and errors the plan foretold and a person or the run's mode answered, do not undo the step; they are printed BUILD / KNOWN.
 #   A check that cannot finish (mx died, no toolset) is NOT RUN, never "0 errors": said in the output and in the summary, exit 1.
 # Batch end (GM-24): with --baseline, idcheck ORIGINAL -> NOW runs when the batch ends, over --approved-total FILE (default
 #   --approved; the pipeline passes approved.txt without the step-only acceptances). A finding is printed as BATCH-IDCHECK and exits 1.
@@ -141,7 +143,7 @@ bin=$(cd "$(dirname "$0")" && pwd)
 steptrailer() { local t; t=$(python3 "$bin/steps.py" trailer --kind "$1" 2> /dev/null); [ -z "$t" ] || printf '\n%s' "$t"; }
 acceptfiles=","
 app=$(cd "$1" && pwd); plan=$2; shift 2
-approved=""; baseline=""; dry=0; portjava=","; forceui=","; saved=""; from=""; skipm=","; skipr=""; unattended=0; fallback=1; acceptun=","; acceptdrop=","; convmade=1; ledits=""; chkacc=""; apptotal=""
+approved=""; baseline=""; dry=0; portjava=","; forceui=","; saved=""; from=""; skipm=","; skipr=""; unattended=0; fallback=1; acceptun=","; acceptdrop=","; convmade=1; ledits=""; chkacc=""; apptotal=""; chkx=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --approved) approved=$2; shift 2;;
@@ -161,6 +163,9 @@ while [ $# -gt 0 ]; do
     --no-convert-made) convmade=0; shift;;
     --localedits) ledits=$2; shift 2;;
     --check-accepted) chkacc=$2; shift 2;;
+    --build-repairs) chkx+=(--build-repairs); shift;;   # the caller's build runs repair rows 5 and 6 itself (stepcheck.py)
+    --known) chkx+=(--known "$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"); shift 2;;   # what the plan said the new versions drop
+    --decisions) chkx+=(--decisions "$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"); shift 2;;
     --approved-total) apptotal=$2; shift 2;;
     *) echo "stepupdate: unknown option $1" >&2; exit 2;;
   esac
@@ -769,8 +774,8 @@ PY
   # GM-23 / A-1: read the model check before the commit, never after it (a chained "update && git commit" committed 31 CE1613)
   if [ -n "$stepchk" ]; then
     stepcheck_run "$st/step$n-$mod.check"
-    python3 "$bin/stepcheck.py" "$st/check-prev.log" "$st/step$n-$mod.check" --module "$mod" --version "$ver" ${chkacc:+--accepted "$chkacc"} ${forceui:+--force-ui "$forceui"} --later "$(later_than "$n")" --deferred "$st/stepcheck-deferred.txt" --all "$st/step$n-$mod.new" --fields > "$st/step$n-$mod.stepcheck" 2>&1; crc=$?
-    grep -E '^(NEW|LATER|DUE|stepcheck:)' "$st/step$n-$mod.stepcheck" | sed 's/^/   /'
+    python3 "$bin/stepcheck.py" "$st/check-prev.log" "$st/step$n-$mod.check" --module "$mod" --version "$ver" ${chkacc:+--accepted "$chkacc"} ${forceui:+--force-ui "$forceui"} --later "$(later_than "$n")" --deferred "$st/stepcheck-deferred.txt" --all "$st/step$n-$mod.new" ${chkx[@]+"${chkx[@]}"} --fields > "$st/step$n-$mod.stepcheck" 2>&1; crc=$?
+    grep -E '^(NEW|BUILD|KNOWN|FLOOR|LATER|DUE|stepcheck:)' "$st/step$n-$mod.stepcheck" | sed 's/^/   /'
     case $crc in
       0) cp "$st/step$n-$mod.check" "$st/check-prev.log.next";;
       1) grep -E '^[QROWB]	' "$st/step$n-$mod.stepcheck" > "$st/stepcheck-stop.txt"
