@@ -162,7 +162,7 @@ def older_answer(rows, item, at, by):
     return f"not later than the last answer, {quote(p)}"
 
 
-def replaced_agent(w, rows, item, it, choice, by, source):
+def replaced_agent(w, rows, item, it, choice, by, source, keep=None):
     """What to say when a person's answer replaces an agent's, with what the run already did on the agent's answer; else ""."""
     p = answered_before(rows, item)
     if not p or p.get("refused") or person_row(p) or not signer.is_person(by, source):
@@ -173,13 +173,13 @@ def replaced_agent(w, rows, item, it, choice, by, source):
     elif (it or {}).get("kind") == "plan-choice":
         names = {n.strip() for o in it["options"] for wr in o.get("writes") or [] if "decisions_md" in wr
                  for n in wr["decisions_md"]["name"].rpartition(": ")[2].split(",")}
-        made = [s for t, s in cockpitpage.app_commits(w, "%ct") if int(t) >= since and re.match(r"step: (\S+) ", s) and s.split()[1] in names]
-        mark = next((s for s in ("update", "convert") if os.path.exists(os.path.join(w, "state", s + ".done")) and os.path.getmtime(os.path.join(w, "state", s + ".done")) >= since), "")
+        made = [s for t, s in cockpitpage.app_commits(w, "%ct") if int(t) > since and re.match(r"step: (\S+) ", s) and s.split()[1] in names]
+        mark = next((s for s in ("update", "convert") if os.path.exists(os.path.join(w, "state", s + ".done")) and os.path.getmtime(os.path.join(w, "state", s + ".done")) >= since + 1), "")   # an answer is stored in whole seconds
         if made:
             done = "the update was already made (" + ", ".join(" ".join(s.split()[1:3]) for s in made) + ")"
         elif mark:
             done = f"the {mark} step already ran with the agent's answer"
-    return f"{item}: replaces the agent's answer {quote(p)}" + ("" if not done else f"; {done}, and this answer is the same" if choice == p.get("choice") else
+    return f"{item}: replaces the agent's answer {quote(p)}" + ("" if not done else f"; {done}, and this answer is the same" if (choice, keep) == (p.get("choice"), p.get("keep")) else
         f". ATTENTION: {done}; this answer alone does not change the app, rewind to before that step and run it again if the app must follow it")
 
 
@@ -352,8 +352,14 @@ def cmd_add(a):
     why = agent_after_person(rows, a.item, by, a.source)
     if why:
         die(f"not saved: {a.item}: {why}. A person changes it: --by NAME", 2)
-    note = replaced_agent(w, rows, a.item, it, a.choice, by, a.source)
+    note = replaced_agent(w, rows, a.item, it, a.choice, by, a.source, [x for x in re.split(r"[,\s]+", a.keep or "") if x] or None)
     row = {"item": a.item, "choice": a.choice, "by": by, "at": now(), "source": a.source}
+    if a.keep:   # the modules a person named to keep, checked against the list the question is about
+        row["keep"] = [x for x in re.split(r"[,\s]+", a.keep) if x]
+        try:
+            planloss.keep_some(next((o.get("label", "") for o in it["options"] if o["key"] == a.choice), ""), row["keep"], w)
+        except ValueError as e:
+            die(f"not saved: {e}", 2)
     if a.reason:
         row["reason"] = clean(a.reason)
     if it.get("q"):
@@ -361,7 +367,7 @@ def cmd_add(a):
     rows.append(row)
     save(w, rows)
     sync_steps(w, rows)
-    print(f"decisions: {a.item} = {a.choice} by {by} via {a.source}")
+    print(f"decisions: {a.item} = {a.choice}{' keeping ' + ', '.join(row['keep']) if a.keep else ''} by {by} via {a.source}")
     if note:
         print(f"decisions: {note}")
     return 0
@@ -619,7 +625,14 @@ def cmd_apply(a):
         wrote = {}   # file -> its lines: one answer can need several in one file (each stored element an update removes)
         for wr in opt.get("writes", []):
             if "decisions_md" in wr:
-                changed += apply_decisions_md(w, wr["decisions_md"], by)
+                op = wr["decisions_md"]
+                if r.get("keep"):
+                    try:
+                        op = dict(op, option=planloss.keep_some(op["option"], r["keep"], w))
+                    except ValueError as e:
+                        notes.append(f"{item}: not applied, {e}")
+                        continue
+                changed += apply_decisions_md(w, op, by)
             else:
                 wrote.setdefault(wr["file"], []).append(f"{wr['line']} # {tag} {by}")
         for f, lines in wrote.items():
@@ -643,7 +656,9 @@ def cmd_apply(a):
     out = io.StringIO()
     with contextlib.redirect_stdout(out):   # an answer changed or withdrawn here takes its approvals back now, not at the next update pass
         planloss.apply(w)
-    notes += out.getvalue().splitlines()
+    said = out.getvalue().splitlines()
+    notes += said
+    changed += sum(n.startswith(("APPLIED", "TAKEN BACK")) for n in said)
     sent = send_learnings(w, rows, items)
     if sent:
         notes.append(sent)
@@ -685,6 +700,8 @@ def cmd_pending(a):
         for o in sorted(i["options"], key=lambda o: o["key"] != i["rec"]):   # the recommended option first
             print(f"    {o['key']}{' (recommended)' if o['key'] == i['rec'] else ''}: {o['label']}")
         choice = i["rec"] or "<" + "|".join(o["key"] for o in i["options"]) + ">"   # a stop with no recommended option: name the keys, never a blank --choice (run DVS)
+        if i.get("keep_some"):
+            print(f"    keep only some: decisions.py add --work {w} --item {i['id']} --choice {i['keep_some']} --keep A,B --by NAME --source chat")
         # a plan choice's recommended key is the placeholder "rec": the line must also say WHAT is recommended (run SITS)
         said = next((o["label"] for o in i["options"] if o["key"] == i["rec"]), "") if i["rec"] else ""
         print(f"    chat: decisions.py add --work {w} --item {i['id']} --choice {choice} --by NAME --source chat" + (f"   # {i['rec']} = {said}" if said and i["rec"] == "rec" else ""))
@@ -703,6 +720,7 @@ def main():
             s.add_argument("--by", required=True)
             s.add_argument("--source", required=True, choices=["chat", "page"])
             s.add_argument("--reason")
+            s.add_argument("--keep", help="with the update option of the question about screens that could not be fully compared: the modules to keep, A,B")
         if n == "import":
             s.add_argument("--json", required=True)
             s.add_argument("--names")

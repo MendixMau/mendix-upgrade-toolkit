@@ -1180,6 +1180,11 @@ step_fetch() {
     fi
     if [ -n "$OLD_MDA" ]; then commit_app "rung start $SOURCE" config rung-start || die4 "the rung-start commit was refused (storage format changed); undone, see $LOG"; fi
     [ -z "$(git_app status --porcelain)" ] || die4 "$APP has uncommitted changes: commit or discard them first (steps/baseline.md needs a clean tree)"
+    # heldreplays.py: where this rung starts (commit_app above commits only when there is something to commit); a rerun of the rung keeps it
+    if [ -z "$OLD_MDA" ]; then rm -f "$WORK/state/rung-start-rev"
+    elif ! git_app merge-base --is-ancestor "$(cat "$WORK/state/rung-start-rev" 2> /dev/null || echo none)" HEAD 2> /dev/null; then
+      mkdir -p "$WORK/state"; git_app rev-parse HEAD > "$WORK/state/rung-start-rev"
+    fi
     # GF-28: an app with its own history gets an empty "original" commit at the run start, so original.mpr is the model this run
     # started from and never the repo's first commit. Not on a rung run (the rung start commit is the mark). The hash goes to
     # $WORK/state/original-rev: a rerun of this run reuses it, a fresh run makes its own marker and never an older pushed one.
@@ -1965,17 +1970,18 @@ atlas_layout_report() {
 plan_loss_report() {
   local pf=() rc=0 f
   [ ! -f "$WORK/plan-pre.txt" ] || pf+=(--plan-file "$WORK/plan-pre.txt")   # pre-convert plan first: the last version of a module wins
-  pf+=(--plan-file "$WORK/plan.txt")
+  pf+=(--plan-file "$WORK/plan.txt" --target "$TARGET")
   [ "$DRY" != 1 ] || { say "+ planloss.py report --work $WORK --original $WORK/original.mpr --app $APP ${pf[*]}"; return 0; }
   [ -f "$WORK/plan.txt" ] && [ -e "$WORK/original.mpr" ] || return 0
   if [ -s "$WORK/planloss.json" ]; then
-    for f in "$WORK/plan.txt" "$WORK/plan-pre.txt" "$WORK/original.mpr" "$B/planloss.py"; do [ ! "$f" -nt "$WORK/planloss.json" ] || rc=1; done
+    for f in "$WORK/plan.txt" "$WORK/plan-pre.txt" "$WORK/original.mpr" "$WORK/localedits.json" "$B/planloss.py"; do [ ! "$f" -nt "$WORK/planloss.json" ] || rc=1; done
     [ "$rc" = 1 ] || ! python3 "$B/planloss.py" fresh --work "$WORK" || return 0   # not fresh: a package that was missing is there now, or the file was changed
   fi
   rm -f "$WORK/planloss.json"; rc=0
   xo "$WORK/planloss.out" python3 "$B/planloss.py" report --work "$WORK" --original "$WORK/original.mpr" --app "$APP" "${pf[@]}" || rc=$?
   if [ "$rc" = 1 ] && grep -q '^GROUP ' "$WORK/planloss.out"; then note "planloss: $(grep -c '^GROUP ' "$WORK/planloss.out") group(s) of module updates that need each other are one question in section 3 of the proposal, see $WORK/planloss.out"
   elif [ "$rc" != 0 ]; then note "planloss.py exit $rc: linked updates and the data they drop NOT CHECKED before the update, see $WORK/planloss.out"; fi
+  ! grep -q '^UNSEEN ' "$WORK/planloss.out" || note "planloss: the screens of $(sed -n 's/^UNSEEN .*modules=\([^ ]*\).*/\1/p' "$WORK/planloss.out" | tr ',' '\n' | grep -c .) module(s) could not be fully compared; $(grep -c '^UNSEEN ' "$WORK/planloss.out") question(s) in section 3 of the proposal, without an answer they stay at their version and the convert goes on"
 }
 # A person's answer on that question, into approved.txt / step-keep.txt; an unattended line approves nothing (planloss.py apply).
 plan_loss_apply() {
@@ -2001,6 +2007,12 @@ answers_ahead() {
     note "$n item(s) will hold the convert until a person answers them; ask now, the answer is recorded on the P-n item once the proposal exists: $(grep -E '^[a-z]+: ' "$WORK/answers-needed.txt" | tr '\n' ';')"
   elif [ "$rc" != 0 ]; then note "proposal.py --ahead exit $rc: answers the convert will wait for not listed early, see $WORK/answers-needed.tmp"
   else rm -f "$WORK/answers-needed.tmp"; fi
+  # #387: these never hold the convert, so what silence means is said here, before the first update
+  local un; un=$(python3 "$B/planloss.py" open --work "$WORK" 2>> "${LOG:-/dev/null}" | paste -sd, - || true)
+  [ -n "$un" ] || return 0
+  n=$(printf '%s' "$un" | tr ',' '\n' | grep -c .)
+  say "ANSWER WANTED FROM A PERSON before the module updates: may the update of $n module(s) replace changes made in the app that the run lists or could not see? Not answered = $n module(s) stay old and the build may stop: ${un//,/, }"
+  note "may the update of ${un//,/, } replace changes made in the app that the run lists or could not see? Not answered = $n module(s) stay old and the build may stop; the convert does not wait for it"
 }
 
 # TCU-2: the app's own use of the Teamcenter connector against the plan's target package (static, no Teamcenter system). Findings go to the
@@ -2164,7 +2176,8 @@ run_stepupdate() { # run_stepupdate PLAN label
   if [ -f "$WORK/accept-unsaved.txt" ]; then
     # a line with a list's hash is a person's yes to that list of changes, for that list and that kind of loss only. A line without one (editroute's
     # FILES route, a yes about files) covers files whose copies are saved, never changes saved nowhere (buildowner.py --accepted)
-    local amods; amods=$(python3 "$B/buildowner.py" --work "$WORK" --accepted list 2>> "$LOG" | paste -sd, - || true)
+    local amods; amods=$(python3 "$B/buildowner.py" --work "$WORK" --accepted list 2> "$WORK/accept-unsaved.err" | paste -sd, - || true)
+    [ ! -s "$WORK/accept-unsaved.err" ] || note "$(paste -sd' ' "$WORK/accept-unsaved.err")"
     [ -z "$amods" ] || au=(--accept-unsaved "$amods")
     amods=$(python3 "$B/buildowner.py" --work "$WORK" --accepted files 2>> "$LOG" | paste -sd, - || true)
     [ -z "$amods" ] || au+=(--accept-files "$amods")
@@ -2207,6 +2220,7 @@ run_stepupdate() { # run_stepupdate PLAN label
   if [ -s "$WORK/step-keep.txt" ]; then
     local kmods; kmods=$( step_keeps "$WORK/step-keep.txt" | paste -sd, -)
     [ -z "$kmods" ] || sc+=(--skip "$kmods")
+    local un; while IFS= read -r un; do [ -z "$un" ] || sc+=(--skip-reason "$un"); done <<< "$(sed -n 's/^\([A-Za-z0-9_]*\) # \(nobody answered .*\) \[planloss\]$/\1=\2/p' "$WORK/step-keep.txt")"
   fi
   [ ! -f "$WORK/approved.txt" ] || sc+=(--approved-total "$WORK/approved.txt")
   xo "$WORK/stepupdate-$2.out" env "${envs[@]}" bash "$B/stepupdate.sh" "$APP" "$plan" --approved "$apf" \
@@ -2311,6 +2325,15 @@ assoc_unreplayed() {
       note "association $qn (owned by another module, removed by the $mod update) is saved in $f but no replay/$mod.mdl creates it: NOT replayed"
     fi
   done
+}
+
+# A person answered "update and set the changes again afterwards" (planloss.py): once the module is updated, every change is a line
+# "<Module> set-again: ..." in replay-held.txt (set_again gate: brought up to date without the note), and the gate stops 13 until it is closed (bin/heldreplays.py).
+set_again() {
+  [ "$DRY" != 1 ] || return 0
+  python3 "$B/heldreplays.py" setagain --work "$WORK" --app "$APP" > "$WORK/set-again.out" 2>&1 \
+    || { note "heldreplays.py setagain failed: changes to set again are not listed, see $WORK/set-again.out"; return 1; }
+  [ "${1:-}" = gate ] || [ "$(grep -c . "$WORK/set-again.out")" = 0 ] || note "SET AGAIN: $(grep -c . "$WORK/set-again.out") updated module(s) have changes of the app to set again; the gate stops until that is done ($WORK/replay-held.txt)"
 }
 
 # Cold WM1: editroute held both Atlas layouts for a person (edit-routes.json held[]) inside a replay that itself ran fine,
@@ -2420,6 +2443,7 @@ step_update() {
   kept_owner_assocs
   replay_edits
   held_routes
+  set_again || true   # the gate asks again, and stops when it still cannot tell
   if [ "$DRY" != 1 ] && [ -s "$WORK/edit-routes.json" ]; then   # did each route work, here and across runs (route ledger)
     local sl="${UPG_ROUTE_LEDGER:-${UPG_CACHE:-$HOME/.cache/upgrade-toolkit}/route-ledger.tsv}"; mkdir -p "$(dirname "$sl")"
     python3 "$B/editroute.py" score --work "$WORK" --app "$APP" --plan "$WORK/plan.txt" --ledger "$sl" > "$WORK/editroute-score.out" 2>&1 || true
@@ -3440,10 +3464,25 @@ step_gate() {
     nj_park
   fi
   # held replays: the module is updated but its local edits are not back (replay_edits)
-  if [ "$DRY" != 1 ] && [ -s "$WORK/replay-held.txt" ] && [ ! -f "$WORK/replay-held-ack.txt" ]; then
-    nj_meta info; nj_file 13 "upgrade complete except held replays (the local edits of these modules are NOT in the app)" "$WORK/replay-held.txt" 40
-    nj_meta person "The upgrade is complete except held replays: their local edits are NOT in the app. What should we do?" "" "fix|Fix the replay and rerun from upgrade|Its log is named per line." "ack|Acknowledge the loss in writing|Copy replay-held.txt to replay-held-ack.txt with a reason per line."; nj_add 13 "Decision" "Fix the replay (its log is named per line) and rerun --from upgrade, or acknowledge the loss in writing: copy $WORK/replay-held.txt to $WORK/replay-held-ack.txt with a reason per line."
-    nj_park
+  if [ "$DRY" != 1 ]; then
+    local hrc=0 ho="$WORK/replay-held-open.txt"
+    if set_again gate; then python3 "$B/heldreplays.py" open --work "$WORK" --app "$APP" > "$ho" 2> "$WORK/heldreplays.err" || hrc=$?
+    else hrc=1; cp "$WORK/set-again.out" "$WORK/heldreplays.err"; fi
+    if [ "$hrc" != 0 ] && [ "$hrc" != 3 ]; then
+      nj_meta agent; nj_file 13 "heldreplays.py failed (exit $hrc): it is unknown whether changes of the app are still missing" "$WORK/heldreplays.err" 20; nj_park
+    elif [ "$hrc" = 3 ]; then
+      # also over the SUMMARY.md of an earlier pass
+      { printf '# Pipeline result %s -> %s: NOT PASSED, changes of the app are still missing\n\n' "$SOURCE" "$TARGET"; sed 's/^/    /' "$ho"; } > "$WORK/SUMMARY.md"
+      if grep -qvE '^[^ ]+ set-again: |^    open: ' "$ho"; then
+        nj_meta info; nj_file 13 "upgrade complete except held replays (the local edits of these modules are NOT in the app)" "$ho" 40
+        nj_meta person "The upgrade is complete except held replays: their local edits are NOT in the app. What should we do?" "" "fix|Fix the replay and rerun from upgrade|Its log is named per line." "ack|Acknowledge the loss in writing|Write <Module>: <reason> in replay-held-ack.txt, one line per module."; nj_add 13 "Decision" "Fix the replay (its log is named per line) and rerun --from upgrade, or acknowledge the loss in writing: write one line per module, <Module>: <reason>, in $WORK/replay-held-ack.txt. An ack counts for the module it names only."
+      fi
+      if grep -qE '^[^ ]+ set-again: ' "$ho"; then
+        nj_meta agent; nj_file 13 "upgrade complete except changes that must be set again (a person asked for it, and they are NOT in the app)" "$ho" 40 '^[^ ]+ set-again: |^    open: '
+        nj_meta agent; nj_add 13 "What to do" "Set every change on the list again (the commit before the module's update still has it), commit it with the module's name in the message (the toolkit's own commits do not count, except 'replay: <Module>'), write '<Module> set again in commit <sha>' in $WORK/replay-held-ack.txt, then rerun --from build. Only a person can say that they may go: '<Module> may go, by NAME via chat'."
+      fi
+      nj_park
+    else rm -f "$ho"; fi
   fi
   handover_notes || true
   parked_any || write_summary   # auto: a parked item is never a PASS; park_finish asks them at the end
@@ -3470,7 +3509,10 @@ write_summary() {
     printf 'No judgment stop remained. Evidence (all under %s):\n' "$WORK"
     printf -- '- build: check-*.log, build-%s.log, quick start log logs/runtime-new.log\n- gate: gate-summary.md (one row per rung)\n- identity: idcheck.md, idcheck-total.md\n- constants: constants.md\n- data: diff.md (before.json, after.json)\n- start log: logdiff.md\n- smoke walk: smoke-after.json, shotdiff-smoke.md\n- journeys: e2e-after/, journeys-after.out\n- release impact: release-impact.md (check clean)\n\n' "$TARGET"
     if [ -s "$WORK/kept.txt" ]; then printf 'upgrade complete except kept modules (acknowledged): see kept.txt\n\n'; fi
-    if [ -s "$WORK/replay-held.txt" ]; then printf 'local edits NOT replayed (acknowledged): see replay-held-ack.txt\n\n'; fi
+    if [ -s "$WORK/replay-held.txt" ]; then
+      printf 'local edits the update replaced (replay-held.txt, replay-held-ack.txt):\n'
+      { python3 "$B/heldreplays.py" open --work "$WORK" --app "$APP" || true; python3 "$B/heldreplays.py" closed --work "$WORK" --app "$APP" || true; } 2>&1 | sed 's/^/    /'; printf '\n'
+    fi
     case "$(python3 "$B/proposal.py" --status --work "$WORK" 2> /dev/null)" in
       signed|none) ;;
       *) printf 'proposal not signed: %s/PROPOSAL.md has no Signed-off line (unattended run); the verdict is not an owner-approved upgrade.\n\n' "$WORK" ;;

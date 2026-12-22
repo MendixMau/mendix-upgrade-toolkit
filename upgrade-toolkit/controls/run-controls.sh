@@ -2059,6 +2059,28 @@ ctl replay-hold-dirty-tree-stops-catch 13 '^STOP 13: replay of Mod failed \(exit
 ctl replay-hold-cleared-on-success-pass 0 '^commit: replay: Mod$' '^held: Other exit 1' '!^held: Mod' '^mpr: replayed$' -- $RH ok
 ctl replay-hold-gate-stops-catch 13 '^STOP 13: upgrade complete except held replays' '!gate went through' -- $RH gate
 ctl replay-hold-gate-ack-pass 0 '^gate went through$' '!^STOP' -- $RH gate-ack
+# #395 review: an ack counts for the module it names only, and changes a person asked to set again hold the gate until a commit or a person closes them
+ctl replay-hold-ack-other-module-catch 13 '^STOP 13: upgrade complete except held replays' '!gate went through' -- $RH gate-ack-other
+ctl set-again-rung-start-stored-catch 0 '^stored: yes$' '^rerun keeps it: yes$' '^first rung: none$' -- $RH rung-start
+ctl replay-hold-ack-dotted-name-pass 0 '^gate went through$' '!^STOP' -- $RH gate-ack-dotted
+ctl replay-hold-unreadable-stops-catch 13 '^STOP 13: heldreplays.py failed' '!gate went through' -- $RH broken
+ctl set-again-not-done-stops-catch 13 '^STOP 13: upgrade complete except changes that must be set again' '!gate went through' '^Mod set-again: microflow OwnFlow: made in the app; constant OwnUrl' "close it with 'Mod set again in commit <sha>'" '^summary: .*NOT PASSED, changes of the app are still missing' '^summary:     Mod set-again: ' '!summary: gate PASS' -- $RH again
+ctl set-again-commit-closes-pass 0 '^gate went through$' '!^STOP' -- $RH again 'Mod set again in commit SHA'
+ctl set-again-ack-other-module-catch 13 '^STOP 13: upgrade complete except changes that must be set again' '!gate went through' 'open: replay-held-ack.txt has no line that starts with Mod \(an ack counts for the module it names only\)' -- $RH again 'Other set again in commit SHA'
+ctl set-again-old-commit-catch 13 '^STOP 13: upgrade complete except changes that must be set again' '!gate went through' 'is not after the update of Mod' -- $RH again 'Mod set again in commit SHA' old
+ctl set-again-update-commit-catch 13 '^STOP 13: upgrade complete except changes that must be set again' '!gate went through' 'is not after the update of Mod' -- $RH again 'Mod set again in commit SHA' step
+ctl set-again-docs-commit-catch 13 '^STOP 13: upgrade complete except changes that must be set again' '!gate went through' "changes nothing in the model or the app's files" -- $RH again 'Mod set again in commit SHA' docs
+ctl set-again-copied-line-catch 13 '^STOP 13: upgrade complete except changes that must be set again' '!gate went through' "names neither a commit nor a person's word" -- $RH again 'Mod set-again: microflow OwnFlow: made in the app'
+ctl set-again-person-lets-go-pass 0 '^gate went through$' '!^STOP' -- $RH again 'Mod may go, by Jan de Vries via chat: not used any more'
+ctl set-again-agent-lets-go-catch 13 '^STOP 13: upgrade complete except changes that must be set again' '!gate went through' "only a person can say the changes may go, not 'Claude'" -- $RH again 'Mod may go, by Claude via chat'
+ctl set-again-toolkit-commit-catch 13 '^STOP 13: upgrade complete except changes that must be set again' '!gate went through' 'was made by the toolkit, not to set these changes again; close it with .*a commit the toolkit made does not count' -- $RH again 'Mod set again in commit SHA' 'repair: map module roles the updates of Mod added@@Changed-By: toolkit'
+ctl set-again-other-replay-catch 13 '^STOP 13: upgrade complete except changes that must be set again' '!gate went through' 'was made by the toolkit' -- $RH again 'Mod set again in commit SHA' 'replay: Mod_Ext@@Changed-By: toolkit'
+ctl set-again-own-replay-pass 0 '^gate went through$' '!^STOP' -- $RH again 'Mod set again in commit SHA' 'replay: Mod@@Changed-By: toolkit'
+ctl set-again-unrelated-commit-catch 13 '^STOP 13: upgrade complete except changes that must be set again' '!gate went through' 'the message of commit [0-9a-f]+ does not name Mod;' -- $RH again 'Mod set again in commit SHA' 'fix typo in Orders page of Modern'
+ctl set-again-not-yet-catch 13 '^STOP 13: upgrade complete except changes that must be set again' '!gate went through' -- $RH again 'Mod: not set again yet, see commit SHA'
+ctl set-again-numbered-backticks-pass 0 '^gate went through$' '!^STOP' -- $RH again '1. `Mod` set again in commit `SHA`'
+ctl set-again-person-or-commit-pass 0 '^gate went through$' '!^STOP' -- $RH again 'Mod set again in commit SHA, the rest may go, by Jan de Vries via chat' 'fix typo in Orders page'
+ctl set-again-in-summary-catch 0 '^summary:     Mod set-again: microflow OwnFlow' '^summary:         closed by: Mod set again in commit [0-9a-f]+$' '^summary: +The run checked only that this commit changed the app after the update, not that every change on the list is back\. Check them in the app\.$' -- $RH summary 'Mod set again in commit SHA'
 # scenario D: a run-once data move is proven by count (target after >= source on the baseline)
 DM="bash $B/../controls/datamove_control.sh"
 ctl datamove-moved-pass 0 '^MOVED MendixSSO.AuthRequest.Nonce -> MendixSSO_Ext.AuthRequestExt.Nonce: 5 before, 5 after$' '^datamove: 1 of 1 moves proven$' -- $DM moved
@@ -4690,7 +4712,8 @@ ctl stepupdate-unsaved-not-forced-attended-catch 2 'STOP: NoBaseUi would lose it
 # with an edit planted in the app's copy (controls/uicompare_control.py)
 UC="python3 $here/uicompare_control.py"
 for uc in wc:WorkflowCommons fb:FeedbackModule 'cap:WorkflowCommons caption' 'cls:WorkflowCommons class Snip_Workflow_MoreActions' 'wid:FeedbackModule widget' \
-    ac:Atlas_Core 'siz:Atlas_Core size' 'txt:WorkflowCommons text Snip_WorkflowDashboard_TaskNumbers' 'new:WorkflowCommons newprop Snip_WorkflowDashboard_TaskNumbers'; do
+    ac:Atlas_Core 'siz:Atlas_Core size' 'txt:WorkflowCommons text Snip_WorkflowDashboard_TaskNumbers' 'new:WorkflowCommons newprop Snip_WorkflowDashboard_TaskNumbers' \
+    'sel:WorkflowCommons selection Snip_WorkflowDashboard_TaskNumbers'; do
   rm -rf $V/uc-${uc%%:*}; bash -c "$UC $V/uc-${uc%%:*} ${uc#*:}" > $V/uc-${uc%%:*}.txt 2>&1
 done
 newapp nbu '1 1.0 NoBaseUi\n'
@@ -4711,6 +4734,8 @@ ctl stepupdate-unsaved-planted-text-removed-catch 1 'localedits lists 1: SNIPPET
 newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-planted-new-property-catch 1 'localedits lists 1: SNIPPET Snip_WorkflowDashboard_TaskNumbers$' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/uc-new/le.json
 newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-planted-selection-catch 1 'localedits lists 1: SNIPPET Snip_WorkflowDashboard_TaskNumbers$' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/uc-sel/le.json
+newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-diff-noise-layout-commits-pass 0 'committed [0-9a-f]{7}' '!KEPT' '!UNSAVED' -- nbu --unattended --localedits $V/uc-ac/le.json
 ctl localedits-mxdiff-equal-said-catch 0 'mxcli diff: 8 modified.*, 8 of them equal to the package' -- cat $V/uc-wc.txt
 ctl localedits-page-content-catch 0 'ui +CHANGED +page +FeedbackModule\.PopupFailure +content differs from the package; local: .*Own' -- cat $V/uc-wid.txt
@@ -4723,11 +4748,25 @@ newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-not-forced-diff-failed-catch 1 'mxcli diff failed, so what is inside its pages was not compared \(rc=1\)' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/le-difffail.json
 newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-not-forced-unverified-catch 1 'its answer is not complete and does not say what is missing' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/le-unver.json
-# a 9.x source: mxcli diff cannot run on the model, so this is every module on the route: no stop per module, one line in the summary
+# a 9.x source: mxcli diff cannot run on the model, so this is every module on the route: no stop per module, one line in the summary.
+# #387: they are replaced only on a person's yes to the question before the updates (<Module>:screens), attended too
+python3 -c 'import json, sys; e = json.load(open(sys.argv[1])); e[0]["logic"] = [{"change": "ADDED", "kind": "microflow", "name": e[0]["name"] + ".OwnFlow", "detail": ""}]; json.dump(e, open(sys.argv[2], "w"))' $V/le-nodiff.json $V/le-nodiff-own.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-9x-attended-stops-catch 2 'STOP: NoBaseUi would lose its UI edits unsaved, if it has any' '--accept-unsaved NoBaseUi:screens' 'Nothing committed' '!committed [0-9a-f]{7}' -- nbu --localedits $V/le-nodiff.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-9x-attended-recorded-named-catch 2 'REPLACED, a change of the app: microflow OwnFlow: made in the app' 'and the changes listed above' -- nbu --localedits $V/le-nodiff-own.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-9x-recorded-kept-in-list-catch 0 'UNSAVED \(replay by hand\): NoBaseUi 1.0 .*set again by hand: microflow OwnFlow: made in the app' -- nbu --localedits $V/le-nodiff-own.json --accept-unsaved NoBaseUi:screens
 newapp nbu '1 1.0 NoBaseUi\n2 1.0 NoBaseUiTwo\n'
-ctl stepupdate-unsaved-not-forced-9x-commits-pass 0 'committed [0-9a-f]{7}' '!KEPT' '!UNSAVED' -- nbu --unattended --localedits $V/le-nodiff.json
+ctl stepupdate-unsaved-9x-no-yes-kept-catch 1 'KEPT: NoBaseUi .*screens were not fully compared' 'KEPT: NoBaseUiTwo ' '!committed [0-9a-f]{7}' -- nbu --unattended --localedits $V/le-nodiff.json
 newapp nbu '1 1.0 NoBaseUi\n2 1.0 NoBaseUiTwo\n'
-ctl stepupdate-unsaved-9x-one-line-catch 0 '^1:   screens not fully compared .*only which widgets a page has and what they point at was compared; texts, styling, data filters, attribute bindings and visibility were not\): NoBaseUi NoBaseUiTwo$' -- bash -c "$(declare -f nbu); B=$B; S=$S; nbu --unattended --localedits $V/le-nodiff.json | grep 'not fully compared' | uniq -c | sed 's/^ *//; s/ /:/'"
+ctl stepupdate-unsaved-not-forced-9x-commits-pass 0 'committed [0-9a-f]{7}' '!KEPT' '!UNSAVED' -- nbu --unattended --localedits $V/le-nodiff.json --accept-unsaved NoBaseUi:screens,NoBaseUiTwo:screens
+newapp nbu '1 1.0 NoBaseUi\n2 1.0 NoBaseUiTwo\n'
+ctl stepupdate-unsaved-9x-one-line-catch 0 '^1:   screens not fully compared .*only which widgets a page has and what they point at was compared; texts, styling, data filters, attribute bindings and visibility were not\): NoBaseUi NoBaseUiTwo$' -- bash -c "$(declare -f nbu); B=$B; S=$S; nbu --unattended --localedits $V/le-nodiff.json --accept-unsaved NoBaseUi:screens,NoBaseUiTwo:screens | grep 'not fully compared' | uniq -c | sed 's/^ *//; s/ /:/'"
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-screens-yes-covers-unknown-catch 0 'accepted \(--accept-unsaved NoBaseUi\)' 'committed [0-9a-f]{7}' -- nbu --unattended --localedits $V/le-unread.json --accept-unsaved NoBaseUi:screens
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-screens-yes-not-for-listed-pass 1 'KEPT: NoBaseUi .*UNSAVED' '!committed [0-9a-f]{7}' -- nbu --unattended --localedits $V/le-ui.json --accept-unsaved NoBaseUi:screens
 newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-not-forced-no-entry-catch 1 'has no entry for NoBaseUi' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $LEC
 newapp nbu '1 1.0 NoBaseUi\n'
@@ -10673,7 +10712,7 @@ ctl proposal-planloss-outside-group-one-line-catch 0 '^Stored data that other pl
 cp -R "$PL/cache-part" "$PL/cache-late"; cp -R "$PR/pl0" "$PR/late"; rm -f "$PR/late/planloss.json"; cp "$PL/old/App.mpr" "$PR/late/original.mpr"; cp "$PL/plan.txt" "$PR/late/"; echo '[]' > "$PR/late/localedits.json"
 { sed -n '/^plan_loss_report() {/,/^}/p' "${PIPE:-$B/cloud/upgrade-pipeline.sh}"; printf '%s\n' 'note() { echo "NOTE: $*"; }' 'xo() { local o=$1; shift; echo RUN; "$@" > "$o" 2>&1; }' 'plan_loss_report; grep -h "^GROUP" "$WORK/planloss.out"' \
   'cp "$FROM" "$UPG_CACHE/"; plan_loss_report; grep -h "^GROUP" "$WORK/planloss.out"; echo third; plan_loss_report'; } > "$PR/late.sh"
-ctl planloss-report-again-when-package-arrives-catch 0 '^GROUP .*=Atlas_Core,Atlas_Web_Content$' '^GROUP .*=Atlas_Core,Atlas_Web_Content,WorkflowCommons$' -- env DRY=0 B=$B WORK=$PR/late APP=$PL/app3 UPG_CACHE=$PL/cache-late FROM=$PL/cache/117066-4.13.0.mpk bash -uo pipefail $PR/late.sh
+ctl planloss-report-again-when-package-arrives-catch 0 '^GROUP .*=Atlas_Core,Atlas_Web_Content$' '^GROUP .*=Atlas_Core,Atlas_Web_Content,WorkflowCommons$' -- env DRY=0 TARGET=10.24.16 B=$B WORK=$PR/late APP=$PL/app3 UPG_CACHE=$PL/cache-late FROM=$PL/cache/117066-4.13.0.mpk bash -uo pipefail $PR/late.sh
 # a report rerun after the first update (the app has the new Atlas_Core and a step commit) keeps the group and its list: the approval stands
 cp -R "$PL/app3" "$PL/app5"; bash $PL/report.sh $PL w5 app5 cache > "$PL/w5.first"; cp "$PL/app4/themesource/atlas_core/web/design-properties.json" "$PL/app5/themesource/atlas_core/web/"
 ( cd "$PL/app5" && git init -q . && git add -A && git -c user.name=ctl -c user.email=ctl@example.invalid commit -qm 'step: Atlas_Core 4.8.0' ) > /dev/null 2>&1
@@ -12814,6 +12853,60 @@ mkdir -p $TP/w0; python3 $B/proposal.py --work $TP/w0 --source 10.24.13 --target
 ctl proposal-testing-plan-no-inventory-says-so-pass 0 'external calls: not measured \(no apimock-inventory\.json\)' 'action count not measured' -- cat $TP/w0/PROPOSAL.md
 
 
+# #387: one question for all modules whose screens could not be fully compared, before the first update; one of its own where the run recorded changes
+UNC="bash $here/unseen_control.sh"; UNO="env OWN=1 $UNC"
+ctl planloss-unseen-only-unusable-packages-catch 0 '^UNSEEN list=[0-9a-f]{8} modules=Encryption,ExcelImporter,NanoflowCommons changes=0$' '^NOTE: .*screens of 3 module\(s\) could not be fully compared; 1 question' -- $UNC report
+ctl planloss-unseen-same-major-only-missing-catch 0 '^UNSEEN list=[0-9a-f]{8} modules=NanoflowCommons changes=0$' -- $UNC report 9.24.1
+ctl planloss-unseen-one-item-catch 0 "options: update all 3, the package's screens replace the app's \| keep all 3 for now \(the build may stop and ask again\)$" 'recommendation: keep all 3' 'ExcelImporter 9\.0\.0 to 10\.0\.0 \(its Marketplace package is from Mendix 9\.6' '!CommunityCommons' '!hand to a named' '!\(list ' -- $UNC item
+ctl planloss-unseen-pending-catch 0 '^      - NanoflowCommons 6\.0\.0 -> 10\.0\.0: the run could not read its Marketplace package' '^    o1-[0-9a-f]{8}: update all 3' 'keep only some: .*--choice o1-[0-9a-f]{8} --keep A,B' 'keep all 3 for now \(the build may stop and ask again\)$' '!\(list ' '!to import into' '!at their installed versions' -- $UNC pending
+ctl planloss-unseen-page-catch 0 '^modules listed: 3$' 'the run does not wait for it May 3 module updates replace screen changes the run could not see\? To keep only some of them, say which in chat' '!\(list ' '^cockpitcheck: nothing about it$' -- $UNC page
+ctl planloss-unseen-nobody-answers-kept-catch 0 'KEPT, 3 module\(s\) whose screens could not be fully compared, nobody answered whether they may be updated: Encryption, ExcelImporter, NanoflowCommons' '^convert waits for it: 0$' '^switch: Encryption,ExcelImporter,NanoflowCommons$' '^switch: Encryption=nobody answered' '!accept-unsaved' '!CommunityCommons' '!APPLIED' -- $UNC run
+ctl planloss-unseen-signed-plan-is-no-answer-catch 0 '^switch: Encryption=nobody answered' '^switch: Encryption,ExcelImporter,NanoflowCommons$' '!accept-unsaved' '!kept by' -- $UNC signed
+ctl planloss-unseen-update-all-catch 0 '^switch: Encryption:screens,ExcelImporter:screens,NanoflowCommons:screens$' '!step-keep' '!--skip' '^still open: 0$' -- $UNC answer update Owner
+ctl planloss-unseen-keep-all-catch 0 '^step-keep\.txt: Encryption # kept by Owner' '^switch: Encryption,ExcelImporter,NanoflowCommons$' '!accept-unsaved' '!nobody answered' '^still open: 0$' -- $UNC answer keep Owner
+ctl planloss-unseen-keep-named-catch 0 '^switch: ExcelImporter:screens$' '^switch: Encryption,NanoflowCommons$' '^still open: 0$' -- $UNC answer update Owner Encryption,NanoflowCommons
+ctl planloss-unseen-keep-name-not-listed-catch 0 'not in the list: CommunityCommons; it holds Encryption, ExcelImporter, NanoflowCommons' '^add: exit 2$' '!accept-unsaved' '^still open: 1$' -- $UNC answer update Owner Encryption,CommunityCommons
+ctl planloss-unseen-agent-cannot-answer-catch 0 "needs a person's own answer, not 'Claude'" '^add: exit 2$' '!accept-unsaved' '^still open: 1$' -- $UNC answer update Claude
+ctl planloss-unseen-other-list-asks-again-catch 0 'STALE module updates whose screens' '^switch: CommunityCommons,Encryption,ExcelImporter,NanoflowCommons$' '!accept-unsaved\.txt: ' '^convert waits for it: 0$' '^still open: 1$' -- $UNC changed Owner
+ctl planloss-unseen-build-stop-one-question-catch 0 '^questions: 1$' 'Q.May the updates of Encryption, ExcelImporter and NanoflowCommons replace screen changes nobody could see\?.*nobody answered this before the update' '^switch: Encryption:screens,ExcelImporter:screens,NanoflowCommons:screens$' '!^switch: --skip' -- $UNC afterwards Ana
+ctl planloss-unseen-build-stop-after-keep-stays-released-catch 0 'which were kept on request' '^switch: Encryption:screens,ExcelImporter:screens,NanoflowCommons:screens$' '!^switch: --skip' '!Gone' -- $UNC afterwards Ana keep
+ctl planloss-unseen-own-not-in-all-catch 0 '^switch: Encryption:screens,NanoflowCommons:screens$' '^switch: ExcelImporter$' '!ExcelImporter:screens' -- $UNO answer update Owner
+ctl planloss-unseen-own-question-names-changes-catch 0 '^P-.*replaces changes made in the app: ExcelImporter' '^      - microflow OwnFlow: made in the app$' '^      - entity OwnRows: made in the app$' '^      - constant OwnUrl: made in the app$' '!keep only some' -- $UNO pending 'module update that replaces'
+ctl planloss-unseen-own-page-catch 0 '^modules listed: 3$' 'May the update of ExcelImporter replace 3 changes made in the app\?' '^cockpitcheck: nothing about it$' -- $UNO page 'module update that replaces'
+ctl planloss-unseen-own-yes-by-name-catch 0 '^switch: ExcelImporter:screens$' '^switch: Encryption,NanoflowCommons$' '^still open: 0$' -- $UNO answer-own update Owner
+ctl planloss-unseen-own-build-stop-catch 0 '^questions: 2$' 'May the update of ExcelImporter to 10\.0\.0 replace 3 changes made in the app\?' '^B.- microflow OwnFlow: made in the app$' '^switch: Encryption:screens,NanoflowCommons:screens$' '^switch: ExcelImporter$' -- $UNO afterwards Ana
+ctl planloss-unseen-recorded-change-asks-again-catch 0 '^before: switch: Encryption:screens,' 'STALE module updates whose screens' '!^accept-unsaved' '^still open: 1$' -- $UNC edited Owner
+ctl planloss-unseen-own-change-asks-again-catch 0 '^before: switch: ExcelImporter:screens$' 'STALE module update that replaces changes made in the app: ExcelImporter' '!^accept-unsaved' '^still open: 1$' -- $UNO edited Owner own
+# #395 review: one question per module (no older "update and carry the edits over" item beside it), both update answers, the last answer counts
+ctl planloss-unseen-one-question-per-module-catch 0 'replaces changes made in the app: ExcelImporter$' '!^- \[P-[0-9]+\] module: (ExcelImporter|Encryption|NanoflowCommons)$' '^- module update ExcelImporter .*only when the question about its screens' -- $UNO items
+ctl planloss-unseen-theme-file-one-question-catch 0 'replaces changes made in the app: ExcelImporter$' '!themesource edits' -- env THEME=1 $UNC items
+ctl planloss-unseen-one-question-kept-unanswered-catch 0 'replaces changes made in the app: ExcelImporter$' '!^- \[P-[0-9]+\] module: ExcelImporter$' -- $UNO items 'nobody answered whether its update may replace changes made in the app'
+ctl planloss-unseen-failed-update-is-asked-pass 0 '^- \[P-[0-9]+\] module: ExcelImporter$' -- $UNO items 'stepcheck: 3 new errors'
+ctl planloss-unseen-own-set-again-catch 0 'SET AGAIN after the update of ExcelImporter, asked by Owner via chat: constant OwnUrl: made in the app; entity OwnRows: made in the app; microflow OwnFlow' '^switch: ExcelImporter:screens$' '^still open: 0$' -- $UNO answer-own update Owner
+ctl planloss-unseen-own-changes-go-pass 0 '^switch: ExcelImporter:screens$' '!SET AGAIN' '^still open: 0$' -- env WORDS='of the app' $UNO answer-own update Owner
+ctl planloss-unseen-keep-again-after-release-catch 0 '^released: switch: $' '!^released: switch: --skip' '^switch: Encryption,ExcelImporter,NanoflowCommons$' 'apply done, [1-9][0-9]* file change' -- $UNC again
+ctl planloss-unseen-signoff-leaves-open-catch 0 'whose screens could not be fully compared \| module \| not answered, kept for now \| .* \| - \| OPEN \|' '!whose screens .*CONFIRMED' '^P-1 .*accepted with the sign-off of Jan de Vries' '^switch: Encryption:screens,ExcelImporter:screens,NanoflowCommons:screens$' 'answer: update all 3.*DECIDED' -- $UNC record
+ctl planloss-unseen-signing-exception-shown-catch 0 'accepts the recommendation of that item, except for P-[0-9]+, P-[0-9]+: ' -- $UNO items
+ctl build-owner-screens-line-without-person-said-catch 0 "^NOTE: accept-unsaved\.txt: not used, no person's answer: 'ExcelImporter list=screens:[0-9a-f]{8} # editroute'\. Expected: 'ExcelImporter list=screens:[0-9a-f]{8} # by NAME via chat'" -- $UNC line editroute
+ctl build-owner-screens-line-with-person-quiet-pass 0 '!not used' -- $UNC line 'by Owner via chat: yes'
+ctl planloss-unseen-set-again-held-catch 0 '^NOTE: SET AGAIN: 1 updated module' '^held: ExcelImporter set-again: constant OwnUrl: made in the app; entity OwnRows: made in the app; microflow OwnFlow: made in the app$' '^held: Other exit 1' 'Changes of the app are still missing in ExcelImporter,' -- $UNO held 'again afterwards' commit
+ctl planloss-unseen-set-again-not-updated-pass 0 '^held: Other exit 1' '!set-again: ' -- $UNO held 'again afterwards' none
+ctl planloss-unseen-set-again-first-rung-catch 0 '^held: Other exit 1' '!set-again: ' -- $UNO held 'again afterwards' rung
+ctl planloss-unseen-set-again-first-rung-stored-catch 0 '^held: Other exit 1' '!set-again: ' -- $UNO held 'again afterwards' rung-rev
+ctl planloss-unseen-changes-go-not-held-pass 0 '^held: Other exit 1' '!set-again: ' -- $UNO held 'of the app go' commit
+ctl planloss-unseen-set-again-then-go-pass 0 '^held: ExcelImporter set-again: ' '^then held: Other exit 1' '!then held: ExcelImporter' -- $UNO held 'again afterwards' commit go
+ctl build-owner-screens-yes-changed-report-catch 0 '^ExcelImporter:screens$' '!Encryption' -- $UNC stale-line
+ctl build-owner-screens-yes-person-pass 0 '^accepted: ExcelImporter:screens$' -- $UNC line 'by Owner via chat: yes'
+ctl build-owner-screens-yes-agent-catch 0 '^accepted: $' -- $UNC line 'by Claude via chat: yes'
+ctl build-owner-screens-yes-unattended-catch 0 '^accepted: $' -- $UNC line 'by Owner via unattended: yes'
+ctl build-owner-screens-yes-no-name-catch 0 '^accepted: $' -- $UNC line 'editroute'
+ctl planloss-unseen-end-of-triage-catch 0 '^SAY: ANSWER WANTED FROM A PERSON .*Not answered = 3 module\(s\) stay old and the build may stop: Encryption, ExcelImporter, NanoflowCommons$' -- $UNC triage
+ctl planloss-unseen-end-of-triage-answered-pass 0 '!ANSWER WANTED' -- $UNC triage keep Owner
+ctl planloss-unseen-card-stays-after-update-catch 0 '^still open: 1$' '!^still open: 0$' -- $UNC ran
+ctl planloss-unseen-late-yes-reruns-catch 0 'RERUN: the update step already ran without this answer; .*--from update' '^still open: 0$' -- $UNC ran update Owner
+# the 11.18 field run's own entries: a row only mxcli diff lists is no edit (Atlas_Web_Content holds a real one)
+ctl planloss-edits-confirmed-only-catch 0 '^WorkflowCommons planloss: unedited proposal: unedited$' '^FeedbackModule planloss: unedited' '^Atlas_Web_Content planloss: edited proposal: edited$' -- $UNC edits $FX/unsaved/localedits.json
+ctl planloss-edits-confirmed-difference-catch 0 '^NoBaseUi planloss: edited proposal: edited$' -- $UNC edits $V/uc-sel/le.json
 # build loop (steps/heal.md): the fixed repair rows run again while they lower the error count, at most UPG_BUILD_ROUNDS (default 2) more rounds
 # T7/T12 (11.18 field run): who a build stop waits for, over the check logs, kept list and routes that run recorded
 BOC=controls/build_owner_control.sh
@@ -12846,6 +12939,7 @@ ctl build-owner-unsaved-listed-asks-catch 0 'overwrite 6 changes of your own\?' 
 ctl build-owner-unsaved-listed-writes-accept-catch 0 '^accept-unsaved.txt: Atlas_Core ' -- bash $TK/$BOC unsaved-listed writes
 ctl build-owner-forced-unsaved-names-settings-catch 0 "cannot save 3 settings of the app's own" '!screen changes' -- bash $TK/$BOC forced pending
 ctl build-owner-person-line-before-editroute-catch 0 'already approved' '!waiting for' -- bash $TK/$BOC answered-both
+ctl build-owner-unsaved-list-yes-agent-catch 0 '^args: none$' -- bash $TK/$BOC unsaved-agent args
 ctl build-owner-skip-released-catch 0 '^kept: MendixSSO$' '!^kept: -?Atlas_Core' -- bash $TK/$BOC answered-skipped keeps
 ctl build-owner-skip-not-asked-again-catch 0 'already approved' '!waiting for' -- bash $TK/$BOC answered-skipped
 ctl build-owner-pending-lists-all-20-catch 0 'May 20 fields be deleted' 'OldSetting1$' 'OldSetting20$' -- bash $TK/$BOC many-data pending

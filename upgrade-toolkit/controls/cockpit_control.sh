@@ -434,7 +434,7 @@ PY
   add)      dec add --item P-1 --choice o2 --by Ana --source chat && dec add --item P-1 --choice rec --by Ben --source chat && cat "$W/decisions.json" ;;
   agent-then-*) # the agent answers a module question, then an older click of a person comes in with the page's export: the person's answer counts
             old=$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S.250Z"))'); c=rec
-            dec add --item P-1 --choice o2 --by "agent (auto)" --source chat > /dev/null
+            dec add --item P-1 --choice o2 --by "agent (auto)" --source chat > /dev/null; sleep 1.1
             case $case_ in *-made) (cd "$T/run/app" && echo x >> f.txt && git commit -q -am "step: Gridmod 3.0.0 (stepupdate, idcheck PASS)") ;; *-same) c=o2; mkdir -p "$W/state"; echo done > "$W/state/update.done" ;; *-ran) mkdir -p "$W/state"; echo done > "$W/state/update.done" ;; esac
             echo '{"decisions":[{"item":"P-1","choice":"'$c'","by":"Ana Jansen","at":"'$old'"}]}' > "$T/e.json"; dec import --json "$T/e.json" 2>&1; dec apply > /dev/null; grep '^P-1 ' "$W/DECISIONS.md" ;;
   person-then-agent) dec add --item P-1 --choice o2 --by "Ana Jansen" --source chat > /dev/null; dec add --item P-1 --choice rec --by "agent (auto)" --source chat 2>&1; echo "rc=$?"
