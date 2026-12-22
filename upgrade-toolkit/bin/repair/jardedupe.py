@@ -355,6 +355,24 @@ def has_classes(path):
     return bool(jar_packages(path))
 
 
+def own_importers(project, path):
+    """Own Java files (javasource/ of modules that are not Marketplace ones) that import a package of this jar, sorted."""
+    pk, base, out = jar_packages(path), os.path.join(project, "javasource"), []
+    vendor = {m.lower() for m, i in installed_modules(project).items() if i.get("from_appstore")}
+    for root, _, fs in os.walk(base) if pk else ():
+        if os.path.relpath(root, base).split(os.sep)[0].lower() in vendor:
+            continue
+        for f in fs:
+            if f.endswith(".java"):
+                try:
+                    imp = java_imports(open(os.path.join(root, f), errors="replace").read())
+                except OSError:
+                    continue
+                if any(i == p or i.startswith(p + ".") for p in pk for i in imp):
+                    out.append(os.path.relpath(os.path.join(root, f), project).replace(os.sep, "/"))
+    return sorted(out)
+
+
 def is_imported(path, imports):
     pk = jar_packages(path)
     return any(i == p or i.startswith(p + ".") or p.startswith(i + ".") for p in pk for i in imports)
@@ -597,6 +615,10 @@ def plan(project, extra=frozenset()):
                 else:
                     why = "same version in vendorlib" if top["dir"] == "vendorlib" else f"same version as {top['id']} under another file name"
                 notes = needs_older_major(project, extra, r, g, top)[1]
+                use = own_importers(project, r["path"])
+                if use:   # the build now takes these classes from the kept jar: name the Java to look at
+                    who = "the app's own Java imports" if installed_modules(project) else "javasource imports"
+                    notes.append(f"{who} this jar's packages and now gets {top['id']}: {', '.join(use[:3])}" + (f" (+{len(use) - 3} more)" if len(use) > 3 else ""))
                 out.append(("REMOVE", r, f"DUPLICATE {art}: {why}" + "".join(f"; {n}" for n in notes), 1))
                 if r["dir"] == "userlib" and top["dir"] == "vendorlib":
                     NEEDS_VENDORLIB.add(r["id"])
