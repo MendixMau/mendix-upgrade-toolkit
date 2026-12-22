@@ -1803,6 +1803,77 @@ sed -n '/^# BAD-PATCH-NOTE/,/^# END BAD-PATCH-NOTE/p' ${PIPE:-$B/cloud/upgrade-p
 ctl pipeline-patch-window-override-note-catch 0 '^patch-window: target 10\.24\.7\.1 is in a patch window and was taken by override \(UPG_ALLOW_BAD_PATCH=1\)' '^lines: 1$' -- bash -c "DRY=0 WORK=$BP/w STEP=''; note() { [ \"\$DRY\" = 1 ] || printf '%s: %s\n' \"\$STEP\" \"\$*\" >> \"\$WORK/state/notes.txt\"; }; BAD_PATCH_NOTE='target 10.24.7.1 is in a patch window and was taken by override (UPG_ALLOW_BAD_PATCH=1): REFUSE'; . $BP/block.sh; cat \$WORK/state/notes.txt; echo lines: \$(wc -l < \$WORK/state/notes.txt | tr -d ' ')"
 ctl pipeline-patch-window-override-note-source-catch 0 'BAD_PATCH_NOTE=.*UPG_ALLOW_BAD_PATCH=1' -- grep -n 'BAD_PATCH_NOTE=' ${PIPE:-$B/cloud/upgrade-pipeline.sh}
 ctl pipeline-patch-window-notsv-pass 0 'patch-window check not run for 10\.24\.7\.1 \(exit 2\)' -- env UPG_PATCH_WINDOWS=$FR/no-such.tsv bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir $FR/app --source 10.24.1.1 --target 10.24.7.1 --work $FR/w5 --dry-run
+# 11.18 field run: the pipeline checked a target without --uses, so 11.18.0 (PW8) only warned for an app that uses client certificates.
+# targetpick.py --detect answers now: yes refuses, "not seen" and "unknown" warn and say which; the source is named, never refused.
+PWC=$T/pwcert; mkdir -p $PWC; cp -R $(model clientcert-call) $PWC/app; for m in call none; do (cd $(model clientcert-$m) && python3 -m zipfile -c $PWC/$m.zip App.mpr); done
+(mkdir -p $PWC/top/proj && cp $(model clientcert-call)/App.mpr $PWC/top/proj/ && cd $PWC/top && python3 -m zipfile -c $PWC/nested.zip proj); echo no-zip > $PWC/bad.zip
+python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("create table Unit (UnitID blob, ContainerID blob, ContentsHash text)"); c.execute("insert into Unit values (?, ?, ?)", (b"1" * 16, b"2" * 16, "h")); c.commit()' $PWC/v2lost.mpr
+pwcert() { bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} $1 $2 --source $3 --target $4 --work $PWC/w --only fetch --dry-run; }
+ctl pipeline-patch-window-clientcert-yes-refused-catch 2 '^upgrade-pipeline\.sh: client-certificate use of the app: yes$' "identifier 'PartnerCert'" '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: .*\[PW8' 'UPG_ALLOW_BAD_PATCH=1' '!^fetch +running' -- pwcert --app-dir $PWC/app 10.24.28.1 11.18.0
+ctl pipeline-patch-window-clientcert-zip-refused-catch 2 '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' -- pwcert --app-zip $PWC/nested.zip 10.24.28.1 11.18.0
+ctl pipeline-patch-window-clientcert-override-pass 0 'warning: 11\.18\.0 is in a patch window, going on' '^fetch +running' -- env UPG_ALLOW_BAD_PATCH=1 bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir $PWC/app --source 10.24.28.1 --target 11.18.0 --work $PWC/w --only fetch --dry-run
+ctl pipeline-patch-window-clientcert-not-seen-warns-catch 0 '^upgrade-pipeline\.sh: client-certificate use of the app: not seen in the model or javasource' '^WARN 11\.18\.0 ' '^fetch +running' '!REFUSE' '![Nn]ot used' -- pwcert --app-zip $PWC/none.zip 10.24.28.1 11.18.0
+ctl pipeline-patch-window-clientcert-unknown-said-catch 0 '^upgrade-pipeline\.sh: client-certificate use of the app: unknown: the package could not be read' '^WARN 11\.18\.0 ' '^fetch +running' '!not seen' -- pwcert --app-zip $PWC/bad.zip 10.24.28.1 11.18.0
+ctl pipeline-patch-window-clientcert-not-asked-pass 0 '^fetch +running' '!client-certificate use' -- pwcert --app-dir $PWC/app 10.24.28.1 11.12.6
+ctl pipeline-patch-window-source-can-leave-catch 0 '^upgrade-pipeline\.sh: note: the source is in a patch window \(not refused.*10\.24\.27\.1: .*\[PW5' '^fetch +running' '!^upgrade-pipeline\.sh: REFUSE' -- pwcert --app-dir $PWC/app 10.24.27.1 11.12.6
+ctl pipeline-patch-window-source-same-window-refused-catch 2 '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' -- pwcert --app-dir $PWC/app 11.17.1 11.18.0
+# review of #375: the External Database Connector's stock Java (6.2.3 and 6.3.0; the lines are from its three files) names
+# ClientCertificate for JDBC in every app that holds it: "possible", said with the files, never refused and never "not seen"
+edcjava() { local d=$1/javasource/externaldatabaseconnector; mkdir -p $d/utils $d/database/constants $d/database/impl/dbsource/factory
+  echo '  public static ICertificateInfo getClientCertificateInfo(String identifier) {' > $d/utils/CertificateUtil.java
+  echo '  String CLIENT_CERTIFICATE_IDENTIFIER = "ClientCertificateIdentifier";' > $d/database/constants/IMxDataSource.java
+  echo '        CertificateUtil.getClientCertificateInfo(properties.getProperty(IMxDataSource.CLIENT_CERTIFICATE_IDENTIFIER));' > $d/database/impl/dbsource/factory/MxSSLFactory.java; }
+cp -R $(model clientcert-none) $PWC/edc; edcjava $PWC/edc; cp -R $(model clientcert-call) $PWC/edccall; edcjava $PWC/edccall
+ctl pipeline-patch-window-clientcert-java-only-warns-catch 0 '^upgrade-pipeline\.sh: client-certificate use of the app: possible: only javasource names it \(.*IMxDataSource\.java, .*MxSSLFactory\.java, .*CertificateUtil\.java\)$' '^WARN 11\.18\.0 ' '^fetch +running' '!REFUSE' '!not seen' '![Nn]ot used' -- pwcert --app-dir $PWC/edc 10.24.28.1 11.18.0
+ctl pipeline-patch-window-clientcert-java-and-model-refused-catch 2 "identifier 'PartnerCert'" 'CertificateUtil\.java names ClientCertificate' '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' '^  python3 .*/targetpick\.py .*--client-cert no --answer 11\.18 --by' -- pwcert --app-dir $PWC/edccall 10.24.28.1 11.18.0
+# a CONFIRMED owner answer is followed (decisions.json), an ASSUMED one never; an old "no" does not cover evidence found later
+tpans() { local w=$1 s=$2 app=$3; shift 3; python3 $B/targetpick.py --source $s --app $app --work $w "$@" > /dev/null; }
+pwown() { bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir $PWC/$2 --source 10.24.28.1 --target 11.18.0 --work $1 --only fetch --dry-run; }
+tpans $PWC/ono 10.24.28.1 $PWC/app --mode attended --client-cert no --answer 11.18 --by Owner
+tpans $PWC/oass 10.24.28.1 $PWC/app --mode auto --client-cert no
+tpans $PWC/oold 10.24.28.1 $PWC/edc --mode attended --client-cert no --answer 11.18 --by Owner
+tpans $PWC/oyes 10.24.28.1 $PWC/edc --mode attended --client-cert yes --answer 11.12 --by Owner
+ctl pipeline-patch-window-owner-no-confirmed-followed-catch 0 "client-certificate use of the app: no: the owner's CONFIRMED answer \\(Owner\\); found: yes" "identifier 'PartnerCert'" '^fetch +running' '!REFUSE' -- pwown $PWC/ono app
+mkdir -p $PWC/ono/rung2
+ctl pipeline-patch-window-owner-no-rung2-followed-catch 0 "^CLIENT-CERT no: the owner's CONFIRMED answer" -- python3 $B/targetpick.py --detect --app $PWC/app --work $PWC/ono/rung2
+ctl pipeline-patch-window-owner-no-assumed-refused-pass 2 '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' -- pwown $PWC/oass app
+ctl pipeline-patch-window-owner-no-new-evidence-refused-catch 2 'owner: Owner answered no, but newer evidence was not shown then \(identifier PartnerCert\): ask again' '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' -- pwown $PWC/oold app
+ctl pipeline-patch-window-owner-yes-refused-catch 2 'owner: Owner answered yes \(CONFIRMED\)' '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' -- pwown $PWC/oyes edc
+# review of #375 at c4904fce: the "no" covers exactly the evidence it was given on, a newer row of the target question ends it, and
+# only a person's row counts, however it was written
+sed 's/PartnerCert/OtherCert/g' $FX/models/clientcert-call.json > $PWC/other.json; mkdir -p $PWC/other $PWC/setting; python3 $here/lib/mkmodel.py $PWC/other.json $PWC/other > /dev/null; cp $(model clientcert-setting)/App.mpr $PWC/setting/
+ctl pipeline-patch-window-owner-no-other-identifier-refused-catch 2 'newer evidence was not shown then \(identifier OtherCert\): ask again' '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' -- pwown $PWC/ono other
+ctl pipeline-patch-window-owner-no-other-setting-refused-catch 2 'newer evidence was not shown then \(setting ClientCertificateUsages\): ask again' '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' -- pwown $PWC/ono setting
+cp -R $PWC/ono $PWC/olater; python3 $B/targetpick.py --source 10.24.28.1 --app $PWC/app --work $PWC/olater --mode attended --answer 11.12 --by Owner > /dev/null
+ctl pipeline-patch-window-owner-no-superseded-refused-catch 2 '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' -- pwown $PWC/olater app
+cp -R $PWC/ono $PWC/orej; python3 $B/decisions.py add --work $PWC/orej --item S-1 --choice reject --by Owner --source chat > /dev/null
+ctl pipeline-patch-window-owner-no-rejected-later-refused-pass 2 '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' -- pwown $PWC/orej app
+# one rule for who is a person (bin/signer.py), both ways, from one table; a row that disagrees is printed
+ctl signer-names-table-catch 0 '^signer: 27 persons, 95 not, 0 wrong$' -- python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import signer
+rows = [l.rstrip("\n").split("\t") for l in open(sys.argv[2], encoding="utf-8") if not l.startswith("#")]
+bad = [(v, n) for v, n in rows if signer.is_person(n.replace("\\u200b", "\u200b"), "chat") != (v == "person")]
+[print("WRONG", *b) for b in bad]; p = sum(v == "person" for v, _ in rows); print(f"signer: {p} persons, {len(rows) - p} not, {len(bad)} wrong")' $B $FX/signer-names.tsv
+ctl signer-source-only-chat-or-page-pass 0 '^True True False False$' -- python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from signer import is_person as p; print(p("Jan", "chat"), p("Jan", "page"), p("Jan", "auto"), p("Jan", None))' $B
+ctl targetpick-answer-by-refusal-says-how-catch 2 "'Claude Code' is refused: type your name" -- python3 $B/targetpick.py --source 10.24.28.1 --app $PWC/app --work $PWC/nop --mode attended --client-cert no --answer 11.18 --by 'Claude Code'
+ctl targetpick-answer-by-no-person-refused-catch 0 '^refused: 10 of 10$' '^ledger: none$' -- bash -c 'n=0; for b in agent Agent "agent " toolkit unattended auto Assumed Claude "agent (lab run)" "<name>"; do python3 $0/targetpick.py --source 10.24.28.1 --app $1/app --work $1/nop --mode attended --client-cert no --answer 11.18 --by "$b" > /dev/null 2>&1; [ $? != 2 ] || n=$((n+1)); done; echo "refused: $n of 10"; [ -e $1/nop/decisions.json ] && echo "ledger: rows" || echo "ledger: none"' $B $PWC
+ctl pipeline-patch-window-owner-no-by-agent-row-refused-catch 0 '^refused: 3 of 3$' -- bash -c "$(declare -f pwown); B=$B PWC=$PWC; n=0; for b in Agent unattended Claude; do rm -rf \$PWC/oag; cp -R \$PWC/ono \$PWC/oag; r=\$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[-1][\"reason\"])' \$PWC/oag/decisions.json); python3 \$B/decisions.py add --work \$PWC/oag --item S-1 --choice approve --by \$b --source chat --reason \"\$r\" > /dev/null; pwown \$PWC/oag app > /dev/null 2>&1; [ \$? != 2 ] || n=\$((n+1)); done; echo refused: \$n of 3"
+# the printed command is run as it stands (only <name> filled in), from a rung-2 stop in a path with a space
+RP="$PWC/with space"; mkdir -p "$RP/rung2"; cp -R $PWC/app "$RP/app"
+rpown() { bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir "$RP/app" --source 10.24.28.1 --target 11.18.0 --work "$RP/rung2" --only fetch --dry-run; }
+ctl pipeline-patch-window-printed-remedy-works-rung2-catch 0 '^before: 2$' '^after: 0$' "found: yes" -- bash -c "$(declare -f rpown); B=$B PIPE='${PIPE:-}' RP='$RP'; o=\$(rpown 2>&1); echo before: \$?; c=\$(grep -oE 'python3 .*targetpick\.py --source .*|targetpick\.py --source .*' <<< \"\$o\" | head -n 1); c=\${c//<name>/Owner}; PATH=$B:\$PATH bash -c \"\$c\" > /dev/null; o=\$(rpown 2>&1); echo after: \$?; grep 'found: yes' <<< \"\$o\""
+ctl triage-target-paragraph-not-split-catch 0 '^ok$' -- bash -c "grep -A1 '10\.24 to 11\$' $TK/steps/triage.md | tail -n 1 | grep -q '^   \[10-to-11\]' && echo ok"
+ctl targetpick-owner-no-recorded-truthfully-catch 0 "client certificates: the owner said no; found: yes \\(model: 1 call action\\(s\\) use client certificate identifier 'PartnerCert'\\) \\| Owner \\| CONFIRMED" '!no client certificates seen' -- cat $PWC/ono/DECISIONS.md
+ctl targetpick-java-only-1118-possible-catch 0 '^CLIENT-CERT possible: only javasource names it' '^RECOMMEND 11\.18: .*POSSIBLE \(only javasource names it: .*ask the owner' '!--uses client-certificate' -- python3 $B/targetpick.py --source 10.24.28.1 --app $PWC/edc
+ctl targetpick-java-only-1115-not-stay-catch 0 '^RECOMMEND 11\.18: .*POSSIBLE .*ask the owner' -- python3 $B/targetpick.py --source 11.15.0 --app $PWC/edc
+ctl targetpick-java-only-auto-keeps-caveat-catch 0 '\| 11\.18 \| .*POSSIBLE \(only javasource names it: .*ask the owner.* \| agent \| ASSUMED \|' -- bash -c "python3 $B/targetpick.py --source 10.24.28.1 --app $PWC/edc --work $PWC/oauto --mode auto > /dev/null && cat $PWC/oauto/DECISIONS.md"
+ctl targetpick-java-and-model-1112-pass 0 '^CLIENT-CERT yes$' '^RECOMMEND 11\.12: ' -- python3 $B/targetpick.py --source 10.24.28.1 --app $PWC/edccall
+RRC="$(sed -n '/^quoted() {/p;/^rerun_cmd() {/,/^}/p' ${PIPE:-$B/cloud/upgrade-pipeline.sh})"
+ctl pipeline-rerun-line-keeps-bad-patch-override-catch 0 '^env UPG_ALLOW_BAD_PATCH=1 /p\.sh --work /w --from repair$' '^env RUN=/r UPG_ALLOW_BAD_PATCH=1 /p\.sh --work /w --from repair$' -- bash -c "$RRC"'
+SELF=/p.sh; STEP=repair; ARGS_ORIG=(--work /w --from fetch); export UPG_ALLOW_BAD_PATCH=1; unset RUN UPG_PHASE UPG_COCKPIT_OUT; WORK=/w; rerun_cmd; echo; WORK=/w/rung2; RUN=/r; rerun_cmd; echo'
+ctl pipeline-rerun-line-no-override-pass 0 '^/p\.sh --work /w --from repair$' -- bash -c "$RRC"'
+SELF=/p.sh; STEP=repair; ARGS_ORIG=(--work /w); unset UPG_ALLOW_BAD_PATCH; WORK=/w; rerun_cmd; echo'
+ctl targetpick-detect-bad-package-unknown-catch 0 '^CLIENT-CERT unknown: the package could not be read \(BadZipFile\)$' '!not seen' -- python3 $B/targetpick.py --detect --app $PWC/bad.zip
+ctl targetpick-detect-v2-lost-content-unknown-catch 0 '^CLIENT-CERT unknown: 1 of 1 model documents have no readable content$' '!not seen' -- python3 $B/targetpick.py --detect --app $PWC/v2lost.mpr
 ctl pipeline-from-skips-optional-undone-pass 0 '^from +--from diff skips heal \(not done, optional\)$' '!refused' '!^heal +running' '!^fetch +running' '!^journeys +running' '^diff +running' -- bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir $FR/app --source 10.24.26.1 --target 11.15.0.1 --work $FR/w2 --from diff --dry-run
 # GH-282: a relaunch from a fresh shell reuses the run's DOCKER_HOST and UPG_PYTHON from <work>/state/env (one line each), a
 # shell value wins with a line naming the difference, and UPG_INTERVIEW_MODE=auto is never restored (a line says how to keep it).
@@ -2767,6 +2838,21 @@ for pwt in "layoutwalk:--plan $PWF/plan.json --url http://127.0.0.1:1 --out $PWF
 done
 ctl pwlaunch-ago1-doctor-pw-executable-catch 0 'ok    chromium +launches \(Playwright in .*; PW_EXECUTABLE=/fake/chrome\)' '!FAIL  chromium' -- sh -c "env DOCKER_HOST=unix://$T/no.sock UPG_PW_DIR=$PWF/dr PW_EXECUTABLE=/fake/chrome bash $B/doctor.sh; exit 0"
 ctl pwlaunch-ago1-doctor-no-pw-executable-fails-pass 0 'FAIL  chromium +Chromium does not launch' 'PW_EXECUTABLE=<a Chromium already installed>' -- sh -c "env -u PW_EXECUTABLE DOCKER_HOST=unix://$T/no.sock UPG_PW_DIR=$PWF/dr bash $B/doctor.sh; exit 0"
+# T3 (11.18 field run): the cloud image held chromium-1243, Playwright 1.56.1 pins 1194; both setups said done and nothing launched.
+# A stand-in Playwright launches only the build under .../chromium-1243 (the message is Playwright's own); setup must find it by
+# launching, keep it in env.sh, and say NOT done when no browser launches.
+T3P=$T/t3pw; mkdir -p $T3P/h/mendix-playwright/node_modules/playwright $T3P/none
+echo "module.exports={chromium:{launch: async (o)=>{ if (!/chromium-1243/.test(o.executablePath || '')) throw new Error('browserType.launch: Executable doesn\\'t exist at /opt/pw-browsers/chromium_headless_shell-1194/chrome-linux/headless_shell'); return {newPage: async()=>({evaluate: async()=>42}), close: async()=>{}}; }}}" > $T3P/h/mendix-playwright/node_modules/playwright/index.js
+for r in 1200/chrome-linux 1243/chrome-linux64 1250/chrome-linux64; do mkdir -p $T3P/opt/chromium-$r; printf '#!/bin/sh\n' > $T3P/opt/chromium-$r/chrome; chmod +x $T3P/opt/chromium-$r/chrome; done
+t3pw() { env -u PW_EXECUTABLE -u PLAYWRIGHT_BROWSERS_PATH -u XDG_CACHE_HOME HOME=$T3P/h UPG_PW_OPT=$T3P/${OPT:-opt} "$@"; }
+t3cloud() { t3pw bash $B/cloud/setup.sh --run-dir $T3P/$1 --source 10.24.28.1 --target 11.18.0 --only $2; }
+ctl t3-cloud-setup-finds-installed-chromium-catch 0 '^export PW_EXECUTABLE=.*/opt/chromium-1243/chrome-linux64/chrome$' '^lines: 1$' '^export TARGET_FULL="11\.18\.0"$' -- bash -c "$(declare -f t3pw t3cloud); B=$B T3P=$T3P; t3cloud r1 playwright,envsh > /dev/null; t3cloud r1 playwright,envsh > /dev/null; grep -E '^export (PW_EXECUTABLE|TARGET_FULL)' $T3P/r1/env.sh; echo lines: \$(grep -c PW_EXECUTABLE= $T3P/r1/env.sh)"
+ctl t3-cloud-setup-no-browser-not-done-catch 1 'pwfind: no Chromium launches' 'chromium_headless_shell-1194' 'failed steps: playwright' '!already done' -- bash -c "$(declare -f t3pw t3cloud); B=$B T3P=$T3P OPT=none; t3cloud r2 playwright"
+ctl t3-cloud-setup-person-choice-kept-pass 0 '^export PW_EXECUTABLE=/my/chromium-1243/chrome$' -- bash -c "$(declare -f t3pw t3cloud); B=$B T3P=$T3P; mkdir -p $T3P/r3; echo 'export PW_EXECUTABLE=/my/chromium-1243/chrome' > $T3P/r3/env.sh; t3cloud r3 playwright,envsh > /dev/null; grep '^export PW_EXECUTABLE=' $T3P/r3/env.sh"
+ctl t3-setup-container-finds-installed-chromium-catch 0 '^export PW_EXECUTABLE=.*/opt/chromium-1243/chrome-linux64/chrome$' -- bash -c "$(declare -f t3pw); B=$B T3P=$T3P; t3pw UPG_SETUP_STEPS=playwright bash $B/setup-container.sh $T3P/r4 11.18.0 > /dev/null; cat $T3P/r4/env.sh"
+ctl t3-setup-container-no-browser-not-ready-catch 1 'NOT READY: no installed Chromium launches' -- bash -c "$(declare -f t3pw); B=$B T3P=$T3P OPT=none; t3pw UPG_SETUP_STEPS=playwright bash $B/setup-container.sh $T3P/r5 11.18.0"
+mkdir -p $T3P/nonpm $T3P/hn; printf '#!/bin/sh\n[ "$1" = init ] && exit 0\necho "npm ERR! code E403" >&2; exit 1\n' > $T3P/nonpm/npm; chmod +x $T3P/nonpm/npm
+ctl t3-setup-container-npm-failure-named-catch 1 'NOT READY: npm install playwright@1\.56\.1 failed in .*npm ERR! code E403' '!no installed Chromium launches' -- env HOME=$T3P/hn UPG_PW_OPT=$T3P/opt PATH=$T3P/nonpm:$PATH UPG_SETUP_STEPS=playwright bash $B/setup-container.sh $T3P/r6 11.18.0
 # T5: --login-path (default /login.html), also through the gate (SMOKE_LOGIN_PATH)
 lp() { node -e "process.argv=['node','x','--plan','p','--url','http://h:1','--rejudge','r','--compare','c'$1]; const m=require('$B/smokewalk.js'); const o=m.args(); console.log('loginPath', o.loginPath, 'url', m.loginUrl(o.url, o.loginPath))"; }
 ctl smokewalk-login-path-catch 0 '^loginPath /login-without-sso.html url http://h:1/login-without-sso.html$' -- lp ",'--login-path','/login-without-sso.html'"
@@ -3160,6 +3246,7 @@ ctl targetpick-auto-unknown-refused-catch 2 'client-certificate use unknown \(no
 ctl targetpick-unknown-says-not-checked-catch 0 '^CLIENT-CERT unknown: no single model file' 'client-certificate use NOT checked' '!no client certificates seen' -- $TP --source 10.24.28 --app $TPW/empty-app
 ctl targetpick-auto-not-seen-residual-risk-catch 0 '\| 11\.18 \| no client certificates seen .*residual risk: a certificate set only in an environment.s runtime settings .*\| agent \| ASSUMED \|' -- bash -c "$TP --source 10.24.28 --app $(model clientcert-none) --work $TPW/seen --mode auto > /dev/null; cat $TPW/seen/DECISIONS.md"
 ctl targetpick-1117-source-has-issue-catch 0 '^RECOMMEND stay: .*the source 11\.17\.1 itself already has this known issue' -- $TP --source 11.17.1 --app $(model clientcert-setting)
+ctl targetpick-1115-source-has-issue-fixed-1116-catch 0 '^RECOMMEND stay: .*the source 11\.15\.0 itself already has this known issue \(11\.16\.0 fixes it, 11\.17\.0 to 11\.18\.0 have it again\)' '!^  [0-9]\. 11\.12' -- $TP --source 11.15.0 --app $(model clientcert-setting)
 ctl targetpick-1116-source-stays-without-issue-catch 0 '^RECOMMEND stay: the app uses client certificates and 11\.18\.0 does not send them' '!itself already has' '!^  [0-9]\. 11\.12' -- $TP --source 11.16.1 --app $(model clientcert-setting)
 ctl targetpick-hold-pipe-kept-in-cell-catch 0 '^S-1 \| target: Mendix version \| version \| 11\.12 \| policy A / B \| agent \| ASSUMED \| closes by: triage item 2$' -- bash -c "$TP --source 10.24.28 --app $(model clientcert-none) --hold 'policy A | B' --work $TPW/pipe --mode auto > /dev/null; cat $TPW/pipe/DECISIONS.md"
 # the rule text: 11.18 is the recommended target, a reasoned 11.12 pick is valid (not INVALID), 11.13 to 11.17 are no longer parked
@@ -5811,6 +5898,8 @@ ctl setup-playwright-chromium-catch 0 'no /opt/pw-browsers: installing Chromium'
 ctl setup-playwright-chromium-npx-pass 0 '^--yes playwright@1\.56\.1 install chromium$' -- cat $SC/mac-pw/npx.log
 ctl setup-playwright-skip-nextstep-catch 0 'NEXT-STEP: Chromium not installed .*npx --yes playwright@1\.56\.1 install chromium' -- macsetup mac-pws PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 UPG_SETUP_STEPS=playwright
 ctl setup-playwright-skip-no-npx-pass 1 -- test -e $SC/mac-pws/npx.log
+# the cloud image has a browser folder: setup proves that a browser launches (T3), here a stand-in Playwright whose pinned build works
+mkdir -p $SC/mac-pwc/mendix-playwright/node_modules/playwright; echo "module.exports={chromium:{launch: async ()=>({newPage: async()=>({evaluate: async()=>42}), close: async()=>{}})}}" > $SC/mac-pwc/mendix-playwright/node_modules/playwright/index.js
 ctl setup-playwright-cloud-pass 0 '!installing Chromium' '!NEXT-STEP' -- macsetup mac-pwc UPG_PW_OPT=$SC/haspw UPG_SETUP_STEPS=playwright
 ctl setup-playwright-cloud-no-npx-pass 1 -- test -e $SC/mac-pwc/npx.log
 # GH-247 (field run AGO1, macOS behind a proxy): step 8 downloaded chromium-1194 again while the Playwright cache held builds, and a
@@ -11000,6 +11089,33 @@ ctl tcl8-baseline-unstamped-reused-said-pass 0 '^note: reusing upg_a: it exists 
     -- bash -c "$(declare -f tcl8); FR6=$FR6; tcl8 'mkdir \$s/upg_a; touch \$s/upg_a/keep-me'"
 ctl tcl8-baseline-other-run-refused-pass 4 'database upg_a already exists and belongs to another run \(upgrade-toolkit run /runs/b' '!^rc=' -- bash -c "$(declare -f tcl8); FR6=$FR6; tcl8 'mkdir \$s/upg_a; echo \"upgrade-toolkit run /runs/b\" > \$s/upg_a/comment'"
 ctl tcl8-baseline-wired-pass 0 '^[0-9]+:    \[ -n "\$SEED_FROM" \] \|\| run_db_fresh$' -- grep -n 'run_db_fresh$' $B/cloud/upgrade-pipeline.sh
+# T2 (11.18 field run): on a fresh host the baseline ran createdb before anything had started mig-pg ("No such container: mig-pg",
+# exit 4). The real step_baseline and runapp.py pg on a fake docker that knows no container until one is run or started; the
+# control ends at the old app's start.
+T2D=$T/t2pg; mkdir -p $T2D/bin
+{ for f in db_exists db_stamp run_db_fresh infra_rc pg_up step_baseline; do awk -v n="$f" 'index($0, n "() {") == 1 {p=1} p{print} p&&(/^}/ || (index($0, n "() {") == 1 && /}$/)){exit}' $B/cloud/upgrade-pipeline.sh; done; } > $T2D/fns.sh
+cat > $T2D/bin/docker <<'EOF2'
+#!/bin/bash
+S=$FAKE_PG; echo "$*" >> $S/calls
+case $1 in
+  ps) [ ! -e $S/up ] || echo "mig-pg running"; [ ! -e $S/stopped ] || echo "mig-pg exited"; exit 0;;
+  network|volume) exit 0;;
+  run|start) [ -z "${FAKE_NO_RUN:-}" ] || { echo "docker: Error response from daemon: pull access denied" >&2; exit 125; }; rm -f $S/stopped; touch $S/up; exit 0;;
+  exec) [ -e $S/up ] || { echo "Error response from daemon: No such container: mig-pg" >&2; exit 1; }; shift 2
+    case $1 in createdb) mkdir "$S/db_${@: -1}";; psql) case ${@: -1} in "SELECT 1 FROM"*) n=${@: -1}; n=${n##*datname=\'}; [ ! -d "$S/db_${n%\'}" ] || echo 1;; esac;; esac; exit 0;;
+esac
+EOF2
+chmod +x $T2D/bin/docker
+t2run() { local s=$T2D/pg; rm -rf $s; mkdir -p $s; : > $s/calls; eval "$1"
+  ( export PATH=$T2D/bin:$PATH FAKE_PG=$s; PGC=mig-pg; DRY=0; STEP=baseline; RUNP=/runs/a; X=upg_a; X_FROZEN=upg_a_frozen; OLD_MDA=/x.mda; SEED_FROM=; SOURCE=10.24.1.1; WORK=$s; LOG=$s/log; APP=/x
+    note() { :; }; die4() { echo "die4: $*" >&2; cat $LOG >&2; exit 4; }; mda_old() { echo /x.mda; }; ports_gate() { :; }; frozen_owner() { echo "frozen database found"; exit 0; }
+    x() { case "$*" in *buildout.py*) return 0;; esac; "$@" >> $LOG 2>&1; }; must() { x "$@" || die4 "command failed: $*"; }
+    app_up() { echo "old app starts on $4"; ls $s | grep '^db_'; exit 0; }
+    . $T2D/fns.sh; step_baseline ); }
+ctl t2-baseline-fresh-host-starts-postgres-catch 0 '^old app starts on upg_a$' '^db_upg_a$' '!No such container' -- bash -c "$(declare -f t2run); B=$B T2D=$T2D; t2run ':'"
+ctl t2-baseline-stopped-postgres-frozen-found-catch 0 '^frozen database found$' '!old app starts' -- bash -c "$(declare -f t2run); B=$B T2D=$T2D; t2run 'touch \$s/stopped; mkdir \$s/db_upg_a_frozen'"
+ctl t2-baseline-running-postgres-left-alone-pass 0 '^old app starts on upg_a$' '^created or started: 0$' -- bash -c "$(declare -f t2run); B=$B T2D=$T2D; t2run 'touch \$s/up'; echo created or started: \$(grep -cE '^(run|start) ' $T2D/pg/calls)"
+ctl t2-baseline-postgres-cannot-start-infra-catch 3 'Postgres could not start: environment fault: cannot start the Postgres container mig-pg: .*pull access denied' '!old app starts' -- bash -c "$(declare -f t2run); B=$B T2D=$T2D; export FAKE_NO_RUN=1; t2run ':'"
 # GH-250 (AGO1): about 20 copies in one run filled the Postgres container's VM disk. A copy a step has finished with is dropped
 # (drop_copy, logged in db-copies.txt); X, X_frozen and the snapshot copies X_base / X_after stay; UPG_KEEP_DB_COPIES=1 keeps all.
 # The real functions on the FR-6 fake docker (databases as folders).
@@ -12038,6 +12154,13 @@ PDO=$T/podman-only; mkdir -p $PDO; printf '#!/bin/sh\ncase "$1" in info) echo "5
 PDK=$T/podman-docker; mkdir -p $PDK; cp $PDO/podman $PDK/podman; printf '#!/bin/sh\ncase "$1" in info) echo "5.0 x86_64";; context) exit 1;; *) exit 0;; esac\n' > $PDK/docker; chmod +x $PDK/podman $PDK/docker
 ctl doctor-podman-no-docker-shim-catch 1 'FAIL  docker +podman answers but docker info does not' 'fix: install the docker shim \(the podman-docker package\) or alias docker to podman' '!ok    docker' -- env UPG_CONTAINER_RUNTIME=podman PATH=$PDO:$PATH bash $B/doctor.sh
 ctl doctor-podman-with-docker-shim-pass 0 'ok    docker +podman daemon up' '!FAIL  docker' -- sh -c "env UPG_CONTAINER_RUNTIME=podman PATH=$PDK:\$PATH bash $B/doctor.sh; exit 0"
+# T3 (11.18 field run): a 10 to 11 run has no e5-mx9 image and needs none; a Mendix 9 run, or no version known, still asks for it
+T3D=$T/t3doctor; mkdir -p $T3D; printf '#!/bin/sh\ncase "$1" in info) echo "5.0 x86_64";; context) exit 1;; image) [ "$3" != e5-mx9 ];; *) exit 0;; esac\n' > $T3D/docker; chmod +x $T3D/docker
+t3doc() { env -u SOURCE_FULL -u TARGET_FULL -u TARGET2_FULL -u UPG_CONTAINER_RUNTIME DOCKER_HOST=unix:///var/run/docker.sock PATH=$T3D:$PATH "$@"; true; }
+ctl doctor-t3-mx9-image-not-needed-10to11-catch 0 'ok    images +mig-mx10 postgres:16 eclipse-temurin:21-jdk .*e5-mx9 not needed: no Mendix 9 in the versions given' '!FAIL  images' -- t3doc SOURCE_FULL=10.24.0.73019 TARGET_FULL=11.18.0 bash $B/doctor.sh
+ctl doctor-t3-mx9-image-args-10to11-catch 0 '!FAIL  images' 'ok    images' -- t3doc bash $B/doctor.sh 10.24.0.73019 11.18.0
+ctl doctor-t3-mx9-image-needed-mx9-pass 0 'FAIL  images +missing: e5-mx9' -- t3doc SOURCE_FULL=9.24.10.18073 TARGET_FULL=10.24.28.1 bash $B/doctor.sh
+ctl doctor-t3-mx9-image-versions-unknown-pass 0 'FAIL  images +missing: e5-mx9' -- t3doc bash $B/doctor.sh
 # Darwin arm64, DOCKER_HOST unset: the old ${DOCKER_HOST#unix://} died with "unbound variable"; now the Rosetta check runs and says it cannot tell (WARN)
 UND=$T/darwin-arm64; mkdir -p $UND; printf '#!/bin/sh\n[ "$1" = "-sm" ] && { echo "Darwin arm64"; exit 0; }\nexec /usr/bin/env uname "$@"\n' > $UND/uname; sed -i.sedi 's|exec /usr/bin/env uname|exec "$(PATH=${PATH#*:} command -v uname)"|' $UND/uname; rm -f $UND/uname.sedi; cp $PDK/docker $UND/docker; chmod +x $UND/uname $UND/docker
 ctl doctor-darwin-arm64-docker-host-unset-pass 0 'WARN  rosetta +cannot tell whether amd64 runs through Rosetta' '!unbound variable' -- sh -c "env -u DOCKER_HOST PATH=$UND:\$PATH bash $B/doctor.sh; exit 0"

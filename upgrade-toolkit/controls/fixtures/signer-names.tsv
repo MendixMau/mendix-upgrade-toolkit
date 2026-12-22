@@ -1,0 +1,123 @@
+# verdict	name as given in --by or a ledger row ("\u200b" and the like are decoded)
+person	Claude Monet
+person	Claude Debussy
+person	Ai Weiwei
+person	Auto Schmidt
+person	Owner
+person	Jan
+person	J. de Vries
+person	An
+person	Max
+person	José Núñez
+person	李雷
+person	Anne-Marie O'Neill
+person	Louis Botha
+person	Elihu Root
+person	Tom Agentini
+person	jan.jansen
+person	McDonald
+person	Claude Shannon
+person	Jean Claude
+person	Ai Nakamura
+person	A. I. Ng
+person	Haiku Sato
+person	Autumn Lee
+person	Job Cohen
+person	Jennifer Null
+person	Jan Smits (owner)
+person	jan.smits@example.com
+no	
+no	-
+no	   
+no	42
+no	<name>
+no	<Jan>
+no	agent
+no	Agent
+no	 agent 
+no	the agent
+no	The  Agent
+no	agent (auto)
+no	agent (lab run)
+no	Mendix agent
+no	MendixAgent
+no	agent-2
+no	sub_agent
+no	Jan (agent)
+no	Interview mode auto
+no	auto
+no	auto mode
+no	AUTO.
+no	unattended
+no	unattended run
+no	Assumed
+no	orchestrator
+no	the coordinator
+no	toolkit
+no	upgrade toolkit
+no	upgrade-toolkit
+no	Claude
+no	claude
+no	Claude Code
+no	ClaudeCode
+no	Claude Opus 5.6
+no	AI
+no	A.I.
+no	assistant
+no	AI assistant
+no	bot
+no	github-actions[bot]
+no	Codex
+no	Copilot
+no	GitHub Copilot
+no	GPT
+no	GPT-5
+no	ChatGPT
+no	gpt4o
+no	root
+no	CI
+no	ci-runner
+no	nobody
+no	n/a
+no	unknown
+no	a\u200bgent
+no	ａｇｅｎｔ
+no	Claude Fable 5.1
+no	claude-fable-5
+no	Fable
+no	lead
+no	main
+no	helper
+no	worker
+no	reviewer
+no	builder
+no	tool
+no	task
+no	process
+no	autopilot
+no	autonomous
+no	headless
+no	scheduled
+no	scheduler
+no	cron
+no	batch
+no	daemon
+no	robot
+no	noreply
+no	default
+no	recommended
+no	by
+no	yes
+no	me
+no	self
+no	person
+no	test
+no	example
+no	first
+no	last
+no	sh
+no	py
+no	no-reply
+no	cron job
+no	test person
+no	claude.sh
