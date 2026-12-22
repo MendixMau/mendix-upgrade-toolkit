@@ -355,11 +355,13 @@ The brain's practice and pitfall notes are shown for you: every stop in `$W/NEED
    and expect the step idcheck REVIEW line.
 12. Connector apps (TC-5, TC-3, TC-2; apps that call an external system through a connector module such as TcConnector
    or TeamcenterToolkit). Write `$W/connectors.md`, one block per connector:
-   - On a 9 to 10 jump with TcConnector, also record the Teamcenter server release per environment and read
+   - On a 9 to 10 or 10 to 11 jump with TcConnector, also record the Teamcenter server release per environment and read
      [playbooks/teamcenter-connector.md](../playbooks/teamcenter-connector.md) (version matrix, symptom to fix rows).
      Ask its connector jump question (playbook section 3 item 2: today's and the target connector version, the
      floors the jump crosses, whether the server moves in the same release, a test system to call); a jump across a
      floor goes to `$W/AGENT-NOTES.md` and is asked as a decision (the toolkit adds no proposal item for it).
+     When the target is connector 2606, also make the lists of its section 3 item 3: own operation mapping files (2606
+     reads another folder and nothing in the model shows it) and own login flows (`Login` throws, `LastError` is gone).
    - Version and shape (TC-5): the connector module and its installed version. They differ per app (TcConnector 3.5,
      3.6.1, 2412, 2512, TeamcenterToolkit), and so do the config entity, the credentials page and the step that sets the
      default config. Record which, so baseline seeds the right entity and journeys open the right page.
@@ -384,11 +386,13 @@ The brain's practice and pitfall notes are shown for you: every stop in `$W/NEED
      (the cloud pipeline runs it at the propose step). It lists what the app uses of the connector (own entities that
      specialize its entities, attributes, microflows, pages, enumeration values, roles, the `Type=Module.Entity;...`
      BO mapping strings) and compares each use with the target package: REMOVED, RENAMED (only when the release notes
-     say so; otherwise "possible rename ... a guess"), CHANGED TYPE, CLASH, and BO MAPPING entries that no longer
-     resolve. The property names the app reads by name are listed under "CHECK AGAINST THE TEAMCENTER SERVER": only the
+     say so; otherwise "possible rename ... a guess"), CHANGED TYPE, CLASH (an own attribute or association whose name
+     the target connector now has too: CE0069), and BO MAPPING entries that no longer resolve. The property names the app reads by name are listed under "CHECK AGAINST THE TEAMCENTER SERVER": only the
      server can confirm them. Exit 0 compared and clean, 1 findings, 2 input error, 3 NOT COMPARED (no target package
      in the cache): 3 is not clean. The findings go into section 3 of the proposal for the owner to decide; this check
-     decides nothing. Proven on synthetic fixtures only (backlog 176), so read its output next to the playbook rows.
+     decides nothing. It does not flag the documents 2606 ships excluded (CE1613 at every caller) or a changed return
+     value, and only CLASH and attribute lengths are proven on real packages (backlog 176): read it next to the playbook
+     rows.
 13. Test readiness (RD-1), last, before any upgrade work and before the baseline: `python3 $B/readiness.py $W --app app/`
    (add `--test-systems FILE` with lines `<System> <url>` when the customer has test systems, `--data FILE` for a demo
    data snapshot). It reads what triage wrote (test inventory, connectors.md, processes.md, the apimock inventory of

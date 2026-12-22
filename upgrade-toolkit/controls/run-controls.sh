@@ -446,7 +446,7 @@ ctl gm12-addon-not-in-app-catch 1 '^NEEDS AddonMod: called by NotifProd' '!NEEDS
 printf '4444 4.1.0 NotifProd\n6666 2.0.0 PreMod\n' > $T/gm12-plan-both.txt
 ctl gm12-needs-wins-over-unchecked-catch 1 '^NEEDS MxTokenModule: called by NotifProd' '^NOT CHECKED PreMod 2\.0\.0' -- python3 $B/absentmods.py $M/gm12-app2 --plan-file $T/gm12-plan-both.txt --cache $T/cache-gm12-absent
 # TCU-2: the app's own use of the Teamcenter connector (entities that specialize its entities, attributes, microflows, roles, BO mapping
-# strings) against the target package, static. SYNTHETIC fixtures only: no real TcConnector 3.5.0 / 2512.x package was available, so
+# strings) against the target package, static. SYNTHETIC fixtures only (the tcu5/tcu6 controls below use real packages): no real TcConnector 3.5.0 / 2512.x package was available, so
 # the module shapes are the ones mkmodel.py builds, not a capture (BACKLOG 176 holds the capture). The release-note renames come from
 # the committed brain table, read for real.
 for m in tc-app tc-clean tc-stale-map tc-new; do model $m > /dev/null; done
@@ -492,6 +492,25 @@ ctl tcu2-no-connector-pass 0 'no module TcConnector in the model' -- $TC $M/base
 ctl tcu2-missing-plan-invalid 2 'tcconnector:' -- $TC $M/tc-app --plan-file $T/tc-no-such-plan.txt
 ctl tcu2-json-catch 0 '"compared": true' '"kind": "REMOVED"' '"server_check"' -- sh -c "$TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc --json $T/tc.json > /dev/null; cat $T/tc.json"
 ctl tcu2-md-written-catch 0 '^# Teamcenter connector use: TcConnector 3\.5\.0 -> 2512\.0\.0' '^REMOVED attribute' -- sh -c "$TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc --md $T/tc.md > /dev/null; cat $T/tc.md"
+# TCU-5 / TCU-6 (issue #384): cut from the REAL packages 3.7.0, 2512.1.4 and 2606.1.1 (Marketplace 111627, read 2026-12-22): ten connector
+# entities with every attribute, type and length, and every association between them with its owner. The own modules Plm and Plm2 are
+# the ones built for the same check in an mx-made app; `mx check` there (10.24.0 with 3.7.0, 11.18.0 with the others) gave these CE0069:
+#   3.7.0     A4status.release_status_list; fnd0Status: Plm2 against A2task and A8task (own against own)
+#   2512.1.4  + A1rev.release_status_list, Plm.top_line
+#   2606.1.1  + A7input.actionableObject, Plm.BOMLine_BOMLine_Parent, Plm.BOMLine_BOMLine_Children, and fnd0Status on EPMTask against
+#             A2task (attribute), Plm.fnd0Status (association) and Plm2.fnd0Status (owner Both into WorkspaceObject, inherited by EPMTask)
+# and none for the ends that own nothing: A6model.actionableObject, Plm.bl_revision, Plm2.actionableObject, and Plm.release_status_list.
+# CLASH must be the lines a step ADDS, no more and no less.
+for m in tcr-app-370 tcr-app-2512 tcr-pkg-2512 tcr-pkg-2606; do model $m > /dev/null; done
+mkdir -p $T/cache-tcr/111627-2512.1.4 $T/cache-tcr/111627-2606.1.1
+cp $M/tcr-pkg-2512/App.mpr $T/cache-tcr/111627-2512.1.4/project.mpr; cp $M/tcr-pkg-2606/App.mpr $T/cache-tcr/111627-2606.1.1/project.mpr
+TCR="$TC --cache $T/cache-tcr --no-download"
+ctl tcu5-association-owner-both-catch 1 '^CLASH attribute Plm\.A1rev\.release_status_list .*TcConnector\.WorkspaceObject now has the association release_status_list: duplicate member name \(CE0069\)' '^CLASH association Plm\.top_line \(used by Plm\.A3line\): TcConnector\.BOMLine now has the association top_line' ' 2 CLASH, ' '!CLASH .*A4status' '!CLASH .*bl_revision' -- $TCR $M/tcr-app-370 --target 2512.1.4
+ctl tcu5-2606-associations-catch 1 '^CLASH association Plm\.BOMLine_BOMLine_Parent ' '^CLASH association Plm\.BOMLine_BOMLine_Children ' '^CLASH attribute Plm\.A7input\.actionableObject .*has the association actionableObject' '^CLASH association Plm\.fnd0Status .*TcConnector\.EPMTask now has the attribute fnd0Status' '^CLASH attribute Plm\.A2task\.fnd0Status ' ' 6 CLASH, ' '!CLASH .*A6model' '!CLASH .*release_status_list' '!CLASH .*top_line' '!CLASH association Plm2\.actionableObject' -- $TCR $M/tcr-app-2512 --target 2606.1.1
+ctl tcu5-owner-both-into-connector-catch 1 '^CLASH association Plm2\.fnd0Status \(used by TcConnector\.WorkspaceObject\): TcConnector\.EPMTask now has the attribute fnd0Status' -- $TCR $M/tcr-app-2512 --target 2606.1.1
+ctl tcu6-real-attribute-length-catch 1 '^CHANGED TYPE attribute TcConnector\.BOMLine\.bl_quantity \(used by Plm\.ACT_Quantity\): String\(200\) -> String\(24\)' -- $TCR $M/tcr-app-2512 --target 2606.1.1
+ctl tcu6-real-attribute-length-same-pass 1 '!CHANGED TYPE attribute' ' 0 CHANGED TYPE, ' -- $TCR $M/tcr-app-370 --target 2512.1.4
+ctl tcu6-mendix11-package-id-catch 1 'finding\(s\) comparing TcConnector 2512\.1\.4 with 2606\.1\.1' '!NOT COMPARED' -- $TCR $M/tcr-app-2512 --target 2606.1.1
 # TCX (field run TCX): the target connector package was never downloaded, and NOT COMPARED did not say how to get it. Now a missing
 # target package is fetched with `mxcli marketplace download` (a stand-in mxcli here, copying the fixture package), and when the
 # download is off (--no-download) or fails, the line names the exact command

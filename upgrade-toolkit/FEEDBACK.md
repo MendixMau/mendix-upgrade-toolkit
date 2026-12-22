@@ -771,7 +771,10 @@ Add new items at the end with status open; the next triage round gives each one 
 | TCU-1 | Field report, Teamcenter connector 3.5.0 to 2512.1.1 on a 9.24 to 10.24 upgrade: about 40 distinct problems (removed login microflows and renamed attributes, log4j clash, vendorlib sync deleting a hand-placed jar, stale `deployment/` folder, `SendService` no longer logging in, `__` attribute names, business-object mapping, authenticated FMS on a Teamcenter X 2506 server) had no place in the toolkit | doc (closed by guidance; nothing detects them yet) | playbooks/teamcenter-connector.md, 9-to-10.md, steps/triage.md item 12, SKILL.md | |
 | TCU-2 | The mechanically detectable rows of TCU-1 (own Java on `tcconnector.internal`, `rollbackTransAction`, every log4j version across userlib, vendorlib and the run folder, an unmanaged vendorlib jar) are not detected | partly: the attribute, microflow, role and BO mapping rows are now detected by `tcconnector.py` (TCU-4); the Java and jar rows stay backlog 174 | playbooks/teamcenter-connector.md sections 2 and 3 | |
 | TCU-3 | The report does not separate connector patch, Teamcenter server release and Java as causes; the old-side server release is not stated | unproved (answers only the owner of the app can give) | playbooks/teamcenter-connector.md section 1, backlog 175 | |
-| TCU-4 | Teamcenter apps had no check on their connector use: BO mappings, own entities that specialize connector entities and reads of connector attributes, microflows and roles break silently when TcConnector goes 3.5.0 to 2512.x | unproved: `bin/tcconnector.py` (static, no Teamcenter system; wired to triage item 12, the pipeline propose step and section 3 of the proposal) has catch and pass controls and a mutation run, but only on synthetic fixtures: no real TcConnector 3.5.0 or 2512.x package was available, golden input not captured (backlog 176) | bin/tcconnector.py, steps/triage.md item 12, playbooks/teamcenter-connector.md | |
+| TCU-4 | Teamcenter apps had no check on their connector use: BO mappings, own entities that specialize connector entities and reads of connector attributes, microflows and roles break silently when TcConnector goes 3.5.0 to 2512.x | unproved: `bin/tcconnector.py` (static, no Teamcenter system; wired to triage item 12, the pipeline propose step and section 3 of the proposal) has catch and pass controls and a mutation run, but only on synthetic fixtures: no real TcConnector 3.5.0 or 2512.x package was available, golden input not captured (backlog 176; CLASH and attribute lengths since proven on real packages, TCU-5 and TCU-6) | bin/tcconnector.py, steps/triage.md item 12, playbooks/teamcenter-connector.md | |
+| TCU-5 | `tcconnector.py` reported an attribute the connector now ships too, never an association, so an own `BOMLine_BOMLine_Parent` or `_Children` (2606.0.0) and an own `release_status_list` (3.x to 2512) were found only as CE0069 after the update (run TCDX, issue #384) | fixed: CLASH compares members as Mendix does (attributes, and associations by owner side), also for an own owner-Both association into a connector entity; the lines equal the new CE0069 of `mx check` 10.24.0 and 11.18.0 with the real 3.7.0, 2512.1.4 and 2606.1.1 packages | bin/tcconnector.py, playbooks/teamcenter-connector.md | tcu5-* |
+| TCU-6 | Two blind spots of `tcconnector.py` that only a real model shows: attribute types sit in `NewType`, so no CHANGED TYPE line for an attribute could ever fire (2606 cuts `BOMLine.bl_quantity` from 200 to 24), and a Mendix 11 model keeps the package id in `AppStorePackageIdString`, so every 2512 to 2606 comparison ended NOT COMPARED | fixed | bin/tcconnector.py | tcu6-* |
+| TCU-7 | Our sources disagreed about connector 2606 (run TCDX harvest, playbook, release-note table): how many entities got an underscore, whether 2512 dropped the BOM window input entities, which version removed `workflowRootTask`, when `release_status_list` clashes; and own operation mapping files and the throwing `Login` had no row | doc: settled from the published packages and Mendix's upgrade page; the old spellings `DatasetUID` and `imanfileUID` stay unconfirmed | playbooks/teamcenter-connector.md, steps/triage.md item 12, brain `teamcenter-connector.md` | |
 | CR1-1 | The cockpit's Accept on a data row (`regression:module-db`, two lost WorkflowCommons associations) wrote `journey:act-db.assoc.* accepted` to regression-decisions.txt; the data check reads allow.txt, so the question came back four times (`stop:diff:1` to `1.4`). Also: an answer that writes several lines to one file kept only the last | unproved | bin/cockpitpage.py (data rows write allow.txt), bin/decisions.py apply (all lines kept); PR #309, not merged yet | cockpit-data-accept-writes-allow-catch |
 | CR1-2 | After the allow.txt fix, `--from diff` showed the rows PASS* in diff.md while NEEDS-JUDGMENT still listed them as real-regression from the earlier heal output | unproved | bin/heal.py finalize closes an accepted real-regression data row too; PR #310 | heal-gate-accepted-real-regression-closed-catch |
 | CR1-3 | apidirect reported "REGRESSION to fix" for a REST microflow that returned the same 500 on both apps: only the stack frame in log_error differed (the sub-microflow on the old runtime, its caller and the test wrapper on the new) | unproved | bin/apidirect.py norm_error compares the message, not the frame; PR #308 | apidirect-error-frame-ignored-catch |
@@ -1858,10 +1861,12 @@ CR1-1 to CR1-23 added after that (field report CR1: 8 unproved (6 merged, #307 a
 
 LV-8 added after that (11.18 adds AdHocSubProcess and EndOfPath to System.WorkflowActivityType; repair tool, fixed: mx check on 11.18.0). Counted by adding it to the block above: 879 rows, 461 fixed, 107 doc, 16 closed, 7 won't fix, 48 unproved, 193 backlog, 42 open, 4 partly, 1 new.
 
+TCU-5 to TCU-7 added after that (connector 2606 learnings, issue #384: 2 fixed, 1 doc). Counted by adding them to the block above: 882 rows, 463 fixed, 108 doc, 16 closed, 7 won't fix, 48 unproved, 193 backlog, 42 open, 4 partly, 1 new.
+
 | status | count |
 |---|---|
-| fixed | 461 |
-| doc (closed by guidance) | 107 |
+| fixed | 463 |
+| doc (closed by guidance) | 108 |
 | closed | 16 |
 | won't fix | 7 |
 | unproved | 48 |
@@ -1869,14 +1874,14 @@ LV-8 added after that (11.18 adds AdHocSubProcess and EndOfPath to System.Workfl
 | open | 42 |
 | partly | 4 |
 | new | 1 |
-| total | 879 |
+| total | 882 |
 
-LV-3 added after that (an 11.x app set to Java 25 builds on JDK 25; fixed: mxbuild 11.18.0). Counted by adding it to the block above: 880 rows, 462 fixed, 107 doc, 16 closed, 7 won't fix, 48 unproved, 193 backlog, 42 open, 4 partly, 1 new.
+LV-3 added after that (an 11.x app set to Java 25 builds on JDK 25; fixed: mxbuild 11.18.0). Counted by adding it to the block above: 883 rows, 464 fixed, 108 doc, 16 closed, 7 won't fix, 48 unproved, 193 backlog, 42 open, 4 partly, 1 new.
 
 | status | count |
 |---|---|
-| fixed | 462 |
-| doc (closed by guidance) | 107 |
+| fixed | 464 |
+| doc (closed by guidance) | 108 |
 | closed | 16 |
 | won't fix | 7 |
 | unproved | 48 |
@@ -1884,4 +1889,4 @@ LV-3 added after that (an 11.x app set to Java 25 builds on JDK 25; fixed: mxbui
 | open | 42 |
 | partly | 4 |
 | new | 1 |
-| total | 880 |
+| total | 883 |
