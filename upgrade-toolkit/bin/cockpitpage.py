@@ -630,6 +630,22 @@ LINKED_SAYS = {"update all": "The rows and values of everything on the list are 
                "keep all": "All of them stay as they are now, with their data. They miss the Marketplace fixes and may not run on the new Mendix version."}
 
 
+UNSEEN_WHY = ("For these modules the run could only compare which widgets a page has and what they point at, or not even that. An update puts the package's "
+              "screens in place, so a text, style, filter or visibility setting someone changed in the app would go without a warning.")
+OWN_WHY = ("The run recorded these changes in the module, and the update replaces them; it copies only theme, JavaScript and Java files first, and changed files of those kinds are asked about again before they are replaced. It could not fully compare the module's screens "
+           "either, so screen changes that are not listed here can go too.")
+UNSEEN_SAYS = {"update": "The package's screens replace the app's. A text, style, filter or visibility setting changed there goes; the commit before the update still has it.",
+               "keep": "Nothing in the module changes, as without an answer. It misses the Marketplace fixes and may not run on the new Mendix version; then the build stops and asks you."}
+OWN_SAYS = {planloss.AGAIN: "The update replaces everything on the list. The agent then puts it back by hand, from the commit before the update.",
+            "update": "Everything on the list goes and stays away. The commit before the update still has it.", "keep": UNSEEN_SAYS["keep"]}
+
+
+def held_unseen(work, names):
+    """A module of the question is on the keep list because nobody answered: the question stays, also after the updates have run."""
+    ls = [ln.split() for ln in (rd(os.path.join(work, "step-keep.txt")) or "").splitlines() if planloss.NOBODY in ln]
+    return any(w[:1] == [n] for w in ls for n in names)
+
+
 LIST_MAX = 40   # more lines than this are read in the file, not on a card
 
 
@@ -880,17 +896,27 @@ def build_model(work):
                 bad = mine[-1].get("by")
             elif pid in held and row and len(row) > 5 and row[5] in ("CONFIRMED", "APPROVED", "DECIDED") and not proposal.HANDOFF.search(row[2]) and not proposal.answers_handoff(row):
                 bad = row[4] if not signer.is_name(row[4]) else " via ".join(proposal.said_by(row) or [row[4]])
-        if it["name"].startswith(planloss.NAME):
+        unseen, u = planloss.is_unseen(it["name"]), planloss.unseen_of(work, it["name"])
+        own = it["name"][len(planloss.OWN):] if it["name"].startswith(planloss.OWN) else ""
+        wtxt = {}   # option key -> what DECISIONS.md gets, when that is more than the owner reads
+        if planloss.is_item(it["name"]):
             # the ledger keeps only the key of an answer: the key names the list, so an answer to an earlier list never becomes one to this list
             its = planloss.covers(work, it["name"])   # every element the answer gives up, whole: pending, the page and brief.py show it
             n_mod = it["name"].count(",") + 1
             ask = f"Update these {n_mod} modules together and lose the stored data listed here: {it['name'][len(planloss.NAME):]}?" if its else ""
+            if own:
+                ask = f"May the update of {own} replace {len(its)} {'change' if len(its) == 1 else 'changes'} made in the app?"
+            elif unseen:
+                ask = f"May {len(its)} module {'update' if len(its) == 1 else 'updates'} replace screen changes the run could not see?" + (" To keep only some of them, say which in chat." if len(its) > 1 else "")
             opts = opts[:1] + [o for o in opts[1:] if not o["label"].startswith(opts[0]["label"] + ";")]   # the recommendation, not twice
             for o in opts:
                 if its:
-                    o["causes"] = next((v for k, v in LINKED_SAYS.items() if o["label"].startswith(k)), "")
-                m = re.search(r"approve the loss of list (\w+)", o["label"])
+                    o["causes"] = next((v for k, v in (OWN_SAYS if own else UNSEEN_SAYS if unseen else LINKED_SAYS).items() if o["label"].startswith(k) or o["label"].endswith(k)), "")
+                m = re.search(r"(?:approve the loss of |\()list (\w+)", o["label"])
                 o["key"] += f"-{m.group(1)}" if m else ""
+                if u and o["label"].startswith("update "):   # the id is in the key and the ledger line, not in what the owner reads
+                    o["key"] += f"-{u['list']}"
+                    wtxt[o["key"]] = f"{o['label']} (list {u['list']})"
             if not last.get(pid) or last[pid].get("choice") not in [o["key"] for o in opts]:
                 old = last.pop(pid, None)
                 lopen = planloss.reopened(work, it["name"], row) if row else ""
@@ -902,8 +928,11 @@ def build_model(work):
         elif bad and pid in held:
             lopen = f"the answer of {bad} is not a person's"
         waits = pid in held and not last.get(pid)
+        # asked though the conversion does not wait for it: without an answer these modules are kept, and the question stays as long as they are
+        ran = os.path.exists(os.path.join(work, "state", "update.done"))
+        uopen = bool(u) and not last.get(pid) and not planloss.explicit(it["name"], row) and (not ran or held_unseen(work, [m["name"] for m in u["modules"]]))
         for o in opts:
-            o["writes"] = [{"decisions_md": {"id": pid, "name": it["name"], "kind": it["kind"], "option": o["label"]}}]
+            o["writes"] = [{"decisions_md": {"id": pid, "name": it["name"], "kind": it["kind"], "option": wtxt.get(o["key"], o["label"])}}]
         is_assumed = bool(row and "ASSUMED" in (row[5] if len(row) > 5 else "")) or not row
         # owner decision: the Java rewrite always needs an explicit answer. A Java item whose line the sign-off wrote from the rewrite
         # recommendation (proposal.py accept_answers, javaapi.SIGNOFF_REASON) is not answered: it stays an open card, and the page's
@@ -912,7 +941,7 @@ def build_model(work):
                  and row[2].lower().startswith(javaapi.REWRITE_OPTION) and row[3].lower().startswith(javaapi.SIGNOFF_REASON))
         # an item the sign-off accepted at its recommendation is answered (cold test WM1: seven module cards stayed in
         # Blocked on you while DECISIONS.md held them CONFIRMED with the sign-off)
-        if not jopen and not lopen and not waits and not last.get(pid) and signed and row and len(row) > 5 and row[5] in ("CONFIRMED", "DECIDED"):
+        if not jopen and not lopen and not waits and not uopen and not last.get(pid) and signed and row and len(row) > 5 and row[5] in ("CONFIRMED", "DECIDED"):
             last[pid] = {"item": pid, "choice": row[2], "by": row[4], "via": "sign-off"}
         if is_assumed and not last.get(pid) and not waits:
             assumed.append(pid)
@@ -925,12 +954,12 @@ def build_model(work):
             need = f"Needs your answer again: {lopen}. "
         if waits:
             java_open.add(pid)
-        items.append({"id": pid, "kind": "plan-choice", "list": its, "ask": ask, "waits": waits, "hidden": not (jopen or lopen or waits), "reopened": bool(lopen), "signer": "person" if pid in held or proposal.HANDOFF.search(rec_txt) or it["name"].startswith(planloss.NAME) else "", "dot": "warn", "title": f"{it['name']} ({it['kind']})", "step": "propose",
-                      "meta": "Plan choice" + (": needs your explicit answer" if jopen else f": needs your answer again: {lopen}" if lopen else ": the conversion waits for a person's answer" if waits else ""),
-                      "problem": need + (LINKED_WHY if its else short(it["sub"].get("evidence", ""), 260)),
+        items.append({"id": pid, "kind": "plan-choice", "list": its, "ask": ask, "waits": waits, "hidden": not (jopen or lopen or waits or uopen), "keep_some": next((o["key"] for o in opts if o["label"].startswith("update all")), "") if unseen else "", "nowait": unseen, "reopened": bool(lopen), "signer": "person" if pid in held or proposal.HANDOFF.search(rec_txt) or planloss.is_item(it["name"]) else "", "dot": "warn", "title": f"{it['name']} ({it['kind']})", "step": "propose",
+                      "meta": "Plan choice" + (": needs your explicit answer" if jopen else f": needs your answer again: {lopen}" if lopen else ": the conversion waits for a person's answer" if waits else (": the updates ran without your answer; after it the update step runs again" if ran else ": without your answer nothing changes there, and the build may stop later") if uopen else ""),
+                      "problem": need + (OWN_WHY if own else UNSEEN_WHY if unseen else LINKED_WHY if its else short(it["sub"].get("evidence", ""), 260)),
                       "rec": "rec", "rec_text": need + short(rec_txt, 320),
                       "options": opts, "decided": last.get(pid), "assumed": is_assumed,
-                      "unattended": bool(row and len(row) > 5 and "ASSUMED (unattended)" in row[5]) and not waits,   # nobody was asked: listed for review, no card (issue 11 item 4) "effort": effort_of(rec_txt),
+                      "unattended": bool(row and len(row) > 5 and "ASSUMED (unattended)" in row[5]) and not waits and not uopen,   # nobody was asked: listed for review, no card (issue 11 item 4) "effort": effort_of(rec_txt),
                       "evidence": evidence.for_item(work, it["name"], it["kind"])})
     plan_signed = bool(signed)
     if P["present"] and not plan_signed:

@@ -59,6 +59,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TK = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import signer  # noqa: E402  who counts as a person
+import uiedits  # noqa: E402  which of the screen changes mxcli diff lists are the app's own
 import steps  # noqa: E402  step records (STEP-RECORDS-PLAN.md): the proposal opens one step per item
 
 SIGNED = re.compile(r"^Signed-off:[ \t]+(\S.*?)[ \t]+(\d{4}-\d{2}-\d{2})[ \t]*$")
@@ -142,6 +143,7 @@ class Facts:
         self.a = a
         self.W = a.work
         self.measured, self.not_measured = [], []
+        self.unseen = set()   # planloss.py: updated only when a person says so
         self.loss_outside = ""   # planloss.py: one line, no item of its own
         self.plan = []          # (module, from, to, when)
         self.kv_seen = False    # keptvendor.json read (GM-15)
@@ -416,6 +418,12 @@ class Facts:
         for g in d.get("groups") or []:
             self.add3(*planloss.item(g, d.get("notes") or []))
             self.items3[-1]["no_ra"] = True   # fixed options: the evidence names WorkflowCommons, which RA-14 claimed, and its options approve nothing
+        self.unseen = {m["name"] for u in d.get("unseen") or [] for m in u["modules"]}
+        for u in planloss.unseen_items(d):   # #387: one question for every module nothing could fully compare; its own where the run recorded changes
+            self.add3(*u)
+            self.items3[-1].update(no_ra=True, by_name=True)   # by_name: the plan's sign-off is no answer to it
+        # its modules get no other question here, "update and carry the edits over" would contradict it; except when the update was tried and failed
+        self.one_question = {m for m in self.unseen if m not in self.kept or planloss.NOBODY in self.kept[m] or planloss.UNSEEN in self.kept[m]}
         for n in d.get("notes") or []:
             self.not_measured.append(("planloss.py", n.replace("NOTE ", "", 1)))
 
@@ -907,6 +915,8 @@ class Facts:
             kinds = sorted({x.get("kind", "?") for x in rows})
             if "java" in kinds:
                 held.setdefault(m, f"Java user code edited locally ({len(rows)} FILES-EDITED rows)")
+        for m in getattr(self, "one_question", set()) - set(self.renamed) - set(self.stranded):
+            held.pop(m, None)
         for m, why in sorted(held.items()):
             kind = "module"
             if m in self.files and any(x.get("kind") == "java" for x in self.files[m]) and m not in self.kept and m not in self.red:
@@ -948,14 +958,15 @@ class Facts:
                       rec,
                       "L" if stranded else "M", "data loss if a RED edit is replaced" if m in self.red else "behaviour of local edits is lost on update")
         for m, rows in sorted(self.files.items()):
-            if any(x.get("kind") == "theme" for x in rows):
+            if any(x.get("kind") == "theme" for x in rows) and m not in getattr(self, "one_question", ()):   # its files are on that question's list
                 self.add3("theme", f"{m} themesource edits", f"localedits.json FILES-EDITED rows of {m} in themesource/",
                           "keep module styling and replay | adopt the package styling | hand to a named person",
                           "replay the edits after the update (UI-only edits are replayed by the pipeline)", "S", "look only")
         for mod, fr, to, when in self.plan:
             if mod in held:
                 continue
-            self.items2.append({"key": f"module:{mod}", "text": f"module update {mod} {fr} -> {to} ({when})"})
+            self.items2.append({"key": f"module:{mod}", "text": f"module update {mod} {fr} -> {to} ({when})"
+                                + (", only when the question about its screens (section 3) is answered with update" if mod in self.unseen else "")})
         for mod, why in self.release_unread.items():
             if mod in held:
                 continue
@@ -1040,7 +1051,7 @@ def edited_modules(work):
     except (OSError, ValueError):
         return set()
     return {m["name"] for m in le if isinstance(m, dict) and m.get("name") and
-            (m.get("domain_error") or any(m.get(k) for k in ("domain", "ui", "logic", "files")))}
+            (m.get("domain_error") or any(m.get(k) for k in ("domain", "ui", "logic", "files")) or uiedits.confirmed(m))}
 
 
 def write_steps(F, work):
@@ -1190,9 +1201,9 @@ def open_handoffs(work):
         standing = [rec.group(1) if rec else "", d[2] if d and len(d) > 2 else ""]
         name = head.partition(": ")[2]
         again = planloss.reopened(work, name, d) if d else ""
-        if any(HANDOFF.search(o) for o in standing) and not (planloss.answered(d) if name.startswith(planloss.NAME) else answers_handoff(d)):
+        if any(HANDOFF.search(o) for o in standing) and not (planloss.answered(d) if planloss.is_item(name) else answers_handoff(d)):
             out.append((f"{iid} {head}", planloss.covers(work, name)))
-        elif again:
+        elif again and not planloss.is_unseen(name):   # that one never holds: without a valid answer its modules stay as they are
             out.append((f"{iid} {head} ({again})", planloss.covers(work, name)))
     return out
 
@@ -1356,7 +1367,9 @@ def render(F, hashval, changed_block, signoff_text):
         L += [f"  - {it['text']}" for it in F.advisory]
     L += ["", "## 3. Needs your decision before we start", "",
           "Answer each item in chat (steps/decide.md options); the toolkit records it in DECISIONS.md as the P-n line. "
-          "Signing section 6 without an answer accepts the recommendation of that item.", ""]
+          "Signing section 6 without an answer accepts the recommendation of that item"
+          + (", except for " + ", ".join(it["id"] for it in F.items3 if it.get("by_name")) + ": without an answer of its own that stays open, and its modules "
+             "stay on the old version." if any(it.get("by_name") for it in F.items3) else "."), ""]
     L += [F.loss_outside, ""] if F.loss_outside else []
     for it in F.items3:
         L.append(f"- [{it['id']}] {it['kind']}: {it['name']}")
@@ -1627,7 +1640,9 @@ def main():
 
     def accept_answers(signer):
         ans = decisions(a.work)
-        todo = [it for it in F.items3 if it["id"] not in ans]
+        todo = [it for it in F.items3 if it["id"] not in ans and not it.get("by_name")]
+        write_decisions(F, [(it["id"], it["name"], it["kind"], "not answered, kept for now", "signing the plan is no answer to this question")
+                            for it in F.items3 if it.get("by_name")], "-", "OPEN", "a person answers it (steps/decide.md)")
         rows = [(it["id"], it["name"], it["kind"], it["rec"], f"accepted with the sign-off of {signer} (no separate answer)")
                 for it in todo if not unseen(it)]
         # an item the signed PROPOSAL.md never rendered was not seen by the signer: ASSUMED, never CONFIRMED in their name
@@ -1681,6 +1696,9 @@ def main():
         # an item that appeared after the sign-off (keptvendor.json, keptstyle.json) was not seen by the signer: its step is assumed, not approved in their name
         late_ids = {it["id"] for it in F.items3 if unseen(it)}
         late = {s: k for s, k in sids.items() if k.startswith("3:") and k[2:] in late_ids}
+        named = {s: k for s, k in sids.items() if k[2:] in {it["id"] for it in F.items3 if it.get("by_name")} and k.startswith("3:")}
+        approve_steps(a.work, named, "assumed", "agent", "not-answered")   # a step its own answer approved keeps that
+        late.update(named)
         approve_steps(a.work, {s: k for s, k in sids.items() if s not in late}, "approved", so[1], "signoff",
                       {i: deciding_line(l) for i, l in decisions_all(a.work).items()})
         approve_steps(a.work, late, "assumed", "agent", "after-signoff")

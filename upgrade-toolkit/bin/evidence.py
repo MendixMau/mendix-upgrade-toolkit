@@ -101,6 +101,9 @@ def _other(work, name, kind):
 
 def for_item(work, name, kind=None):
     work = os.path.abspath(work)
+    import planloss, uiedits   # not at the top: planloss.py needs bson, a check by hand of another item does not
+    if planloss.is_unseen(name):
+        return {"what": [uiedits.SHALLOW], "files": [_rel(work, os.path.join(work, f)) for f in ("planloss.json", "localedits.json")]}
     other = _other(work, name, kind)
     if other is not None:
         return other
