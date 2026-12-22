@@ -408,8 +408,18 @@ fi
 
 # 8 Playwright module for smokewalk.js and the journeys (browsers: /opt/pw-browsers in the cloud image)
 if want playwright && [ ! -d "$PW_DIR"/node_modules/playwright ]; then
-  mkdir -p "$PW_DIR" && (cd "$PW_DIR" && npm init -y >/dev/null && \
-    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=${PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD:-1} npm install -q playwright@1.56.1 >/dev/null 2>&1)
+  npm_out=$(mkdir -p "$PW_DIR" && cd "$PW_DIR" && npm init -y 2>&1 >/dev/null && \
+    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=${PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD:-1} npm install -q playwright@1.56.1 2>&1) && [ -d "$PW_DIR"/node_modules/playwright ] || {
+    echo "setup: NOT READY: npm install playwright@1.56.1 failed in $PW_DIR: $(grep -m1 -i 'err' <<< "$npm_out" || tail -n 1 <<< "$npm_out")" >&2; exit 1; }
+fi
+# T3 (11.18 field run): the cloud image's Chromium need not be the pinned build (1243 against 1194), so prove that one launches
+#   and keep it in env.sh as PW_EXECUTABLE, outside the setup block; nothing launches = NOT READY
+if want playwright && [ -d "${UPG_PW_OPT:-/opt/pw-browsers}" ]; then
+  if pwx=$(bash "$TK/bin/pwfind.sh" --env "$R/env.sh" "$PW_DIR"); then
+    if [ "$pwx" = default ]; then log "Chromium launches (the build playwright@$PW_VER pins)"; else log "Chromium launches: PW_EXECUTABLE=$pwx (kept in $R/env.sh)"; fi
+  else
+    echo "setup: NOT READY: no installed Chromium launches (above): cd $PW_DIR && npx --yes playwright@$PW_VER install chromium, or export PW_EXECUTABLE=<a Chromium>, then rerun with UPG_SETUP_STEPS=playwright" >&2; exit 1
+  fi
 fi
 # S3: no /opt/pw-browsers (not the cloud image) = no Chromium: fetch it, unless the caller set PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD
 # GH-247: no download when the pinned revision is already in Playwright's own cache folder; pinned only in another standard folder
