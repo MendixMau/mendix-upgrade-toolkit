@@ -5,7 +5,8 @@
 **Status:** unreviewed. Triage moves each item to its real home (BACKLOG.md, FEEDBACK.md, steps/repair.md, playbooks/, bin/) and deletes this file in the same commit.
 
 The run wrote five harvests (11, 12, 14, 17 and 18 Dec). Each is a superset of the one before it (only line counts and
-dates change), so this file is the 18 Dec harvest only. It had 486 entries; 46 are kept below, 440 dropped (see the end).
+dates change), so this file is the 18 Dec harvest only. It had 486 entries; 46 were kept, 440 dropped (see the end). Seven of the
+46 moved to playbooks/teamcenter-connector.md and bin/tcconnector.py (issue #384); 39 are below.
 Own (custom) modules are written as `<custom module>`; Marketplace and Mendix names are kept.
 
 ---
@@ -25,33 +26,14 @@ Target: a row in steps/repair.md, a playbook row, or a script.
 
 Target: a row in steps/repair.md or playbooks/teamcenter-connector.md, with the fix the run used.
 
-- CE0032 + CE0109 (TcConnector 2512 -> 2606): `Credentials.LastError` is gone and `TcConnector.Login` is now void (it
-  throws on failure). Fix: drop the writes to LastError, remove the change activities left empty (CE0032), and stop
-  reading the Login result in the app's own login flows (CE0109); handle the failure with an error handler. [FIXLOG.md]
-- CE0069 (TcConnector 2606): the connector now has `EPMTask.fnd0Status` and `BOMLine_BOMLine_Parent/Children`, which
-  clash with the same names on own specialisations and on another Teamcenter add-on module. Also a vendor association
-  `release_status_list` clashed with an own attribute of the same name on a specialisation. Fix: drop the own duplicate
-  where the inherited one does the same job, else rename the own member (prefix) and repoint its uses. [FIXLOG.md,
-  APP-CHANGES.md; script tc2606_dupes.py below]
 - CE0073: a non-persistable entity may not have an access rule whose members are None. When a security repair sets
   member rights on a non-persistable specialisation, use the rule's own right (ReadOnly) instead of None. [APP-CHANGES.md]
-- CE0104 + CE0105 (TcConnector 2606): deprecated microflows and Java actions stay in the connector under
-  Internal/Deprecated but are Excluded, so every caller gets CE1613. Fix: copydoc them into an own
-  `TcConnector_Ext` module, un-exclude the copies, copy the Java with the package renamed, repoint the callers. Two
-  copied vendor flows carried an orphan call-microflow activity as the last object of a flow (CE0104/CE0105:
-  "Call microflow activity cannot be the last object of a flow"): remove it. [FIXLOG.md, TOOLKIT-NOTES.md]
 - CE0115: after copydoc, the copies still name the original module in page parameter names (`Module.Page.Param`) and
   in constant references inside expressions (`Module.Constant`). The copy step must rewrite those too. [TOOLKIT-NOTES.md]
 - CE0535 (observation, no fix recorded): "The weights of the columns in a row must add up to 12, but currently they add
   up to -1" at layout grid rows, 421 hits in one mx check of a scratch clone during the association-owner experiment
   (next item). Hypothesis: a tool write left layout grid column weights at the auto value; not seen in the final model.
   [rung2-repair check log]
-- CE0854 + CE8812 + CE0117 (TcConnector 2606, recreated cross associations): of 20 own associations to TcConnector
-  entities that had to be recreated with owner Both, 13 could move to owner Default (same GUID, direction and table, so
-  the data stays) and then need no grant inside the connector. 7 must stay Both because pages and flows read or set
-  them from the connector side (Default gives CE0117 x42, CE0854 x3, CE8812). Their member grants in TcConnector were
-  lowered to ReadOnly with the rule role TcConnector.User only: the one deliberate change inside the connector.
-  [APP-CHANGES.md; script owner_default.py below]
 - CE1568 (Email Connector): the navigation item that opened the old mail overview page broke after the Email Connector
   update (that page now needs an account object). Fix: point the menu item at `Email_Connector.Email_Connector_Overview`
   (the USE_ME page). [APP-CHANGES.md]
@@ -75,14 +57,6 @@ Target: BACKLOG.md (with a 'done when').
   [admext_tz.mdl]
 - CE2729 after TcConnector update: add the module role TcConnector.User to the Administrator user role.
   [admin_tcuser.mdl]
-- TcConnector 2512: entities and associations the app used that the new version no longer ships (BOM window input
-  entities) re-created with their original GUIDs so existing data and references survive. [tc-entities-2512.mdl,
-  tc-assoc-2512.mdl]
-- `TcConnector_Ext`: the own module that holds the copydoc copies of excluded deprecated connector documents (see
-  CE0104 above). [tcext_a.mdl]
-- The connector step update drops own cross associations whose far side was renamed (8 SOA entities got a leading
-  underscore in 2606). Recreate them from the pre-step model and restore their GUIDs; their member grants go with
-  them and must be restored too. [xassoc.mdl, TOOLKIT-NOTES.md]
 - DeepLink replacement on Mendix 11 (DeepLink module no longer used): a microflow with a `url` per old deep link,
   executable by Guest, as a thin wrapper. Signed in: it calls the app's original handler. Signed out: it shows a login
   page whose button carries the link path back, through SSO (SAML20 `/SSO/?cont=` carries the path in RelayState and
@@ -113,9 +87,9 @@ Not a copy of any toolkit file. Each would need a catch and a pass control befor
   update put back to stock.
 - modchanged.py `OLD.mpr NEW.mpr`: list modules whose units differ (guard: a vendor module that must never change).
 - opmap_2606.py `<app dir> [--apply]`: point the app's own operation mapping files (resources/OperationMapping) at the
-  TcConnector 2606 names.
+  TcConnector 2606 names (by hand today: playbooks/teamcenter-connector.md, runtime table).
 - owner_default.py: move recreated owner-Both associations to owner Default where the connector side never reads them
-  (see CE0854 above).
+  (the 13 and 7 split is in playbooks/teamcenter-connector.md; an apply mode in vendor_access.py is issue #384 item 4).
 - pageprobe.js `<url> <user> <outdir> <Module.Page> [...]`: sign in, open each page with mx.ui.openForm, report errors
   and entity metadata.
 - popup_layout_r2.py `<mpr> [--apply]`: move pages off `DeepLink.ModalPopupLayout` onto `Atlas_Core.PopupLayout`
@@ -125,7 +99,7 @@ Not a copy of any toolkit file. Each would need a catch and a pass control befor
 - repoint_names.py: rewrite a qualified name, and its uses inside expressions and XPath, in the app's own units only.
 - set_excluded.py `<app.mpr> Module.Doc [...] [--apply]`: set Excluded=true on documents.
 - signout_probe.js `<url> <user> <shotdir> [path]`: sign in, click the sign-out menu item, report where the page lands.
-- tc2606_dupes.py: CE0069 after TcConnector 2606 (see above).
+- tc2606_dupes.py: repairs CE0069 after TcConnector 2606 (`bin/tcconnector.py` only reports it, as CLASH).
 - tc2606_retarget.py: point the app at TcConnector 2606: the 8 SOA entities renamed with a leading underscore, the
   renamed associations, `workflowRootTask` -> `workflowTask`.
 - topbar_logo.py `<mpr> [--apply]`: put the 10.24 top bar back in `Atlas_Core.Atlas_Default` after the Atlas_Core 4
