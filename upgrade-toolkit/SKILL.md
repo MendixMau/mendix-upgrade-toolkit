@@ -16,6 +16,7 @@ driven; the cockpit page is for the owner who wants to glance.
 2. Ask each open decision in the chat, one question with clickable options: `AskUserQuestion` on Claude Code, numbered
    markdown elsewhere, with "something else" always available. List them with `python3 $B/decisions.py pending --work $W`;
    put the recommended option first; then end your turn and wait for the answer. A sign-off is never taken from chat.
+   Show every line `pending` lists under a question: the answer covers all of them.
 3. Record each answer: `python3 $B/decisions.py add --work $W --item ID --choice KEY --by NAME --source chat`.
 4. Rerun the command the stop file names (`NEEDS-JUDGMENT.md`).
 
@@ -27,6 +28,9 @@ files to the person (Claude Code: `SendUserFile`, display `render`). In a cloud 
   outside any Git tree. On `unchanged`, send nothing.
 - At a stop that needs a person add `--shot` and send `DIR/COCKPIT.png` too: the top of the page, readable on a phone. On
   `no picture`, send the page alone and go on; it never holds up the run.
+- On `no page` or `nothing written` there is no page to send: say so in one line, name the reason it prints, and tell the person where the
+  run stands from the brief. A send that fails is tried once more; then name the file path. The copy is already in `DIR`, so the script
+  now says `unchanged`: send the file that failed, do not wait for a new one.
 - Only at those two moments: not while a step runs, and never the same page twice.
 - No such tool: name the file path. On the person's own machine the pipeline opens the page in the browser itself, once; do not open it again.
 - Never publish the page (artifact, web page, share link) unless the owner asks: it holds the app's details.

@@ -27,7 +27,7 @@ Widget swap, properties with no counterpart: map every property the source widge
 One question per item, with the options above and the evidence path in the question. On Claude Code use AskUserQuestion;
 on any other harness print the same as a numbered markdown list ending "5. something else". Either way end the turn and
 wait. Recommending an option from the evidence is fine; choosing silently is not. UNATTENDED runs take the recommendation and
-record it ASSUMED. For an edited Marketplace module the recommendation is always the update: an edit is no reason to stay behind
+record it ASSUMED, except where only a person may answer (below). For an edited Marketplace module the recommendation is always the update: an edit is no reason to stay behind
 (the old version misses fixes and may not run on the next Mendix version). `bin/editroute.py` carries the edits over; only a real
 logic edit, Java user code or a removal the app still uses is held, and its card names the element and says to move it into
 `<Module>_Ext` (a module of the app's own that calls the Marketplace module) before the update. "Keep" is never the
@@ -36,6 +36,12 @@ recommendation unless it names a reason and an end date (cockpitcheck `keep-reco
 A build stop asks a person too when a module held at its old version is what keeps the new app from building (`bin/buildowner.py`:
 stored data its update removes, or the app's own edits). When the recorded facts do not say who has to act, the stop carries an
 `unsure:` line and the page says so: find the cause, and ask if it is a person's choice.
+- **Only a person answers it.** An unattended run leaves this stop open and reports it: the recommendation is not taken, also not the one to
+  update a held module. The same goes for any option that writes `approved.txt` or `accept-unsaved.txt`. `decisions.py add`, `import` and
+  `apply` refuse an answer by an agent, the toolkit, or an unattended or assumed one. Never put a person's name on your own choice.
+- **Changes the update cannot save** take two answers. After the first one, write `$W/unsaved-edits-<Module>.txt`, one line per change (from
+  `localedits.json` and the update's log: the element, and its value or what was changed), and rerun the build step. The stop then shows that
+  list and asks whether those changes may be overwritten; only that answer writes `accept-unsaved.txt`. Put them back by hand after the update.
 
 The live cockpit asks the same questions: "Blocked on you" in the sidebar lists one row per open item, and Resolve opens
 the question with its context, one button per option and what each option does; the plan approval comes last (cold test

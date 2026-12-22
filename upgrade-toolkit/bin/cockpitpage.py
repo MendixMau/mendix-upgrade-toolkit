@@ -590,8 +590,8 @@ def stop_handoff(secs, meta, repeats):
 def stop_meta(body):
     """The lines nj_meta writes under a stop section's heading: owner, question, recommended, option (key|label|what it does).
     A section without them is owner "" and is read as before."""
-    m = re.match(r"((?:(?:owner|question|recommended|why|option|writes|unsure): .*\n)+)\n?", body)
-    out = {"owner": "", "question": "", "rec": "", "rec_text": "", "why": "", "unsure": "", "options": [], "writes": [], "body": body}
+    m = re.match(r"((?:(?:owner|question|recommended|why|option|writes|unsure|signer): .*\n)+)\n?", body)
+    out = {"owner": "", "question": "", "rec": "", "rec_text": "", "why": "", "unsure": "", "signer": "", "options": [], "writes": [], "body": body}
     if not m:
         return out
     out["body"] = body[m.end():]
@@ -607,6 +607,8 @@ def stop_meta(body):
             out["why"] = v.strip()
         elif k == "unsure":   # an agent section where it is not known whether a person has to answer too (buildowner.py NOTE)
             out["unsure"] = v.strip()
+        elif k == "signer":   # "person": only a person's own answer counts (decisions.py person_only)
+            out["signer"] = v.strip()
         elif k == "writes":   # key|file|line: what answering that option writes into the work folder (decisions.py apply)
             p = [x.strip() for x in v.split("|", 2)]
             if len(p) == 3 and p[0] and re.match(r"^[\w.-]+$", p[1]) and p[2]:
@@ -618,6 +620,18 @@ def stop_meta(body):
     if out["rec"]:
         out["rec_text"] = next((o[2] for o in out["options"] if o[0] == out["rec"]), "")
     return out
+
+
+LIST_MAX = 40   # more lines than this are read in the file, not on a card
+
+
+def stop_list(body, where):
+    """(text, list) of a person's stop section: its "- " lines whole, because the answer covers all of them; a very long list as its count and file."""
+    items = [ln[2:].strip() for ln in body.splitlines() if ln.startswith("- ") and ln[2:].strip()]
+    text = "\n".join(ln for ln in body.splitlines() if not ln.startswith("- "))
+    if len(items) > LIST_MAX:
+        items = [f"{len(items)} items, too many to show here. Read them all before you answer: {where}"]
+    return text, items
 
 
 LEARN_SKIP = ("README.md", "TEMPLATE.md")
@@ -687,6 +701,7 @@ def build_model(work):
     finds = (rj(os.path.join(work, "findings.json")) or {}).get("findings", [])
     ledger = rj(os.path.join(work, "decisions.json")) or []
     last = {}
+    ledger = [r for r in ledger if not r.get("refused")]   # decisions.py apply: not a person's answer, so none
     for r in ledger:
         if r.get("consumed"):
             last.pop(r.get("item"), None)
@@ -785,9 +800,10 @@ def build_model(work):
             if mt["owner"] in ("agent", "info"):
                 continue   # the agent's own task or a result listing: nothing for a person to answer
             if mt["owner"] == "person" and mt["question"] and mt["options"]:
+                text, its = stop_list(mt["body"], os.path.join(work, "NEEDS-JUDGMENT.md"))
                 add({"id": f"stop:{stopped[0]}:{k}{sid}", "kind": "judgment", "asked": True, "dot": "bad", "title": mt["question"], "step": stopped[0],
                      "meta": f"The run stopped at {stopped[0]} (exit {code}) and waits for you",
-                     "problem": short(mt["body"], 400), "rec": mt["rec"], "rec_text": mt["rec_text"], "norec_why": mt["why"],
+                     "problem": short(text, 400), "list": its, "signer": mt["signer"], "rec": mt["rec"], "rec_text": mt["rec_text"], "norec_why": mt["why"],
                      "options": [dict({"key": o[0], "label": o[1], "causes": o[2]}, **({"writes": [{"file": w[1], "line": w[2]} for w in mt["writes"] if w[0] == o[0]]} if any(w[0] == o[0] for w in mt["writes"]) else {})) for o in mt["options"]]})
                 continue
             if step_has_items:

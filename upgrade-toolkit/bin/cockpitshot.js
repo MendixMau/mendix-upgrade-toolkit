@@ -27,9 +27,10 @@ function loadPlaywright() {
   for (const d of dirs) { try { return require(d); } catch (e) { /* next */ } }
   throw new Error('playwright not found, set PLAYWRIGHT_DIR');
 }
-// the page as the person reads it: its write time is not a change
+// the page as the person reads it: its write time and the clocks in its header ("23 h 38 waiting for you", cockpitpage.dur) are no change
 const read = f => { try { return fs.readFileSync(f, 'utf8'); } catch (e) { return null; } };
-const gist = t => t && t.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?Z?/g, '').replace(/\d{1,2} [A-Z][a-z]{2} \d\d:\d\d UTC/g, '');
+const gist = t => t && t.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?Z?/g, '').replace(/\d{1,2} [A-Z][a-z]{2} \d\d:\d\d UTC/g, '')
+  .replace(/(< 1 min|\d+ min|\d+ h( \d\d)?)(?= (machine time|waiting for you|waited for you|since start|start to end))/g, '');
 
 async function picture(page, png, o) {
   const { pwLaunchOpts } = require('./pwlaunch');

@@ -153,7 +153,7 @@ def late_cells(work, terms):
     tf, pf = seen_in(work, terms, TRIAGE_FILES), seen_in(work, terms, PLAN_FILES)
     ts = [x for x in (_norm(s) for s in terms) if len(x) >= 4]
     ad = next((d for d in ad_rows(work) if any(x in _norm(" ".join(d[1:4])) for x in ts)), None)
-    led = [l for l in (cp.rj(os.path.join(work, "decisions.json")) or []) if isinstance(l, dict) and any(x in _norm(l.get("item", "")) for x in ts)]
+    led = [l for l in (cp.rj(os.path.join(work, "decisions.json")) or []) if isinstance(l, dict) and not l.get("refused") and any(x in _norm(l.get("item", "")) for x in ts)]
     tc = (cell("ok", "Seen in triage", ["Triage listed this item before the test."], [tf]) if tf
           else cell("none", "Not flagged", ["No triage file mentions this item."], late=True))
     if pf:
@@ -267,7 +267,7 @@ def derive(work, model):
     inv = (cp.rj(os.path.join(work, "apimock-inventory.json")) or {})
     finds = (cp.rj(os.path.join(work, "findings.json")) or {}).get("findings", [])
     ledit = cp.rj(os.path.join(work, "localedits.json"))
-    ledger = cp.rj(os.path.join(work, "decisions.json")) or []
+    ledger = [l for l in cp.rj(os.path.join(work, "decisions.json")) or [] if not (isinstance(l, dict) and l.get("refused"))]
     done = {s: bool(cp.rd(os.path.join(work, "state", s + ".done"))) for s in cp.STEP_ORDER}
     commits = cp.app_commits(work)
     per = cp.run_minutes(work)
@@ -1625,6 +1625,8 @@ def clip_ask(t, n=120, head=False):
 
 def ask_line(i, n=120):
     """The line for a question card in the brief: plan choices, sign-off and confirmations are already worded for a person."""
+    if i.get("asked"):   # a question the run waits on is read whole, on a phone too
+        n = max(n, 280)
     return clip_ask(question_of(i), n, head=i["kind"] not in ("plan-choice", "signoff", "confirm") and not i.get("asked"))
 
 
@@ -1844,6 +1846,7 @@ def brief(work, model, rows, g, tl):
             rl = plain(next((o["label"] for o in i["options"] if o["key"] == i.get("rec")), ""))
             if len(i["options"]) > 1:   # the choices are said in the card: behind the button they were invisible (SNOW review 03: "Nothing you can answer here" for a keep-or-rewind question)
                 act["opts"] = [plainwords(plain(o["label"])).rstrip(".") for o in i["options"]]
+            act["list"] = i.get("list") or []
             if i.get("asked") and i["id"].startswith("stop:"):   # a stop section written for a person: say the run waits and that nobody else can answer
                 act["time"] = "The run is paused until you answer. " + act["time"]
             act["rec"] = ("We recommend: " + plainwords(rl)) if rl and len(i["options"]) > 1 else "No recommendation: this one is your call." + (f" {i['norec_why']}" if i.get("norec_why") else "")
@@ -1855,8 +1858,9 @@ def brief(work, model, rows, g, tl):
         owned = stopped.get("agent_titles") or []
         what = clip_ask(owned[0], 100, head=True) if owned else clip_ask(agent_task[0]["title"], 100, head=True) if agent_task else ""
         what = unfile(re.sub(r"\s*\((?:exit|code)\b[^)]*\)", "", what).strip())   # "(exit 1, 7 ERROR at lines)" is the script's words, not the reader's
+        again = re.search(r"--from ([\w-]+)\s*$", sinfo.get("rerun") or "")   # the stop's own command: it may resume at an earlier step
         act = {"kind": "agent", "text": "Nothing you can answer here. The agent has to " + (f"finish this ({what}) and " if what else "") + "rerun.", "rec": "", "q": "",
-               "time": f"It reruns from {stopped['step']}. If your agent is not running, ask it to carry on." if stopped.get("step") else ""}
+               "time": f"It reruns from {again.group(1) if again else stopped['step']}. If your agent is not running, ask it to carry on." if stopped.get("step") else ""}
         if sinfo.get("unsure"):
             act.update(kind="agent", text=f"The agent looks at this first; you may get a question. {sinfo['unsure'].rstrip('.')}.")
         if sinfo.get("handoff"):   # an agent-owned stop with no route the agent can take is a hand-off, not "the agent will finish this" (lane B, PMNT, LDMS, PSOP)
@@ -1901,11 +1905,18 @@ def brief(work, model, rows, g, tl):
             "chosen": {"n": nchosen, "top": top, "routine": routine}}
 
 
+def h_list(items):
+    """What one answer covers, every line of it (cockpitpage.stop_list)."""
+    return f'<ul class="covers">{"".join(f"<li>{E(x)}</li>" for x in items)}</ul>' if items else ""
+
+
 def h_brief(b, qlist):
     a = b["act"]
     btn = f'<button type="button" class="resolve big" data-q="{a["q"]}">Resolve →</button>' if a["q"] else ""
     rec = f'<p class="arec">{E(a["rec"])}</p>' if a["rec"] else ""
     tm = f'<p class="atime">{E(a["time"])}</p>' if a["time"] else ""
+    if a.get("list"):
+        rec = h_list(a["list"]) + rec
     if a.get("opts"):
         o = a["opts"]
         rec += f'<p class="aopts">Your choices: {", ".join(E(x) for x in o[:-1])} or {E(o[-1])}.</p>'
@@ -2231,6 +2242,7 @@ details.more[open]>summary{margin-bottom:10px}
 .brief .bk.wait{background:var(--waitbg)} .brief .bk.wait b{color:var(--wait)} .brief .bk.wait span{font-weight:650}
 .brief .act.handoff{border-color:var(--wait);background:var(--waitbg)} .brief .act.handoff .at{color:var(--wait)}
 .brief .act{padding:14px 16px;border-radius:12px;border:2px solid var(--line);display:grid;gap:8px}
+.covers{margin:4px 0;padding-left:18px;font-size:13.5px;overflow-wrap:anywhere}
 .brief .act.ask{border-color:var(--you);background:var(--youbg)}
 .brief .at{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
 .brief .act.ask .at{color:var(--you)}
@@ -2337,7 +2349,7 @@ function stagePanel(k){
 }
 function decBox(di){
   if(!di)return "";
-  return `<div class="box youbox dec"><div><b>${esc(di.title)}</b></div><div>${esc(di.problem||"")}</div>${di.kind==="confirmgroup"||!di.rec_text?"":`<div><b>Recommended:</b> ${esc(di.rec_text)}</div>`}<div id="c-${esc(di.id)}"></div></div>`;
+  return `<div class="box youbox dec"><div><b>${esc(di.title)}</b></div><div>${esc(di.problem||"")}</div>${(di.list||[]).length?`<ul class="covers">${di.list.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}${di.kind==="confirmgroup"||!di.rec_text?"":`<div><b>Recommended:</b> ${esc(di.rec_text)}</div>`}<div id="c-${esc(di.id)}"></div></div>`;
 }
 const TSAY={triage:"What we found",plan:"What we proposed",upgrade:"What changed in the app",test:"How we checked it"};
 const TCOL={done:"var(--ok)",kept:"var(--accent)",open:"var(--wait)"};
@@ -2957,7 +2969,7 @@ def h_questions(model, matrix=None, cases_=None):
             btns.append(f'<button type="button" disabled data-choice="{E(o["key"])}" class="{"rec" if rec else ""}"><b>{E(lab)}</b>'
                         f'{"<em>Recommended</em>" if rec else ""}{"<small>" + E(say[:320]) + "</small>" if say else ""}'
                         f'{"<small class=" + chr(34) + "catch" + chr(34) + ">The catch: " + E(co["catch"]) + "</small>" if co.get("catch") else ""}</button>')
-        ctx = "".join(f"<p>{E(t)}</p>" for t in context_of(i) if t)
+        ctx = "".join(f"<p>{E(t)}</p>" for t in context_of(i) if t) + h_list(i.get("list"))
         ar = i.get("assumed_rows") or []   # the rows the "n choices were assumed" count is made of (same list, DV-13)
         if ar:
             ctx += ('<div class="qev" id="assumed-list"><b>' + E(f"{len(ar)} {'choice' if len(ar) == 1 else 'choices'} assumed by the agent") + '</b><ul>'

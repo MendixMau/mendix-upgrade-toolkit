@@ -11587,22 +11587,44 @@ ctl proposal-testing-plan-no-inventory-says-so-pass 0 'external calls: not measu
 # T7/T12 (11.18 field run): who a build stop waits for, over the check logs, kept list and routes that run recorded
 BOC=controls/build_owner_control.sh
 ctl build-owner-stored-data-asks-catch 0 'Paused, waiting for 1 answer from you' '!Nothing for you to answer' -- bash $TK/$BOC data
-ctl build-owner-stored-data-options-catch 0 '2 links between records and 4 fields' '^    update: Yes, update WorkflowCommons' '^    replan: ' '!\(recommended\)' -- bash $TK/$BOC data pending
+ctl build-owner-stored-data-options-catch 0 'May 4 fields and 2 links between records be deleted\?' '^    update: Yes, update WorkflowCommons' '^    replan: ' '!\(recommended\)' -- bash $TK/$BOC data pending
 ctl build-owner-stored-data-writes-all-six-catch 0 '^6$' -- bash -c "bash $TK/$BOC data writes | grep -c '^approved.txt: REMOVED .* by Ana via chat'"
 ctl build-owner-replan-writes-nothing-pass 0 'nothing to write for the pipeline' '!^approved.txt' -- bash $TK/$BOC data writes replan
 ctl build-owner-held-theme-asks-catch 0 'Paused, waiting for 1 answer from you' 'We recommend: Update Atlas_Core to 4\.8\.0' '!Nothing for you to answer' -- bash $TK/$BOC files
-ctl build-owner-held-theme-reruns-update-catch 0 'pipeline --from update' '^owner: person' '!^owner: agent' -- bash $TK/$BOC files stop
+ctl build-owner-held-theme-reruns-update-catch 0 'pipeline --work w --from update' '^owner: person' '!^owner: agent' -- bash $TK/$BOC files stop
 ctl build-owner-answered-not-asked-again-catch 0 'already approved; the update step has to run again' '!waiting for' '!Nothing for you to answer' -- bash $TK/$BOC answered-files
 ctl build-owner-data-answered-not-asked-again-catch 0 'already approved; the update step has to run again' '!waiting for' -- bash $TK/$BOC answered-data
 ctl build-owner-unknown-error-not-claimed-catch 0 'It is not known yet whether you have to answer|the agent looks at the errors first' '!Nothing for you to answer' '!Nothing you can answer' -- bash $TK/$BOC none
 ctl build-owner-tool-fails-not-claimed-catch 0 'did not run' '!Nothing for you to answer' -- bash $TK/$BOC nofacts
-ctl build-owner-network-kept-not-asked-pass 0 '^owner: agent' 'pipeline --from build' '!^owner: person' -- bash $TK/$BOC network stop
+ctl build-owner-network-kept-not-asked-pass 0 '^owner: agent' 'pipeline --work w --from build' '!^owner: person' -- bash $TK/$BOC network stop
 ctl build-owner-repairable-stays-agent-pass 0 'Nothing for you to answer' '!not known' -- bash $TK/$BOC repair
 ctl build-owner-mxbuild-in-held-module-catch 0 'sit in Atlas_Core, which was kept' '!Nothing for you to answer' -- bash $TK/$BOC mxbuild-held
 ctl build-owner-mxbuild-own-code-pass 0 'Nothing for you to answer' -- bash $TK/$BOC mxbuild-free
+# review of PR #377: the resume command, who may answer, what the card shows, changes the update cannot save, --skip
+ctl build-owner-only-build-dropped-catch 0 'pipeline --work w --from update$' '!--only' -- bash $TK/$BOC only stop
+ctl build-owner-only-kept-same-step-pass 0 'pipeline --work w --only build --from build$' -- bash $TK/$BOC repair-only stop
+ctl build-owner-agent-add-refused-catch 0 "needs a person's own answer, not 'agent'" '^add: exit 2$' '!^approved.txt' -- bash $TK/$BOC data writes update agent
+ctl build-owner-unattended-add-refused-catch 0 '^add: exit 2$' '!^force-ui.txt' -- bash $TK/$BOC files writes update 'ASSUMED (unattended)'
+ctl build-owner-agent-apply-refused-catch 0 "REFUSED, 'agent' is not a person" '^approved lines: none$' -- bash $TK/$BOC data ledger agent
+ctl build-owner-toolkit-apply-refused-catch 0 "REFUSED, 'toolkit" '^approved lines: none$' -- bash $TK/$BOC data ledger 'toolkit (night run)'
+ctl build-owner-unattended-source-apply-refused-catch 0 'REFUSED' '^approved lines: none$' -- bash $TK/$BOC data ledger Ana unattended
+ctl build-owner-person-apply-pass 0 '^approved lines: 6$' '!REFUSED' -- bash $TK/$BOC data ledger Ana
+ctl build-owner-unsaved-not-accepted-at-once-catch 0 '^force-ui.txt: Atlas_Core ' '!^accept-unsaved.txt' -- bash $TK/$BOC unsaved writes
+ctl build-owner-unsaved-list-first-catch 0 '^unsure: You chose to update Atlas_Core; the agent first has to list' '--from build$' '!^owner: person' -- bash $TK/$BOC answered-unsaved stop
+ctl build-owner-unsaved-listed-asks-catch 0 'overwrite 2 changes of your own\?' '^      - layout Atlas_Core.Phone_Sidebar: own logo$' -- bash $TK/$BOC unsaved-listed pending
+ctl build-owner-unsaved-listed-writes-accept-catch 0 '^accept-unsaved.txt: Atlas_Core ' -- bash $TK/$BOC unsaved-listed writes
+ctl build-owner-forced-unsaved-names-settings-catch 0 "cannot save 3 settings of the app's own" '!screen changes' -- bash $TK/$BOC forced pending
+ctl build-owner-person-line-before-editroute-catch 0 'already approved' '!waiting for' -- bash $TK/$BOC answered-both
+ctl build-owner-skip-released-catch 0 '^kept: MendixSSO$' '!^kept: -?Atlas_Core' -- bash $TK/$BOC answered-skipped keeps
+ctl build-owner-skip-not-asked-again-catch 0 'already approved' '!waiting for' -- bash $TK/$BOC answered-skipped
+ctl build-owner-pending-lists-all-20-catch 0 'May 20 fields be deleted' 'OldSetting1$' 'OldSetting20$' -- bash $TK/$BOC many-data pending
+ctl build-owner-page-lists-all-20-catch 0 '^card: 20$' '^question whole: 1$' -- bash $TK/$BOC many-data card
+ctl build-owner-long-list-names-file-catch 0 '60 items, too many to show here' 'work/NEEDS-JUDGMENT.md$' '!OldSetting2$' -- bash $TK/$BOC long-data pending
+ctl build-owner-agent-card-names-real-step-catch 0 'It reruns from update' '!reruns from build' -- bash $TK/$BOC answered-files card
 # the page for the person: copied where the harness can send it, a picture at a stop, never a stopped run
 CSC=controls/cockpitshot_control.sh
 ctl cockpitshot-copy-then-unchanged-catch 0 '^cockpitshot: page .*/COCKPIT\.html$' '^cockpitshot: unchanged' '^changed: cockpitshot: page' -- bash $TK/$CSC copy
+ctl cockpitshot-header-clock-is-no-change-catch 0 '^cockpitshot: page' '^cockpitshot: unchanged' '^header: 22 h 5' '^header: 24 h ' -- bash $TK/$CSC clock
 ctl cockpitshot-no-browser-never-stops-catch 0 '^cockpitshot: no picture \(' '^exit 0$' '^picture file: no$' -- bash $TK/$CSC nobrowser
 ctl cockpitshot-no-page-never-stops-catch 0 '^cockpitshot: no page' '^exit 0$' -- bash $TK/$CSC nopage
 ctl cockpitshot-picture-top-of-page-pass 0 '^cockpitshot: picture|^SKIP no browser' '^width: 780|^SKIP' -- bash $TK/$CSC shot

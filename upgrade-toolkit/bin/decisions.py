@@ -74,9 +74,29 @@ def now():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+# who is no person: an agent, the toolkit, an unattended or assumed answer. One rule with the page's own reading of an agent's answer,
+# where cockpitpage has it (AGENTISH, PR #332)
+AGENTISH = getattr(cockpitpage, "AGENTISH", None) or re.compile(r"^(?:agent|toolkit|claude|ai)\b", re.I)
+NOBODY = re.compile(r"^(?:-|(?:the |an )?(?:agent|toolkit)|unattended|assumed|auto|nobody|unknown)\b|\b(?:unattended|assumed)\b|^-?$", re.I)
+PERSON_FILES = ("approved.txt", "accept-unsaved.txt")   # stored data, or the app's own changes, that go for good
+
+
+def person_only(it, choice):
+    """Only a person may give this answer: the stop says so (signer: person), or the option writes one of PERSON_FILES."""
+    opt = next((o for o in it.get("options") or [] if o["key"] == choice), {})
+    return it.get("signer") == "person" or any(w.get("file") in PERSON_FILES for w in opt.get("writes") or [])
+
+
+def is_person(by, source):
+    by = clean(by or "")
+    return not (AGENTISH.match(by) or NOBODY.search(by)) and str(source or "") in ("chat", "page")
+
+
 def lastmap(rows):
     out = {}
     for r in rows:
+        if r.get("refused"):   # an answer apply refused: the question is still open
+            continue
         if r.get("item") and r["item"] != "signoff":
             if r.get("consumed"):
                 out.pop(r["item"], None)   # a stop's answer the run already acted on: the next stop with the same id is a new question
@@ -169,6 +189,9 @@ def cmd_add(a):
     by = clean(a.by)
     if not by:
         die("--by NAME is required")
+    if person_only(it, a.choice) and not is_person(by, a.source):
+        die(f"not saved: {a.item} needs a person's own answer, not '{by}'. Leave the question open until a named person answers it "
+            "(an unattended run too, steps/decide.md)", 2)
     rows = load(w)
     row = {"item": a.item, "choice": a.choice, "by": by, "at": now(), "source": a.source}
     if a.reason:
@@ -223,6 +246,10 @@ def cmd_import(a):
             continue
         if d.get("choice") not in keys or not by:
             print(f"decisions: skipped row for '{item}': unknown item, option or name", file=sys.stderr)
+            skipped += 1
+            continue
+        if item in known and person_only(known[item], d["choice"]) and not is_person(by, "page"):
+            print(f"decisions: skipped row for '{item}': it needs a person's own answer, not '{clean(by)}'", file=sys.stderr)
             skipped += 1
             continue
         row = {"item": item, "choice": d["choice"], "by": clean(by), "at": d.get("at") or now(), "source": "page"}
@@ -386,6 +413,15 @@ def cmd_apply(a):
     model = cockpitpage.build_model(w)
     items = {i["id"]: i for i in model["items"]}
     changed, notes = 0, []
+    for r in rows:   # a ledger row written around `add`: never applied, and the question stays open
+        it = items.get(r.get("item"))
+        if it and not r.get("consumed") and not r.get("refused") and person_only(it, r.get("choice")) and not is_person(r.get("by"), r.get("source")):
+            r["refused"] = True
+            notes.append(f"{r['item']}: REFUSED, '{r.get('by')}' is not a person; nothing written, the question stays open")
+            for f in {wr["file"] for o in it["options"] for wr in o.get("writes") or [] if "file" in wr}:
+                changed += set_tagged(os.path.join(w, f), f"[item:{r['item']}] by {r.get('by')} via")   # what an older version wrote for it
+    if any(r.get("refused") for r in rows):
+        save(w, rows)
     for item, r in sorted(lastmap(rows).items()):
         it = items.get(item)
         if not it and sid_of(w, item):
@@ -457,6 +493,8 @@ def cmd_pending(a):
     for i in open_items_:
         print(f"\n{i['id']}  {i['title']}")
         print(f"    {i['meta']}")
+        for x in i.get("list") or []:   # everything one answer covers
+            print(f"      - {x}")
         if i["kind"] == "signoff":
             print("    sign the plan with the page button (a sign-off is never taken from chat)")
             continue

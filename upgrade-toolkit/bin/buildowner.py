@@ -13,7 +13,8 @@ Reads only what the run recorded, and names no module itself:
   .stepupdate/keptdeps.json               which updated module needs which kept one, and what is missing there
   the kept line's .idcheck file           the stored data the update would remove or stop storing, minus what approved.txt accepts
   steps/repair.md     the error codes the agent has a repair row for
-  force-ui.txt, accept-unsaved.txt, java-port.txt   an update a person already chose is not asked again
+  force-ui.txt, accept-unsaved.txt, java-port.txt, step-keep.txt (-Module)   an update a person already chose is not asked again
+  unsaved-edits-<Module>.txt              one line per change of the app that the update cannot save, written by the agent
 
 A held module blocks the build when (a) an open error sits in it that no repair row covers, or (b) an open error sits in an updated
 module that needs it and either says the theme lacks something that held module's themesource defines, or is a missing reference and
@@ -33,7 +34,7 @@ import idcheck  # noqa: E402
 THEME_CODE = "CE6083"   # "Design property X is not supported by your theme"
 REF_CODE = "CE1613"     # "the selected X no longer exists"
 AUTO = {"CE0463", "CE6087"}   # what the build step repairs itself, in a kept module too (steps/repair.md rows 5 and 6)
-KIND = {"association": ("link between records", "links between records"), "attribute": ("field", "fields"), "entity": ("table", "tables")}
+KIND = {"entity": ("table", "tables"), "attribute": ("field", "fields"), "association": ("link between records", "links between records")}
 
 
 def rd(p):
@@ -97,15 +98,15 @@ def open_reds(app, work, why):
 
 
 def by_person(work, name, mod):
-    """The file names the module, on a line editroute did not write itself."""
-    return mod in listed(os.path.join(work, name)) and not listed(os.path.join(work, name))[mod].startswith("# editroute")
+    """The file names the module on at least one line that editroute did not write itself (it may add its own line beside a person's)."""
+    return any(ln.split()[:1] == [mod] and "# editroute" not in ln for ln in rd(os.path.join(work, name)).splitlines())
 
 
 def count_words(reds):
     n = {}
     for _f, k, _x in reds:
         n[k] = n.get(k, 0) + 1
-    return " and ".join(f"{c} {KIND.get(k, (k, k + 's'))[c != 1]}" for k, c in sorted(n.items()))
+    return " and ".join(f"{c} {KIND.get(k, (k, k + 's'))[c != 1]}" for k, c in sorted(n.items(), key=lambda x: list(KIND).index(x[0]) if x[0] in KIND else 9))
 
 
 def question(mod, needs, new, why, route, app, work):
@@ -130,27 +131,29 @@ def question(mod, needs, new, why, route, app, work):
         if any(f not in ("REMOVED", "PERSISTENCE_LOST") for f, _k, _n in reds):   # a changed id is repaired (restore_guid.py), never approved away
             return None, f"{mod} was kept because its update changes the ids of stored data; the agent has to repair that first"
         what = count_words(reds)
-        rows = [f"Q\t{who}, which was kept because updating it{to} drops stored data: {what}. May that data go?",
+        rows = [f"Q\tMay {what} be deleted? Updating {mod}{to} drops them, and {who[0].lower() + who[1:]}.",
                 "R\tnone:Only you know whether anyone still needs that data.",
                 f"O\tupdate|Yes, update {mod} and let that data go|The {what} go from the database with this upgrade; the run then updates {mod} and builds again",
                 replan, hand]
         rows += [f"W\tupdate|approved.txt|{f} {k} {n}" for f, k, n in reds]
-        return rows + [f"B\tStored data the {mod} update drops:"] + [f"B\t  {k} {n}" for _f, k, n in reds], None
+        return rows + [f"B\t{mod} was kept at its old version because its update deletes stored data. A yes covers every item listed here, all in {mod}."] + \
+            [f"B\t- {KIND.get(k, (k,))[0]} {n[len(mod) + 1:] if n.startswith(mod + '.') else n}" for _f, k, n in reds], None
     text = f"{why} {route}"
     if re.search(r"made before", text):
         rows = [f"Q\t{who}, and the planned {mod} package cannot be imported here. What should we do?", "R\treplan", replan, hand]
         return rows + [f"B\tWhy it was kept: {why}"], None
     if "skipped by --skip" in text:
+        if by_person(work, "step-keep.txt", "-" + mod):
+            return None, again
         rows = [f"Q\t{who}, which was left at its version on request. What should we do?", "R\tnone:Someone chose to keep it; only you can change that.",
-                f"O\tupdate|Update {mod} after all|The agent takes it off the keep list, updates it and builds again", replan, hand]
+                f"O\tupdate|Update {mod} after all|It comes off the keep list; the run then updates it and builds again", replan, hand, f"W\tupdate|step-keep.txt|-{mod}"]
         return rows + [f"B\tWhy it was kept: {why}"], None
     files, held, does = [], "the app has changes of its own in it", ""
     if re.search(r"FILES-EDITED javasource|Java user code", text):
         files, held = ["java-port.txt"], "the app has its own Java code in it"
         does = "The old Java files are saved first; the agent moves your code onto the new version and shows you the result"
     elif "UNSAVED" in text:
-        files, held = ["force-ui.txt", "accept-unsaved.txt"], "the update cannot save the app's own screen changes by itself"
-        does = "The agent lists those changes first and puts them back by hand after the update"
+        return unsaved(mod, who, to, text, why, work, again, replan, hand)
     elif "FILES-EDITED" in text or "theme/javascript file edits" in text:
         files, held = ["force-ui.txt"], "the app has its own changes in its style or script files"
         does = "The changed files are saved first; the agent puts your changes back on the new version. The look may shift a little"
@@ -161,9 +164,35 @@ def question(mod, needs, new, why, route, app, work):
         does = f"The agent first settles why it was kept, then updates {mod}"
     if files and all(by_person(work, f, mod) for f in files):
         return None, again
-    rows = [f"Q\t{who}, which was kept because {held}. What should we do?", "R\tupdate",
+    rows = [f"Q\tShould {mod} be updated? {who}, which was kept because {held}.", "R\tupdate",
             f"O\tupdate|Update {mod}{to} and carry your changes over|{does}", replan, hand]
     return rows + [f"W\tupdate|{f}|{mod}" for f in files] + [f"B\tWhy it was kept: {route or why}"], None
+
+
+def unsaved(mod, who, to, text, why, work, again, replan, hand):
+    """The update of `mod` replaces changes of the app that nothing saves. Two questions, never one: may it be updated (the agent then
+    lists the changes in unsaved-edits-<Module>.txt), and with that list on the card, may they be overwritten (accept-unsaved.txt)."""
+    n = re.search(r"--force replaced (\d+) element", text)
+    if n:   # FORCED-UNSAVED
+        what = f"{n.group(1)} {'setting' if n.group(1) == '1' else 'settings'} of the app's own (such as constant values)"
+    else:
+        what = "the app's own screen changes"
+    if by_person(work, "accept-unsaved.txt", mod):
+        return None, again
+    name = f"unsaved-edits-{mod}.txt"
+    edits = [ln.strip() for ln in rd(os.path.join(work, name)).splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+    if edits:
+        rows = [f"Q\tMay the update of {mod}{to} overwrite {len(edits)} {'change' if len(edits) == 1 else 'changes'} of your own? {who}.",
+                "R\tnone:Only you know whether each of them still matters.",
+                f"O\tupdate|Yes, update {mod}; the agent puts them back by hand|The update overwrites everything listed; the agent then sets each one again from the list",
+                replan, hand]
+        rows += [f"W\tupdate|{f}|{mod}" for f in ("force-ui.txt", "accept-unsaved.txt")]
+        return rows + [f"B\tThe update cannot save {what}. A yes covers every item listed here."] + [f"B\t- {e.lstrip('- ')}" for e in edits], None
+    if by_person(work, "force-ui.txt", mod):
+        return None, f"You chose to update {mod}; the agent first has to list {what} in {name}, then asks whether they may be overwritten"
+    rows = [f"Q\tShould {mod} be updated? {who}, which was kept because the update cannot save {what}.", "R\tupdate",
+            f"O\tupdate|Prepare the update of {mod}{to}|Nothing is overwritten yet: the agent lists {what} first and then asks you", replan, hand]
+    return rows + [f"W\tupdate|force-ui.txt|{mod}", f"B\tWhy it was kept: {why}", "LIST\tfirst"], None
 
 
 def classify(work, app, check=None, build=None):
@@ -214,13 +243,15 @@ def classify(work, app, check=None, build=None):
     for mod, needs in ask.items():
         rows, note = question(mod, needs, new, *held[mod], app, work)
         if rows:
-            qs += rows
+            first = "LIST\tfirst" in rows   # the agent's list comes next, so nothing is ready for the update step yet
+            qs += [r for r in rows if not r.startswith("LIST")]
+            again = again or not first
         else:
             notes.insert(0, note)
             agent, again = True, again or "already approved" in note
     out = ["OWNER\t" + ("person" if qs else "unsure" if notes else "agent"), "AGENT\t" + ("yes" if agent else "no")]
     out += [f"NOTE\t{notes[0]}"] if notes else []
-    return out + (["RERUN\tupdate"] if qs or again else []) + qs
+    return out + (["RERUN\tupdate"] if again else []) + qs
 
 
 def main():

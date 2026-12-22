@@ -369,7 +369,8 @@ gate_open_nj_meta() { # gate_open_nj_meta REGRESSIONS [NEED_A_DECISION NOT_MEASU
 rerun_cmd() { # the command that resumes at the current step: the run's own --from is dropped so the hint carries exactly one
   # Cold rfq: rung 2 gets RUN, UPG_PHASE and UPG_COCKPIT_OUT from rung 1's exec; a hint without them made the run folder
   # <work> (dirname of rung2), the app outside it, exit 3. A rung-2 hint carries them as an env prefix.
-  local a=() skip=0 v pre="" e
+  # A stop that must resume at another step (NJ_FROM) also drops --only: it would keep that step from running, and the stop would come back.
+  local a=() skip=0 v pre="" e from=${NJ_FROM:-$STEP}
   if [ "$(basename "$WORK")" = rung2 ]; then
     for e in RUN UPG_PHASE UPG_COCKPIT_OUT; do [ -z "${!e:-}" ] || pre+="$e=$(printf %q "${!e}") "; done
     [ -z "$pre" ] || pre="env $pre"
@@ -377,9 +378,10 @@ rerun_cmd() { # the command that resumes at the current step: the run's own --fr
   for v in ${ARGS_ORIG[@]+"${ARGS_ORIG[@]}"}; do
     if [ "$skip" = 1 ]; then skip=0; continue; fi
     case "$v" in --from) skip=1; continue ;; --from=*) continue ;; esac
+    if [ "$from" != "$STEP" ]; then case "$v" in --only) skip=1; continue ;; --only=*) continue ;; esac; fi
     a+=("$v")
   done
-  printf '%s%s%s --from %s' "$pre" "$SELF" "$(quoted ${a[@]+"${a[@]}"})" "${NJ_FROM:-$STEP}"
+  printf '%s%s%s --from %s' "$pre" "$SELF" "$(quoted ${a[@]+"${a[@]}"})" "$from"
 }
 nj_brain_notes() { # nj_brain_notes < STOP-TEXT: the company brain's notes that match a stop (path + title, top 3), read only; nothing without a brain
   [ "$DRY" != 1 ] || return 0
@@ -560,6 +562,10 @@ widgetskew_stop() {
   nj_add 13 "Decision" "$body"
 }
 
+# step_keeps FILE: the modules step-keep.txt keeps. A later "-Module" line (a person chose the update after all) takes one off; the last line wins.
+step_keeps() {
+  awk 'NF && $1 !~ /^#/ { m = $1; off = sub(/^-/, "", m); if (!(m in keep)) o[++n] = m; keep[m] = !off } END { for (i = 1; i <= n; i++) if (keep[o[i]]) print o[i] }' "$1"
+}
 # build_owner check|build LOG: who a build stop waits for (bin/buildowner.py: the errors of LOG against the modules the update step held).
 # Sets BO_OUT; nj_meta_build heads the stop's own error section, build_owner_ask adds a question per held module that blocks the build.
 # A tool that did not run is "not known", never "nothing for you to answer" (11.18 field run, T7 and T12).
@@ -576,6 +582,7 @@ nj_meta_build() {
   nj_meta "$who"
   [ -z "$note" ] || NJ_META="$NJ_META"$'\n'"unsure: $note"
 }
+nj_meta_signer() { NJ_META="$NJ_META"$'\n'"signer: person"; }   # decisions.py takes no agent's or unattended answer to this question
 build_owner_ask() {
   local k v q="" r="" body="" opts=() ws=()
   while IFS=$'\t' read -r k v; do
@@ -583,7 +590,7 @@ build_owner_ask() {
       Q|END)
         if [ -n "$q" ]; then
           nj_meta person "$q" "$r" "${opts[@]}"; [ "${#ws[@]}" = 0 ] || nj_writes "${ws[@]}"
-          nj_add 10 "Decision" "${body%$'\n'}"
+          nj_meta_signer; nj_add 10 "Decision" "${body%$'\n'}"
         fi
         q=$v; r=""; body=""; opts=(); ws=() ;;
       R) r=$v ;; O) opts+=("$v") ;; W) ws+=("$v") ;; B) body="$body$v"$'\n' ;;
@@ -2029,7 +2036,7 @@ run_stepupdate() { # run_stepupdate PLAN label
     [ ! -s "$WORK/stepcheck-accepted.txt" ] || sc+=(--check-accepted "$WORK/stepcheck-accepted.txt")
   fi
   if [ -s "$WORK/step-keep.txt" ]; then
-    local kmods; kmods=$( { grep -vE '^[[:space:]]*(#|$)' "$WORK/step-keep.txt" || true; } | awk '{print $1}' | paste -sd, -)
+    local kmods; kmods=$( step_keeps "$WORK/step-keep.txt" | paste -sd, -)
     [ -z "$kmods" ] || sc+=(--skip "$kmods")
   fi
   [ ! -f "$WORK/approved.txt" ] || sc+=(--approved-total "$WORK/approved.txt")
