@@ -1,0 +1,143 @@
+[
+ {
+  "name": "Administration",
+  "cid": 23513,
+  "version": "4.1.0",
+  "compared_with": "4.1.0",
+  "contents_compared": true,
+  "domain": [],
+  "ui": [],
+  "logic": [],
+  "config": [],
+  "jars_verified": true,
+  "files": [],
+  "files_error": null,
+  "elements": {
+   "module": "Administration",
+   "installedVersion": "4.1.0",
+   "mendixVersion": "10.24.0.73019",
+   "locallyModified": false,
+   "verified": true,
+   "unchangedCount": 21
+  },
+  "elements_error": null
+ },
+ {
+  "name": "Atlas_Web_Content",
+  "cid": 117183,
+  "version": "3.6.0",
+  "compared_with": "3.6.0",
+  "contents_compared": true,
+  "domain": [],
+  "ui": [],
+  "logic": [],
+  "config": [],
+  "jars_verified": true,
+  "files": [
+   {
+    "change": "CHANGED",
+    "kind": "theme",
+    "path": "themesource/atlas_web_content/web/buildingblocks/_heroheader.scss",
+    "detail": "differs from the installed package",
+    "vars": []
+   }
+  ],
+  "files_error": null,
+  "elements": {
+   "module": "Atlas_Web_Content",
+   "installedVersion": "3.6.0",
+   "mendixVersion": "10.24.0.73019",
+   "locallyModified": false,
+   "verified": false,
+   "unknown": [
+    {
+     "element": "BUILDING_BLOCK Alert",
+     "reason": "DESCRIBE output is informational for this type, not re-executable MDL"
+    },
+    {
+     "element": "BUILDING_BLOCK AlertIcon",
+     "reason": "DESCRIBE output is informational for this type, not re-executable MDL"
+    }
+   ],
+   "unchangedCount": 8
+  },
+  "elements_error": null
+ },
+ {
+  "name": "NanoflowCommons",
+  "cid": 109515,
+  "version": "6.0.0",
+  "compared_with": "6.0.0",
+  "contents_compared": true,
+  "domain": null,
+  "domain_error": [
+   "version \"6.0.0\" not found; run 'mxcli marketplace versions <id>' to list available versions"
+  ],
+  "ui": null,
+  "logic": null,
+  "config": null,
+  "files": null,
+  "files_error": "package not readable",
+  "elements": null,
+  "elements_error": "version \"6.0.0\" not found; run 'mxcli marketplace versions <id>' to list available versions"
+ },
+ {
+  "name": "WorkflowCommons",
+  "cid": 117066,
+  "version": "3.12.0",
+  "compared_with": "3.12.0",
+  "contents_compared": true,
+  "domain": [],
+  "ui": [],
+  "logic": [],
+  "config": [],
+  "jars_verified": true,
+  "files": [],
+  "files_error": null,
+  "elements": {
+   "module": "WorkflowCommons",
+   "installedVersion": "3.12.0",
+   "mendixVersion": "10.24.0.73019",
+   "locallyModified": true,
+   "verified": false,
+   "modified": [
+    "SNIPPET Snip_DashboardContext_Timeline",
+    "SNIPPET Snip_TaskDashboard_Numbers",
+    "SNIPPET Snip_TimelineViewer_Timeline_Full",
+    "SNIPPET Snip_TimelineViewer_Timeline_Tasks",
+    "SNIPPET Snip_WorkflowDashboard_TaskNumbers",
+    "SNIPPET Snip_WorkflowDashboard_WorkflowNumbers",
+    "SNIPPET Snip_WorkflowDefinition_Actions",
+    "SNIPPET Snip_Workflow_MoreActions"
+   ],
+   "unknown": [
+    {
+     "element": "PAGE_TEMPLATE MyInitiatedWorkflows",
+     "reason": "not describable on either side: no DESCRIBE support for PAGE_TEMPLATE"
+    },
+    {
+     "element": "PAGE_TEMPLATE UserTask_Basic",
+     "reason": "not describable on either side: no DESCRIBE support for PAGE_TEMPLATE"
+    },
+    {
+     "element": "PAGE_TEMPLATE UserTask_Extended",
+     "reason": "not describable on either side: no DESCRIBE support for PAGE_TEMPLATE"
+    },
+    {
+     "element": "PAGE_TEMPLATE Workflow_Admin",
+     "reason": "not describable on either side: no DESCRIBE support for PAGE_TEMPLATE"
+    },
+    {
+     "element": "PAGE_TEMPLATE Workflow_TaskDashboard",
+     "reason": "not describable on either side: no DESCRIBE support for PAGE_TEMPLATE"
+    },
+    {
+     "element": "PAGE_TEMPLATE Workflow_TaskInbox",
+     "reason": "not describable on either side: no DESCRIBE support for PAGE_TEMPLATE"
+    }
+   ],
+   "unchangedCount": 362
+  },
+  "elements_error": null
+ }
+]

@@ -37,6 +37,7 @@ import argparse, fnmatch, hashlib, json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import idcheck  # noqa: E402
+import uiedits  # noqa: E402
 
 THEME_CODE = "CE6083"   # "Design property X is not supported by your theme"
 REF_CODE = "CE1613"     # "the selected X no longer exists"
@@ -163,6 +164,9 @@ def question(mod, needs, new, why, route, app, work):
     to = f" to {new[mod]}" if new.get(mod) else ""
     who = f"The new {needs} does not build with the old {mod}" if needs else f"The new app does not build with the old {mod}"
     again = f"The update of {mod} is already approved; the update step has to run again"
+    if new and mod not in new:   # #382: planned only before the convert and held, so editroute gives it no line either
+        again = (f"The update of {mod} is approved, but plan.txt has no line for it, so rerunning the update step alone changes nothing; "
+                 "the agent adds its line from plan-pre.txt, then the update step runs again")
     hand = "O\thand|Stop here, a person looks at it first|Nothing changes; the run stays stopped"
     if needs:
         replan = (f"O\treplan|Keep {mod}, and take a {needs} version that works with it|The agent looks for such a version and changes the plan; "
@@ -269,7 +273,9 @@ def unsaved(mod, who, to, text, why, work, again, replan, hand):
         return None, f"You chose to update {mod}; the agent first has to list {what} in {name}, then asks whether they may be overwritten"
     rows = [f"Q\tShould {mod} be updated? {who}, which was kept because the update cannot save {what}.", "R\tupdate",
             f"O\tupdate|Prepare the update of {mod}{to}|Nothing is overwritten yet: the agent lists {what} first and then asks you", replan, hand]
-    return rows + [f"W\tupdate|force-ui.txt|{mod}", f"B\tWhy it was kept: {why}", "LIST\tfirst"], None
+    blind = not n and uiedits.verdict(os.path.join(work, "localedits.json"), mod)[0] == "UNKNOWN"
+    return rows + [f"W\tupdate|force-ui.txt|{mod}", f"B\tWhy it was kept: {why}"] \
+        + ([f"B\tThe run could not tell whether the app changed any screen of {mod}; the agent looks and tells you."] if blind else []) + ["LIST\tfirst"], None
 
 
 def classify(work, app, check=None, build=None):
