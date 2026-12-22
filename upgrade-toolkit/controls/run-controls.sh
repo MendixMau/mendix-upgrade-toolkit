@@ -4082,6 +4082,8 @@ CNS=$T/cn-sass; mkdir -p $CNS; (cd $CNS && git init -q && echo v1 > App.mpr && g
 ctl convertnoise-deployment-sass-catch 0 '2 changed paths: 1 model, 0 noise, 1 regenerated, 0 WIDGET, 0 FOREIGN' 'verdict: PASS' -- python3 $B/convertnoise.py $CNS
 (cd $CNS && echo v3 > App.mpr && echo x > deployment/build.gradle && git add App.mpr deployment && git -c user.email=c@c -c user.name=ctl commit -qm "convert 2")
 ctl convertnoise-deployment-other-pass 1 'FOREIGN deployment/ \(1 path\)' 'verdict: REVIEW' -- python3 $B/convertnoise.py $CNS
+(cd $CNS && echo v4 > App.mpr && echo x > deployment/sass/own.scss && git add App.mpr deployment && git -c user.email=c@c -c user.name=ctl commit -qm "convert 3")
+ctl convertnoise-deployment-sass-other-catch 1 'FOREIGN deployment/ \(1 path\)' 'verdict: REVIEW' -- python3 $B/convertnoise.py $CNS
 ctl convertnoise-root-commit-catch 2 'no parent' -- python3 $B/convertnoise.py $S/cnok --rev HEAD~1
 newapp logic '1 1.0 LogicEdit\n'
 ctl stepupdate-logic-edits-catch 2 'local LOGIC edits \(MICROFLOW RULE' '!rerun with --force-ui' -- bash $B/stepupdate.sh $S/logic $S/logic.plan
