@@ -27,7 +27,9 @@ Goal: reach the target version with every step proven not to change a runtime id
    `STEPCHECK NOT RUN` (exit 1, in the summary): the step was committed on the data check alone, never "0 errors".
    Two kinds of new error do not stop a step in the pipeline (11.18 field run): `BUILD`, the codes the build's own repair rows 5 and 6
    clear (CE0463, CE6087), and `KNOWN`, a CE1613 on a target the plan had already named as dropped by this version
-   (`owngone.out`) when that plan item was answered with the update. Both are printed; any other new error still stops.
+   (`owngone.out`), in a document it named with it, when that plan item was answered with one of its update options ("keep", "not
+   yet" or other free text still stops). Both are printed, `KNOWN` with a `FLOOR` line (more can show once they are repaired); any
+   other new error still stops.
    Cost: one full `mx check` per committed step, run under the heavy lock, so a long plan waits once per step; not yet measured on a
    field run (no number is claimed here). Off switch: `UPG_NO_STEPCHECK=1` in the environment of the pipeline run; the steps then
    commit on the data check alone and the build is where model errors first show.
@@ -89,13 +91,15 @@ Goal: reach the target version with every step proven not to change a runtime id
      "N steps: N run, N committed, N kept, N network"; exit 1 when anything was kept. Report every kept module (SKILL stop rules).
    - Kept is not the end (cold test WM1): the pipeline's `route_kept` runs `bin/editroute.py plan`, which routes each kept module
      (COSMETIC diagram-only, REPLAY UI and constants, UNREAD unreadable but unedited, FILES copies kept, VENDOR drops nothing
-     uses, XASSOC other modules' associations replayed with their ids, THEME edited theme/JavaScript files when the module's plan
-     item was answered with the update, the edited files listed for a person at the next gate, HOLD), writes `force-ui.txt`, `accept-unsaved.txt`,
+     uses, XASSOC other modules' associations replayed with their ids, THEME edited theme/JavaScript files when a person
+     answered the module's plan item with the update (an unattended line or the sign-off alone keeps the module), HOLD), writes `force-ui.txt`, `accept-unsaved.txt`,
      `approved.txt`, `approved-step.txt` and `route-plan.txt`, runs a second stepupdate pass on `route-plan.txt`, and
      `editroute.py collect` builds `replay/<Module>.mdl` (and `.guids`) from the saved edits. Only HOLD modules stay kept.
      A module only `plan-pre.txt` updates, kept before the convert, gets its line from that file.
-     A module kept as UNSAVED (its installed package cannot be imported) with the same answer is routed with `accept-unsaved.txt`,
-     its edited elements taken from the original model. Then `editroute.py assocs` puts back an association a module KEPT at its
+     A module kept as UNSAVED (its installed package cannot be imported) stays kept, whatever the plan answer says: list its edits first,
+     then a person writes `accept-unsaved.txt`. Edited theme/JavaScript files are listed on every route; those of an updated module are in
+     `edit-routes.json` and `replay-held.txt` (the gate stops on it), before the routed pass and across `--from update`, until the edit is
+     in the app again or the step is rewound. "Adopt the package styling" gives up theme files only. Then `editroute.py assocs` puts back an association a module KEPT at its
      version owns into a module that was updated: planorder updates the target first and leaves the restore to the owner's own import.
    - Tool and network errors are never a verdict on a module (batch 1: every worker lost a whole pass to "14 steps
      done, 14 kept" that was really a broken command). A TOOL ERROR (mxcli "accepts 1 arg(s)", x509 / certificate,

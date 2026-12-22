@@ -771,7 +771,7 @@ PY
   if [ -n "$stepchk" ]; then
     stepcheck_run "$st/step$n-$mod.check"
     python3 "$bin/stepcheck.py" "$st/check-prev.log" "$st/step$n-$mod.check" --module "$mod" --version "$ver" ${chkacc:+--accepted "$chkacc"} ${forceui:+--force-ui "$forceui"} --later "$(later_than "$n")" --deferred "$st/stepcheck-deferred.txt" --all "$st/step$n-$mod.new" ${chkx[@]+"${chkx[@]}"} --fields > "$st/step$n-$mod.stepcheck" 2>&1; crc=$?
-    grep -E '^(NEW|BUILD|KNOWN|LATER|DUE|stepcheck:)' "$st/step$n-$mod.stepcheck" | sed 's/^/   /'
+    grep -E '^(NEW|BUILD|KNOWN|FLOOR|LATER|DUE|stepcheck:)' "$st/step$n-$mod.stepcheck" | sed 's/^/   /'
     case $crc in
       0) cp "$st/step$n-$mod.check" "$st/check-prev.log.next";;
       1) grep -E '^[QROWB]	' "$st/step$n-$mod.stepcheck" > "$st/stepcheck-stop.txt"

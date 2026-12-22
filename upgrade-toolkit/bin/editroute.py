@@ -26,15 +26,19 @@ Routes, per refused module (the module is updated in all of them except HOLD):
             Also an entity the update refused when its only difference from the package is grant members that are such
             associations (cold rfq: Administration.Account, the User grant read EmployeeManagement.Employee_Account):
             routed XASSOC with every association a module off the plan owns into it (planorder: the update drops them)
-  THEME     theme/JavaScript file edits in a module whose plan item was answered with the update (module item "update ... carry the
-            edits over", or its themesource item; DECISIONS.md): forced. The edited files are saved under .stepupdate/saved/<Module>/,
-            changed SCSS variables go to custom-variables.scss, and every edited file is listed as held for a person, because the
-            new version's file is in the app without the edit (11.18 field run: the answer was recorded and never read here).
-            No such answer, or a logic, domain or constant edit next to it: HOLD
-            The same answer covers a module kept as UNSAVED (its installed package cannot be imported any more, so the update saves
-            no edit): routed REPLAY with accept-unsaved.txt, the edited elements taken from the ORIGINAL model
+  THEME     theme/JavaScript file edits in a module whose plan item a PERSON answered with the update (module item "update ... carry
+            the edits over", or its themesource item; DECISIONS.md, "by NAME via chat|page", signer.py): forced. The edited files are
+            saved under .stepupdate/saved/<Module>/ and changed SCSS variables go to custom-variables.scss (11.18 field run: the
+            answer was recorded and never read here). No answer, an unattended ASSUMED one, or a logic, domain or constant edit
+            next to it: HOLD
   HOLD      a real logic edit, Java user code, a GUID change, a removal something still uses, a tool or network fault: it stays a
             card for a person, with the evidence. The recommendation there is still to update (move the edit to <Module>_Ext).
+
+  A module kept as UNSAVED (its installed package cannot be imported any more, so the update saves no edit) is always a HOLD: a plan
+  answer given before anybody listed those edits is no yes to losing them. They are listed first; then a person accepts it.
+  Every edited theme/JavaScript file localedits knows of is listed, whatever the route (FILES line). Once its module is updated the new
+  version's file is in the app without the edit, so it is held for a person, also when the module was forced by a person and never
+  routed (`assocs` compares the versions). "adopt the package styling", answered by a person, gives up kind theme only.
 
   A module the routed update kept again is routed again (the pipeline runs plan up to three times): routes add up per module
   (Email_Connector, WM1: COSMETIC, then XASSOC for the 3 associations the app's Email module owns into it). The same reason
@@ -44,11 +48,13 @@ Routes, per refused module (the module is updated in all of them except HOLD):
   editroute.py score   --work W --app A --plan W/plan.txt [--ledger F]   did each route work: editroute-score.tsv, exit 1 when a
                        kept module did not end on the plan's version (held, replay failed, or kept again)
   editroute.py plan    --work W --app A --original W/original.mpr --plan W/plan.txt   writes the route files, prints ROUTE lines
-  editroute.py assocs  --work W --app A --original W/original.mpr                     after the routes: an association a KEPT module
+  editroute.py assocs  --work W --app A --original W/original.mpr                     after the routes: holds the edited files of every
+                       updated module, and an association a KEPT module
                        owns that the update of the module it points into dropped (the owner's own update, which restores it, did
                        not run) -> replay/<Target>.mdl and .guids. Exit 0 = something to replay, 1 = nothing
   editroute.py collect --work W                                                       after the routed update: builds replay/
-Files: W/edit-routes.json (one row per module), W/route-plan.txt (the plan lines of the routed modules, plan order;
+Files: W/edit-routes.json (one row per module; held[] = edits that are not in the app. plan fills it with what the update is about to
+replace, collect replaces that with the outcome, reset carries it over while the module's step commit exists), W/route-plan.txt (the plan lines of the routed modules, plan order;
 W/plan-pre.txt gives the line of a module only that plan has), and
 appends to W/force-ui.txt, W/accept-unsaved.txt, W/approved.txt, W/approved-step.txt. Exit 0 = something routed, 1 = nothing.
 """
@@ -59,6 +65,8 @@ import localedits  # noqa: E402  (MXCLI, CACHE, fetch_pkg)
 import idcheck  # noqa: E402
 import mprmodel  # noqa: E402
 import planorder  # noqa: E402
+import signer  # noqa: E402  (is_person, HOWTO)
+import themefiles  # noqa: E402
 
 UI_KINDS = {"PAGE", "LAYOUT", "SNIPPET", "IMAGE", "IMAGECOLLECTION", "CONSTANT"}
 LOGIC_KINDS = {"MICROFLOW": "microflow", "NANOFLOW": "nanoflow", "RULE": "rule"}
@@ -148,9 +156,21 @@ def cross_members(mod, ent, original, pkg):
 CARRY = re.compile(r"update to the latest version and carry the edits over", re.I)
 
 
+# the themesource item's options that take the update: its own three and those of the catalogue entry that can replace them (RA-6)
+THEME_YES = re.compile(r"(keep module styling and replay|replay the edits after the update|adopt the package styling|replay as is|"
+                       r"restore the package file|express it with design properties)\b", re.I)
+
+
+def person_line(f):
+    """A DECISIONS.md line a person answered ("by NAME via chat|page: ..."), not the toolkit, an unattended run or a sign-off."""
+    m = re.match(r"by .+? via (chat|page)\b", f[4])
+    return bool(m and re.match(r"(DECIDED|CONFIRMED|APPROVED)\b", f[6]) and signer.is_person(f[5], m.group(1)))
+
+
 def standing(work, mod):
-    """(update answered?, theme edits given up by a person?) from the last DECISIONS.md line of the module's own item and its
-    themesource item. An item that keeps the module or hands it to a person wins over the other."""
+    """(update answered by a person?, theme edits given up by a person?) from the last DECISIONS.md line of the module's own item and
+    its themesource item. An item that keeps the module or hands it to a person wins over the other; so does a person's answer on
+    the theme item that is none of its update options."""
     mrow = trow = None
     for ln in rd(os.path.join(work, "DECISIONS.md")).splitlines():
         f = [x.strip() for x in ln.split("|")]
@@ -161,10 +181,35 @@ def standing(work, mod):
                 trow = f
     if mrow and not CARRY.match(mrow[3]):
         return False, False
-    if trow and re.match(r"(hand|keep old)\b", trow[3], re.I):
+    tperson = bool(trow and person_line(trow))
+    if trow and (re.match(r"(hand|keep old)\b", trow[3], re.I) or tperson and not THEME_YES.match(trow[3])):
         return False, False
-    dropped = bool(trow and trow[3].startswith("adopt the package styling") and not trow[6].startswith("ASSUMED"))
-    return bool(mrow or trow), dropped
+    return bool(mrow and person_line(mrow)) or tperson, tperson and trow[3].lower().startswith("adopt the package styling")
+
+
+def edited_files(e, work, mod):
+    """The theme and JavaScript files of a localedits.json entry the app changed, without the styling a person gave up (kind theme only)."""
+    rows = [x for x in (e or {}).get("files") or [] if x.get("path") and x.get("kind") != "java"]
+    if any(x.get("kind") == "theme" for x in rows) and standing(work, mod)[1]:
+        rows = [x for x in rows if x.get("kind") != "theme"]
+    return [x["path"] + (f" (variables {', '.join(v.split(':')[0] for v in x['vars'])} carried)" if x.get("vars") else "") for x in rows]
+
+
+def file_held(mod, f):
+    return f"file {f}: the new version's file is in the app without the edit; the edited copy is under .stepupdate/saved/{mod}/"
+
+
+def pending(x):
+    """What the update of a routed module is about to replace, as held[] lines, until collect says how each one ended (a run that stops
+    on a later module never reaches collect)."""
+    r = set(x["route"].split("+"))
+    if "HOLD" in r:
+        return []   # not updated: its edits are in the app
+    out = [f"{q}: the app's version was not put back yet (the update step stopped before its replay)"
+           for q in (x.get("ui", []) if r & {"REPLAY", "UNREAD"} else []) + [f"association {a}" for a in x.get("assocs", [])]]
+    if "UNREAD" in r:
+        out.append(f"saved-edits/{x['module']}: what the update saved was not put back yet (the update step stopped before its replay)")
+    return out + [file_held(x["module"], f) for f in x.get("files", [])]
 
 
 def edits_of(e):
@@ -185,26 +230,23 @@ def edits_of(e):
 
 
 def route_answered(mod, why, ledit, work):
-    """The route of a module kept for theme/JavaScript file edits or as UNSAVED, else None: only on a standing answer to update."""
+    """The route of a module kept for theme/JavaScript file edits (only on a person's answer to update) or as UNSAVED, else None."""
     theme, unsaved = "FILES-EDITED)" in why and "theme/javascript" in why, why.startswith("UNSAVED: no-baseline")
-    if not (theme or unsaved):
+    if unsaved:
+        return "HOLD", f"{why}; its installed package cannot be imported, so nothing tells its own edits from the package's and the update " \
+            f"saves none of them. List them first (unsaved-edits-{mod}.txt), then a person says they may be overwritten (accept-unsaved.txt)", {}
+    if not theme:
         return None
-    go, dropped = standing(work, mod)
-    if not go:
-        return "HOLD", f"{why}; it updates once its plan item is answered with the update (DECISIONS.md)", {}
+    if not standing(work, mod)[0]:
+        return "HOLD", f"{why}; it updates once a person answers its plan item with the update (decisions.py add; " \
+            f"an unattended line does not count): {signer.HOWTO}", {}
     if not ledit or ledit.get("domain") is None or ledit.get("ui") is None or ledit.get("logic") is None:
         return "HOLD", f"{why}; localedits could not read the module, so what the update would discard is not known", {}
     ui, other = edits_of(ledit)
     if other:
         return "HOLD", f"{why}; it also has edits an update may not discard: {', '.join(other[:6])}", {}
-    extra = {"ui": ui, "theme_dropped": dropped}
-    if unsaved:
-        return "REPLAY", f"the installed package cannot be imported, so the update saves no edit; {len(ui)} UI element(s) are taken " \
-            "from the original model and replayed (accept-unsaved.txt)", {**extra, "from_original": True}
-    files = [x["path"] + (f" (variables {', '.join(v.split(':')[0] for v in x['vars'])} carried)" if x.get("vars") else "")
-             for x in ledit.get("files") or [] if x.get("path")]
-    return "REPLAY+THEME" if ui else "THEME", f"the plan answer is to update: {len(files)} edited file(s) saved under " \
-        f".stepupdate/saved/{mod} and listed for a person" + (f", {len(ui)} UI element(s) replayed" if ui else ""), {**extra, "files": files}
+    return "REPLAY+THEME" if ui else "THEME", f"a person answered with the update: the edited files are saved under .stepupdate/saved/{mod} and " \
+        "listed for a person" + (f", {len(ui)} UI element(s) replayed" if ui else ""), {"ui": ui}
 
 
 def route_module(mod, why, S, ledit, original, cache, mpr, planned=(), work=""):
@@ -313,33 +355,40 @@ def cmd_plan(a):
     except (OSError, ValueError):
         prev = {}
     rows, now = dict(prev), []
+    target = {ln.split()[2]: ln.split()[1] for ln in plan_lines(W, a.plan)}
     for mod, why in kept:
         r, reason, extra = route_module(mod, why, S, led.get(mod), a.original, cache, mpr,
                                         [ln.split()[2] for ln in rd(a.plan).splitlines() if len(ln.split()) >= 3 and not ln.startswith("#")], W)
-        p = prev.get(mod)
+        p, earlier = prev.get(mod), []
+        if p and p.get("carried"):   # an earlier run of the step updated it: no route of this run, but what it lost stays listed
+            p, earlier = None, p["held"]
+        if files := edited_files(led.get(mod), W, mod):
+            extra["files"] = files
         # GF-31: a module the last stepupdate pass never ran still carries the line the pass before left in kept.txt: that is
         # not "kept again". ran.txt is that pass's list (absent = an older stepupdate: the old rule)
         ran = rd(os.path.join(S, "ran.txt"))
         did_run = not ran.strip() and not os.path.exists(os.path.join(S, "ran.txt")) or mod in ran.split()
         if p and p.get("kept_because") == why and r != "HOLD" and did_run:
-            r, reason, extra = "HOLD", f"the routed update kept it again for the same reason: {why}", {}
+            r, reason, extra = "HOLD", f"the routed update kept it again for the same reason: {why}", {"files": files} if files else {}
         elif p and p.get("kept_because") == why and r != "HOLD":
             reason = f"{reason} (its kept line is from an earlier pass: the last update pass did not reach {mod}, so it is routed again, not held)"
         e = led.get(mod) or {}
         if {"REPLAY", "UNREAD"} & set(r.split("+")) and e.get("cid") and (e.get("version") or e.get("compared_with")):
             extra["pkg"] = localedits.fetch_pkg(e["cid"], e.get("version") or e["compared_with"], cache)[0]
-        row = {"module": mod, "route": r, "reason": reason, "kept_because": why, "original": a.original, "app_mpr": mpr, **extra}
+        row = {"module": mod, "route": r, "reason": reason, "kept_because": why, "original": a.original, "app_mpr": mpr, "target": target.get(mod), "earlier": earlier, **extra}
         row["brain"] = brain_for(mod, r, reason)
         if p and p["route"] != "HOLD" and r != "HOLD":
             for k in ("ui", "cosmetic", "assocs", "vendor", "files"):
                 row[k] = sorted(set(p.get(k, [])) | set(row.get(k, [])))
             row["pkg"] = row.get("pkg") or p.get("pkg")
-            row["from_original"] = bool(row.get("from_original") or p.get("from_original"))
             row["route"] = "+".join(dict.fromkeys(p["route"].split("+") + r.split("+")))
             row["reason"] = p["reason"] + "; then " + reason
+        row["held"] = pending(row) + earlier
         rows[mod] = row
         now.append(row)
         print(f"ROUTE {mod} {r}: {reason}")
+        if files:
+            print(f"FILES {mod}: {len(files)} edited theme/JavaScript file(s), {'in the app, the module is kept' if r == 'HOLD' else 'replaced by the update'}: {', '.join(files)}")
     json.dump(list(rows.values()), open(os.path.join(W, "edit-routes.json"), "w"), indent=1)
     rows = now
     go = {x["module"] for x in rows if x["route"] != "HOLD"}
@@ -350,8 +399,7 @@ def cmd_plan(a):
         f.write("# modules the update kept, routed by editroute.py (edit-routes.json)\n" + "".join(ln + "\n" for ln in plan))
     append(os.path.join(W, "force-ui.txt"), [f"{x['module']} # editroute {x['route']}" for x in rows
                                              if {"COSMETIC", "REPLAY", "UNREAD", "XASSOC", "THEME"} & set(x["route"].split("+"))])
-    append(os.path.join(W, "accept-unsaved.txt"), [f"{x['module']} # editroute FILES: saved copies under .stepupdate/saved/{x['module']}" for x in rows if "FILES" in x["route"].split("+")]
-           + [f"{x['module']} # editroute REPLAY: its UI edits are taken from the original model" for x in rows if x["route"] != "HOLD" and x.get("from_original")])
+    append(os.path.join(W, "accept-unsaved.txt"), [f"{x['module']} # editroute FILES: saved copies under .stepupdate/saved/{x['module']}" for x in rows if "FILES" in x["route"].split("+")])
     append(os.path.join(W, "approved.txt"), [f"{qn} # editroute VENDOR: the new {x['module']} drops it, nothing outside the module refers to it"
                                              for x in rows for qn in x.get("vendor", [])])
     append(os.path.join(W, "approved-step.txt"), [f"{qn} # editroute XASSOC: removed by the {x['module']} update, replayed with its original id"
@@ -628,14 +676,15 @@ def cmd_collect(a):
     for x in allrows:
         mod, routes = x["module"], set(x["route"].split("+"))
         d = os.path.join(W, "saved-edits", mod)
+        if x.get("carried"):   # updated by an earlier run of the step: nothing to build, its list stands
+            for h in x["held"]:
+                print(f"HELD {mod} {h}")
+            continue
         parts, held = [], []
         if routes & {"REPLAY", "UNREAD"}:
             keep = {re.sub(r"\W", "", e.split(" ", 1)[1]).lower() for e in x.get("ui", [])}
-            todo = [(os.path.basename(f)[:-4], f) for f in sorted(glob.glob(os.path.join(d, "*.mdl")))]
-            if x.get("from_original"):   # nothing was saved: the edited elements come from the original model
-                have = {re.sub(r"\W", "", b.split("-", 1)[-1]).lower() for b, _ in todo}
-                todo += [(e.replace(" ", "-", 1), None) for e in x.get("ui", []) if re.sub(r"\W", "", e.split(" ", 1)[1]).lower() not in have]
-            for b, f in todo:
+            for f in sorted(glob.glob(os.path.join(d, "*.mdl"))):
+                b = os.path.basename(f)[:-4]
                 if b.startswith(("association-", "entity-", "microflow-", "nanoflow-")) or "-" not in b:
                     # a saved whole entity puts the vendor's widened attributes back (EmailTemplate: 5 of them String(2000)
                     # to String(200), data test 2026-11-16); logic goes to <Module>_Ext, never back into the vendor module
@@ -644,9 +693,6 @@ def cmd_collect(a):
                 if "UNREAD" not in routes and re.sub(r"\W", "", name).lower() not in keep:
                     continue
                 qn = f"{mod}.{name}"
-                if f is None and kind != "layout" and (kind not in ("snippet", "page") or not x.get("pkg") or describe(x["pkg"], kind, qn) is None):
-                    held.append(f"{kind} {name}: the installed package's copy could not be read, so the app's change cannot be told from the vendor's")
-                    continue
                 if kind == "layout" and x.get("original"):
                     ours = describe(x["original"], kind, qn)
                     base = describe(x["pkg"], kind, qn) if x.get("pkg") else None
@@ -678,15 +724,24 @@ def cmd_collect(a):
                     held.append(f"{kind} {name}: mxcli check refuses the result: {why}")
                     continue
                 parts.append((f"{kind} {name}: {how}", mdl))
+        if "THEME" in routes:   # its element list is localedits', not the update log's: one the update did not save is said, not dropped
+            have = {re.sub(r"\W", "", os.path.basename(f)[:-4].split("-", 1)[-1]).lower() for f in glob.glob(os.path.join(d, "*.mdl"))}
+            for e in x.get("ui", []):
+                kind, name = e.split(" ", 1)
+                if re.sub(r"\W", "", name).lower() in have:
+                    continue
+                ours, base = (describe(m, kind, f"{mod}.{name}") if m else None for m in (x.get("original"), x.get("pkg")))
+                if not (ours and base and norm(ours) == norm(base)):
+                    held.append(f"{e}: the update saved no copy of the app's version; it is in the original model")
         if "XASSOC" in routes:
             ap, ah = assoc_parts(x, d, tmp)
             parts += ap
             held += ah
             with open(os.path.join(W, "replay", f"{mod}.guids"), "w") as g:
                 g.write("".join(q + "\n" for q in x.get("assocs", [])))
-        if "THEME" in routes and not x.get("theme_dropped"):
-            held += [f"file {p}: the new version's file is in the app without the edit; the edited copy is under .stepupdate/saved/{mod}/"
-                     for p in x.get("files", [])]
+        if "HOLD" not in routes:
+            held += [file_held(mod, f) for f in x.get("files", [])]
+        held += [h for h in x.get("earlier", []) if h not in held]
         for h in held:
             print(f"HELD {mod} {h}")
         x["held"] = held
@@ -702,6 +757,54 @@ def cmd_collect(a):
         n += 1
     json.dump(allrows, open(os.path.join(W, "edit-routes.json"), "w"), indent=1)
     return 0 if n else 1
+
+
+def steps_done(app):
+    """{(module, version)} of the update step commits in the app's git log."""
+    r = subprocess.run(["git", "-C", app, "log", "--format=%s"], capture_output=True, text=True)
+    return {m.groups() for m in (re.match(r"step: (\S+) (\S+)", ln) for ln in r.stdout.splitlines()) if m}
+
+
+def hold_files(W, app, rows, vold, vnew):
+    """Every edited theme/JavaScript file of a module that WAS updated is held for a person, unless the app has the edit again. Also for
+    a module that never went through a route: one a person forced (force-ui.txt), or one an earlier run of the step updated."""
+    try:
+        led = [x for x in json.load(open(os.path.join(W, "localedits.json"))) if isinstance(x, dict) and x.get("name")]
+    except (OSError, ValueError):
+        print("editroute-files: NOT CHECKED, no readable localedits.json: edited theme/JavaScript files of updated modules are not listed")
+        return
+    r = subprocess.run(["git", "-C", app, "log", "--reverse", "--format=%h %s"], capture_output=True, text=True)
+    first = {}   # module -> its first update commit: the commit before it has the app's own files
+    for m in (re.match(r"(\w+) step: (\S+) ", ln) for ln in r.stdout.splitlines()):
+        if m:
+            first.setdefault(m.group(2), m.group(1))
+    for e in led:
+        mod, new = e["name"], []
+        if mod not in vnew or (vold.get(mod) == vnew[mod] and mod not in first):
+            continue
+        x = next((r for r in rows if r["module"] == mod), None)
+        have = (x or {}).get("held") or []
+        for f in edited_files(e, W, mod):
+            path = f.split(" (variables ")[0]
+            if any(h.startswith(f"file {f}:") for h in have):
+                continue
+            # not .stepupdate/saved: a second update of the module saves over it, with the package's file
+            r = subprocess.run(["git", "-C", app, "show", f"{first[mod]}^:./{path}"], capture_output=True) if mod in first else None
+            mine = r.stdout if r and r.returncode == 0 else None
+            if mine is not None and os.path.isfile(os.path.join(app, path)):
+                with open(os.path.join(app, path), "rb") as fh:
+                    if themefiles.norm(mine, path) == themefiles.norm(fh.read(), path):
+                        continue   # the edit is in the app again
+            new.append(file_held(mod, f) if mine is None else f"file {f}: the new version's file is in the app without the edit; the edited "
+                       f"file: git show {first[mod]}^:{path}")
+        if not new:
+            continue
+        if x is None:
+            rows.append({"module": mod, "route": "FORCED", "reason": "updated without a route; its edited files were replaced", "kept_because": "", "held": new})
+        else:
+            x["held"] = (x.get("held") or []) + new
+        for h in new:
+            print(f"HELD {mod} {h}")
 
 
 def cmd_assocs(a):
@@ -720,6 +823,9 @@ def cmd_assocs(a):
         rows = json.load(open(os.path.join(W, "edit-routes.json")))
     except (OSError, ValueError):
         rows = []
+    hold_files(W, app, rows, vold, vnew)
+    if rows:
+        json.dump(rows, open(os.path.join(W, "edit-routes.json"), "w"), indent=1)
     routed = {q for x in rows for q in x.get("assocs", [])}
     ap = os.path.join(W, "approved.txt")
     gone_ok = [p for p, _ in idcheck.read_approved(ap)] if os.path.exists(ap) else []
@@ -755,6 +861,8 @@ def cmd_assocs(a):
                     out.write(f"\n/* {label} */\n" + re.sub(r"^mdl 1;\s*", "", mdl.strip(), flags=re.M) + "\n")
             with open(os.path.join(W, "replay", f"{target}.guids"), "a") as g:
                 g.write("".join(q + "\n" for q in done))
+            for r in rows:   # one an earlier, stopped run had left open
+                r["held"] = [h for h in r.get("held") or [] if not any(h.startswith(f"association {q}: the app's version was not put back yet") for q in done)]
             print(f"ASSOC {target}: {', '.join(done)} -> replay/{target}.mdl, original id restored after")
             n += len(done)
         prev = next((r for r in rows if r["module"] == target), None)
@@ -767,6 +875,35 @@ def cmd_assocs(a):
     return 0 if n else 1
 
 
+def carried(W, app, steps):
+    """The rows of edit-routes.json whose module's step commit is in the app and that hold edits for a person. A rerun of the update
+    step does not update such a module again, so nothing else would list them (review of PR #378: after `--from update` the held file was
+    in no list any more). The replay-held.txt lines of every other module go: this run decides about them again."""
+    try:
+        rows = [x for x in json.load(open(os.path.join(W, "edit-routes.json"))) if isinstance(x, dict) and x.get("module")]
+    except (OSError, ValueError):
+        return []
+    log = subprocess.run(["git", "-C", app, "log", "--format=%s"], capture_output=True, text=True).stdout.splitlines()
+    p, out = os.path.join(W, "replay-held.txt"), []
+    lines = rd(p).splitlines(True)
+    for x in rows:
+        mod, held = x["module"], list(x.get("held") or [])
+        if x.get("route") != "HOLD" and ((mod, x["target"]) in steps if x.get("target") else any(m == mod for m, _ in steps)):
+            if os.path.exists(os.path.join(W, "replay", f"{mod}.mdl")) and not any(ln == f"replay: {mod}" or ln.startswith(f"replay: {mod} (") for ln in log) \
+                    and not any(ln.startswith(f"{mod} exit ") for ln in lines):
+                held.append("replay: its prepared replay never ran (the update step stopped before it); the script is in the .editroute-prev-* folder")
+            if held:
+                out.append({**x, "held": list(dict.fromkeys(held)), "carried": True, "assocs": []})
+    stay = {x["module"] for x in out}
+    keep = [ln for ln in lines if not any(ln.startswith(f"{x['module']} held: ") for x in rows if x["module"] not in stay)]
+    if len(keep) != len(lines):
+        with open(p, "w") as f:
+            f.writelines(keep)
+        if not keep:
+            os.remove(p)
+    return out
+
+
 def cmd_reset(a):
     """A rerun of the update step starts as the first run did: editroute's own lines leave the decision files (a person's
     lines stay), the earlier routes and replays move aside. Why (WM1 rerun, 2026-11-16): the earlier run's 'Atlas_Core #
@@ -777,10 +914,8 @@ def cmd_reset(a):
     # GF-36: an approval whose module's step commit exists in the app was acted on: removing it reopens the finding on the
     # next idcheck of the finished tree (a field run's reset dropped 12 and the findings came back). Only approvals of
     # steps not yet committed go; force-ui / accept-unsaved lines are routing and always go.
-    done = set()
-    if getattr(a, "app", None):
-        r = subprocess.run(["git", "-C", a.app, "log", "--format=%s"], capture_output=True, text=True)
-        done = {m.group(1) for m in (re.match(r"step: (\S+) ", ln) for ln in r.stdout.splitlines()) if m}
+    steps = steps_done(a.app) if getattr(a, "app", None) else set()
+    done = {m for m, _ in steps}
 
     def acted(ln, f):
         if f not in ("approved.txt", "approved-step.txt"):
@@ -795,6 +930,7 @@ def cmd_reset(a):
             n += len(lines) - len(keep)
             with open(p, "w") as fh:
                 fh.writelines(keep)
+    kept_rows = carried(W, a.app, steps) if getattr(a, "app", None) else []
     old = os.path.join(W, ".editroute-prev-" + time.strftime("%Y%m%d%H%M%S"))
     moved = []
     for f in ("edit-routes.json", "replay", "editroute-score.tsv"):
@@ -802,6 +938,10 @@ def cmd_reset(a):
             os.makedirs(old, exist_ok=True)
             os.replace(os.path.join(W, f), os.path.join(old, f))
             moved.append(f)
+    if kept_rows:
+        json.dump(kept_rows, open(os.path.join(W, "edit-routes.json"), "w"), indent=1)
+        print(f"editroute-reset: {sum(len(x['held']) for x in kept_rows)} held edit(s) of {', '.join(x['module'] for x in kept_rows)} stay listed: "
+              "the module is updated, a rerun of the step does not update it again")
     print(f"editroute-reset: {n} line(s) of an earlier routing removed from the decision files"
           + (f", {', '.join(moved)} moved to {os.path.basename(old)}" if moved else ""))
     return 0

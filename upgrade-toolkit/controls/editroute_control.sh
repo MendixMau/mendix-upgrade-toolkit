@@ -11,6 +11,9 @@
 #   reroute-stale the last update pass never ran the module: its old kept line is not "kept again" (GF-31)
 #   reroute  a routed update keeps a module for a second reason: routed again, routes add up; the same reason twice is a HOLD
 #   answered N   the module's plan answer in DECISIONS.md reaches the route (11.18 field run): N = carry | keep | none | logic | java | unsaved
+#                | assumed | signoff | theme-only | theme-person | theme-later | adopt
+#   rerun N      what an updated module lost stays listed for a person (review of PR #378): N = complete | stopped | not-updated
+#   forced N     a module a person forced, never routed: its edited theme file is held; N = lost | back (the edit is in the app again)
 #   assocs N     an association a kept module owns, dropped by the target's update, is replayed: N = kept | owner-updated | approved | target-kept
 #   preonly N    a kept module only plan-pre.txt updates gets its line in route-plan.txt (11.18 field run): N = routed | old-package | no-line
 #   gate     cockpitcheck on a module card that recommends the old version, with and without an end date
@@ -215,6 +218,11 @@ PY
         case "$2" in
           keep) row 15 Uimod module "$carry" >> "$W/DECISIONS.md"; row 15 Uimod module 'keep old version for now (a reason and an end date)' >> "$W/DECISIONS.md" ;;
           none) ;;
+          assumed) printf 'P-15 | Uimod | module | %s | unattended: recommendation taken, nobody asked | - | ASSUMED (unattended) | closes by: x\n' "$carry" >> "$W/DECISIONS.md" ;;
+          signoff) printf 'P-15 | Uimod | module | %s | accepted with the sign-off of Owner (no separate answer) | Owner | CONFIRMED | closes by: x\n' "$carry" >> "$W/DECISIONS.md" ;;
+          theme-person) row 7 'Uimod themesource edits' theme 'keep module styling and replay' >> "$W/DECISIONS.md" ;;
+          theme-later) row 15 Uimod module "$carry" >> "$W/DECISIONS.md"; row 7 'Uimod themesource edits' theme 'not before the new brand is in' >> "$W/DECISIONS.md" ;;
+          adopt) row 7 'Uimod themesource edits' theme 'adopt the package styling' >> "$W/DECISIONS.md" ;;
           theme-only) printf 'P-7 | Uimod themesource edits | theme | replay the edits after the update (UI-only edits are replayed by the pipeline) | unattended: recommendation taken, nobody asked | - | ASSUMED (unattended) | closes by: x\n' >> "$W/DECISIONS.md" ;;
           *) row 15 Uimod module "$carry" >> "$W/DECISIONS.md" ;;
         esac
@@ -228,6 +236,8 @@ e = {"name": "Uimod", "cid": 7, "compared_with": "1.0.0", "contents_compared": T
      "elements": {"modified": ["LAYOUT Spare", "SNIPPET L1"]}}
 if sys.argv[2] == "logic":
     e["elements"]["modified"].append("MICROFLOW RealFlow")
+if sys.argv[2] == "adopt":
+    e["files"].append({"change": "CHANGED", "kind": "javascript", "path": "javascriptsource/uimod/actions/JS_Own.js", "detail": "differs from the installed package", "vars": []})
 if sys.argv[2] == "java":
     e["files"].append({"change": "CHANGED", "kind": "java", "path": "javasource/uimod/X.java", "detail": "user code differs", "vars": []})
 json.dump([e], open(sys.argv[1], "w"))
@@ -236,6 +246,37 @@ PY
         for f in route-plan.txt force-ui.txt accept-unsaved.txt approved.txt; do sed "s/^/$f: /" "$W/$f" 2> /dev/null; done
         python3 "$B/editroute.py" collect --work "$W"
         sed 's/^/Uimod.mdl: /' "$W/replay/Uimod.mdl" 2> /dev/null; true ;;
+  rerun) # Uimod updated by a routed pass; the list of what it lost has to survive `--from update` and a stop on a later module
+        rm -f "$S"/step*; printf 'Uimod local theme/javascript file edits refuse the update (FILES-EDITED)\n' > "$S/kept.txt"
+        printf 'P-15 | Uimod | module | update to the latest version and carry the edits over | by owner via chat | owner | DECIDED | closes by: x\n' > "$W/DECISIONS.md"
+        printf '[{"name": "Uimod", "cid": 7, "compared_with": "1.0.0", "domain": [], "logic": [], "ui": [{"kind": "snippet", "name": "Uimod.L1"}], "elements": {"modified": ["SNIPPET L1"]}, "files": [{"change": "CHANGED", "kind": "theme", "path": "themesource/uimod/web/core/helpers/_navigation-bar.scss", "vars": []}]}, {"name": "Cosmo", "domain": [], "logic": [], "ui": []}]' > "$W/localedits.json"
+        held() { WORK=$W STEP=update DRY=0 bash "$T/held.sh" "$@"; }
+        mkdir -p "$W/state"; { awk '/^held_routes\(\) \{/,/^}$/' "$B/cloud/upgrade-pipeline.sh"; echo 'note() { :; }; held_routes "$@"'; } > "$T/held.sh"
+        ident=(-c user.email=c@c -c user.name=ctl); git -C "$A" init -q; git -C "$A" "${ident[@]}" commit -q --allow-empty -m base
+        plan() { python3 "$B/editroute.py" plan --work "$W" --app "$A" --original "$T/orig/App.mpr" --plan "$W/plan.txt" > /dev/null; }
+        plan; held before
+        [ "$2" = not-updated ] || git -C "$A" "${ident[@]}" commit -q --allow-empty -m "step: Uimod 2.0.0 (stepupdate, idcheck PASS)"
+        sed 's/^/stopped: /' "$W/replay-held.txt" 2> /dev/null
+        if [ "$2" = complete ]; then python3 "$B/editroute.py" collect --work "$W" > /dev/null; held; git -C "$A" "${ident[@]}" commit -q --allow-empty -m "replay: Uimod"; fi
+        # the rerun: reset, then another module is kept again
+        python3 "$B/editroute.py" reset --work "$W" --app "$A"
+        refuse 3 Cosmo "MICROFLOW GeoFlow"; printf 'Cosmo local edits refuse the update\n' > "$S/kept.txt"
+        plan; python3 "$B/editroute.py" collect --work "$W" > /dev/null; held
+        sed 's/^/rerun: /' "$W/replay-held.txt" 2> /dev/null
+        # what gate.sh reads: its own reader, cut out
+        awk '/UNREPL_ROWS=/ {on = 1; next} on && /^PY$/ {exit} on' "$B/gate.sh" > "$T/gate.py"; python3 "$T/gate.py" "$W/edit-routes.json" | sed 's/^/gate: /' ;;
+  forced) # Administration moved from 4.1.0 to 4.5.0 without a route: the owner's own force-ui.txt line
+        O=$T/as/orig; mkdir -p "$O" "$A/themesource/administration/web"
+        printf '{"modules": [{"name": "Administration", "appstore": [23513, "4.1.0"], "entities": [{"name": "Account", "persistent": true}]}]}' > "$T/as/old.json"
+        sed 's/4\.1\.0/4.5.0/' "$T/as/old.json" > "$T/as/new.json"; mkdir -p "$T/as/n"
+        for k in old:$O new:$T/as/n; do python3 "$B/../controls/lib/mkmodel.py" "$T/as/${k%%:*}.json" "${k#*:}" > /dev/null; done
+        scss=themesource/administration/web/main.scss; ident=(-c user.email=c@c -c user.name=ctl); cp "$O/App.mpr" "$A/App.mpr"
+        echo '.own { color: red }' > "$A/$scss"; git -C "$A" init -q; git -C "$A" add "$scss"; git -C "$A" "${ident[@]}" commit -qm base
+        cp "$T/as/n/App.mpr" "$A/App.mpr"; echo '.vendor { color: blue }' > "$A/$scss"; git -C "$A" add "$scss"; git -C "$A" "${ident[@]}" commit -qm 'step: Administration 4.5.0 (stepupdate, idcheck PASS)'
+        [ "$2" != back ] || echo '.own { color: red }' > "$A/$scss"
+        printf '[{"name": "Administration", "files": [{"change": "CHANGED", "kind": "theme", "path": "%s", "vars": []}]}]' "$scss" > "$W/localedits.json"; rm -f "$S/kept.txt" "$W/DECISIONS.md"
+        python3 "$B/editroute.py" assocs --work "$W" --app "$A" --original "$O/App.mpr"; echo "rc=$?"
+        python3 -c "import json,sys; [print('row:', x['module'], x['route'], len(x['held'])) for x in json.load(open(sys.argv[1]))]" "$W/edit-routes.json" 2> /dev/null; true ;;
   assocs) # the field case in small: Administration was updated (its module version moved), the module owning the association was not
         O=$T/as/orig; mkdir -p "$O" "$T/as/app"
         python3 - "$T/as" "$2" <<'PY'

@@ -2114,7 +2114,7 @@ assoc_unreplayed() {
 # is NOT in the app, like a failed replay: it goes in replay-held.txt (as "<module> held: ...") and the gate stops 13.
 held_routes() {
   [ "$DRY" != 1 ] && [ -s "$WORK/edit-routes.json" ] || return 0
-  local f="$WORK/replay-held.txt" n
+  local f="$WORK/replay-held.txt" n   # `held_routes before`: what the routed update is about to replace, in case the step stops half way
   [ ! -f "$f" ] || { grep -v '^[^ ]* held: ' "$f" > "$f.n" || true; mv "$f.n" "$f"; }
   python3 - "$WORK/edit-routes.json" >> "$f" <<'PY' || note "held_routes: edit-routes.json unreadable, held elements not listed"
 import json, sys
@@ -2123,7 +2123,7 @@ for x in json.load(open(sys.argv[1])):
         print(f"{x.get('module')} held: {h} (edit-routes.json)")
 PY
   n=$(grep -c '^[^ ]* held: ' "$f" 2> /dev/null || true)
-  [ "${n:-0}" = 0 ] || note "editroute: $n element(s) held for a person are not in the app; the gate stops on $f"
+  [ "${n:-0}" = 0 ] || [ "${1:-}" = before ] || note "editroute: $n element(s) held for a person are not in the app; the gate stops on $f"
   [ -s "$f" ] || rm -f "$f"
 }
 
@@ -2140,6 +2140,7 @@ route_kept() {
   [ "$rc" = 0 ] || { note "editroute: no kept module could be routed, they stay kept (see $WORK/editroute.out)"; return 0; }
   local pass
   for pass in 1 2 3; do   # a routed update can keep a module for a second reason (WM1 Email_Connector: diagram-only, then 3 associations)
+    held_routes before   # a stop on a later module skips collect and the list after it
     run_stepupdate "$WORK/route-plan.txt" routed
     [ -s "$APP/.stepupdate/kept.txt" ] && [ "$pass" -lt 3 ] || break
     rc=0; xo "$WORK/editroute.out" python3 "$B/editroute.py" plan --work "$WORK" --app "$APP" --original "$WORK/original.mpr" --plan "$WORK/plan.txt" "${le[@]}" || rc=$?
@@ -2157,6 +2158,7 @@ route_kept() {
 
 # An association a KEPT module owns into a module that WAS updated is gone: planorder puts the target first because the owner's own
 # update puts it back, and a kept owner has none (11.18 field run: 12 CE1613 that hid every other error). Replayed with its id.
+# The same call holds the edited theme/JavaScript files of every updated module for a person, also of one that never went through a route.
 kept_owner_assocs() {
   if [ "$DRY" = 1 ]; then x python3 "$B/editroute.py" assocs --work "$WORK" --app "$APP" --original "$WORK/original.mpr"; return 0; fi
   local rc=0 chk="$B/mxcli-container.sh"; [ -z "${MXCLI:-}" ] || [ ! -x "$MXCLI" ] || chk=$MXCLI
@@ -2164,9 +2166,10 @@ kept_owner_assocs() {
   cat "$WORK/editroute-assocs.out" >> "$LOG"
   case "$rc" in
     0) note "editroute: association(s) of kept modules that another update dropped are replayed: $(grep '^ASSOC ' "$WORK/editroute-assocs.out" | head -3 | tr '\n' ';')" ;;
-    1) ! grep -q '^HELD ' "$WORK/editroute-assocs.out" || note "editroute: association(s) of kept modules held for a person: $(grep '^HELD ' "$WORK/editroute-assocs.out" | head -3 | tr '\n' ';')" ;;
-    *) note "editroute assocs exit $rc: associations of kept modules not checked, see $WORK/editroute-assocs.out" ;;
+    1) ;;
+    *) note "editroute assocs exit $rc: associations of kept modules and edited files of updated modules not checked, see $WORK/editroute-assocs.out" ;;
   esac
+  ! grep -q '^HELD ' "$WORK/editroute-assocs.out" || note "editroute: held for a person: $(grep '^HELD ' "$WORK/editroute-assocs.out" | head -3 | tr '\n' ';')"
 }
 
 # update: module updates with the post-convert plan; kept modules are routed (route_kept), the rest decided at the gate.

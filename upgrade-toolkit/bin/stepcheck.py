@@ -31,10 +31,12 @@ passes (a stopped step is undone, its rerun judges again). Entries whose owner n
 repair rows clear (AUTO_REPAIR) is printed `BUILD` and is no reason to stop (11.18 field run: DataWidgets stopped a person for
 93 CE0463 and Atlas_Core for 197 CE0463 + 1 CE6087, all cleared by rows 5 and 6). One the rows cannot clear still stops the build.
 --known FILE --decisions DECISIONS.md: FILE is crosscalls.py --own output (owngone.out), what the plan said before the update
-that this version drops from under the app's own documents. A new CE1613 that names such a target of this module and version is
+that this version drops from under the app's own documents. A new CE1613 that names such a target of this module and version, in a
+document the plan named with it ([where] lines; a log without them: no more errors than the plan has rows for that target), is
 printed `KNOWN` and goes to the build, when the plan item about it was answered with the update (11.18 field run: the judgment
-on WorkflowCommons 4.13.0 was asked in the plan and again here). An unanswered item, an answer that keeps the module or hands
-it to a person, another version, or a target the plan did not name still stops.
+on WorkflowCommons 4.13.0 was asked in the plan and again here). An answer counts only when it is one of the update options the item
+offered (update_answer); no answer, "keep", "hand off", "not yet", other free text, another version, or a target or document the
+plan did not name still stops.
 Exit: 0 = no new error, 1 = new errors, 2 = unreadable input, 3 = the AFTER check did not finish (a crash is no verdict).
 """
 import argparse, collections, re, sys
@@ -81,31 +83,81 @@ def later_owner(code, msg, later):
     return next((m for m in QNAME.findall(msg) if m in later), None)
 
 
+def update_answer(text):
+    """True when an answer on "own documents use targets ... drops" is one of the item's own update options: the toolkit's, or an
+    option or the recommendation of the re-architecture catalogue that can replace them (not one that keeps, waits or hands off).
+    An allow-list: "no", "do not update yet" and "keep until then" passed as an update when only keep/hand/hold were refused."""
+    t = re.sub(r"\s*\[RA-\d+[^\]]*\]\s*$", "", text).strip().rstrip(".").strip().lower()
+    if t.startswith("change the own documents to the replacement"):
+        return True
+    try:
+        import proposal
+        ra = [x.strip() for e in proposal.load_ra() for x in e["options"].split(" | ") + [e["rec"]]]
+    except Exception:
+        ra = []
+    ra = [x.lower().rstrip(".") for x in ra if not re.match(r"(keep|stay|hold|wait|leave|hand)\b", x, re.I)]
+    return len(t) >= 12 and any(x.startswith(t) for x in ra)   # a long option is stored shortened, with "..."
+
+
 def foretold(path, decisions, module, version):
-    """The targets the plan said this module's plan version drops, when the plan item naming them was answered with the update."""
+    """{target: [own document, ...]} the plan said this module's plan version drops, when the plan item naming them was answered with the update."""
     try:
         lines = open(path, encoding="utf-8", errors="replace").read().splitlines()
         rows = [[x.strip() for x in ln.split("|")] for ln in open(decisions, encoding="utf-8", errors="replace") if re.match(r"P-\d+\s*\|", ln)]
     except (OSError, TypeError):
-        return set()
+        return {}
     name = f"own documents use targets {module} {version} drops"
     row = next((r for r in reversed(rows) if len(r) >= 7 and r[1] == name), None)   # the last line of an item holds
-    if not row or not re.match(r"(DECIDED|CONFIRMED|APPROVED|ASSUMED)\b", row[6]) or re.match(r"(keep|hand|stay|leave|hold)\b", row[3], re.I):
-        return set()
-    out, on = set(), False
+    if not row or not re.match(r"(DECIDED|CONFIRMED|APPROVED|ASSUMED)\b", row[6]) or not update_answer(row[3]):
+        return {}
+    out, on = {}, False
     for ln in lines:
         if ln.startswith("OWN "):
             on = bool(re.match(rf"OWN {re.escape(module)} \S* ?-> {re.escape(version)}:", ln))
-        elif on and (m := re.match(r"  GONE .*?(\S+) \(used by ", ln)):
-            out.add(m.group(1))
+        elif on and (m := re.match(r"  GONE .*?(\S+) \(used by own (\S+)\)", ln)):
+            out.setdefault(m.group(1), []).append(m.group(2))
     return out
 
 
-def is_foretold(code, msg, targets):
-    """A target itself, or a member of one (the parameter of a dropped microflow)."""
-    if code != "CE1613":
-        return False
-    return any(q == t or q.startswith(t + ".") for q in re.findall(r"'([A-Za-z_][\w.]*)'", msg) for t in targets)
+def places(path):
+    """{(code, line): Counter of documents} of a check log, from its [where] lines (checkwhere.py): paired by position when both lists
+    agree, else every document that has an error of that code on an element of that name. {} for a log without them."""
+    t = open(path, errors="replace").read().splitlines()
+    errs = [m.groups() for m in map(LINE.match, t) if m]
+    wh = [(m.group(1), f"{m.group(2)}.{m.group(3)}", m.group(4).lower()) for m in (re.match(r"\[where\] (\S+) (\S+) / \w[\w ]*'([^']+)': (.*)$", ln) for ln in t) if m]
+    if not wh:
+        return {}
+
+    def same(e, w):
+        return e[0] == w[0] and (" at " not in e[1] or w[2].endswith(e[1].rsplit(" at ", 1)[1].lower()))
+    out = {}
+    if len(errs) == len(wh) and all(map(same, errs, wh)):
+        for e, w in zip(errs, wh):
+            out.setdefault(e, collections.Counter())[w[1]] += 1
+    else:
+        for e in set(errs):
+            out[e] = collections.Counter(w[1] for w in wh if same(e, w))
+    return out
+
+
+def told_by_plan(new, known, before, after):
+    """The errors of NEW the plan foretold: a target itself or a member of one (the parameter of a dropped microflow), in a document it named."""
+    was, now, out, used = places(before), places(after), [], collections.Counter()
+    for r in new:
+        code, msg = r
+        hit = next(((q, t) for q in re.findall(r"'([A-Za-z_][\w.]*)'", msg) for t in known if q == t or q.startswith(t + ".")), None)
+        if code != "CE1613" or not hit:
+            continue
+        q, t = hit
+        if now:
+            docs = now.get(r, collections.Counter()) - was.get(r, collections.Counter())
+            ok = bool(docs) and set(docs) <= set(known[t])
+        else:
+            used[q] += 1
+            ok = used[q] <= len(known[t])
+        if ok:
+            out.append(r)
+    return out
 
 
 def read_deferred(path):
@@ -163,16 +215,20 @@ def main():
     waits = [(later_owner(c, m, later), c, m) for c, m in new]
     deferred = [w for w in waits if w[0]]
     new = due + [(c, m) for o, c, m in waits if not o]
-    known = foretold(a.known, a.decisions, a.module, a.version) if a.known and a.decisions else set()
-    told = [x for x in new if is_foretold(*x, known)]
+    known = foretold(a.known, a.decisions, a.module, a.version) if a.known and a.decisions else {}
+    told = told_by_plan(new, known, a.before, a.after) if known else []
     build = [x for x in new if a.build_repairs and x[0] in AUTO_REPAIR]
-    new = [x for x in new if x not in told and x not in build]
+    left = collections.Counter(told)   # by count: the same line can stand in the log more often than the plan has rows for it
+    new = [x for x in new if x not in build and not (left[x] > 0 and not left.subtract([x]))]
     for c, n in sorted(collections.Counter(c for c, _ in build).items()):
         print(f"BUILD {c} x{n} ({AUTO_REPAIR[c]})")
     for c, m in told[:a.max]:
         print(f"KNOWN {c} {m} (the plan named this target as dropped; repaired in the build step)")
     if len(told) > a.max:
         print(f"KNOWN ... {len(told) - a.max} more")
+    if told and not any(c == "CE1613" for c, _ in new):   # else the FLOOR line below says it
+        print(f"FLOOR the {len(told)} foretold is a lower bound: mx check reports one layer at a time, and errors of other classes "
+              f"show only after the CE1613 are repaired (field run: 8 CE1613 hid 146 more)")
     for o, c, m in deferred[:a.max]:
         print(f"LATER {c} {m} (judged at the {o} step later in this plan)")
     if len(deferred) > a.max:
