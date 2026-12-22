@@ -18,7 +18,7 @@ import glob, json, os, re, sqlite3, sys, zipfile
 
 FIELD = re.compile(rb"\x02JavaVersion\x00.{4}Java(\d+)\x00", re.S)
 # LV-3: a Mendix 11 model (after the JavaVersionFileConversion) holds JavaMajorVersion = "21" / "25" instead (seen on 11.12.7
-# and 11.18.0-rc.5 models); without this the Java 25 setting of an 11.x app was never seen
+# and 11.18.0 models); without this no Java setting of a converted 11.x app was seen
 FIELD11 = re.compile(rb"\x02JavaMajorVersion\x00.{4}(\d+)\x00", re.S)
 
 

@@ -31,7 +31,7 @@
 #  2 zsh (the bin/*.sh wrappers are zsh scripts), bash >= 4.4  7 python modules (pymongo for bson, bcrypt), rsync
 #  3 dockerd (installed but not running in the cloud image)    8 Playwright module (Chromium is preinstalled there)
 #  4 base images via mirror.gcr.io (Docker Hub 429), toolkit   9 mxcli marketplace auth from $MENDIX_PAT
-#    images built with --network host                         10 env.sh: proxy + CA for mxcli in its container
+#    images built with --network host                         10 env.sh: proxy + CA, UPG_PYTHON (runs right after 6, TCX)
 #  5 mxcli built from source (rsync is installed first: its Makefile needs it; GitHub release downloads 403); the ANTLR jar pre-placed in ~/.m2 first: Maven Central
 #    answers 429 from a shared egress IP and `make build` then fails (B4T2-1); mirror fallback
 #  11 check: toolcheck.sh --host AFTER step 7; REFUSED or no rsync = exit 1 (B4T2-1, B4N1-3)
@@ -93,6 +93,31 @@ pw_std_dirs() {
   [ -z "${PLAYWRIGHT_BROWSERS_PATH:-}" ] || [ "$PLAYWRIGHT_BROWSERS_PATH" = 0 ] || echo "$PLAYWRIGHT_BROWSERS_PATH"
   case $(uname -s) in Darwin) echo "$HOME/Library/Caches/ms-playwright";; *) echo "${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright"; echo "$HOME/.cache/ms-playwright";; esac
 }
+# TCX (field run TCX, macOS arm64): `npx playwright@1.56.1 install chromium` downloaded 100% and then hung in the unpack, twice
+#   (setup's 900 s bound, then 1200 s by hand); the zip itself was fine (unzip -t clean). What worked: the same zip from the
+#   Playwright CDN, unpacked with ditto, and Playwright's own marker files. pw_zip_install is that route, the fallback of step 8
+#   on macOS (UPG_PW_ZIP_FALLBACK=0 turns it off; UPG_PW_CDN sets the CDN base, e.g. a mirror).
+PW_CDN=${UPG_PW_CDN:-https://cdn.playwright.dev/dbazure/download/playwright}
+pw_zip_install() {  # $1 = the cache dir, $2 = seconds per download; 0 = both pinned builds complete there afterwards
+  local dir=$1 secs=$2 plat kind name d zip rc
+  [ -n "$dir" ] || return 1
+  case $(uname -m) in arm64|aarch64) plat=mac-arm64;; *) plat=mac;; esac
+  for kind in chromium chromium_headless_shell; do
+    d=$dir/$kind-$PW_REV
+    [ ! -f "$d/INSTALLATION_COMPLETE" ] || continue
+    name=chromium-$plat.zip; [ $kind = chromium ] || name=chromium-headless-shell-$plat.zip
+    zip=$dir/$name.part; mkdir -p "$dir"; rm -f "$zip"
+    rc=0; upg_timeout "$secs" curl -sS -f -L --retry 2 -o "$zip" "$PW_CDN/builds/chromium/$PW_REV/$name" || rc=$?
+    if [ $rc != 0 ] || ! unzip -tq "$zip" >/dev/null 2>&1; then
+      rm -f "$zip"; echo "setup: fallback: $PW_CDN/builds/chromium/$PW_REV/$name did not download whole (curl exit $rc)" >&2; return 1
+    fi
+    rm -rf "$d"; mkdir -p "$d"
+    ditto -x -k "$zip" "$d" || { rm -rf "$d" "$zip"; echo "setup: fallback: ditto could not unpack $name" >&2; return 1; }
+    rm -f "$zip"; : > "$d/DEPENDENCIES_VALIDATED"; : > "$d/INSTALLATION_COMPLETE"
+    log "fallback: $kind-$PW_REV unpacked from $name with ditto"
+  done
+  pw_pinned_in "$dir"
+}
 MXCLI_AUTH=$HOME/.mxcli/auth.json                                # step 9
 ANTLR_VER=4.13.2
 ANTLR_JAR=$HOME/.m2/repository/org/antlr/antlr4/$ANTLR_VER/antlr4-$ANTLR_VER-complete.jar   # where antlr4-tools 0.2.2 looks first (the Maven cache)
@@ -107,7 +132,7 @@ outside_plan() {
     elif [ $prc = 124 ]; then [ $PLAN = 0 ] || dk_hung_msg; echo "  - dockerd: did not answer in ${UPG_DOCKER_TIMEOUT} s (hung?); a real run stops here until it is restarted"
     else echo "  - dockerd: will be started (nohup dockerd; its log goes to the run folder)"; fi
   fi
-  want images && echo "  - docker images in the docker store: eclipse-temurin:11-jdk, eclipse-temurin:21-jdk, postgres:16, mig-mx10, e5-mx9 (and e5-mx9-mono for Mendix 9 below 9.20, mig-mx10-j25 for Mendix 11.14 and up)"
+  want images && echo "  - docker images in the docker store: eclipse-temurin:11-jdk, eclipse-temurin:21-jdk, postgres:16, mig-mx10, e5-mx9 (and e5-mx9-mono for Mendix 9 below 9.20, mig-mx10-j25 when the first version is Mendix 11.14 or newer)"
   want antlr && [ ! -x "$R/tools/mxcli-linux" ] && echo "  - Maven cache: $ANTLR_JAR"
   if want mxcli && { [ ! -x "$R/tools/mxcli-linux" ] || [ "$(readlink -f "$R/tools/mxcli-linux")" = "$(readlink -f "$R/tools/mxcli-bin/mxcli" 2>/dev/null || echo -)" ]; }; then
     echo "  - mxcli source build folder: $MXCLI_SRC (git checkout of mendixlabs/mxcli; the binary itself lands in the run folder)"
@@ -145,6 +170,25 @@ if [ $PLAN = 1 ] && want zsh; then
 fi
 [ $PLAN = 0 ] || exit 0
 mkdir -p "$R"/{tools,work,dl} "$MX_HOME"
+# PEP 668 (field run TCX, Homebrew python 3.15 on macOS): a python whose stdlib holds EXTERNALLY-MANAGED refuses `pip install`
+#   ("externally-managed-environment"); setup died at its first pip with no env.sh written. Now setup makes a venv in the run folder
+#   from that python, uses it for every pip and check below, and env.sh exports UPG_PYTHON=<run>/venv/bin/python. A venv already
+#   there is reused on a rerun without UPG_PYTHON (also for UPG_SETUP_STEPS=env alone). A python that is not externally managed
+#   (a venv, the macOS system python, most container pythons) is used as it is. The probe must print "pep668-managed": a stand-in
+#   or broken python that only exits 0 is never taken for one.
+VENV=$R/venv
+PEP668_PROBE='import os, sys, sysconfig; print("pep668-managed" if sys.prefix == sys.base_prefix and os.path.isfile(os.path.join(sysconfig.get_path("stdlib"), "EXTERNALLY-MANAGED")) else "pip-ok")'
+if [ -z "${UPG_PYTHON:-}" ] && [ -x "$VENV/bin/python" ]; then
+  PY=$VENV/bin/python
+elif { want host || want mxcli; } && [ "$("$PY" -c "$PEP668_PROBE" 2>/dev/null)" = pep668-managed ]; then
+  if [ -x "$VENV/bin/python" ]; then log "$PY is externally managed (PEP 668): using the venv at $VENV"
+  else
+    log "$PY is externally managed (PEP 668: pip install refused): making a venv at $VENV"
+    "$PY" -m venv "$VENV" && [ -x "$VENV/bin/python" ] || { rm -rf "$VENV"; echo "setup: REFUSED, $PY is externally managed (PEP 668) and '$PY -m venv $VENV' failed. Make one by hand: python3 -m venv ~/upg-venv, then export UPG_PYTHON=~/upg-venv/bin/python and rerun" >&2; exit 1; }
+  fi
+  PY=$VENV/bin/python
+fi
+[ "$PY" != "$VENV/bin/python" ] || { export PATH="$VENV/bin:$PATH"; log "python: $PY (venv; its bin first on PATH for antlr4-tools)"; }
 antlr_jar() {  # B4T2-1: pre-place the jar; repo1.maven.org answers 429, so try mirrors; a non-zip answer (proxy page) is no jar
   local rel=org/antlr/antlr4/$ANTLR_VER/antlr4-$ANTLR_VER-complete.jar base bases=() tried=()
   if [ -s "$ANTLR_JAR" ] && [ "$(head -c 2 "$ANTLR_JAR")" = PK ]; then log "antlr jar present: $ANTLR_JAR"; return 0; fi
@@ -220,8 +264,8 @@ want images && { have_image mig-mx10 || docker build --platform linux/amd64 -q -
 have_image e5-mx9 || docker build --platform linux/amd64 -q --network host -t e5-mx9  -f "$TK/bin/docker/Dockerfile.mx9"  "$TK/bin/docker"
 # BT-1: Mendix 9 before 9.20 has a Mono-era mxbuild: the same image plus Mono
 for v in "$@"; do [ "${v%%.*}" = 9 ] && [ "$(echo "$v" | cut -d. -f2)" -lt 20 ] && { have_image e5-mx9-mono || docker build --platform linux/amd64 -q --network host -t e5-mx9-mono -f "$TK/bin/docker/Dockerfile.mx9-mono" "$TK/bin/docker"; break; }; done;
-# LV-3: from 11.14 an app may set Java 25 (the default for new apps): mx10.sh builds it in mig-mx10-j25 (Dockerfile.mx10, JDK=25)
-for v in "$@"; do [ "${v%%.*}" = 11 ] && [ "$(echo "$v" | cut -d. -f2)" -ge 14 ] && { have_image mig-mx10-j25 || docker build --platform linux/amd64 -q --network host --build-arg JDK=25 -t mig-mx10-j25 -f "$TK/bin/docker/Dockerfile.mx10" "$TK/bin/docker"; break; }; done; }
+# LV-3: a source (the first version) of 11.14 or newer can be on Java 25: mx10.sh builds it in mig-mx10-j25. A converted app keeps Java 21.
+if [ "${1%%.*}" = 11 ] && [ "$(echo "$1" | cut -d. -f2)" -ge 14 ]; then have_image mig-mx10-j25 || docker build --platform linux/amd64 -q --network host --build-arg JDK=25 -t mig-mx10-j25 -f "$TK/bin/docker/Dockerfile.mx10" "$TK/bin/docker"; fi; }
 
 # rsync before the first thing that needs it: mxcli's Makefile calls it (step 5), design_props_guard.sh does (step 7). A fresh
 # container has none: "make: rsync: No such file or directory", exit 2, at the mxcli build. Idempotent; step 11 still refuses a run without it.
@@ -325,6 +369,36 @@ want toolsets && for v in "$@"; do
   [ ! -f "$R/tools/mxbuild-$v/modeler/mxbuild.exe" ] || [ -e "$R/tools/mxbuild-$v/modeler/mxbuild" ] || bash "$TK/bin/mono-shim.sh" "$R/tools/mxbuild-$v"
 done
 
+# 10 environment for the container wrappers (cloud: the agent proxy and its CA; harmless where they are absent)
+# TCX: written as soon as the toolsets are placed, before the late steps (pip, Chromium, auth): one of those failing used to leave a
+#   run folder with every tool downloaded and no env.sh, so the pipeline could not start. A failed later step still exits non-zero.
+ca=/root/.ccr/ca-bundle.crt
+# GF-5: ONE env file, <run>/env.sh, the one upgrade-pipeline.sh sources (bin/cloud/setup.sh writes it too). This script owns only the
+# block between the two marker lines; the rest of an existing env.sh (written by bin/cloud/setup.sh) is kept. upg-env.sh stays as a
+# one-line file that sources it, for run folders and notes that name it.
+BEG='# >>> setup-container.sh (rewritten on every run; edit outside these lines) >>>'; END='# <<< setup-container.sh <<<'
+if want env; then
+  {
+    echo "$BEG"
+    echo "export UPG_ROOT=$R UPG_TOOLS=$R/tools WORKDIR=$R/work"
+    if [ -f $ca ]; then
+      echo "export UPG_EXTRA=\"--network host -e HTTPS_PROXY=\${HTTPS_PROXY:-} -e SSL_CERT_FILE=/etc/upg-ca.crt -v $ca:/etc/upg-ca.crt:ro\""
+    fi
+    echo "export UPG_SESSION_TIMEOUT=30000"
+    [ "$PY" = python3 ] || echo "export UPG_PYTHON=$PY"   # TCX: the venv (PEP 668) or the caller's UPG_PYTHON; the pipeline honours it
+    # FR-2: the pipeline stops at triage with "brain: none found" on a fresh box; the release-note brain ships in this repo
+    b=$(python3 "$TK/bin/brainpath.py" 2>/dev/null || true)
+    [ -z "$b" ] && [ -d "$REPO/brain/baseline/versions" ] && b=$REPO/brain
+    [ -n "$b" ] && echo "export UPG_BRAIN=$b"
+    echo "$END"
+  } > "$R/env.block.$$"
+  # the block goes FIRST: env.sh is sourced top to bottom, so bin/cloud/setup.sh's lines (its UPG_EXTRA carries https_proxy and NO_PROXY) win over ours
+  { cat "$R/env.block.$$"; [ ! -f "$R/env.sh" ] || awk -v b="$BEG" -v e="$END" '$0==b{skip=1} !skip{print} $0==e{skip=0}' "$R/env.sh"; } > "$R/env.sh.$$" &&
+    mv "$R/env.sh.$$" "$R/env.sh"
+  rm -f "$R/env.block.$$"
+  printf '# GF-5: the one env file is env.sh\n. "%s/env.sh"\n' "$R" > "$R/upg-env.sh"
+fi
+
 # 7 python modules ($PY -m pip: plain pip may install into another python), rsync (design_props_guard). A failure here is
 #   not hidden: step 11 runs toolcheck.sh --host afterwards and exits non-zero (B4T2-1, B4N1-3)
 if want host; then
@@ -336,8 +410,18 @@ fi
 
 # 8 Playwright module for smokewalk.js and the journeys (browsers: /opt/pw-browsers in the cloud image)
 if want playwright && [ ! -d "$PW_DIR"/node_modules/playwright ]; then
-  mkdir -p "$PW_DIR" && (cd "$PW_DIR" && npm init -y >/dev/null && \
-    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=${PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD:-1} npm install -q playwright@1.56.1 >/dev/null 2>&1)
+  npm_out=$(mkdir -p "$PW_DIR" && cd "$PW_DIR" && npm init -y 2>&1 >/dev/null && \
+    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=${PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD:-1} npm install -q playwright@1.56.1 2>&1) && [ -d "$PW_DIR"/node_modules/playwright ] || {
+    echo "setup: NOT READY: npm install playwright@1.56.1 failed in $PW_DIR: $(grep -m1 -i 'err' <<< "$npm_out" || tail -n 1 <<< "$npm_out")" >&2; exit 1; }
+fi
+# T3 (11.18 field run): the cloud image's Chromium need not be the pinned build (1243 against 1194), so prove that one launches
+#   and keep it in env.sh as PW_EXECUTABLE, outside the setup block; nothing launches = NOT READY
+if want playwright && [ -d "${UPG_PW_OPT:-/opt/pw-browsers}" ]; then
+  if pwx=$(bash "$TK/bin/pwfind.sh" --env "$R/env.sh" "$PW_DIR"); then
+    if [ "$pwx" = default ]; then log "Chromium launches (the build playwright@$PW_VER pins)"; else log "Chromium launches: PW_EXECUTABLE=$pwx (kept in $R/env.sh)"; fi
+  else
+    echo "setup: NOT READY: no installed Chromium launches (above): cd $PW_DIR && npx --yes playwright@$PW_VER install chromium, or export PW_EXECUTABLE=<a Chromium>, then rerun with UPG_SETUP_STEPS=playwright" >&2; exit 1
+  fi
 fi
 # S3: no /opt/pw-browsers (not the cloud image) = no Chromium: fetch it, unless the caller set PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD
 # GH-247: no download when the pinned revision is already in Playwright's own cache folder; pinned only in another standard folder
@@ -362,6 +446,10 @@ if want playwright && [ ! -d "${UPG_PW_OPT:-/opt/pw-browsers}" ]; then
       pwt=${UPG_PW_INSTALL_TIMEOUT:-900}
       log "no /opt/pw-browsers: installing Chromium $PW_REV into $pwc (stops after $pwt s, UPG_PW_INSTALL_TIMEOUT)"
       pwrc=0; (cd "$PW_DIR" && upg_timeout "$pwt" npx --yes playwright@$PW_VER install chromium) || pwrc=$?
+      if [ $pwrc != 0 ] && [ "$(uname -s)" = Darwin ] && [ "${UPG_PW_ZIP_FALLBACK:-1}" != 0 ]; then
+        log "npx playwright install did not finish (exit $pwrc): fallback, the pinned zips from $PW_CDN unpacked with ditto"
+        if pw_zip_install "$pwc" "$pwt"; then pwrc=0; log "Chromium $PW_REV (pinned by playwright@$PW_VER) placed in $pwc by the fallback"; fi
+      fi
       if [ $pwrc != 0 ]; then
         if [ $pwrc = 124 ]; then echo "setup: the Chromium download did not finish in $pwt s (stalled?)" >&2; else echo "setup: the Chromium download failed (exit $pwrc)" >&2; fi
         echo "setup: behind a proxy, export HTTPS_PROXY (and HTTP_PROXY, NO_PROXY; NODE_EXTRA_CA_CERTS for its CA) and rerun with UPG_SETUP_STEPS=playwright" >&2
@@ -381,33 +469,6 @@ elif want auth && [ -n "${MENDIX_PAT:-}" ] && [ ! -f "$MXCLI_AUTH" ]; then
   printf '%s\n' "$MENDIX_PAT" | mxcli auth login >/dev/null
 fi
 want auth && [ ! -f "$MXCLI_AUTH" ] && log "WARNING: no MENDIX_PAT and no $MXCLI_AUTH: Marketplace downloads and module updates will fail"
-
-# 10 environment for the container wrappers (cloud: the agent proxy and its CA; harmless where they are absent)
-ca=/root/.ccr/ca-bundle.crt
-# GF-5: ONE env file, <run>/env.sh, the one upgrade-pipeline.sh sources (bin/cloud/setup.sh writes it too). This script owns only the
-# block between the two marker lines; the rest of an existing env.sh (written by bin/cloud/setup.sh) is kept. upg-env.sh stays as a
-# one-line file that sources it, for run folders and notes that name it.
-BEG='# >>> setup-container.sh (rewritten on every run; edit outside these lines) >>>'; END='# <<< setup-container.sh <<<'
-if want env; then
-  {
-    echo "$BEG"
-    echo "export UPG_ROOT=$R UPG_TOOLS=$R/tools WORKDIR=$R/work"
-    if [ -f $ca ]; then
-      echo "export UPG_EXTRA=\"--network host -e HTTPS_PROXY=\${HTTPS_PROXY:-} -e SSL_CERT_FILE=/etc/upg-ca.crt -v $ca:/etc/upg-ca.crt:ro\""
-    fi
-    echo "export UPG_SESSION_TIMEOUT=30000"
-    # FR-2: the pipeline stops at triage with "brain: none found" on a fresh box; the release-note brain ships in this repo
-    b=$(python3 "$TK/bin/brainpath.py" 2>/dev/null || true)
-    [ -z "$b" ] && [ -d "$REPO/brain/baseline/versions" ] && b=$REPO/brain
-    [ -n "$b" ] && echo "export UPG_BRAIN=$b"
-    echo "$END"
-  } > "$R/env.block.$$"
-  # the block goes FIRST: env.sh is sourced top to bottom, so bin/cloud/setup.sh's lines (its UPG_EXTRA carries https_proxy and NO_PROXY) win over ours
-  { cat "$R/env.block.$$"; [ ! -f "$R/env.sh" ] || awk -v b="$BEG" -v e="$END" '$0==b{skip=1} !skip{print} $0==e{skip=0}' "$R/env.sh"; } > "$R/env.sh.$$" &&
-    mv "$R/env.sh.$$" "$R/env.sh"
-  rm -f "$R/env.block.$$"
-  printf '# GF-5: the one env file is env.sh\n. "%s/env.sh"\n' "$R" > "$R/upg-env.sh"
-fi
 
 # 11 check, AFTER step 7 (B4T2-1: it ran before the pip step and printed REFUSED for modules installed a step later;
 #   B4N1-3: REFUSED and no rsync were only printed, exit 0)

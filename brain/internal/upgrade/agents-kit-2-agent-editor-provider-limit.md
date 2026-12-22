@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: stale
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "modules/agent-editor.md 2.1.0 (2026-07-22): 'Model documents can now use Microsoft Azure AI Foundry as text generation platform' + 'Mendix Cloud GenAI Connector no longer strictly required; use GenAI Connector or OpenAI Connector depending on Model provider'. docs.mendix.com/agents/agents-kit-2/reference-guide/agent-editor/: 'Currently, Agent Editor supports two providers for text generation models: Mendix Cloud GenAI and Azure AI Foundry... Support for other platforms, such as OpenAI and Amazon Bedrock, is planned'.", why: "'Supports only Mendix Cloud GenAI' is outdated since Agent Editor 2.1.0 (before the note's 'as of 2026-08'); Azure AI Foundry (via OpenAI Connector) is supported. Core point that plain OpenAI is not yet supported still holds. AgentCommons 4.0.0 / GenAICommons 7.0.0 exist (min Mendix 11.12.0)."}
 ---
 **Symptom**
 - An app on OpenAI could not take Agents Kit 2 (AgentCommons, ConversationalUI, GenAICommons, MCPClient, MCPServer, OpenAIConnector) during its Mx11 upgrade.

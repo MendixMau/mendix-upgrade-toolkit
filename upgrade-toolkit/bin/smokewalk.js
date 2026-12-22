@@ -14,7 +14,7 @@
 // Usage:
 //   node smokewalk.js --plan plan.json --url http://localhost:8380 --user Administrator=MxAdmin:pass \
 //        [--user Role=name:pass ...] [--microflows] [--out results.json] [--compare old-results.json ...] [--shots DIR]
-//        [--repeat N] [--role-timeout SECONDS] [--runtime-log FILE] [--login-path /login-without-sso.html]   (T5: where the walk signs in, default /login.html, as run_journeys.py)
+//        [--repeat N] [--role-timeout SECONDS] [--runtime-log FILE] [--login-path /login-without-sso.html] [--log-allow FILE]   (T5: where the walk signs in, default /login.html, as run_journeys.py)
 //   node smokewalk.js --rejudge new.json [--rejudge new2.json ...] --compare old.json [--compare ...]   (no browser: judge
 //        again; several --rejudge files are pooled as the walks of one new run)
 // T6R-9: one walk is a coin flip for an intermittent client error (T6R DepartmentManager Settings, React #409 "attempt to
@@ -56,6 +56,10 @@
 //   REGRESSION                      an ERROR the old walks never logged at any step, even when the page PASSed in the browser;
 //                                   and, as before, any browser error those shared ERRORs do not explain. A login form, an
 //                                   error dialog, a widget error box or a page not reached is never explained by the log.
+//   ALLOWED                         with --log-allow FILE (the run's log-allow.txt, logdiff.py's format: "<signature pattern>
+//                                   # reason", * and ? wildcards): a runtime-log ERROR only on the new app whose signature
+//                                   matches a line with a reason is listed with that line and its reason, not a regression.
+//                                   A line without a reason allows nothing. A browser error is never allowed this way.
 //   not judged                      the old walk has no runtime log for the step (an old results file, or no log source):
 //                                   listed, the verdict is the browser's alone, as before
 // Limits: the window runs from just before the click to just before the next step's home page (the last step: to the end
@@ -98,6 +102,7 @@ function args() {
     else if (k === '--user') { const [r, cred] = a[++i].split(/=(.*)/s); const j = cred.indexOf(':'); o.users[r] = [cred.slice(0, j), cred.slice(j + 1)]; }
     else if (k === '--microflows') o.microflows = true;
     else if (k === '--runtime-log') o.runtimeLog = a[++i];
+    else if (k === '--log-allow') o.logAllow = a[++i];
     else if (k === '--out') o.out = a[++i];
     else if (k === '--compare') (o.compare = o.compare || []).push(a[++i]);
     else if (k === '--repeat') o.repeat = +a[++i];
@@ -476,12 +481,12 @@ function mergeWalks(walks) {
 }
 
 // compare the new results with the pooled runs of one or more old results files: { lines, tot }
-function judge(olds, results) {
+function judge(olds, results, allow) {
   const om = new Map();
   for (const old of olds) for (const r of old.roles || []) for (const s of r.steps || []) {
     const k = stepKey(r.role, s); om.set(k, (om.get(k) || []).concat(stepRuns(s)));
   }
-  const lines = [], tot = { regressions: 0, intermittent: 0, flaky_both: 0, flaky_baseline: 0, coverage_lost: 0, menu_lost: 0, log_both: 0, log_moved: 0, log_unjudged: 0 };
+  const lines = [], tot = { regressions: 0, intermittent: 0, flaky_both: 0, flaky_baseline: 0, coverage_lost: 0, menu_lost: 0, log_both: 0, log_moved: 0, log_unjudged: 0, log_allowed: 0 };
   let logSeen = false;
   // review of #290: every signature the old walks logged at any step; one the new walk logs at another step (a periodic
   // background job, a late line) is on both sides, not new
@@ -503,7 +508,8 @@ function judge(olds, results) {
     const oldPass = rate(O, 'PASS');
     if ([...O, ...N].some(x => x.log && x.log.read)) logSeen = true;
     if (!oldPass) continue;   // never PASSed on the old app: a baseline defect, not a regression
-    const lg = stepLogJudge(O, N, oldAll);
+    const lg = stepLogJudge(O, N, oldAll, allow);
+    if (lg.allowed.size) { tot.log_allowed++; for (const [g, r] of lg.allowed) lines.push(`  ALLOWED (runtime log, log allow file line ${r.line}) ${k}: ${g} # ${r.why}`); }
     if (lg.moved.size) { tot.log_moved++; lines.push(`  runtime-log ERROR on both sides at different steps ${k}: logged at another step on the old app, not a regression: ${[...lg.moved][0]}`); }
     if (lg.unjudged) { tot.log_unjudged++; lines.push(`  runtime log not read on the old walk: ${k} has ${lg.unjudged} runtime-log ERROR signature(s) on the new app, not judged (walk the old app with the runtime log)`); }
     // GH-252: a new run is bad when the browser saw an error the shared runtime-log errors do not explain, or when the
@@ -540,7 +546,7 @@ function judge(olds, results) {
   lines.push(`  PASS steps no longer judged (coverage lost): ${tot.coverage_lost}`);
   lines.push(`  menu links lost (clicked on the old app, opened directly now; exit 2): ${tot.menu_lost}`);
   if (tot.flaky_baseline || tot.flaky_both) lines.push(`  flaky: ${tot.flaky_baseline} only on the old app (listed), ${tot.flaky_both} on both (not a regression and not a pass: exit 2; walk again or pin it)`);
-  if (logSeen || tot.log_unjudged) lines.push(`  runtime log per step: ${tot.log_both} step(s) with the same ERROR on both sides (baseline defects, listed), ${tot.log_moved} with an ERROR the old app logged at another step (listed), ${tot.log_unjudged} not judged (old walk without the runtime log)`);
+  if (logSeen || tot.log_unjudged) lines.push(`  runtime log per step: ${tot.log_both} step(s) with the same ERROR on both sides (baseline defects, listed), ${tot.log_moved} with an ERROR the old app logged at another step (listed), ${tot.log_unjudged} not judged (old walk without the runtime log)` + (tot.log_allowed ? `, ${tot.log_allowed} with an ERROR accepted in the log allow file (listed)` : ''));
   lines.push(`  regressions: ${tot.regressions}` + (tot.intermittent ? ` (${tot.intermittent} intermittent: the error never showed on the old app)` : ''));
   return { lines, tot };
 }
@@ -551,7 +557,19 @@ function judge(olds, results) {
 // dialog, a widget error box or a page not reached are never explained. newOnly(x): the run's signatures the old walks
 // never had at this step nor at any other (oldAll; moved: those the old walks had at another step), only when every old run
 // that reached the page had its log read (else they are "unjudged").
-function stepLogJudge(O, N, oldAll) {
+// --log-allow FILE -> [{ re, why, line }]: "<pattern> # reason" lines on the runtime-log signature; * any text, ? one
+// character, the rest literal. A line without a reason is skipped (said on stderr): accepting an error needs it in writing.
+function readLogAllow(file) {
+  return fs.readFileSync(file, 'utf8').split('\n').flatMap((l, i) => {
+    if (!l.trim() || l.trim().startsWith('#')) return [];
+    const at = l.indexOf(' #'), pat = (at < 0 ? l : l.slice(0, at)).trim(), why = at < 0 ? '' : l.slice(at + 2).trim();
+    if (!why) { console.error(`log allow ${file}:${i + 1}: no "# reason", line ignored`); return []; }
+    const re = new RegExp('^' + pat.split('').map(c => c === '*' ? '.*' : c === '?' ? '.' : c.replace(/[.+^${}()|[\]\\]/g, '\\$&')).join('') + '$');
+    return [{ re, why, line: i + 1 }];
+  });
+}
+
+function stepLogJudge(O, N, oldAll, allow) {
   const sigs = x => (x.log && x.log.read && x.log.errors || []);
   const oldSig = new Map(); for (const x of O) for (const g of sigs(x)) oldSig.set(g.sig, g);
   const oldRead = O.some(x => x.log && x.log.read) && O.every(x => !x.landed || (x.log && x.log.read));
@@ -562,10 +580,13 @@ function stepLogJudge(O, N, oldAll) {
   const reached = x => !!x.landed && !/^still on /.test(x.landed);
   const explained = x => x.verdict === 'FAIL' && reached(x) && sharedOf(x).length > 0 && (x.errors || []).length > 0 && !unexplained(x).length;
   const elsewhere = g => !oldSig.has(g.sig) && !!oldAll && oldAll.has(g.sig);
-  const newOnly = x => oldRead ? sigs(x).filter(g => !oldSig.has(g.sig) && !elsewhere(g)).map(g => g.sig) : [];
+  const allowOf = g => (allow || []).find(r => r.re.test(g.sig));
+  const fresh = x => oldRead ? sigs(x).filter(g => !oldSig.has(g.sig) && !elsewhere(g)) : [];
+  const newOnly = x => fresh(x).filter(g => !allowOf(g)).map(g => g.sig);
+  const allowed = new Map(N.flatMap(x => fresh(x).filter(allowOf).map(g => [g.sig, allowOf(g)])));
   const moved = new Set(oldRead ? N.flatMap(x => sigs(x).filter(elsewhere).map(g => g.sig)) : []);
   const unjudged = oldRead ? 0 : new Set(N.flatMap(x => sigs(x).map(g => g.sig))).size;
-  return { shared, explained, unexplained, newOnly, moved, unjudged };
+  return { shared, explained, unexplained, newOnly, moved, unjudged, allowed };
 }
 
 // T8R B2-3: a role whose home page is the plan's login page (an API-only role: FSM FSMAPIConsumer, home General.Login_Web)
@@ -688,7 +709,7 @@ async function walkRole(page, r, o, plan, shots, cred, work) {
   if (!work.stopped) closeWin();
 }
 
-module.exports = { stepLogWindow, logErrors, sharesPhrase, stepLogJudge, roleLimit, roleTimedOut, withTimeout, TIMED_OUT, sessionUser, loginFailure, homeErrorFromLog, runtimeLogMark, runtimeLogText, loggedIn, contentPath, homeReady, landedWhere, landedOk, pageSettled, mergeWalks, judge, errSig, apiOnlyHome, args, loginUrl, directUrl, openDirect, directNote, directFailure };
+module.exports = { readLogAllow, stepLogWindow, logErrors, sharesPhrase, stepLogJudge, roleLimit, roleTimedOut, withTimeout, TIMED_OUT, sessionUser, loginFailure, homeErrorFromLog, runtimeLogMark, runtimeLogText, loggedIn, contentPath, homeReady, landedWhere, landedOk, pageSettled, mergeWalks, judge, errSig, apiOnlyHome, args, loginUrl, directUrl, openDirect, directNote, directFailure };
 if (require.main === module) (async () => {
   const o = args();
   let results;
@@ -749,7 +770,7 @@ if (require.main === module) (async () => {
   if (logd.length) lines.push(`runtime log per step (GH-252): ${logd.filter(x => x.log.read && x.log.errors.length).length} step run(s) with ERROR lines in their window, ${logd.filter(x => !x.log.read).length} not read; judged against the old walk with --compare`);
   if (o.compare) {
     const olds = o.compare.map(f => JSON.parse(fs.readFileSync(f, 'utf8')));
-    const j = judge(olds, results);
+    const j = judge(olds, results, o.logAllow ? readLogAllow(o.logAllow) : []);
     lines.push('', 'compare with ' + o.compare.join(', ') + ':', ...j.lines);
     Object.assign(tot, j.tot);
   }

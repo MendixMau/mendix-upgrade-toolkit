@@ -26,6 +26,7 @@
 # --microflows) whenever the plan has them; UPG_SMOKE_MICROFLOWS=0 turns that off. Safe: each walk runs on its own copy of
 # the frozen DB. Needed when a role reaches its pages through microflows (WM1: the User home and both menu items; cold
 # CMM: 13 of 23 steps, two roles judged on no page at all, and the skip was reported only when the walk was INVALID).
+# UPG_SEED_ARGS: extra seed_pg.py options for the synthetic baseline seed, word-split (e.g. "--skip-module DatabaseConnector").
 # Each finished step writes $WORK/state/<step>.done and is skipped on the next run. Logs: $WORK/logs/<step>.log.
 # Judgment stops write $WORK/NEEDS-JUDGMENT.md. Exit codes:
 #    0 gate PASS, nothing left for a person
@@ -100,6 +101,10 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "$WORK" ] || usage_die "--work is required"
+# TCL-29: a relative --old-mda reached runapp.py, which reads a relative .mda from the run folder (WORKDIR), so a hand-started
+# rung 2 looked for <work>/<path> ("not found", exit 4 at baseline). Taken from the folder the pipeline was started in, as
+# every other path option is; the rung-2 self-call already passes an absolute one.
+case "$OLD_MDA" in ""|/*) ;; *) OLD_MDA="$PWD/$OLD_MDA" ;; esac
 if [ "${BRIEF:-0}" = 1 ]; then   # step-free: the brief of the cockpit's top, in the terminal
   [ -d "$WORK" ] || usage_die "no such folder: $WORK"
   exec python3 "$TK/bin/brief.py" --work "$(cd "$WORK" && pwd)"
@@ -157,18 +162,58 @@ path_check() { # from to
 }
 path_check "$SOURCE" "$TARGET"
 # patch windows (playbooks/patch-windows.tsv): a retracted or known-bad patch is refused; UPG_ALLOW_BAD_PATCH=1 goes on with a warning
-BAD_PATCH_NOTE=""
+BAD_PATCH_NOTE=""; CERT_USE=""; CERT_NOTE=""
+pw_check() { python3 "$(dirname "$SELF")/../mxversion.py" --check "$@" 2>&1; }
+# cert_use: does the app use client certificates (targetpick.py --detect, read-only)? Asked once, only when a window applies
+# to such an app (11.18.0, PW8). Sets CERT_USE to yes (the model shows it, or the owner said so), "possible: ..." (only
+# javasource names it, as the External Database Connector does in every app), "no: the owner's CONFIRMED answer ...", "not seen
+# ..." or "unknown: <why>". Only yes refuses; a check that did not run is unknown.
+cert_use() {
+  local o
+  [ -z "$CERT_USE" ] || return 0
+  o=$(python3 "$(dirname "$SELF")/../targetpick.py" --detect --app "${APP_ZIP:-$APP_DIR_ARG}" --work "$WORK" 2>&1) || true
+  CERT_USE=$(sed -n 's/^CLIENT-CERT //p' <<< "$o" | head -n 1)
+  [ -n "$CERT_USE" ] || CERT_USE="unknown: targetpick.py --detect failed: $(tail -n 1 <<< "$o")"
+  echo "upgrade-pipeline.sh: client-certificate use of the app: $CERT_USE"
+  sed -n 's/^  /  /p' <<< "$o"
+}
+# cert_hint TARGET: how to record the owner's "no", as a command that works when pasted: the run's own work folder (rung 2 reads the
+# answer there too), everything quoted
+cert_hint() {
+  local w=$WORK ans="'<11.18, 11.12 or stay>'"
+  [ "$(basename "$w")" != rung2 ] || w=$(dirname "$w")
+  case "$1" in 11.18.*) ans=11.18 ;; esac
+  printf '\nWhen the owner says the app uses no client certificates, record that answer (--answer is the line the owner picked: 11.18, 11.12 or stay, no other):\n  python3 %q --source %q --app %q --work %q --mode attended --client-cert no --answer %s --by '"'<name>'" \
+    "$(cd "$(dirname "$SELF")/.." && pwd)/targetpick.py" "$SOURCE" "${APP_ZIP:-$APP_DIR_ARG}" "$w" "$ans"
+}
 for v in "$TARGET" ${TARGET2:+"$TARGET2"}; do
-  if pw=$(python3 "$(dirname "$SELF")/../mxversion.py" --check "$v" 2>&1); then pw_rc=0; else pw_rc=$?; fi
+  cert_ref=0
+  if pw=$(pw_check "$v"); then pw_rc=0; else pw_rc=$?; fi
+  if [ "$pw_rc" -le 1 ] && grep -q '(applies if: client-certificate)' <<< "$pw"; then
+    cert_use
+    case "$CERT_USE" in
+      yes) cert_ref=1; if pw=$(pw_check "$v" --uses client-certificate); then pw_rc=0; else pw_rc=$?; fi ;;
+      *) CERT_NOTE="target $v is in a client-certificate patch window (patch-windows.tsv); client-certificate use of the app: $CERT_USE" ;;
+    esac
+  fi
   [ -z "$pw" ] || echo "$pw" | grep '^WARN' || true
   if [ "$pw_rc" -ne 0 ] && ! { [ "$pw_rc" -eq 1 ] && echo "$pw" | grep -q '^REFUSE'; }; then
     echo "upgrade-pipeline.sh: warning: patch-window check not run for $v (exit $pw_rc): $(echo "$pw" | tail -1)" >&2
   elif [ "$pw_rc" -ne 0 ]; then
     if [ "${UPG_ALLOW_BAD_PATCH:-}" = 1 ]; then echo "upgrade-pipeline.sh: warning: $v is in a patch window, going on (UPG_ALLOW_BAD_PATCH=1): $pw" >&2
       BAD_PATCH_NOTE="${BAD_PATCH_NOTE:+$BAD_PATCH_NOTE | }target $v is in a patch window and was taken by override (UPG_ALLOW_BAD_PATCH=1): $pw"
-    else usage_die "$pw"; fi
+    else usage_die "$pw
+To take it on purpose (the owner's decision, recorded in the run's notes): UPG_ALLOW_BAD_PATCH=1$([ "$cert_ref" = 0 ] || cert_hint "$v")"; fi
   fi
 done
+# the source is never refused: an app already on a bad patch must be able to leave it. It is only said, because the old app
+# then shows the defect in the baseline.
+if pw=$(pw_check "$SOURCE"); then :; fi
+if grep -q '(applies if: client-certificate)' <<< "$pw"; then
+  cert_use
+  [ "$CERT_USE" != yes ] || pw=$(pw_check "$SOURCE" --uses client-certificate) || true
+fi
+grep -E '^(WARN|REFUSE) ' <<< "$pw" | sed -E 's/^(WARN|REFUSE) /upgrade-pipeline.sh: note: the source is in a patch window (not refused: an app must be able to leave it): /' || true
 if [ -n "$TARGET2" ]; then
   [ "$(major "$TARGET2")" -ge 11 ] && [ "$(major "$TARGET")" -eq 10 ] && [ "$(minor "$TARGET")" -eq 24 ] ||
     usage_die "--target2 is the 11.x rung and --target must be 10.24.x"
@@ -299,6 +344,7 @@ must() { local rc=0; x "$@" || rc=$?; [ "$rc" = 0 ] || die4 "step '$STEP': comma
 note() { [ "$DRY" = 1 ] || printf '%s: %s\n' "$STEP" "$*" >> "$WORK/state/notes.txt"; }
 # BAD-PATCH-NOTE: the override is a decision a reader of the run must be able to see, not only a line on stderr
 if [ -n "$BAD_PATCH_NOTE" ]; then STEP=patch-window; note "$BAD_PATCH_NOTE"; STEP=""; fi
+if [ -n "$CERT_NOTE" ] && ! grep -qxF "patch-window: $CERT_NOTE" "$WORK/state/notes.txt" 2> /dev/null; then STEP=patch-window; note "$CERT_NOTE"; STEP=""; fi
 # END BAD-PATCH-NOTE
 need_tool() { # need_tool CMD  -> exit 3 when missing (dry-run: warn)
   command -v "$1" > /dev/null 2>&1 && return 0
@@ -364,17 +410,21 @@ gate_open_nj_meta() { # gate_open_nj_meta REGRESSIONS [NEED_A_DECISION NOT_MEASU
 rerun_cmd() { # the command that resumes at the current step: the run's own --from is dropped so the hint carries exactly one
   # Cold rfq: rung 2 gets RUN, UPG_PHASE and UPG_COCKPIT_OUT from rung 1's exec; a hint without them made the run folder
   # <work> (dirname of rung2), the app outside it, exit 3. A rung-2 hint carries them as an env prefix.
-  local a=() skip=0 v pre="" e
+  # A stop that must resume at another step (NJ_FROM) also drops --only: it would keep that step from running, and the stop would come back.
+  local a=() skip=0 v pre="" e from=${NJ_FROM:-$STEP}
   if [ "$(basename "$WORK")" = rung2 ]; then
     for e in RUN UPG_PHASE UPG_COCKPIT_OUT; do [ -z "${!e:-}" ] || pre+="$e=$(printf %q "${!e}") "; done
-    [ -z "$pre" ] || pre="env $pre"
   fi
+  # an override the run was launched with: without it the printed line is refused at the patch-window check
+  [ -z "${UPG_ALLOW_BAD_PATCH:-}" ] || pre+="UPG_ALLOW_BAD_PATCH=$(printf %q "$UPG_ALLOW_BAD_PATCH") "
+  [ -z "$pre" ] || pre="env $pre"
   for v in ${ARGS_ORIG[@]+"${ARGS_ORIG[@]}"}; do
     if [ "$skip" = 1 ]; then skip=0; continue; fi
     case "$v" in --from) skip=1; continue ;; --from=*) continue ;; esac
+    if [ "$from" != "$STEP" ]; then case "$v" in --only) skip=1; continue ;; --only=*) continue ;; esac; fi
     a+=("$v")
   done
-  printf '%s%s%s --from %s' "$pre" "$SELF" "$(quoted ${a[@]+"${a[@]}"})" "$STEP"
+  printf '%s%s%s --from %s' "$pre" "$SELF" "$(quoted ${a[@]+"${a[@]}"})" "$from"
 }
 nj_brain_notes() { # nj_brain_notes < STOP-TEXT: the company brain's notes that match a stop (path + title, top 3), read only; nothing without a brain
   [ "$DRY" != 1 ] || return 0
@@ -473,6 +523,11 @@ stepcheck_stop() {
   done < "$f"
   [ -n "$q" ] && [ "${#opts[@]}" -gt 0 ] || return 1
   nj_meta info; nj_file 13 "A module update added model errors; the step was undone before it was committed (steps/upgrade.md, steps/repair.md)" "$WORK/stepupdate-$1.out" 14 '^(   NEW|STOP|   stepcheck)'
+  # TCR-14: the stop quotes the first 8 new errors; the full list (115 CE1613 in the field) is kept in the work folder and named
+  if [ -s "$APP/.stepupdate/stepcheck-stop-new.txt" ]; then
+    cp "$APP/.stepupdate/stepcheck-stop-new.txt" "$WORK/stepcheck-stop-new.txt"
+    body="${body}All $(grep -c . "$WORK/stepcheck-stop-new.txt") new error(s) of this step, one per line: $WORK/stepcheck-stop-new.txt"$'\n'
+  fi
   nj_meta person "$q" "$r" "${opts[@]}"; nj_writes "${ws[@]}"
   nj_add 13 "Decision" "${body%$'\n'}"
   # FR-7: auto mode parks a stop nothing later depends on; this one is not parked, and the person asks why it differs
@@ -548,6 +603,42 @@ widgetskew_stop() {
   q="A module update replaced a widget whose styles stay with a kept module. What should we do?"
   nj_meta person "$q" "$rec" "update|Update the kept module|$upd" "restore|Put the old widget back|The old widget package returns; pages already saved with the new widget can then stop building." "accept|Accept the skew|The app builds and its data is untouched; grids may look unstyled until $mods is updated. Create $ack."
   nj_add 13 "Decision" "$body"
+}
+
+# step_keeps FILE: the modules step-keep.txt keeps. A later "-Module" line (a person chose the update after all) takes one off; the last line wins.
+step_keeps() {
+  awk 'NF && $1 !~ /^#/ { m = $1; off = sub(/^-/, "", m); if (!(m in keep)) o[++n] = m; keep[m] = !off } END { for (i = 1; i <= n; i++) if (keep[o[i]]) print o[i] }' "$1"
+}
+# build_owner check|build LOG: who a build stop waits for (bin/buildowner.py: the errors of LOG against the modules the update step held).
+# Sets BO_OUT; nj_meta_build heads the stop's own error section, build_owner_ask adds a question per held module that blocks the build.
+# A tool that did not run is "not known", never "nothing for you to answer" (11.18 field run, T7 and T12).
+build_owner() {
+  BO_OUT=$(python3 "$B/buildowner.py" --work "$WORK" --app "$APP" "--$1" "$2" 2>> "$LOG") && [ -n "$BO_OUT" ] ||
+    BO_OUT=$'OWNER\tunsure\nAGENT\tyes\nNOTE\tThe check for modules that wait for a person did not run'
+  case "$BO_OUT" in *$'\nRERUN\tupdate'*) NJ_FROM=update ;; esac   # the answer is read by the update step, not by the build
+}
+nj_meta_build() {
+  local k v who=agent note=""
+  while IFS=$'\t' read -r k v; do
+    case "$k" in AGENT) [ "$v" = yes ] || who=info ;; NOTE) note=$v ;; esac
+  done <<< "$BO_OUT"
+  nj_meta "$who"
+  [ -z "$note" ] || NJ_META="$NJ_META"$'\n'"unsure: $note"
+}
+nj_meta_signer() { NJ_META="$NJ_META"$'\n'"signer: person"; }   # decisions.py takes no agent's or unattended answer to this question
+build_owner_ask() {
+  local k v q="" r="" body="" opts=() ws=()
+  while IFS=$'\t' read -r k v; do
+    case "$k" in
+      Q|END)
+        if [ -n "$q" ]; then
+          nj_meta person "$q" "$r" "${opts[@]}"; [ "${#ws[@]}" = 0 ] || nj_writes "${ws[@]}"
+          nj_meta_signer; nj_add 10 "Decision" "${body%$'\n'}"
+        fi
+        q=$v; r=""; body=""; opts=(); ws=() ;;
+      R) r=$v ;; O) opts+=("$v") ;; W) ws+=("$v") ;; B) body="$body$v"$'\n' ;;
+    esac
+  done <<< "$BO_OUT"$'\nEND\t'
 }
 
 # decisions.json (page + chat) -> the files the steps read; the cockpit page from the run's files. Neither can fail a step.
@@ -647,6 +738,28 @@ seed_copy() { # seed_copy SRC DST
     fi
   fi
   copy_db "$1" "$2"; db_stamp "$2"
+}
+# TCL-8: a baseline that has not frozen yet starts on a FRESH working database X. A rerun after a failed seed or start
+# (--from baseline) reused the half-seeded X: rows of the earlier seed stayed, so a changed seed setting (UPG_SEED_ARGS) had
+# no effect until the database was dropped by hand. X is a throwaway by design: one this run stamped is dropped (--force: a
+# leftover container of this run may still hold it) and made again, stamped. One without the stamp may be the person's or
+# predate the stamp: kept and reused, said in the notes and on stderr with the drop command. Another run's X is refused.
+run_db_fresh() {
+  local owner
+  if db_exists "$X"; then
+    owner=$(docker exec "$PGC" psql -U mendix -tAc "SELECT shobj_description(oid,'pg_database') FROM pg_database WHERE datname='$X'" 2> /dev/null || true)
+    if [ "$owner" = "upgrade-toolkit run $RUNP" ]; then
+      note "dropping $X: the working database of an earlier baseline attempt of this run (never frozen); the seed starts again on a fresh one"
+      must docker exec "$PGC" dropdb -U mendix --force "$X"
+    elif [ -z "$owner" ]; then
+      note "reusing $X: it exists without this run's stamp, so it is not dropped; rows of an earlier attempt stay and a changed seed setting does not reach them. For a clean baseline: docker exec $PGC dropdb -U mendix $X, then rerun"
+      echo "upgrade-pipeline.sh: step '$STEP': reusing database $X (not stamped by this run, not dropped); for a clean baseline: docker exec $PGC dropdb -U mendix $X" >&2
+      return 0
+    else
+      die4 "database $X already exists and belongs to another run ($owner; this run: $RUNP). Give this run its own name with --db upg_<name>, or drop that database if it is a leftover: docker exec $PGC dropdb -U mendix $X"
+    fi
+  fi
+  must docker exec "$PGC" createdb -U mendix "$X"; db_stamp "$X"
 }
 mark_used() { must python3 "$B/snapshot.py" --ledger "$WORK/db-ledger.txt" --mark-used "$1" --use "$2"; }
 psql_str() { echo "docker exec -i $PGC psql -U mendix -d $1"; }
@@ -1108,7 +1221,10 @@ seed_synthetic() {
   local mp=()
   if [ -f "$WORK/original.mpr" ]; then mp=(--mpr "$WORK/original.mpr"); elif [ -f "${MPR:-}" ]; then mp=(--mpr "$MPR"); fi
   [ ${#mp[@]} -gt 0 ] || note "seed_pg.py without --mpr: no model file found, enum columns stay NULL"
-  must python3 "$B/seed_pg.py" --psql "$(psql_str "$X")" --per-entity 5 ${mp[@]+"${mp[@]}"}
+  # TCL-7: the pipeline had no way to pass seeder options (--skip-module M, --seed-module M, --per-entity-override E=N):
+  # UPG_SEED_ARGS is word-split onto the seed_pg.py line, and named in the notes
+  local extra=(); [ -z "${UPG_SEED_ARGS:-}" ] || { read -r -a extra <<< "$UPG_SEED_ARGS"; note "seed_pg.py with UPG_SEED_ARGS: $UPG_SEED_ARGS"; }
+  must python3 "$B/seed_pg.py" --psql "$(psql_str "$X")" --per-entity 5 ${mp[@]+"${mp[@]}"} ${extra[@]+"${extra[@]}"}
 }
 seed_demo() {
   local snap rc=0
@@ -1291,6 +1407,9 @@ Decide, in writing: (a) wrap it in a host app (an app with a home page, a theme 
   fi
   rc=0; xo "$WORK/test-inventory.out" python3 "$B/test_inventory.py" "$APP" --md "$WORK/test-inventory.md" --endpoints "$WORK/endpoints.txt" || rc=$?
   [ "$rc" = 0 ] || note "test_inventory.py exit $rc: no endpoints list (see $WORK/test-inventory.out)"
+  # TS-2: the processes that cross the app's edge, as chains, with the owner's end-to-end test per flow (handoff, readiness)
+  rc=0; xo "$WORK/integrations.out" python3 "$B/integrations.py" "$WORK/original.mpr" --md "$WORK/integrations.md" --json "$WORK/integrations.json" || rc=$?
+  [ "$rc" = 0 ] || note "integrations.py exit $rc: no integrations list for the handoff (see $WORK/integrations.out)"
   rc=0; xo "$WORK/jarclash-before.out" python3 "$B/repair/jarclash.py" "$APP" --md "$WORK/jarclash-before.md" || rc=$?
   # impact map of the old app alone (always-on journey set, steps/journeys.md)
   must python3 "$B/impact_map.py" "$WORK/original.mpr" "$WORK/original.mpr" --out "$WORK/impact-base.json"
@@ -1320,6 +1439,7 @@ Decide, in writing: (a) wrap it in a host app (an app with a home page, a theme 
   [ "$rc" = 0 ] || note "release_impact.py exit $rc (2 = a module is UNKNOWN to the brain: fill its row by hand), see $WORK/release-impact.out"
   dojo_report
   replacement_report
+  brain_coverage
   # judgment: the plan
   if [ "$DRY" != 1 ] && [ ! -f "$WORK/plan.txt" ]; then
     modplan_stop_meta   # nj_meta person when modplan leaves modules NOT PICKED, else nj_meta agent
@@ -1334,6 +1454,8 @@ The plan is \`$WORK/plan.txt\`: one line per module, \`<content id> <version> <M
   charts11_check
   kept_vendor_check triage
   kept_style_check triage
+  plan_loss_report
+  answers_ahead
   nj_flush
 }
 
@@ -1446,6 +1568,19 @@ modcase_fix() { # modcase_fix BUILD_LOG
   return 0
 }
 
+javabase_fix() { # javabase_fix BUILD_LOG: field report CR1: javac stopped on three own Java actions still on the removed
+  # com.mendix.webui.CustomJavaAction although the build writes Java actions again onto UserAction (java-api.tsv J16). Rewrite
+  # them the way Studio Pro writes them (the import and the base class only), one repair commit, then the caller builds once more
+  [ "$DRY" != 1 ] || return 1
+  tail -n 2000 "$1" 2> /dev/null | grep -Eq 'com\.mendix\.webui|CustomJavaAction' || return 1
+  local out="$WORK/java-base-class.out" rc=0
+  xo "$out" python3 "$B/repair/java_base_class.py" "$APP" --apply || rc=$?
+  [ "$rc" = 1 ] && grep -q '^REWRITE ' "$out" || return 1
+  commit_app "repair: Java action base class CustomJavaAction -> UserAction ($(grep -c '^REWRITE ' "$out") file(s))" repair repair-java-base-class || return 1
+  note "Java actions on the removed CustomJavaAction rewritten to UserAction: $(grep -c '^REWRITE ' "$out") file(s) ($out), building once more"
+  return 0
+}
+
 # baseline: build old, start on a fresh DB, seed, freeze, endpoint probe, snapshot, controls.
 # Scripts: heavy-lock.sh + mx9/mx10.sh mxbuild, runapp.py, seed_pg.py, snapshot.py, diff.py
 ports_gate() { # ports_gate NAME: GF-14: both host ports (8080+PORT_OFF app, 8090+PORT_OFF admin) free before a build or a start that needs them
@@ -1455,9 +1590,18 @@ ports_gate() { # ports_gate NAME: GF-14: both host ports (8080+PORT_OFF app, 809
   x env "${RUNENV[@]}" python3 "$B/runapp.py" ports "$1" || rc=$?
   infra_rc "$rc" "$1"
 }
+pg_up() { # T2 (11.18 field run): start Postgres before the first database command; an environment fault is exit 3
+  local rc=0
+  x python3 "$B/runapp.py" pg || rc=$?
+  infra_rc "$rc" "Postgres"
+  [ "$rc" = 0 ] || die4 "step '$STEP': runapp.py pg failed (exit $rc) (log: $LOG)"
+}
 step_baseline() {
   local old rc=0 base probe keep line p code
   old=$(mda_old)
+  # before the first db_exists: on a fresh host there was no container ("No such container: mig-pg", exit 4 at createdb), and
+  # with a stopped one db_exists reads an existing frozen database as absent
+  pg_up
   # GF-14: a taken port used to show only after the 190 s build of the old app; check it first (the run's own old app is not a holder)
   if [ -z "$OLD_MDA" ] && ! db_exists "$X_FROZEN"; then ports_gate old; fi
   # DV-6: idempotent again here, because a run resumed (--from/--only baseline) on an app whose run start predates the exclude never passed it
@@ -1483,6 +1627,7 @@ step_baseline() {
     frozen_owner
     note "reusing existing frozen database $X_FROZEN"
   else
+    [ -n "$SEED_FROM" ] || run_db_fresh
     if [ -n "$SEED_FROM" ]; then seed_copy "$SEED_FROM" "$X"; fi
     app_up old "$old" "$SOURCE" "$X" || die4 "old app did not start on $X (log: $LOG, $WORK/logs/runtime-old.log)"
     app_down old
@@ -1691,6 +1836,19 @@ dojo_report() {
 # MicroflowTimer 4.0.3 on the mix wizard pages; R38 (mx.logger, removed in 11.0) names it from the .mpk, but only the
 # agent's triage item 10 ran replacement_check.py, so the unattended proposal said "not measured: replacements.md" and
 # the wizard steps never rendered (TypeError reading 'debug').
+# brain coverage card (research/brain-coverage.md, GH-233): which of the plan's modules the brain knows, partly knows or has no
+# table for, before anyone reads release-impact.md; a report, never a stop (exit 1 = some module PARTLY or UNKNOWN)
+brain_coverage() {
+  [ "$DRY" != 1 ] || { say "+ braincover.py --plan $WORK/module-jumps.txt --to $TARGET --md $WORK/brain-coverage.md"; return 0; }
+  [ -f "$WORK/module-jumps.txt" ] || return 0
+  local rc=0 inst=(); [ -f "$WORK/modules-installed.txt" ] && inst=(--installed "$WORK/modules-installed.txt")
+  xo "$WORK/brain-coverage.out" python3 "$B/braincover.py" --plan "$WORK/module-jumps.txt" ${inst[@]+"${inst[@]}"} --to "$TARGET" --md "$WORK/brain-coverage.md" || rc=$?
+  case "$rc" in
+    0|1) note "$(head -1 "$WORK/brain-coverage.out"), see $WORK/brain-coverage.md" ;;
+    *) note "braincover.py exit $rc: no coverage card, see $WORK/brain-coverage.out" ;;
+  esac
+  return 0
+}
 replacement_report() {
   [ "$DRY" != 1 ] || { say "+ replacement_check.py $APP --to ${TARGET2:-$TARGET} --out $WORK/replacements.md"; say "+ javaapi.py $APP --json $WORK/java-api.json --md $WORK/java-api.md"; return 0; }
   [ -d "${APP:-/nonexistent}" ] || return 0
@@ -1746,6 +1904,49 @@ own_gone_report() {
   esac
 }
 
+# 11.18 field run: planned updates that need each other (design properties of the packages) and the stored data they drop, one owner
+# question before the first update. Kept while the plan is the same: after an update the app no longer shows what it needed.
+plan_loss_report() {
+  local pf=() rc=0 f
+  [ ! -f "$WORK/plan-pre.txt" ] || pf+=(--plan-file "$WORK/plan-pre.txt")   # pre-convert plan first: the last version of a module wins
+  pf+=(--plan-file "$WORK/plan.txt")
+  [ "$DRY" != 1 ] || { say "+ planloss.py report --work $WORK --original $WORK/original.mpr --app $APP ${pf[*]}"; return 0; }
+  [ -f "$WORK/plan.txt" ] && [ -e "$WORK/original.mpr" ] || return 0
+  if [ -s "$WORK/planloss.json" ]; then
+    for f in "$WORK/plan.txt" "$WORK/plan-pre.txt" "$WORK/original.mpr" "$B/planloss.py"; do [ ! "$f" -nt "$WORK/planloss.json" ] || rc=1; done
+    [ "$rc" = 1 ] || ! python3 "$B/planloss.py" fresh --work "$WORK" || return 0   # not fresh: a package that was missing is there now, or the file was changed
+  fi
+  rm -f "$WORK/planloss.json"; rc=0
+  xo "$WORK/planloss.out" python3 "$B/planloss.py" report --work "$WORK" --original "$WORK/original.mpr" --app "$APP" "${pf[@]}" || rc=$?
+  if [ "$rc" = 1 ] && grep -q '^GROUP ' "$WORK/planloss.out"; then note "planloss: $(grep -c '^GROUP ' "$WORK/planloss.out") group(s) of module updates that need each other are one question in section 3 of the proposal, see $WORK/planloss.out"
+  elif [ "$rc" != 0 ]; then note "planloss.py exit $rc: linked updates and the data they drop NOT CHECKED before the update, see $WORK/planloss.out"; fi
+}
+# A person's answer on that question, into approved.txt / step-keep.txt; an unattended line approves nothing (planloss.py apply).
+plan_loss_apply() {
+  if [ "$DRY" = 1 ]; then x python3 "$B/planloss.py" apply --work "$WORK"; return 0; fi
+  local rc=0   # also without a planloss.json: the lines of an answer that can no longer be checked are taken back
+  xo "$WORK/planloss-apply.out" python3 "$B/planloss.py" apply --work "$WORK" || rc=$?
+  [ ! -s "$WORK/planloss-apply.out" ] || note "planloss: $(head -3 "$WORK/planloss-apply.out" | tr '\n' ';')"
+  [ "$rc" -le 1 ] || note "planloss.py apply exit $rc: the answer on linked updates was not read, see $WORK/planloss-apply.out"
+}
+# 11.18 field run: an unattended run learned after the whole baseline that the convert waits for a person (old file documents). Said at the
+# end of triage instead; the hold itself stays as it is, and only a person's answer on the P-n item ends it.
+answers_ahead() {
+  [ "$DRY" != 1 ] || { say "+ proposal.py --ahead --work $WORK (answers the convert will wait for)"; return 0; }
+  local rc=0 n
+  rm -f "$WORK/answers-needed.txt"
+  proposal_args
+  python3 "$B/proposal.py" "${PA[@]}" --ahead > "$WORK/answers-needed.tmp" 2>&1 || rc=$?
+  n=$(grep -cE '^[a-z]+: ' "$WORK/answers-needed.tmp" || true)
+  if [ "$rc" = 1 ] && [ "$n" -gt 0 ]; then
+    mv "$WORK/answers-needed.tmp" "$WORK/answers-needed.txt"
+    say "ANSWER NEEDED FROM A PERSON before the convert, also in an unattended run: $n item(s), see $WORK/answers-needed.txt"
+    grep -E '^[a-z]+: ' "$WORK/answers-needed.txt" | while IFS= read -r l; do say "  $l"; done
+    note "$n item(s) will hold the convert until a person answers them; ask now, the answer is recorded on the P-n item once the proposal exists: $(grep -E '^[a-z]+: ' "$WORK/answers-needed.txt" | tr '\n' ';')"
+  elif [ "$rc" != 0 ]; then note "proposal.py --ahead exit $rc: answers the convert will wait for not listed early, see $WORK/answers-needed.tmp"
+  else rm -f "$WORK/answers-needed.tmp"; fi
+}
+
 # TCU-2: the app's own use of the Teamcenter connector against the plan's target package (static, no Teamcenter system). Findings go to the
 # proposal; a package not in the cache is exit 3 = NOT COMPARED, never clean. Fresh each time, like owngone.out.
 tc_connector_report() {
@@ -1769,6 +1970,7 @@ step_propose() {
   local rc=0
   absent_modules_report
   own_gone_report
+  plan_loss_report
   tc_connector_report
   # a run whose triage predates the report
   [ -s "$WORK/dojo-react.md" ] || dojo_report
@@ -1829,7 +2031,7 @@ step_convert() {
       nj_add 13 "Convert held: the hand-off check failed" "proposal.py --handoffs exited $hrc, so it is unknown whether an item is handed to a named person. The convert has not run and the app is unchanged. Run python3 $B/proposal.py --handoffs --work $WORK to see the error, fix it, then rerun: $(rerun_cmd)"
       nj_flush
     elif [ "$hrc" = 1 ]; then
-      nj_meta person "$(printf '%s\n' "$ho" | grep -c '') item(s) are handed to a named person and wait for their answer. Has that person answered?" "none:only the named person can decide this" "answer|The named person picks another option for each item|Record the choice on the P-n item with decisions.py add --item P-n --choice KEY --by NAME (or tell the agent in chat); an item still on hand to a named person keeps the convert held."
+      nj_meta person "$(printf '%s\n' "$ho" | grep -c '^P-') item(s) are handed to a named person and wait for their answer. Has that person answered?" "none:only the named person can decide this" "answer|The named person picks another option for each item|Record the choice on the P-n item with decisions.py add --item P-n --choice KEY --by NAME (or tell the agent in chat); an item still on hand to a named person keeps the convert held."
       nj_add 13 "Convert held: an item is handed to a named person and is not answered" "$ho
 
 The convert has not run and the app is unchanged. Answering means the named person picks one of the other options of the item (not hand to a named person) and it is recorded as theirs, with their name, as a decision on the P-n item (decisions.py add --item P-n --choice KEY --by NAME, or in chat so the agent records it); the sign-off and an unattended run do not answer it. Then rerun: $(rerun_cmd)"
@@ -1846,6 +2048,14 @@ The convert has not run and the app is unchanged. Answering means the named pers
   if [ "$(major "$SOURCE")" -ge 10 ] && [ -s "$WORK/plan-pre.txt" ]; then
     run_stepupdate "$WORK/plan-pre.txt" "pre-convert"
     replay_edits pre
+  fi
+  # TCB-30: a unit whose $ID is BSON binary subtype 3 (a hand tool's Binary(uuid, 3)) passes mx check on 10.24 but makes
+  # mx convert to 11 fail with "Expected '$ID' as the first property of a storage object". Found = stop before the convert;
+  # unreadable (exit 2) = said, the convert goes on (convertcheck still decides).
+  rc=0; xo "$WORK/idsubtype.out" python3 "$B/repair/idsubtype.py" "$APP" || rc=$?
+  if [ "$DRY" != 1 ]; then
+    [ "$rc" = 1 ] && die4 "convert held: model units store \$ID as a BSON binary subtype other than 0, and mx convert fails on them (see $WORK/idsubtype.out). Commit the app, run python3 $B/repair/idsubtype.py $APP --apply, mx check, commit, then rerun: $(rerun_cmd)"
+    [ "$rc" = 0 ] || note "idsubtype.py exit $rc: \$ID subtypes not checked before the convert (see $WORK/idsubtype.out)"
   fi
   disk_gate convert
   rc=0
@@ -1878,6 +2088,7 @@ run_stepupdate() { # run_stepupdate PLAN label
     fi
   fi
   [ -f "$WORK/approved.txt" ] || { [ "$DRY" = 1 ] || printf '# accepted step-idcheck findings: <pattern> # reason\n' > "$WORK/approved.txt"; }
+  plan_loss_apply
   # an MPR name with a space broke the unquoted {mpr} in T1, T4, T8: quote it
   if [ -n "$cmd" ] && [[ "$cmd" != *"'{mpr}'"* ]] && [[ "$cmd" != *'"{mpr}"'* ]]; then cmd=${cmd//\{mpr\}/\'\{mpr\}\'}; fi
   local envs=("UPG_ROOT=$RUN" "UPG_JARS_BY_REPAIR=1")   # AGO1: step_build runs sync-java-dependencies and jardedupe (repair rows 2 and 3)
@@ -1893,8 +2104,17 @@ run_stepupdate() { # run_stepupdate PLAN label
   # prove their theme/JavaScript files unedited (stepupdate --accept-unsaved; NanoflowCommons 6.0.0 is not in the catalog)
   local au=()
   if [ -f "$WORK/accept-unsaved.txt" ]; then
-    local amods; amods=$( { grep -vE '^[[:space:]]*(#|$)' "$WORK/accept-unsaved.txt" || true; } | awk '{print $1}' | paste -sd, -)
+    # a line with a list's hash is a person's yes to that list of changes, for that list and that kind of loss only. A line without one (editroute's
+    # FILES route, a yes about files) covers files whose copies are saved, never changes saved nowhere (buildowner.py --accepted)
+    local amods; amods=$(python3 "$B/buildowner.py" --work "$WORK" --accepted list 2>> "$LOG" | paste -sd, - || true)
     [ -z "$amods" ] || au=(--accept-unsaved "$amods")
+    amods=$(python3 "$B/buildowner.py" --work "$WORK" --accepted files 2>> "$LOG" | paste -sd, - || true)
+    [ -z "$amods" ] || au+=(--accept-files "$amods")
+  fi
+  # accept-drop.txt: modules whose update a person let cut the number of theme/JavaScript files (FILES-DROP, asked at the build stop)
+  if [ -f "$WORK/accept-drop.txt" ]; then
+    local dmods; dmods=$(awk 'NF && $1 !~ /^#/ { print $1 }' "$WORK/accept-drop.txt" | paste -sd, -)
+    [ -z "$dmods" ] || au+=(--accept-drop "$dmods")
   fi
   # cold rfq: $WORK/java-port.txt names modules whose local Java edits a person ports by hand onto the newer version
   # (stepupdate --port-java); the build waits for $WORK/java-port-done.txt
@@ -1922,9 +2142,12 @@ run_stepupdate() { # run_stepupdate PLAN label
     [ -n "$scc" ] || scc="bash $(printf %q "$B/stepcheck-run.sh") {mpr} {log}"
     envs+=("UPG_STEPCHECK_CMD=$scc")
     [ ! -s "$WORK/stepcheck-accepted.txt" ] || sc+=(--check-accepted "$WORK/stepcheck-accepted.txt")
+    # step_build runs repair rows 5 and 6 itself, so their codes are no question; and what the plan already asked is not asked again
+    sc+=(--build-repairs)
+    if [ -s "$WORK/owngone.out" ] && [ -s "$WORK/DECISIONS.md" ]; then sc+=(--known "$WORK/owngone.out" --decisions "$WORK/DECISIONS.md"); fi
   fi
   if [ -s "$WORK/step-keep.txt" ]; then
-    local kmods; kmods=$( { grep -vE '^[[:space:]]*(#|$)' "$WORK/step-keep.txt" || true; } | awk '{print $1}' | paste -sd, -)
+    local kmods; kmods=$( step_keeps "$WORK/step-keep.txt" | paste -sd, -)
     [ -z "$kmods" ] || sc+=(--skip "$kmods")
   fi
   [ ! -f "$WORK/approved.txt" ] || sc+=(--approved-total "$WORK/approved.txt")
@@ -2074,7 +2297,23 @@ route_kept() {
   rc=0; xo "$WORK/editroute-collect.out" env UPG_MXCLI_CHECK="$chk" python3 "$B/editroute.py" collect --work "$WORK" || rc=$?
   cat "$WORK/editroute-collect.out" >> "$LOG"
   ! grep -q '^HELD ' "$WORK/editroute-collect.out" || note "editroute: $(grep -c '^HELD ' "$WORK/editroute-collect.out" || true) replayed element(s) held for a person: $(grep '^HELD ' "$WORK/editroute-collect.out" | head -3 | tr '\n' ';')"
+  ! grep -q '^NOPLAN ' "$WORK/editroute.out" || note "editroute: $(grep '^NOPLAN ' "$WORK/editroute.out" | head -3 | tr '\n' ';')"
   note "editroute: $(grep -c '^ROUTE' "$WORK/editroute.out" || true) kept module(s) routed, $(grep -c ' HOLD:' "$WORK/editroute.out" || true) held for a person (edit-routes.json)"
+}
+
+# An association a KEPT module owns into a module that WAS updated is gone: planorder puts the target first because the owner's own
+# update puts it back, and a kept owner has none (11.18 field run: 12 CE1613 that hid every other error). Replayed with its id.
+kept_owner_assocs() {
+  if [ "$DRY" = 1 ]; then x python3 "$B/editroute.py" assocs --work "$WORK" --app "$APP" --original "$WORK/original.mpr"; return 0; fi
+  local rc=0 chk="$B/mxcli-container.sh"; [ -z "${MXCLI:-}" ] || [ ! -x "$MXCLI" ] || chk=$MXCLI
+  xo "$WORK/editroute-assocs.out" env UPG_MXCLI_CHECK="$chk" python3 "$B/editroute.py" assocs --work "$WORK" --app "$APP" --original "$WORK/original.mpr" || rc=$?
+  cat "$WORK/editroute-assocs.out" >> "$LOG"
+  case "$rc" in
+    0) note "editroute: association(s) of kept modules that another update dropped are replayed: $(grep '^ASSOC ' "$WORK/editroute-assocs.out" | head -3 | tr '\n' ';')" ;;
+    1) ;;
+    *) note "editroute assocs exit $rc: associations of kept modules not checked, see $WORK/editroute-assocs.out" ;;
+  esac
+  ! grep -q '^HELD ' "$WORK/editroute-assocs.out" || note "editroute: held for a person: $(grep '^HELD ' "$WORK/editroute-assocs.out" | head -3 | tr '\n' ';')"
 }
 
 # update: module updates with the post-convert plan; kept modules are routed (route_kept), the rest decided at the gate.
@@ -2091,7 +2330,10 @@ step_update() {
     reps=$([ -z "$conv" ] || git_app log --format='%h %s' "$conv..HEAD" 2> /dev/null | grep -E '^[0-9a-f]+ replay: ' | head -5 | tr '\n' ';' || true)
     if [ -n "$reps" ]; then
       nj_meta info; nj_add 12 "Update rerun on an app that holds replay commits" "Since convert $conv: $reps an update rerun keeps their documents and menu changes and does not route again."
-      nj_meta person "The update rerun finds replay commits already in the app. What should we do?" "" "rewind|Rewind the app to the convert commit|Tag a backup, rewind, rerun from update." "keep|Keep the replays|Create replay-keep.txt; the rerun keeps their documents and menu changes."; nj_add 12 "Decision" "Tag a backup, then rewind the app to $conv (git -C $APP tag backup/<name>; git -C $APP reset --hard $conv) and rerun --from update; to keep the replays, create $WORK/replay-keep.txt."
+      # TCR-17 (a Teamcenter app, 9.24 -> 10.24 -> 11.12): an answer of keep in chat (decisions.py add) recorded the choice but wrote no file, so the rerun asked again under a new id;
+      # nj_writes makes the answer and the file one action (decisions.py apply, which every rerun runs first)
+      nj_meta person "The update rerun finds replay commits already in the app. What should we do?" "" "rewind|Rewind the app to the convert commit|Tag a backup, rewind, rerun from update." "keep|Keep the replays|The answer writes replay-keep.txt; the rerun keeps their documents and menu changes."; nj_writes "keep|replay-keep.txt|replay commits kept since convert $conv"
+      nj_add 12 "Decision" "Tag a backup, then rewind the app to $conv (git -C $APP tag backup/<name>; git -C $APP reset --hard $conv) and rerun --from update; to keep the replays, answer keep (that writes $WORK/replay-keep.txt) and rerun."
       nj_flush
     fi
   fi
@@ -2117,6 +2359,7 @@ step_update() {
   fi
   run_stepupdate "$WORK/plan.txt" post-convert
   route_kept
+  kept_owner_assocs
   replay_edits
   held_routes
   if [ "$DRY" != 1 ] && [ -s "$WORK/edit-routes.json" ]; then   # did each route work, here and across runs (route ledger)
@@ -2547,7 +2790,8 @@ $pjl"
   fi
   if [ "$DRY" != 1 ] && [ "$n" != 0 ]; then
     java_wait_nj "The Java item needs your explicit answer: the Java API rewrite was not applied"
-    nj_meta agent; nj_add 10 "mx check: $n errors after convert + updates + the fixed repair rows" "Summary file: $CHECK_LOG
+    build_owner check "$CHECK_LOG"
+    nj_meta_build; nj_add 10 "mx check: $n errors after convert + updates + the fixed repair rows" "Summary file: $CHECK_LOG
 Codes: $(grep -oE '^\[error\] *\[C[EW][0-9]+\]' "$CHECK_LOG" | grep -oE 'C[EW][0-9]+' | sort | uniq -c | sort -rn | head -n 15 | tr '\n' ';')
 Work the list with steps/repair.md (rows 4, 7-10 and own-document fixes; one commit per fix; checkdiff.py after each)."
     nj_meta info; nj_file 10 "First 20 error lines" "$CHECK_LOG" 20 '^\[error\]'
@@ -2555,12 +2799,16 @@ Work the list with steps/repair.md (rows 4, 7-10 and own-document fixes; one com
     if has_code CE1613 && grep -q '^  GONE' "$WORK/owngone.out" 2> /dev/null; then
       nj_meta info; nj_file 10 "Own documents use targets the module update dropped (CE1613; steps/repair.md row 28)" "$WORK/owngone.out" 20 '^(OWN|  GONE)'
     fi
+    build_owner_ask
     nj_flush
   fi
   # mxbuild
   disk_gate build
   rc=0; xo "$WORK/build-$TARGET.log" heavy build "$TARGET" mxbuild --target=package -o "$(mda_new)" "$MPR" || rc=$?
   if [ "$rc" != 0 ] && modcase_fix "$WORK/build-$TARGET.log"; then   # LDMS: add-on cache folder case on Linux (repair row 34)
+    rc=0; xo "$WORK/build-$TARGET.log" heavy build "$TARGET" mxbuild --target=package -o "$(mda_new)" "$MPR" || rc=$?
+  fi
+  if [ "$rc" != 0 ] && javabase_fix "$WORK/build-$TARGET.log"; then   # CR1: Java actions left on CustomJavaAction (java-api.tsv J16)
     rc=0; xo "$WORK/build-$TARGET.log" heavy build "$TARGET" mxbuild --target=package -o "$(mda_new)" "$MPR" || rc=$?
   fi
   n=0; [ "$DRY" = 1 ] || n=$(grep -c '^ERROR at' "$WORK/build-$TARGET.log" 2> /dev/null || true)
@@ -2577,7 +2825,8 @@ Work the list with steps/repair.md (rows 4, 7-10 and own-document fixes; one com
   if [ "$DRY" != 1 ] && { [ "$rc" != 0 ] || [ "$n" != 0 ] || [ ! -f "$(mda_new)" ]; }; then
     disk_cause "$WORK/build-$TARGET.log"
     java_wait_nj "The Java item needs your explicit answer: javac fails on the removed Java API calls the rewrite would fix"
-    nj_meta agent; nj_add 10 "mxbuild failed (exit $rc, $n ERROR at lines)" "Summary file: $WORK/build-$TARGET.log (a 30 s theme-compile timeout hides Sass errors: read $WORK/themecheck.out; javac errors: javafinal.py, kept-module API removals)"
+    build_owner build "$WORK/build-$TARGET.log"
+    nj_meta_build; nj_add 10 "mxbuild failed (exit $rc, $n ERROR at lines)" "Summary file: $WORK/build-$TARGET.log (a 30 s theme-compile timeout hides Sass errors: read $WORK/themecheck.out; javac errors: javafinal.py, kept-module API removals)"
     nj_meta info; nj_file 10 "First 20 error lines" "$WORK/build-$TARGET.log" 20 '^ERROR at|error:|ERROR'
     # issue 33: the image the build ran in (UPG_IMAGE10 left in env.sh once built 10.24 on JDK 11: "release version 21 not supported")
     grep -m1 '^mx10.sh: mxbuild image ' "$WORK/build-$TARGET.log" > "$WORK/build-image.txt" 2> /dev/null || true
@@ -2636,8 +2885,9 @@ step_afterwalk() {
   app_up newwalk "$(mda_new)" "$TARGET" "$db" || { nj_meta agent; nj_file 10 "New app did not start for the smoke walk" "$WORK/logs/runtime-newwalk.log" 20 'ERROR|CRITICAL|Exception'; nj_flush; }
   must python3 "$B/smoke_users.py" "$db" $(smoke_entity_args) --roles "$roles" --apply
   fixture_users_db "$db"
+  local sla=(); [ ! -f "$WORK/log-allow.txt" ] || sla=(--log-allow "$WORK/log-allow.txt")   # the run's log allow file, as logdiff/data
   x node "$B/smokewalk.js" --plan "$WORK/plan-new.json" --url "http://localhost:$APP_PORT" "${UARGS[@]}" $(smoke_mf) --login-path "$(login_path)" \
-    --compare "$WORK/smoke-before.json" --out "$WORK/smoke-after.json" --shots "$WORK/smoke-after-shots" || rc=$?
+    --compare "$WORK/smoke-before.json" --out "$WORK/smoke-after.json" --shots "$WORK/smoke-after-shots" ${sla[@]+"${sla[@]}"} || rc=$?
   app_down newwalk
   mark_used "$db" walk; drop_copy_if "$rc" "$db"
   if [ "$rc" != 0 ]; then
@@ -2920,6 +3170,9 @@ step_heal() {
   local rnd n ids base seeds sdb al=() la=() e
   [ -f "$WORK/e2e-after/after/summary.pre-heal.json" ] || rm -f "$WORK/heal.json" "$WORK/heal-plan.json" "$WORK/heal-done.json"   # nothing merged yet: a fresh start
   must python3 "$B/heal.py" grids --model "$WORK/original.mpr" --out "$WORK/heal-grids.json"
+  # the new model's modules and documents: a journey on a module removed on purpose (approved.txt "Mod.*") closes only when the
+  # module is gone, and the cockpit names a page the new model no longer has (heal.py removed class). Not fatal: without it the approval alone closes
+  rm -f "$WORK/heal-new-docs.json"; x python3 "$B/heal.py" docs --model "$MPR" --out "$WORK/heal-new-docs.json" || note "heal docs: the new model was not read (log: $LOG); removed rows go by approved.txt alone"
   [ ! -f "$WORK/allow.txt" ] || al=(--allow "$WORK/allow.txt")
   [ ! -f "$WORK/log-allow.txt" ] || la=(--log-allow "$WORK/log-allow.txt")
   local jm=(); [ -f "$WORK/module-jumps.txt" ] && jm=(--module-jumps "$WORK/module-jumps.txt")
@@ -3063,7 +3316,11 @@ step_diff() {
     kv+=("JOURNEYS_DIR=$WORK/journeys" "JOURNEYS_BEFORE=$WORK/e2e-before-picked" "JOURNEYS_REJUDGE=1")
     [ ! -s "$WORK/actions.json" ] || kv+=("ACTIONS=$WORK/actions.json")
     [ ! -f "$WORK/shot-accept.txt" ] || kv+=("JOURNEY_SHOT_ACCEPT=$WORK/shot-accept.txt")
-    [ ! -f "$WORK/baseline-evidence.txt" ] || kv+=("JOURNEY_EVIDENCE=$WORK/baseline-evidence.txt")
+    # TC2: one approval ('Mod.* # reason' in approved.txt) also closes the journeys of that module: heal.py evidence adds a
+    # REMOVED line (#336) per approved removal to the person's file; rebuilt on every gate run, so an edit at a stop counts
+    rm -f "$WORK/baseline-evidence-effective.txt"; xo "$WORK/heal-evidence.out" python3 "$B/heal.py" evidence --work "$WORK" || true   # not written: the gate reads baseline-evidence.txt alone
+    if [ -f "$WORK/baseline-evidence-effective.txt" ]; then kv+=("JOURNEY_EVIDENCE=$WORK/baseline-evidence-effective.txt")
+    elif [ -f "$WORK/baseline-evidence.txt" ]; then kv+=("JOURNEY_EVIDENCE=$WORK/baseline-evidence.txt"); fi
     [ ! -f "$WORK/effect-accept.txt" ] || kv+=("JOURNEY_EFFECT_ACCEPT=$WORK/effect-accept.txt")   # the journeys rung's effect REVIEWs had no written-accept path
     only="$only,journeys"
   fi

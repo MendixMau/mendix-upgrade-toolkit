@@ -18,7 +18,7 @@
 #   logdiff    OLD_LOG NEW_LOG [LOG_ALLOW]   OLD_LOG = the OLD app's start log of the baseline: runapp.py saves every
 #              start also as logs/runtime-<name>.<db>.log, so OLD_LOG=logs/runtime-old.<baseline db>.log needs no hand
 #              copy (B4N1-16: the numbered runtime-old-<n>.log moved with every later save of that name)
-#   smoke      SMOKE_URL SMOKE_BEFORE SMOKE_PLAN|SMOKE_APP_DIR  SMOKE_USER=Role=user:pass (repeat) [SMOKE_REPEAT=N] [SMOKE_LOGIN_PATH=/login-without-sso.html]
+#   smoke      SMOKE_URL SMOKE_BEFORE SMOKE_PLAN|SMOKE_APP_DIR  SMOKE_USER=Role=user:pass (repeat) [SMOKE_REPEAT=N] [SMOKE_LOGIN_PATH=/login-without-sso.html] [LOG_ALLOW]
 #              SMOKE_REPEAT: smokewalk --repeat N, every role walked N times; a step not PASS in every walk is listed (T6R-9)
 #              (T7R-12, T8R-8); walk SMOKE_BEFORE with the same N
 #   journeys   JOURNEYS_DIR JOURNEYS_BEFORE USERS PORT ADMIN_PORT ADMIN_PASS [PAUSE JOURNEY_SHOT_ACCEPT JOURNEYS_REJUDGE=1]
@@ -204,10 +204,10 @@ spec() {
     data) TRIG="BEFORE_JSON AFTER_JSON"; NEEDS="BEFORE_JSON:f AFTER_JSON:f:p"; OPTS="ALLOW:f LOG_ALLOW:f";;
     rest) TRIG="REST_BEFORE REST_AFTER"; NEEDS="REST_BEFORE:d REST_AFTER:d:p";;
     logdiff) TRIG="OLD_LOG NEW_LOG"; NEEDS="OLD_LOG:f NEW_LOG:f:p"; OPTS="LOG_ALLOW:f";;
-    smoke) TRIG="SMOKE_URL SMOKE_BEFORE SMOKE_PLAN SMOKE_APP_DIR"; NEEDS="SMOKE_URL:v SMOKE_BEFORE:f"; OPTS="SMOKE_PLAN:f SMOKE_APP_DIR:d"
+    smoke) TRIG="SMOKE_URL SMOKE_BEFORE SMOKE_PLAN SMOKE_APP_DIR"; NEEDS="SMOKE_URL:v SMOKE_BEFORE:f"; OPTS="SMOKE_PLAN:f SMOKE_APP_DIR:d LOG_ALLOW:f"
       # SMOKE_REJUDGE (L55): judge the stored $G/smoke-after.json against SMOKE_BEFORE again, no browser (smokewalk.js --rejudge),
       # so a gate run with --only still carries the afterwalk's smoke verdict instead of "NOT RUN, not selected"
-      if [ -n "$(get SMOKE_REJUDGE)" ]; then TRIG="SMOKE_BEFORE"; NEEDS="SMOKE_BEFORE:f"; OPTS=""; fi;;
+      if [ -n "$(get SMOKE_REJUDGE)" ]; then TRIG="SMOKE_BEFORE"; NEEDS="SMOKE_BEFORE:f"; OPTS="LOG_ALLOW:f"; fi;;
     journeys) TRIG="JOURNEYS_DIR JOURNEYS_BEFORE"; NEEDS="JOURNEYS_DIR:d JOURNEYS_BEFORE:d:p"; OPTS="JOURNEY_SHOT_ACCEPT:f JOURNEY_EFFECT_ACCEPT:f ACTIONS:f JOURNEY_EVIDENCE:f"
       if [ -z "$(get JOURNEYS_REJUDGE)" ]; then NEEDS="$NEEDS USERS:f PORT:v ADMIN_PORT:v ADMIN_PASS:v"; fi;;
     screens) TRIG="SMOKE_BEFORE_SHOTS"; NEEDS="SMOKE_BEFORE_SHOTS:d"; OPTS="SMOKE_SHOT_ACCEPT:f";;
@@ -319,11 +319,11 @@ cmd_rung() {
     logdiff) CMD=("$PY" "$B/logdiff.py" "$V_OLD_LOG" "$V_NEW_LOG"); opt --allow "$V_LOG_ALLOW"; CMD+=(--md "$G/logdiff.md");;
     smoke)
       local plan=$V_SMOKE_PLAN u
-      if [ -n "$V_SMOKE_REJUDGE" ]; then CMD=("$NODE" "$B/smokewalk.js" --rejudge "$G/smoke-after.json" --compare "$V_SMOKE_BEFORE"); return; fi
+      if [ -n "$V_SMOKE_REJUDGE" ]; then CMD=("$NODE" "$B/smokewalk.js" --rejudge "$G/smoke-after.json" --compare "$V_SMOKE_BEFORE"); opt --log-allow "$V_LOG_ALLOW"; return; fi
       CMD=("$NODE" "$B/smokewalk.js" --plan "${plan:-$G/plan.json}" --url "$V_SMOKE_URL" --microflows)
       for u in ${SMOKE_USERS[@]+"${SMOKE_USERS[@]}"}; do CMD+=(--user "$u"); done
       opt --repeat "$V_SMOKE_REPEAT"; opt --login-path "$V_SMOKE_LOGIN_PATH"   # T5
-      CMD+=(--compare "$V_SMOKE_BEFORE" --out "$G/smoke-after.json" --shots "$G/smoke-after-shots");;
+      CMD+=(--compare "$V_SMOKE_BEFORE" --out "$G/smoke-after.json" --shots "$G/smoke-after-shots"); opt --log-allow "$V_LOG_ALLOW";;   # a runtime-log ERROR accepted in writing (smokewalk.js ALLOWED)
     journeys)
       CMD=("$PY" "$B/run_journeys.py" "$V_JOURNEYS_DIR" --label after --work "$G/e2e-after")
       if [ -z "$V_JOURNEYS_REJUDGE" ]; then CMD+=(--port "$V_PORT" --admin-port "$V_ADMIN_PORT" --admin-pass "$V_ADMIN_PASS" --users "$V_USERS"); opt --pause "$V_PAUSE"; opt --psql "$V_JOURNEY_PSQL"; else CMD+=(--rejudge); fi

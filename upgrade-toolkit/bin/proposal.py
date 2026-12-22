@@ -57,6 +57,7 @@ UPDATE_CARRY = "update to the latest version and carry the edits over (diagram-o
 HERE = os.path.dirname(os.path.abspath(__file__))
 TK = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
+import signer  # noqa: E402  who counts as a person
 import steps  # noqa: E402  step records (STEP-RECORDS-PLAN.md): the proposal opens one step per item
 
 SIGNED = re.compile(r"^Signed-off:[ \t]+(\S.*?)[ \t]+(\d{4}-\d{2}-\d{2})[ \t]*$")
@@ -140,6 +141,7 @@ class Facts:
         self.a = a
         self.W = a.work
         self.measured, self.not_measured = [], []
+        self.loss_outside = ""   # planloss.py: one line, no item of its own
         self.plan = []          # (module, from, to, when)
         self.kv_seen = False    # keptvendor.json read (GM-15)
         self.ks_seen = False    # keptstyle.json read (MC-11)
@@ -361,12 +363,31 @@ class Facts:
                 self.not_measured.append((f"crosscalls.py --own {n.group(1)} {n.group(3)}", "the plan version's package is not in the cache: own use of dropped targets not checked"))
         for (pm, inst, pv), gone in sorted(by.items()):
             total = max(cnt.get((pm, inst, pv), 0), len(gone))   # the OWN header line states the count; rows are only the examples
-            ex = "; ".join(f"{k} {tgt} used by own {src}" for k, tgt, src in gone[:4]) + (f"; and {total - min(len(gone), 4)} more" if total > min(len(gone), 4) else "")
+            ex = "; ".join(f"{k} {tgt} used by own {src}" for k, tgt, src in gone[:12]) + (f"; and {total - min(len(gone), 12)} more, all in owngone.out" if total > min(len(gone), 12) else "")
             self.add3("module", f"own documents use targets {pm} {pv} drops",
                       f"{pm} {inst or '?'} -> {pv}: {total} target(s) the app's own modules use are gone from the {pv} package: {ex}",
                       f"change the own documents to the replacement the {pm} release notes name before the update | hold {pm} at {inst or 'its installed version'} | hand to a named person",
                       f"change the own documents to the replacement the {pm} release notes name before the update, or hold {pm}",
                       "S", f"each is CE1613 at the build ({total} target(s)); mx check on the old model does not see it")
+
+    def planloss(self):
+        """11.18 field run (T11, T16): planloss.py report (planloss.json). Planned updates whose new versions need each other, where one
+        loses stored data or holds local edits, are ONE item naming the dependency and every element whose data goes. With a loss the
+        recommendation is a named person, so the convert waits (GH-97); planloss.py apply reads only a person's answer."""
+        import planloss
+        d = planloss.load(self.W)
+        if d is None:
+            if self.plan:
+                self.not_measured.append(("planloss.py", "no readable planloss.json (the report failed or did not run, see planloss.out): which planned "
+                                          "updates need each other and what stored data they drop was not checked before the update"))
+            return
+        self.measured.append("planloss.json")
+        self.loss_outside = planloss.outside(d)
+        for g in d.get("groups") or []:
+            self.add3(*planloss.item(g, d.get("notes") or []))
+            self.items3[-1]["no_ra"] = True   # fixed options: the evidence names WorkflowCommons, which RA-14 claimed, and its options approve nothing
+        for n in d.get("notes") or []:
+            self.not_measured.append(("planloss.py", n.replace("NOTE ", "", 1)))
 
     def tcconnector(self):
         """TCU-2: tcconnector.py --json (tcconnector.json). The app's own use of the Teamcenter connector (entities that specialize
@@ -789,7 +810,7 @@ class Facts:
 
     def build(self):
         self.versions(); self.repairmap(); self.plans(); self.keptmods(); self.strandedmods(); self.localedits()
-        self.release(); self.absent(); self.owngone(); self.tcconnector(); self.keptvend(); self.keptstyle(); self.replacements(); self.javaapi_rows(); self.dojo(); self.sizes_and_actions(); self.apimock()
+        self.release(); self.absent(); self.owngone(); self.planloss(); self.tcconnector(); self.keptvend(); self.keptstyle(); self.replacements(); self.javaapi_rows(); self.dojo(); self.sizes_and_actions(); self.apimock()
         for tool, why in NOT_BEFORE_CONVERT:
             self.not_measured.append((tool, why))
         # modules that are decisions, never "done by the toolkit"
@@ -1059,20 +1080,28 @@ def deciding_line(lines):
 HANDOFF = re.compile(r"hand to a named person", re.I)
 
 
+def said_by(d):
+    """(NAME, SOURCE) of a line whose reason starts "by NAME via SOURCE" (decisions.py apply), else None: a line written by hand may say something else."""
+    m = re.match(r"by (.+?) via (\S+?)(?=:|\s|$)", d[3].strip()) if d and len(d) > 3 else None
+    return m.groups() if m else None
+
+
 def answers_handoff(d):
-    """A line that releases a hand-off hold: it picks an option that is not a hand-off, names a signer (not empty, `-`, `agent`,
-    `toolkit`) and its status is CONFIRMED, APPROVED or DECIDED (what decisions.py add writes). An agent's or unattended ASSUMED
-    line never releases it."""
+    """A line that releases a hand-off hold: it picks an option that is not a hand-off, its status is CONFIRMED, APPROVED or DECIDED
+    (what decisions.py add writes) and a person signed it: the signer, and the NAME and SOURCE its reason gives, pass signer.is_name.
+    An agent's or unattended line never releases it, under whatever name."""
     return bool(d) and len(d) > 5 and not HANDOFF.search(d[2]) \
         and d[5].strip().upper() in ("CONFIRMED", "APPROVED", "DECIDED") \
-        and d[4].strip().lower() not in ("", "-", "agent", "toolkit")
+        and all(signer.is_name(x) for x in (d[4], *(said_by(d) or ())))
 
 
 def open_handoffs(work):
     """Section-3 items whose standing choice is "hand to a named person" and that no person has answered with another option: the
     convert waits for them (GH-97). The item is held when the recommendation in PROPOSAL.md or the option on its deciding line (deciding_line) is a hand-off
     (the sign-off and an unattended run take the recommendation, so ASSUMED and signed-off lines never release it).
-    Answered = an answers_handoff line (another option, a named signer, status CONFIRMED, APPROVED or DECIDED). Returns ["P-n kind: name", ...]; none when PROPOSAL.md has no item."""
+    Answered = an answers_handoff line (another option, a named signer, status CONFIRMED, APPROVED or DECIDED). An answer on linked module
+    updates that planloss.py will not act on (another list, a changed file) is not an answer: held, with the reason. Returns [("P-n kind: name", [each element a linked-updates answer covers])]; none when PROPOSAL.md has no item."""
+    import planloss
     text = read(os.path.join(work, "PROPOSAL.md")) or ""
     sec = re.search(r"^## 3\. .*?(?=^## 4\. |\Z)", text, re.M | re.S)
     allq = decisions_all(work)
@@ -1082,8 +1111,12 @@ def open_handoffs(work):
         rec = re.search(r"^  - recommendation: (.*)$", body, re.M)
         d = deciding_line(allq.get(iid, []))
         standing = [rec.group(1) if rec else "", d[2] if d and len(d) > 2 else ""]
-        if any(HANDOFF.search(o) for o in standing) and not answers_handoff(d):
-            out.append(f"{iid} {head}")
+        name = head.partition(": ")[2]
+        again = planloss.reopened(work, name, d) if d else ""
+        if any(HANDOFF.search(o) for o in standing) and not (planloss.answered(d) if name.startswith(planloss.NAME) else answers_handoff(d)):
+            out.append((f"{iid} {head}", planloss.covers(work, name)))
+        elif again:
+            out.append((f"{iid} {head} ({again})", planloss.covers(work, name)))
     return out
 
 
@@ -1247,6 +1280,7 @@ def render(F, hashval, changed_block, signoff_text):
     L += ["", "## 3. Needs your decision before we start", "",
           "Answer each item in chat (steps/decide.md options); the toolkit records it in DECISIONS.md as the P-n line. "
           "Signing section 6 without an answer accepts the recommendation of that item.", ""]
+    L += [F.loss_outside, ""] if F.loss_outside else []
     for it in F.items3:
         L.append(f"- [{it['id']}] {it['kind']}: {it['name']}")
         L.append(f"  - evidence: {it['evidence']}")
@@ -1443,13 +1477,14 @@ def main():
     ap.add_argument("--unattended", action="store_true")
     ap.add_argument("--ra-file", help="re-architecture catalogue to read (default playbooks/rearchitecture.md)")
     ap.add_argument("--status", action="store_true")
+    ap.add_argument("--ahead", action="store_true", help="with what triage measured so far: list the items that will hold the convert until a person answers; writes nothing; exit 1 when any")
     ap.add_argument("--handoffs", action="store_true", help="list the section-3 'hand to a named person' items nobody has answered; exit 1 when any")
     a = ap.parse_args()
     a.work = os.path.abspath(a.work)
     if a.handoffs:
         open_items = open_handoffs(a.work)
-        for it in open_items:
-            print(it)
+        for it, covers in open_items:
+            print("\n".join([it] + [f"- {x}" for x in covers]))
         return 1 if open_items else 0
     out_path = os.path.join(a.work, "PROPOSAL.md")
     old = read(out_path)
@@ -1462,6 +1497,11 @@ def main():
         return 2
     F = Facts(a)
     F.build()
+    if a.ahead:   # same rule as open_handoffs: a recommendation "hand to a named person" is never taken by an unattended run
+        hold = [it for it in F.items3 if HANDOFF.search(it["rec"])]
+        for it in hold:
+            print(f"{it['kind']}: {it['name']}\n  options: {it['options']}\n  why: {it['evidence']}")
+        return 1 if hold else 0
     ids_for(F.items3, a.work)
     reanswer(F.items3, a.work)
     sids = write_steps(F, a.work) if os.path.isdir(a.work) else {}
@@ -1612,7 +1652,9 @@ def main():
     os.replace(tmp, out_path)
     if a.unattended:
         rows = [("P-0", "proposal", "proposal", "continue without a sign-off", "Interview mode: unattended signs nothing; the run goes on at the recommendations")]
-        rows += [(it["id"], it["name"], it["kind"], it["rec"], "unattended: recommendation taken, nobody asked") for it in F.items3]
+        waits = "" if os.path.exists(os.path.join(a.work, "state", "convert.done")) else ", the convert waits for their answer"
+        rows += [(it["id"], it["name"], it["kind"], it["rec"], f"unattended: nobody chose for a person{waits}" if HANDOFF.search(it["rec"]) else
+                  "unattended: recommendation taken, nobody asked") for it in F.items3]
         write_decisions(F, rows, "-", "ASSUMED (unattended)", "a person signs PROPOSAL.md section 6")
         # routine work with a known result (section 2) goes ahead in auto mode; only a real decision waits for a person (the owner, 2026-11-17)
         routine = {s: k for s, k in sids.items() if k.startswith("2:")}

@@ -11,7 +11,8 @@ sources:
   - {title: "Studio Pro 11.5 release notes", url: "https://docs.mendix.com/releasenotes/studio-pro/11.5/", date: "2026-09-19"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.5.0: 'OQL UPDATE statements with SET expressions returning multiple rows now throw CardinalityViolationException instead of generic ConnectionBusException.'", why: ""}
 
 ---
 **What changes:** OQL UPDATE with a multi-row SET expression now throws a different exception. Category: behaviour change. Severity in the catalog: medium.

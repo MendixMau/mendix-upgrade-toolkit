@@ -1,0 +1,23 @@
+{
+  "version": "10.24.16.96987",
+  "_why": "TC2-10: a layout menu item that OPENS a page is no sign-out, even when a button on that page calls a logout flow (a connector's ExecuteLogout). Home_G: only such an item, so no sign-out is found. Home_H: the same item plus a real logout microflow item, which is found.",
+  "security": {"user_roles": {"Info": ["Shop.Info"], "Real": ["Shop.Real"]}},
+  "navigation": {"homes": [{"role": "*", "page": "Shop.Home_G"}], "menu": [{"caption": "Home", "page": "Shop.Home_G"}], "login_page": "Shop.Login"},
+  "modules": [
+    {"name": "Shop",
+     "layouts": [
+      {"name": "Layout_Plain", "named": [{"type": "LayoutGrid", "name": "layoutGrid9"}]},
+      {"name": "Layout_G", "named": [{"type": "MenuBar", "name": "menuBar2", "source": {"menu": "Shop.Setting_Menu"}}]},
+      {"name": "Layout_H", "named": [{"type": "MenuBar", "name": "menuBar2", "source": {"menu": "Shop.Setting_Menu_Real"}}]}],
+     "menus": [
+      {"name": "Setting_Menu", "items": [{"caption": "Setting", "items": [{"caption": "Connection info", "page": "Shop.Info_Page"}]}]},
+      {"name": "Setting_Menu_Real", "items": [{"caption": "Setting", "items": [{"caption": "Connection info", "page": "Shop.Info_Page"},
+                                                                                {"caption": "Leave", "microflow": "Shop.ACT_Logout"}]}]}],
+     "pages": [
+      {"name": "Login", "layout": "Shop.Layout_Plain", "named": [["TextBox", "usernameInput"], ["TextBox", "passwordInput"], ["ActionButton", "loginButton"]]},
+      {"name": "Home_G", "layout": "Shop.Layout_G", "allowed": ["Shop.Info"], "named": [["Title", "pageTitle1"]]},
+      {"name": "Home_H", "layout": "Shop.Layout_H", "allowed": ["Shop.Real"], "named": [["Title", "pageTitle1"]]},
+      {"name": "Info_Page", "layout": "Shop.Layout_Plain", "allowed": ["Shop.Info", "Shop.Real"], "refs": {"Microflow": "Shop.ACT_Logout"}, "named": [["Title", "pageTitle1"]]}],
+     "docs": [{"type": "Microflows$Microflow", "name": "ACT_Logout", "refs": {"Page": "Shop.Login"}}]}
+  ]
+}

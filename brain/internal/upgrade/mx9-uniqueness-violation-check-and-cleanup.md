@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 9.0.5: 'Runtime uniqueness validation removed; attributes and associations now validated for uniqueness in the database.'; 10.0.0: 'Removed custom setting for Mendix Runtime uniqueness validation; database uniqueness validation is now mandatory.'", why: ""}
 ---
 **When**
 - Before the Mx8→9 upgrade. Mx9 checks uniqueness in the database; if production data breaks a rule, the app will not start on Mx9.

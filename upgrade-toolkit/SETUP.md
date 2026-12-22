@@ -12,7 +12,7 @@ opening the finished app afterward to look at it.
 | need | why | where it comes from |
 |---|---|---|
 | this repo, cloned anywhere | every path in SKILL.md starts at `TK`, the folder that holds SKILL.md | `git clone`; no fixed location (setup-container.sh still makes an old-style link `~/Mendix/mendix-upgrade-toolkit` for run folders from before, and warns when that path is another checkout; it never touches the folder of the separate build toolkit's own clone under `~/Mendix`; `setup-container.sh --plan` lists it) |
-| `MENDIX_PAT` (a Mendix personal access token, Marketplace scope) | module updates and template downloads | Mendix Portal, user settings. Keep it in the environment, never in a file or a command line in a log |
+| `MENDIX_PAT` (a Mendix personal access token, Marketplace scope) | module updates and template downloads | Mendix Portal, user settings. Keep it in the environment, never in a file or a command line in a log. mxcli prefers it over `~/.mxcli/auth.json`, so a stale one gives 401 "credential for profile default was rejected" even with a valid auth.json: unset it (`bin/doctor.sh` WARNs `login` when both are there) |
 | Docker, or Podman with a working `docker` command (podman-docker shim or alias) | mxbuild, mx check, app start, Postgres run in containers (Apple Silicon: amd64 must run through Rosetta, see below; Windows: WSL2, see "Windows (WSL2)") | images: eclipse-temurin 11/21, postgres:16 (pulled), mig-mx10/e5-mx9 (built from `bin/docker/`; e5-mx9-mono for Mendix 9 below 9.20, see below). The pipeline scripts call `docker`, so under Podman install `podman-docker` or alias docker to podman; `bin/doctor.sh` FAILs until `docker info` answers. `UPG_CONTAINER_RUNTIME=podman` makes only the doctor probe podman first; the pipeline does not read it |
 | mxcli | Marketplace updates, model reads, diffs | public repo `mendixlabs/mxcli`, built from source at `MXCLI_REF` (default the commit `78bdfa5`; see "The mxcli version" below), or a release binary at `tools/mxcli-linux` |
 | mxbuild + runtime per Mendix version on the path | build and run old and new app | `cdn.mendix.com/runtime/` (public) |
@@ -38,10 +38,20 @@ and `source <run>/env.sh`.
 **Chromium.** Setup step 8 installs the Chromium build Playwright 1.56.1 pins (revision 1194), and downloads nothing when that build is
 already complete in the folder Playwright looks in (`PLAYWRIGHT_BROWSERS_PATH`, else `~/Library/Caches/ms-playwright` on macOS,
 `~/.cache/ms-playwright` on Linux; found only in another of those, it says which folder to export). The download stops after
-`UPG_PW_INSTALL_TIMEOUT` seconds (900) and names the proxy variables (`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`). When that download hangs (a proxy) and another Chromium is
+`UPG_PW_INSTALL_TIMEOUT` seconds (900) and names the proxy variables (`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`). On macOS a failed or stalled install falls back to the pinned zips straight from the Playwright CDN (`UPG_PW_CDN`), unpacked with `ditto`, with Playwright's marker files written after (field run TCX: `npx playwright install` hung in the unpack twice while the zip was sound); `UPG_PW_ZIP_FALLBACK=0` turns that off. When that download hangs (a proxy) and another Chromium is
 installed (a newer `chromium-<rev>` in the Playwright cache), `export PW_EXECUTABLE=<its executable>` in `<run>/env.sh`, outside the setup
 block: the walks, the journeys and the doctor's probe then launch that one. Playwright only guarantees its pinned build (one field run, AGO1,
 launched 1.56.1 on a newer build); setup never picks a newer cached build by itself (issue #247).
+A cloud image is different: it brings its own Chromium in `/opt/pw-browsers`, not always the pinned build, and the download hosts can be
+blocked. There both setup scripts launch what is installed (`bin/pwfind.sh`: your own `PW_EXECUTABLE` first, then the pinned build, then the
+newest that launches), keep the answer in `<run>/env.sh` as `PW_EXECUTABLE`, and fail when nothing launches.
+
+**macOS notes (field report CR1).** Node 26 breaks Playwright 1.56.1 (it removed the recursive `rmdir` Playwright calls): put Node 22
+first on PATH (`brew install node@22`). Homebrew Python refuses `pip install` (an externally managed environment, PEP 668): setup sees that and
+makes `<run>/venv` from it, installs into the venv and writes `UPG_PYTHON=<run>/venv/bin/python` into `env.sh` (field run TCX). Setup
+writes `env.sh` right after the toolsets, so a later step that fails (pip, Chromium, auth) leaves a run folder you can still source. `colima start` switches the Docker context (see Apple Silicon below).
+After the laptop slept, colima can lose its port forwarding and the containers their internet: `colima stop && colima start` fixes
+both, and the Postgres data stays in its named volume.
 
 <a id="apple-silicon"></a>
 **Apple Silicon.** The Linux mxcli and mxbuild are amd64. Under qemu the Go mxcli crashes at random (all 10 module updates exit 2 in the
@@ -53,7 +63,8 @@ same probe in an amd64 image already there), or a colima VM with Rosetta:
 `colima start -p upgrade --vm-type vz --vz-rosetta --cpu 6 --memory 12 --disk 60` (mxbuild and the runtime of two Mendix versions plus
 Postgres). `colima start` switches the machine's docker context to `colima-upgrade`; run `docker context use <the previous one>` right
 after, and give the pipeline the VM through `export DOCKER_HOST=unix://$HOME/.colima/upgrade/docker.sock` so other Docker users on the
-laptop are not moved. The java for the ANTLR step must be a host JDK: setup smoke-tests the jar with `java -cp <jar> org.antlr.v4.Tool`
+laptop are not moved. colima mounts only `$HOME` into its VM (`mounts: []`): keep the run folder under `$HOME`, never under `/tmp`;
+a `docker -v` of a folder outside it mounts an empty folder with no error (`bin/doctor.sh` WARNs `mounts`). The java for the ANTLR step must be a host JDK: setup smoke-tests the jar with `java -cp <jar> org.antlr.v4.Tool`
 and, when that java is a wrapper that runs Java elsewhere, stops and says to put a host JDK's bin folder first on PATH or set `JAVA_HOME`. antlr4-tools starts the java found on PATH and ignores `JAVA_HOME`, so setup puts a working `$JAVA_HOME/bin` first on PATH itself and tests that java.
 
 Re-runnable. Versions are full CDN names (`10.24.26.123458`; Mendix 11 may be three-part, `11.15.0`). It handles the

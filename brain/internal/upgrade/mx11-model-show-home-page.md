@@ -12,7 +12,8 @@ sources:
   - {title: "Studio Pro 11.0 release notes", url: "https://docs.mendix.com/releasenotes/studio-pro/11.0/", date: "2026-09-15"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: wrong
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "upgrade guide: 'This error occurs when a microflow that does not apply entity access attempts to call the ShowHomePage microflow in the System module, which now enforces entity access. ... You can resolve the error by enabling e[ntity access]'; sp-changes 11.0.0: 'Entity access enabled on ShowHomePage microflow in System module'", why: "The change and the version are right, but the Fix points the wrong way. The microflows that CALL ShowHomePage without entity access are the problem, not the microflows called from it."}
 
 ---
 **What changes:** ShowHomePage microflow now enforces entity access. Category: behaviour change. Severity in the catalog: high.

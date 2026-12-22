@@ -99,8 +99,9 @@ need_mx9() { [ "$SRC_MAJOR" = 9 ]; }
 need_mono() { [ "$SRC_MAJOR" = 9 ] && [ "$(echo "$SOURCE_FULL" | cut -d. -f2)" -lt 20 ]; }
 # Java 11 variant (mig-mx10-j11, CHK-1): a 10.0 to 10.6 source has Gradle 7.6 in its mxbuild (dies on JDK 21) and a runtime that wants Java 11; mx10.sh picks the image.
 need_j11() { [ "$SRC_MAJOR" = 10 ] && [ "$(echo "$SOURCE_FULL" | cut -d. -f2)" -le 23 ]; }  # 10.9 bundles Gradle 7.6.3 as 10.6 does (DVS); 10.24 has Gradle 8.5
-# Java 25 variant (mig-mx10-j25, LV-3): from 11.14 an app may set Java 25 (the default for new apps); mx10.sh picks the image from the project.
-need_j25() { local v; for v in "${VERSIONS[@]}"; do [ "${v%%.*}" = 11 ] && [ "$(echo "$v" | cut -d. -f2)" -ge 14 ] && return 0; done; return 1; }
+# Java 25 variant (mig-mx10-j25, LV-3): only a source of 11.14 or newer can hold an app already on Java 25. An app converted to 11.18 keeps
+# its Java 21, so an 11.18 target alone does not cost this image; set Java 25 during a run and mx10.sh stops with the docker build command.
+need_j25() { [ "$SRC_MAJOR" = 11 ] && [ "$(echo "$SOURCE_FULL" | cut -d. -f2)" -ge 14 ]; }
 base_images() {
   echo "eclipse-temurin:21-jdk postgres:16"
   if need_mx9 || need_j11; then echo "eclipse-temurin:11-jdk"; fi
@@ -319,11 +320,20 @@ step_mxlinks() {
   for v in "${VERSIONS[@]}"; do ln -sfn "$RUN/tools/mxbuild-$v" ~/.mxcli/mxbuild/"$v"; done
 }
 
-chk_playwright() { [ -d ~/mendix-playwright/node_modules/playwright ]; }
-step_playwright() {  # preinstalled Chromium is used; skip the browser download
-  mkdir -p ~/mendix-playwright
-  (cd ~/mendix-playwright && { [ -f package.json ] || npm init -y >/dev/null; } &&
-    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 retry npm install -q playwright@1.56 >/dev/null 2>&1)
+# T3 (11.18 field run): the image's Chromium need not be the build this Playwright pins (1243 against 1194), and the download
+# hosts are blocked at the proxy. Done means a browser launched: pwfind.sh finds the installed one that does and keeps it in
+# env.sh as PW_EXECUTABLE (step envsh keeps that line).
+chk_playwright() { [ -d ~/mendix-playwright/node_modules/playwright ] && bash "$TK/bin/pwfind.sh" --check "$RUN/env.sh"; }
+step_playwright() {
+  if [ ! -d ~/mendix-playwright/node_modules/playwright ]; then
+    mkdir -p ~/mendix-playwright
+    (cd ~/mendix-playwright && { [ -f package.json ] || npm init -y >/dev/null; } &&
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 retry npm install -q playwright@1.56 >/dev/null 2>&1) || { log "npm install playwright failed"; return 1; }
+  fi
+  local pw
+  pw=$(bash "$TK/bin/pwfind.sh" --env "$RUN/env.sh") || {
+    log "no installed Chromium launches: cd ~/mendix-playwright && npx playwright install chromium, or export PW_EXECUTABLE=<a Chromium> and rerun with --only playwright"; return 1; }
+  if [ "$pw" = default ]; then log "Chromium launches (the build Playwright pins)"; else log "Chromium launches: PW_EXECUTABLE=$pw (kept in $RUN/env.sh)"; fi
 }
 
 # The journey engine is vendored (vendor/e2e/VENDORED.md); run_journeys.py copies it, no clone. The old step rm -rf'd
@@ -341,7 +351,8 @@ chk_envsh() { [ -s "$RUN/env.sh" ] && grep -q "SOURCE_FULL=\"$SOURCE_FULL\"" "$R
   grep -q "TARGET_FULL=\"$TARGET_FULL\"" "$RUN/env.sh" && grep -q "TARGET2_FULL=\"$TARGET2_FULL\"" "$RUN/env.sh"; }
 step_envsh() {
   # GF-5: env.sh is the one env file; the block bin/setup-container.sh keeps in it (brain, proxy CA) survives a rewrite here
-  local keep=""
+  local keep="" pw=""
+  [ ! -f "$RUN/env.sh" ] || pw=$(grep '^export PW_EXECUTABLE=' "$RUN/env.sh" | tail -n 1 || true)   # T3: step playwright's, or a person's
   [ ! -f "$RUN/env.sh" ] || keep=$(awk '/^# >>> setup-container.sh/{k=1} k{print} /^# <<< setup-container.sh/{k=0}' "$RUN/env.sh")
   # the kept block goes FIRST: env.sh is sourced top to bottom, and this script's UPG_EXTRA (https_proxy, NO_PROXY) must win over the one in the block
   if [ -n "$keep" ]; then printf '%s\n' "$keep" > "$RUN/env.sh"; else : > "$RUN/env.sh"; fi
@@ -371,6 +382,7 @@ export UPG_EXTRA="--network host -e HTTPS_PROXY=\${HTTPS_PROXY:-} -e https_proxy
 # export UPG_UPDATE_CMD="$MXCLI marketplace update {cid} --to {version} --module {module} -p {mpr}"
 # T7: nothing to split; mx10.sh/mx9.sh add -e HOME=/tmp to UPG_EXTRA themselves unless HOME= is already in it.
 ENVEOF
+  if [ -n "$pw" ]; then printf '%s\n' "# the Chromium the walks and journeys launch (bin/pwfind.sh)" "$pw" >> "$RUN/env.sh"; fi
 }
 
 # ---- run ----

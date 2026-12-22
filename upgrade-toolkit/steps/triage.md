@@ -8,16 +8,17 @@ Paths: `B=$TK/bin` (`TK` = the folder that holds SKILL.md, see there),
 with version tables, else the brain this repo ships (`brain`); the scripts find it the same way).
 Run `python3 $B/brainpath.py --describe` once and quote its one line (`brain: <path> (from ...)` or
 `brain: none found (looked: ...)`) in your first triage message and in `$W/brain.txt` (DV-3; the pipeline writes it there).
-The brain's practice and pitfall notes are shown for you: every stop in `$W/NEEDS-JUDGMENT.md` (triage, repair, heal, gate) starts with `brain notes:` (top 3, `internal/<path>.md - <title>`) or `brain notes: none matched`, and `release-impact.md` has a "Brain notes for the open rows" section; nothing is printed when no brain with an `internal/` folder is found. Read a listed note before you decide that item; `python3 $B/brainnotes.py --stop "<words>"` asks by hand.
+The brain's practice and pitfall notes are shown for you: every stop in `$W/NEEDS-JUDGMENT.md` (triage, repair, heal, gate) starts with `brain notes:` (top 3, `internal/<path>.md - <title>`) or `brain notes: none matched`, and `release-impact.md` has a "Brain notes for the open rows" section; nothing is printed when no brain with an `internal/` folder is found. Read a listed note before you decide that item; `python3 $B/brainnotes.py --stop "<words>"` asks by hand. A note marked wrong or stale (`brainreview.py`) is listed with `[marked wrong: read its review line]`: read why before you use it. After the release impact the pipeline writes `$W/brain-coverage.md` (`braincover.py --plan $W/module-jumps.txt`, add `--installed` with a `<Module> <version> <cid>` list for the kept modules and the content ids): per module KNOWN, PARTLY (no release-note rows, or the table ends before the target) or UNKNOWN (no table: a toolkit gap, read that module's Marketplace release notes by hand). It is a report, never a stop; quote its summary line in your first triage message.
 
 1. Full versions of the project and of every toolset you will use:
    `python3 $B/mxversion.py app/` and `python3 $B/mxversion.py tools/mxbuild-<ver>` (and `tools/runtime-<ver>`).
    Write them into `$W/versions.txt`. mxcli and the container wrappers refuse a near match.
    Then `python3 $B/appshape.py app/` (BT-2): exit 1 means a module-only template (no navigation home page, no theme): there is no
    old app to freeze, the pipeline stops here with exit 13 and "needs a host app" (`UPG_ALLOW_MODULE_ONLY=1` goes on anyway).
-2. Target = latest released LTS, newest patch (SKILL rule LTS-1; 11.12 as of 2026-11, read the LTS/MTS page to confirm). Grep the chosen patch's release notes for "do not upgrade to this version" and take the patch it names instead (NR2-1: the 11.12.5 notes named a later patch to take instead). Pick the target patch with `python3 $B/mxversion.py --pick <major.minor> --available <patches that have notes>`, then `--check` it (add `--uses client-certificate` when the app uses client certificates, `--uses offline-client` when it has an offline PWA or native profile whose installed clients cannot all be rebuilt first; tags comma-separated), and copy any WARN lines into `$W/versions.txt`. Then mark the run start so convertmade.sh does not take the 2014 Team Server root as the start (NR2-13): `git -C app commit --allow-empty -m "original: run start"` before any step.
-   A source already on a newer non-LTS 11.x is parked. Read that patch's breaking changes and known issues into `$W/versions.txt`. Version path (SKILL rules) and the playbook: 9.x to 10.x [9-to-10](../playbooks/9-to-10.md), 10.24 to 11
+2. Target: one question (SKILL rule LTS-1, recommended target): `python3 $B/targetpick.py --source <app version> --app app/` reads the model for client-certificate use (a call action with a client certificate identifier, a `ClientCertificate*` runtime setting, `ClientCertificate` in javasource; `--client-cert yes|no` when the owner knows) and recommends 11.18 (latest LTS, read the LTS/MTS page to confirm) or 11.12 at its newest patch: 11.12 with client certificates (PW8: 11.17.0 to 11.18.0 do not send them) or with `--hold "<reason>"` (a module the app needs is not ready for 11.18, customer policy); a source on 11.13 to 11.17 goes to 11.18, never down. Attended: ask it (decide.md Asking), end the turn, then `--work $W --mode attended --answer <11.18|11.12|stay> --by <name>` records it CONFIRMED (step, decisions.py, DECISIONS.md). Interview mode auto: `--work $W --mode auto` records the recommendation ASSUMED; when the check could not run (no single .mpr, an unreadable model) it records nothing and exits 2 until `--client-cert yes|no` or a readable `--app` is given. A client certificate set only in an environment's runtime settings is invisible to the check: attended, ask the owner; auto, the ASSUMED line names it as the residual risk. "Stay on the current version" means no convert: the run ends with a report of why (the triage findings and the open known issue). A reasoned 11.12 is valid. Grep the chosen patch's release notes for "do not upgrade to this version" and take the patch it names instead (NR2-1: the 11.12.5 notes named a later patch to take instead). Pick the target patch with `python3 $B/mxversion.py --pick <major.minor> --available <patches that have notes>`, then `--check` it (add `--uses client-certificate` when the app uses client certificates, `--uses offline-client` when it has an offline PWA or native profile whose installed clients cannot all be rebuilt first; tags comma-separated), and copy any WARN lines into `$W/versions.txt`. Then mark the run start so convertmade.sh does not take the 2014 Team Server root as the start (NR2-13): `git -C app commit --allow-empty -m "original: run start"` before any step.
+   A source on 11.13 to 11.17 (formerly parked) goes one rung to 11.18; with client certificates it stays where it is until a fixed 11.18 patch. Read that patch's breaking changes and known issues into `$W/versions.txt`. Version path (SKILL rules) and the playbook: 9.x to 10.x [9-to-10](../playbooks/9-to-10.md), 10.24 to 11
    [10-to-11](../playbooks/10-to-11.md), 11.x to a newer 11.y [11-to-11](../playbooks/11-to-11.md). Edited Marketplace modules: [edited-modules](../playbooks/edited-modules.md).
+   `CLIENT-CERT possible` means only javasource names `ClientCertificate` (the External Database Connector does, in every app that holds it): the recommendation stays 11.18, and the owner is asked. The owner's answer is recorded with `--client-cert yes|no --answer <target> --by <name>`; the pipeline's patch-window check follows that CONFIRMED answer, never an ASSUMED one, and only while the model shows no certificate the owner was not told of.
 3. Modules: `mxcli -p app.mpr -c "REFRESH CATALOG FULL"`, then the module list with content id and installed version
    (localedits.py prints both). Then `python3 $B/renamed_modules.py $W/localedits.json` (BT-6; the pipeline writes `$W/renamed.md`): a module the Marketplace renamed or republished (DataGrid to DataWidgets, ApprontoLicenser to Emixa Licenser; data in `playbooks/module-renames.tsv`, matched by content id) is NOT a version update: leave it out of plan.txt; the proposal makes it a decision item. For each module: target version per rung from `$BR/baseline/versions/modules-index.md`
    and `modules/<module>.md`; the index has no per-target selection, so take the newest version whose min Mendix is
@@ -82,6 +83,16 @@ The brain's practice and pitfall notes are shown for you: every stop in `$W/NEED
    `python3 $B/planorder.py app/ $W/plan.txt` lists each pair in the wrong order and `--write` reorders the plan.
    So LAST holds for a target with no planned owner; with a planned owner the target goes before that owner and the two rules agree (`modplan.py --app` applies only the pair rule; use `--last` for the rest).
    Own callers of dropped targets (GF-39): the pipeline also runs `crosscalls.py app/ --kept '' --own --plan-file $W/plan.txt` at propose (`$W/owngone.out`); `proposal.py` makes each planned module with GONE rows a section-3 item before the sign-off.
+   Linked updates and data they drop (11.18 field run): at triage and propose the pipeline runs `planloss.py report` (`$W/planloss.json`). Planned
+   modules whose new versions need each other (a package's pages use design properties only another planned package brings) are one section-3
+   item when one of them loses stored data or holds local edits. It names every element whose data goes, under a list id, also those of the
+   app's own modules that build on them, and what no answer covers (an attribute that changes type or becomes calculated, an own entity
+   whose parent entity is gone, a module whose package was not read). With a loss the convert waits for a named person; only their answer
+   for that list id is written to approved.txt (or, for keep, step-keep.txt) by `planloss.py apply` before the updates. Its lines carry
+   `[planloss]` and follow the answer: changed, withdrawn, or given for a list that is no longer the current one, they go, and the item is
+   open again. Never edit planloss.json: a list that does not give its own id is refused. A loss in a module linked to no other is one line
+   above the items and is still asked at its own update step. No planloss.json = a `not measured` line in section 5.
+   Answers the convert will wait for are printed at the end of triage (`proposal.py --ahead`, `$W/answers-needed.txt`), before the baseline: ask for them then.
    Callers of the OLD API (T5-15, T5F-4): a module that stays kept (stranded, edited, refused) keeps calling the API it
    was built against. Once the plan and the kept/stranded list exist: `python3 $B/crosscalls.py app/ --kept <A,B> --planned <C,D>`
    (or `--kept-file .stepupdate/kept.txt --plan-file $W/plan.txt`; `--kept ''` when nothing stays). A `CAP <P> at <newest
@@ -159,6 +170,11 @@ The brain's practice and pitfall notes are shown for you: every stop in `$W/NEED
    It flags published operations whose name suggests a side effect: take those out of endpoints.txt. It does not yet
    read the published base path or check that a listed service answers at runtime (E5b-3): probe each endpoint once
    on the old app (on a copy, recorded in the ledger) and drop the 404s.
+   Then `python3 $B/integrations.py $W/original.mpr --md $W/integrations.md --json $W/integrations.json` (the pipeline runs
+   it, TS-2): every process that crosses the app's edge as a chain (a published service, an enabled scheduled event, a
+   page action that calls out; its outside calls, the entities it writes, the pages and roles that show them), what the
+   toolkit covers of it, and one end-to-end test line per flow for the owner. Those lines go into the handoff's
+   real-system closure tests; add a flow the model cannot see (a file drop, a mail box) by hand.
    Then `python3 $B/repair/jarclash.py app/ --md $W/jarclash-before.md`: class clashes BEFORE the upgrade (also a
    library hidden inside another jar, which no file-name check sees). The upgrade does not own these, but a module
    update that brings a newer copy of the same library turns them into compile errors (AC-6).
@@ -186,8 +202,13 @@ The brain's practice and pitfall notes are shown for you: every stop in `$W/NEED
    plan.txt with the installed version as a fourth field; stepupdate.sh ignores it), then
    `python3 $B/release_impact.py --from <full ver> --to <full ver> --plan $W/module-jumps.txt --out $W/release-impact.md`
    Studio Pro rows from < version <= to across majors (10.24.16 to 11.12.2 reads the 11 table and the 10.24 rows above
-   10.24.16), module rows old < version <= new; default types breaking, removal, requirement, deprecation (add
-   `--types ...,security,known-issue` when the notes matter for the app). Exit 2 = something is not covered: an
+   10.24.16), module rows old < version <= new; default types breaking, removal, requirement, deprecation, plus every
+   Studio Pro row the release notes flag upgrade_relevant (`releasenotes/sp-changes.jsonl` next to the brain, else the
+   toolkit's own copy; the header names the file; Mendix puts behaviour changes under Fixes and Improvements, 11.18 has
+   no Breaking Changes section) and every known issue of the target version itself. Known issues of versions below the
+   target are left out even when flagged: the target's notes repeat the ones still open. A known issue that says not to upgrade is the first row and is listed under `STOP`:
+   settle it (the app does not use what it names, cited, or a later target) before going further. `--types t1,t2` is
+   an exact override with nothing added. Exit 2 = something is not covered: an
    UNKNOWN module has no brain file (or the name matched several; give the slug as a third field, or `--slug
    Module=slug`, which also works with `--from-mpr/--to-mpr`), so read its Marketplace release notes by hand and fill
    its row. `--from-mpr old.mpr --to-mpr new.mpr` builds the module plan from the two projects (a module mxcli updated
@@ -336,6 +357,9 @@ The brain's practice and pitfall notes are shown for you: every stop in `$W/NEED
    or TeamcenterToolkit). Write `$W/connectors.md`, one block per connector:
    - On a 9 to 10 jump with TcConnector, also record the Teamcenter server release per environment and read
      [playbooks/teamcenter-connector.md](../playbooks/teamcenter-connector.md) (version matrix, symptom to fix rows).
+     Ask its connector jump question (playbook section 3 item 2: today's and the target connector version, the
+     floors the jump crosses, whether the server moves in the same release, a test system to call); a jump across a
+     floor goes to `$W/AGENT-NOTES.md` and is asked as a decision (the toolkit adds no proposal item for it).
    - Version and shape (TC-5): the connector module and its installed version. They differ per app (TcConnector 3.5,
      3.6.1, 2412, 2512, TeamcenterToolkit), and so do the config entity, the credentials page and the step that sets the
      default config. Record which, so baseline seeds the right entity and journeys open the right page.

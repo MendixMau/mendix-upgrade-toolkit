@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: unverifiable
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 9.0.5: 'Hybrid mobile apps deprecated in Studio Pro 9. Cannot create new navigation profiles for hybrid apps.' No row for the phased module-grouping method.", why: "Side claim (Hybrid deprecated in Mx9) confirmed; core method is field practice. Not a duplicate of mx9-to-mx10-upgrade-procedure (different path, different steps)."}
 ---
 **When**
 - An Mx8 app goes to Mx9.

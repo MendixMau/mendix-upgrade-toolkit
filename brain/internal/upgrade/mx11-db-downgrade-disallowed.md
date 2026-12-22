@@ -11,7 +11,8 @@ sources:
   - {title: "Studio Pro 11.2 release notes", url: "https://docs.mendix.com/releasenotes/studio-pro/11.2/", date: "2026-09-15"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.2.0: 'Disallowed downgrading a Mendix database previously deployed with a newer version of Mendix.'", why: ""}
 
 ---
 **What changes:** Downgrading a database deployed with a newer Mendix version is disallowed. Category: behaviour change. Severity in the catalog: high.

@@ -260,12 +260,54 @@ printf '[error] [MXCHECK] mx check ended without a result: boom\n' > $T/sc-died.
 ctl stepcheck-died-not-zero-catch 3 'did not finish' -- python3 $B/stepcheck.py $SC/before.log $T/sc-died.log --module ModX
 # the keep option says what --skip does: only ModX stays; modules whose update needs the newer ModX are reported before the build
 ctl stepcheck-keep-wording-catch 1 '^O.*keep\|.*modules whose update needs the newer ModX are reported before the build' '!listed as kept' '!as clean as before' -- python3 $B/stepcheck.py $SC/before.log $SC/after-worse.log --module ModX --version 2.0.0 --fields
+# TCR-14 (a Teamcenter app, 9.24 -> 10.24 -> 11.12): a module step printed 9 of its 115 new CE1613 and named only the whole
+# check log (old errors too). --all FILE writes every new error, one per line, and the "more" lines name that file.
+ctl stepcheck-all-file-lists-every-new-error-catch 1 '^NEW \.\.\. 134 more \(all 142 new errors: .*/sc-all\.txt\)$' '^B	  \.\.\. and 134 more; all 142, one per line: .*/sc-all\.txt$' '^lines=142$' '^first=CE6085 ' -- sh -c "python3 $B/stepcheck.py $SC/before.log $SC/after-worse.log --module ModX --version 2.0.0 --fields --all $T/sc-all.txt; rc=\$?; echo lines=\$(wc -l < $T/sc-all.txt | tr -d ' '); echo first=\$(head -1 $T/sc-all.txt); exit \$rc"
+ctl stepcheck-all-file-empty-when-clean-pass 0 'no new error' '^size=0$' -- sh -c "python3 $B/stepcheck.py $SC/before.log $SC/after-better.log --module ModX --all $T/sc-all-clean.txt; rc=\$?; echo size=\$(wc -c < $T/sc-all-clean.txt | tr -d ' '); exit \$rc"
+ctl stepcheck-without-all-names-check-log-pass 1 '^NEW \.\.\. 134 more \(the full check log, old errors too: .*after-worse\.log\)$' -- python3 $B/stepcheck.py $SC/before.log $SC/after-worse.log --module ModX
+# TCB-21: mx check reports one layer at a time; new CE1613 hide errors of other classes, so the count is a floor (said in
+# the summary, the question and the body); a step without CE1613 says nothing of the kind
+sed 's/CE6085/CE1613/' $SC/after-worse.log > $T/sc-after-1613.log
+ctl stepcheck-ce1613-floor-catch 1 '^FLOOR the [0-9]+ is a lower bound' '^Q.*more can show once these are repaired' '^B.*This count is a floor' -- python3 $B/stepcheck.py $SC/before.log $T/sc-after-1613.log --module ModX --version 2.0.0 --fields
+ctl stepcheck-floor-with-all-file-pass 1 '^NEW \.\.\. [0-9]+ more \(all [0-9]+ new errors: .*/sc-all-1613\.txt\)$' '^FLOOR the [0-9]+ is a lower bound' '^B	  \.\.\. and [0-9]+ more; all [0-9]+, one per line: .*/sc-all-1613\.txt$' '^B.*This count is a floor' -- python3 $B/stepcheck.py $SC/before.log $T/sc-after-1613.log --module ModX --version 2.0.0 --fields --all $T/sc-all-1613.txt
+ctl stepcheck-no-ce1613-no-floor-pass 1 '!FLOOR' '!more can show' '!count is a floor' '^NEW CE6085' -- python3 $B/stepcheck.py $SC/before.log $SC/after-worse.log --module ModX --version 2.0.0 --fields
+# 11.18 field run (10.24 -> 11.18, captured mx check logs, the [where] lines left out): Atlas_Core 4.8.0 stopped a person for 197 CE0463 + 1 CE6087 that the
+# build's own repair rows 5 and 6 clear; WorkflowCommons 4.13.0 stopped for 7 CE1613 the plan had named and got an answer for
+F18=$FX/f1118; F18K="--known $F18/owngone.out --decisions"
+ctl f1118-stepcheck-build-repairs-pass 0 '^BUILD CE0463 x197 ' '^BUILD CE6087 x1 ' 'no new error to decide .*198 new error\(s\) the build.s own repair rows clear' '!^NEW' '!^Q' -- python3 $B/stepcheck.py $F18/atlas-core-before.log $F18/atlas-core-after.log --module Atlas_Core --version 4.8.0 --build-repairs --fields
+ctl f1118-stepcheck-build-repairs-off-catch 1 '^Q.*198 new error' '^R.*accept$' -- python3 $B/stepcheck.py $F18/atlas-core-before.log $F18/atlas-core-after.log --module Atlas_Core --version 4.8.0 --fields
+{ cat $F18/atlas-core-after.log; grep -m1 CE1613 $F18/workflowcommons-after.log; } > $T/f18-mixed.log
+ctl f1118-stepcheck-mixed-still-stops-catch 1 '^BUILD CE0463 x197 ' '^NEW CE1613' '^Q.*1 new error\(s\) \(CE1613 x1\)' '^W.*accept\|stepcheck-accepted\.txt\|Atlas_Core CE1613$' -- python3 $B/stepcheck.py $F18/atlas-core-before.log $T/f18-mixed.log --module Atlas_Core --version 4.8.0 --build-repairs --fields
+ctl f1118-stepcheck-foretold-pass 0 '^KNOWN CE1613 .*WorkflowComment_WorkflowView' '^KNOWN CE1613 .*SaveNew\.WorkflowView' '7 new error\(s\) the plan foretold' '!^NEW' -- python3 $B/stepcheck.py $F18/workflowcommons-before.log $F18/workflowcommons-after.log --module WorkflowCommons --version 4.13.0 $F18K $F18/DECISIONS.md --fields
+grep -v 'parameter' $F18/owngone.out > $T/f18-owngone-part.out
+ctl f1118-stepcheck-not-foretold-stops-catch 1 '^NEW CE1613 .*SaveNew\.WorkflowView' '2 new error\(s\) \(CE1613 x2\)' -- python3 $B/stepcheck.py $F18/workflowcommons-before.log $F18/workflowcommons-after.log --module WorkflowCommons --version 4.13.0 --known $T/f18-owngone-part.out --decisions $F18/DECISIONS.md --fields
+sed 's/| carrier = System.Workflow[^|]*|/| keep 3.x\/4.2 with Atlas 3 (S, ends with Atlas) |/' $F18/DECISIONS.md > $T/f18-keep.md; sed 's/| carrier = System.Workflow[^|]*|/| hand off |/' $F18/DECISIONS.md > $T/f18-hand.md; : > $T/f18-none.md
+f18ans() { sed "s/| carrier = System.Workflow[^|]*|/| $1 |/" $F18/DECISIONS.md; }   # the item's answer replaced
+f18ans 'keep until then' > $T/f18-until.md; f18ans no > $T/f18-no.md; f18ans 'do not update yet' > $T/f18-notyet.md; f18ans 'keep 3.x' > $T/f18-keep3.md
+f18ans 'OIDC with the IdP once the IdP decision is made; keep until then. [RA-16 recommendation]' > $T/f18-oidc.md; f18ans 'a version that R36 clears; else stay on 10.24 until one exists. [RA-3 recommendation]' > $T/f18-r36.md
+f18ans 'change the own documents to the replacement the WorkflowCommons release notes name before the update; keep 3.12 until that is done' > $T/f18-changelater.md
+for k in keep hand none until no notyet keep3 oidc r36 changelater; do ctl f1118-stepcheck-foretold-answer-$k-stops-catch 1 '7 new error\(s\) \(CE1613 x7\)' '!^KNOWN' -- python3 $B/stepcheck.py $F18/workflowcommons-before.log $F18/workflowcommons-after.log --module WorkflowCommons --version 4.13.0 $F18K $T/f18-$k.md --fields; done
+f18ans "rebuild comments on System.Workflow as the publisher's snippet does (M)" > $T/f18-rebuild.md; f18ans 'change the own documents to the replacement the WorkflowCommons release notes name before the update' > $T/f18-change.md
+for k in rebuild change; do ctl f1118-stepcheck-foretold-answer-$k-pass 0 '7 new error\(s\) the plan foretold' '!^NEW' -- python3 $B/stepcheck.py $F18/workflowcommons-before.log $F18/workflowcommons-after.log --module WorkflowCommons --version 4.13.0 $F18K $T/f18-$k.md --fields; done
+# KNOWN is per document the plan named, not per target name; and its CE1613 hide later layers like any other
+F18W=$F18/workflowcommons-after-where.log
+ctl f1118-stepcheck-foretold-where-pass 0 '7 new error\(s\) the plan foretold' '^FLOOR the 7 foretold is a lower bound' '!^NEW' -- python3 $B/stepcheck.py $F18/workflowcommons-before.log $F18W --module WorkflowCommons --version 4.13.0 $F18K $F18/DECISIONS.md --fields
+sed "/^\[where\].*DS_GetWorkflowView_FromUserTask/s/DS_GetWorkflowView_FromUserTask/ACT_NotInThePlan/" $F18W > $T/f18-otherdoc.log
+ctl f1118-stepcheck-foretold-other-document-stops-catch 1 '^NEW CE1613 .*SUB_WorkflowView_FindOrCreate' '^KNOWN CE1613 .*WorkflowComment_WorkflowView' -- python3 $B/stepcheck.py $F18/workflowcommons-before.log $T/f18-otherdoc.log --module WorkflowCommons --version 4.13.0 $F18K $F18/DECISIONS.md --fields
+{ cat $F18/workflowcommons-after.log; grep WorkflowComment_WorkflowView $F18/workflowcommons-after.log; } > $T/f18-more.log   # one more than the plan's rows, no [where] lines
+ctl f1118-stepcheck-foretold-more-than-planned-stops-catch 1 '^NEW CE1613 .*WorkflowComment_WorkflowView' '1 new error\(s\) \(CE1613 x1\)' -- python3 $B/stepcheck.py $F18/workflowcommons-before.log $T/f18-more.log --module WorkflowCommons --version 4.13.0 $F18K $F18/DECISIONS.md --fields
+ctl f1118-stepcheck-foretold-other-version-stops-catch 1 '7 new error\(s\)' '!^KNOWN' -- python3 $B/stepcheck.py $F18/workflowcommons-before.log $F18/workflowcommons-after.log --module WorkflowCommons --version 4.12.0 $F18K $F18/DECISIONS.md --fields
 # GM-23: stepcheck_stop turns the stop file into a NEEDS-JUDGMENT section (the real function, cut out of the pipeline with awk)
 SK=$T/sck; mkdir -p $SK/app/.stepupdate $SK/work
 python3 $B/stepcheck.py $SC/before.log $SC/after-worse.log --module ModX --version 2.0.0 --fields | grep -E '^(Q|R|O|W|B)	' > $SK/app/.stepupdate/stepcheck-stop.txt
 for fn in nj_meta nj_add nj_writes interview_auto stepcheck_stop; do awk -v n="$fn" '$0 ~ "^"n"\\(\\) \\{"{p=1} p{print} p&&/^}/{exit} p&&/^'"$fn"'\(\) \{.*\}$/{exit}' $B/cloud/upgrade-pipeline.sh; done > $SK/fns.sh
 printf '%s\n' 'nj_file() { echo "FILE $1"; }' 'nj_flush() { cat "$NJ_TMP"; exit 13; }' 'NJ_CODE=0; NJ_TMP='"$SK"'/nj.tmp; : > $NJ_TMP' > $SK/stub.sh
 ctl pipeline-stepcheck-stop-render-catch 13 '^FILE 13$' '^question: Updating ModX to 2\.0\.0 breaks the model' '^recommended: keep$' '^option: keep\|' '^option: accept\|' '^option: hand\|' '^writes: keep\|step-keep\.txt\|ModX$' '^writes: accept\|stepcheck-accepted\.txt\|ModX CE6085' '^owner: person' -- bash -c ". $SK/stub.sh; . $SK/fns.sh; APP=$SK/app WORK=$SK/work; stepcheck_stop x"
+# TCR-14: the stop keeps every new error in the work folder and names that file; without the list it says nothing of one
+SK2=$T/sck-all; mkdir -p $SK2/app/.stepupdate $SK2/work; cp $SK/app/.stepupdate/stepcheck-stop.txt $SK2/app/.stepupdate/
+python3 $B/stepcheck.py $SC/before.log $SC/after-worse.log --module ModX --all $SK2/app/.stepupdate/stepcheck-stop-new.txt > /dev/null 2>&1
+ctl pipeline-stepcheck-stop-names-full-list-catch 13 'All 142 new error\(s\) of this step, one per line: .*/sck-all/work/stepcheck-stop-new\.txt' '^copied=142$' -- bash -c ". $SK/stub.sh; . $SK/fns.sh; APP=$SK2/app WORK=$SK2/work; (stepcheck_stop x); rc=\$?; echo copied=\$(wc -l < $SK2/work/stepcheck-stop-new.txt | tr -d ' '); exit \$rc"
+ctl pipeline-stepcheck-stop-no-list-pass 13 '^question: Updating ModX' '!new error\(s\) of this step, one per line' -- bash -c ". $SK/stub.sh; . $SK/fns.sh; APP=$SK/app WORK=$SK/work; stepcheck_stop x"
 
 # FR-7: auto mode parks only stops nothing later depends on; a module update that added errors is not one of them, and the stop says so
 ctl fr7-auto-stop-says-why-catch 13 '^title: Why the run stopped here in auto mode|Why the run stopped here in auto mode' 'Interview mode auto parks only stops that no later step builds on' 'answer it, then rerun' -- bash -c ". $SK/stub.sh; . $SK/fns.sh; APP=$SK/app WORK=$SK/work UPG_INTERVIEW_MODE=auto; stepcheck_stop x"
@@ -347,6 +389,20 @@ cp $T/cache-xc-gone/2222-3.9.0.mpk $T/cache-xc-own-gone/2222-4.1.0.mpk; cp $T/ca
 ctl crosscalls-own-gone-catch 1 '^OWN AuthMod 3\.2\.0 -> 4\.1\.0: 1 target\(s\) own modules use are gone from the 4\.1\.0 package' '^  GONE page AuthMod\.Login_Page \(used by own Shop\.ACT_Open\)' '!GONE .*ACT_Sign' '!GONE .*KeptConn' 'repair\.md row 28' -- python3 $B/crosscalls.py $M/xcall-own --kept '' --own --plan-file $T/xc-plan-major.txt --cache $T/cache-xc-own-gone
 ctl crosscalls-own-present-pass 0 '^crosscalls: 0 target\(s\) used by own modules are gone' '!GONE' -- python3 $B/crosscalls.py $M/xcall-own --kept '' --own --plan-file $T/xc-plan-major.txt --cache $T/cache-xc-own-here
 ctl crosscalls-own-unchecked-pass 0 '^NOTE AuthMod 3\.2\.0 -> 4\.1\.0: used by own Shop; targets NOT checked' '!GONE' -- python3 $B/crosscalls.py $M/xcall-own --kept '' --own --plan-file $T/xc-plan-major.txt --cache $T/cache-xc-own-none
+# 11.18 field run: WorkflowCommons 4 kept a microflow and dropped one of its parameters; 2 of the 7 CE1613 were named by no GONE row
+XP=$T/xc-param; mkdir -p $XP/cache $XP/old $XP/new
+python3 - $XP <<'PY'
+import json, sys
+flow = lambda ps: {"type": "Microflows$Microflow", "name": "ACT_SaveNew", "data": {"ObjectCollection": {"Objects": [{"$Type": "Microflows$MicroflowParameter", "Name": p} for p in ps]}}}
+own = {"name": "Shop", "docs": [{"type": "Microflows$Microflow", "name": "Submit", "data": {"Call": {"Microflow": "FlowMod.ACT_SaveNew", "ParameterMappings": [
+    {"$Type": "Microflows$MicroflowCallParameterMapping", "Parameter": "FlowMod.ACT_SaveNew." + p} for p in ("Helper", "WorkflowView")]}}}]}
+mod = lambda v, ps: {"name": "FlowMod", "appstore": [3333, v], "docs": [flow(ps)]}
+json.dump({"modules": [mod("3.12.0", ["Helper", "WorkflowView"]), own]}, open(sys.argv[1] + "/old.json", "w"))
+json.dump({"modules": [mod("4.13.0", ["Helper"])]}, open(sys.argv[1] + "/new.json", "w"))
+PY
+for k in old new; do python3 $here/lib/mkmodel.py $XP/$k.json $XP/$k > /dev/null; done
+(cd $XP/new && python3 -c "import zipfile; z=zipfile.ZipFile('$XP/cache/3333-4.13.0.mpk','w'); z.write('App.mpr'); z.close()"); echo '3333 4.13.0 FlowMod' > $XP/plan.txt
+ctl f1118-crosscalls-own-parameter-gone-catch 1 '^OWN FlowMod 3\.12\.0 -> 4\.13\.0: 1 target' '^  GONE parameter FlowMod\.ACT_SaveNew\.WorkflowView \(used by own Shop\.Submit\)$' '!GONE .*Helper' -- python3 $B/crosscalls.py $XP/old --kept '' --own --plan-file $XP/plan.txt --cache $XP/cache
 ctl crosscalls-own-off-pass 0 '!OWN|GONE' -- python3 $B/crosscalls.py $M/xcall-own --kept '' --plan-file $T/xc-plan-major.txt --cache $T/cache-xc-own-gone
 # GF-39 review: --plan-file is repeatable (plan.txt plus plan-pre.txt on a 10 -> 11 run); the argument used to keep only the LAST one, so a
 # comment-only plan-pre.txt after plan.txt erased the plan and every own document read clean. A later file's version of a module wins.
@@ -397,7 +453,7 @@ for m in tc-app tc-clean tc-stale-map tc-new; do model $m > /dev/null; done
 mkdir -p $T/cache-tc $T/cache-tc-none
 (cd $M/tc-new && python3 -c "import zipfile; z=zipfile.ZipFile('$T/cache-tc/9001-2512.0.0.mpk','w'); z.write('App.mpr'); z.close()")
 echo '9001 2512.0.0 TcConnector' > $T/tc-plan.txt; echo '9001 3.5.0 TcConnector' > $T/tc-plan-same.txt; echo '# nothing' > $T/tc-plan-empty.txt
-TC="python3 $B/tcconnector.py"
+TC="env UPG_MXCLI=$T/no-such-mxcli python3 $B/tcconnector.py"   # no real Marketplace download from a control (TCX: a missing target package is fetched)
 ctl tcu2-removed-attribute-catch 1 '^REMOVED attribute TcConnector\.TcSession\.SSOEnabled \(used by Plm\.ACT_Sso\)' '^REMOVED attribute TcConnector\.ItemRevision\.imanfileUID \(used by Plm\.ACT_File\)' -- $TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc
 ctl tcu2-removed-role-catch 1 '^REMOVED module role TcConnector\.Administrator \(used by project security\)' '!TcConnector\.User ' -- $TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc
 ctl tcu2-removed-enum-value-catch 1 '^REMOVED enumeration value TcConnector\.ENUM_Auth\.SSO \(used by Plm\.ACT_Auth\)' '!ENUM_Auth\.Basic' -- $TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc
@@ -436,6 +492,29 @@ ctl tcu2-no-connector-pass 0 'no module TcConnector in the model' -- $TC $M/base
 ctl tcu2-missing-plan-invalid 2 'tcconnector:' -- $TC $M/tc-app --plan-file $T/tc-no-such-plan.txt
 ctl tcu2-json-catch 0 '"compared": true' '"kind": "REMOVED"' '"server_check"' -- sh -c "$TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc --json $T/tc.json > /dev/null; cat $T/tc.json"
 ctl tcu2-md-written-catch 0 '^# Teamcenter connector use: TcConnector 3\.5\.0 -> 2512\.0\.0' '^REMOVED attribute' -- sh -c "$TC $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc --md $T/tc.md > /dev/null; cat $T/tc.md"
+# TCX (field run TCX): the target connector package was never downloaded, and NOT COMPARED did not say how to get it. Now a missing
+# target package is fetched with `mxcli marketplace download` (a stand-in mxcli here, copying the fixture package), and when the
+# download is off (--no-download) or fails, the line names the exact command
+mkdir -p $T/tcx-mx $T/cache-tcx-dl $T/cache-tcx-fail
+printf '#!/bin/sh\necho "$*" >> %s/tcx-mx/mxcli.log\n[ -z "${FAKE_MX_FAIL:-}" ] || { echo "Error: credential for profile default was rejected (401)" >&2; exit 1; }\nout=; p=; for a; do [ "$p" = -o ] && out=$a; p=$a; done\ncp %s/cache-tc/9001-2512.0.0.mpk "$out"\n' $T $T > $T/tcx-mx/mxcli; chmod +x $T/tcx-mx/mxcli
+ctl tcx-tcconnector-downloads-target-catch 1 'downloaded 9001-2512\.0\.0\.mpk' '^REMOVED attribute TcConnector\.TcSession\.SSOEnabled' '!NOT COMPARED' -- env UPG_MXCLI=$T/tcx-mx/mxcli python3 $B/tcconnector.py $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tcx-dl
+ctl tcx-tcconnector-download-command-pass 0 '^marketplace download 9001 --version 2512\.0\.0 -o .*/cache-tcx-dl/9001-2512\.0\.0\.mpk$' -- cat $T/tcx-mx/mxcli.log
+ctl tcx-tcconnector-no-download-hint-catch 3 "^NOT COMPARED: the package 9001-2512\\.0\\.0\\.mpk is not in the cache .* \\(--no-download\\); get it with: mxcli marketplace download 9001 --version 2512\\.0\\.0 -o $T/cache-tc-none/9001-2512\\.0\\.0\\.mpk, then rerun" -- env UPG_MXCLI=$T/tcx-mx/mxcli python3 $B/tcconnector.py $M/tc-clean --plan-file $T/tc-plan.txt --cache $T/cache-tc-none --no-download
+ctl tcx-tcconnector-download-fails-hint-catch 3 'NOT COMPARED: .*\(download failed: Error: credential for profile default was rejected \(401\)\); get it with: mxcli marketplace download 9001' -- env UPG_MXCLI=$T/tcx-mx/mxcli FAKE_MX_FAIL=1 python3 $B/tcconnector.py $M/tc-clean --plan-file $T/tc-plan.txt --cache $T/cache-tcx-fail
+ctl tcx-tcconnector-cached-no-download-pass 1 '!downloaded' -- sh -c "rm -f $T/tcx-mx/mxcli.log; env UPG_MXCLI=$T/tcx-mx/mxcli python3 $B/tcconnector.py $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc; r=\$?; test ! -e $T/tcx-mx/mxcli.log || echo downloaded-anyway; exit \$r"
+# TS-2: integrations.py, the chains that cross the app's edge (research/testing-scope.md part 1). SYNTHETIC fixture: a published
+# REST service whose handler creates Order, an enabled scheduled event that calls the ERP and fills Order through an import
+# mapping, a page that shows Order to Clerk, an admin page action that calls the ERP; a disabled event, a clean-up event with no
+# call and no rows, and a Marketplace module's event are not flows
+model integrations-chain > /dev/null
+IG="python3 $B/integrations.py"
+ctl ts2-scheduled-chain-catch 0 '^\| F2 \| scheduled: Shop\.SE_SyncOrders \| SE_SyncOrders \| erp\.example\.invalid \(MOCKED\) \| Order \| Order_Overview \(Clerk\) \|' -- sh -c "$IG $M/integrations-chain --md $T/ig.md > /dev/null; cat $T/ig.md"
+ctl ts2-inbound-chain-catch 0 '^\| F1 \| inbound: Shop\.PRS_Orders \| PRS_PostOrder \| none \| Order \| Order_Overview \(Clerk\) \| contract diff' 'send one real message to the NEW app; check the Order rows it creates, and that they show on Order_Overview for Clerk' -- sh -c "$IG $M/integrations-chain --md $T/ig.md > /dev/null; cat $T/ig.md"
+ctl ts2-outbound-from-page-catch 0 '^\| F3 \| outbound: rest:Shop\.ACT_Resend \| Order_Admin \|.*As Admin, on Order_Admin, do the action that calls erp\.example\.invalid' -- sh -c "$IG $M/integrations-chain --md $T/ig.md > /dev/null; cat $T/ig.md"
+ctl ts2-not-flows-pass 0 '^integrations: 3 flows \(1 inbound, 1 scheduled, 1 outbound\); systems: erp\.example\.invalid' '!SE_Off' '!SE_Clean' '!SE_VendorPing' '!rest:Shop\.SUB_FetchOrders' -- sh -c "$IG $M/integrations-chain --md $T/ig.md; cat $T/ig.md"
+ctl ts2-no-flows-pass 0 '^integrations: 0 flows' 'No flow crosses the app.s edge in the model' -- sh -c "$IG $(model base) --md $T/ig0.md; cat $T/ig0.md"
+ctl ts2-json-catch 0 '"kind": "scheduled"' '"writes": \[' -- sh -c "$IG $M/integrations-chain --json $T/ig.json > /dev/null; cat $T/ig.json"
+ctl ts2-missing-app-invalid 2 'not found' -- $IG $T/no-such-app
 # repair row 28 as a tool: copydoc.py copies the dropped document from the pre-update model into an own module, with
 # fresh ids (pointers follow) and its roles mapped, and repoints the OWN users only (a Marketplace caller is left alone)
 model copydoc-base > /dev/null; model copydoc-new > /dev/null; model copydoc-v11 > /dev/null
@@ -481,6 +560,10 @@ ctl copydoc-roles-needed-invalid 2 'allows Src\.User: name the Shop roles' -- py
 ctl copydoc-missing-dep-invalid 2 'uses Src\.Pick_Snippet, which the app does not have' -- python3 $B/repair/copydoc.py $M/copydoc-new --from $M/copydoc-base/App.mpr --doc Src.Pick_Deep --to Shop
 ctl copydoc-into-marketplace-invalid 2 'KeptConn is a Marketplace module' -- python3 $B/repair/copydoc.py $M/copydoc-new --from $M/copydoc-base/App.mpr --doc Src.Pick_Page --to KeptConn --roles KeptConn.User
 ctl copydoc-version-invalid 2 'Mendix versions differ: app 11\.12\.7\.1' -- python3 $B/repair/copydoc.py $M/copydoc-v11 --from $M/copydoc-base/App.mpr --doc Src.Pick_Page --to Shop --roles Shop.User
+# TCR-33 (a Teamcenter app, 9.24 -> 10.24 -> 11.12): a Marketplace step on the lower rung before convert left only an older
+# baseline; --cross-version takes it with a caveat (mx check after is the gate), a newer baseline is still refused
+ctl copydoc-cross-version-older-baseline-catch 0 '^copydoc: CROSS-VERSION: baseline .*, app 11\.12\.7\.1: the copy keeps' '^copydoc: Src\.Pick_Page \(Forms\$Page\) -> Shop\.Pick_Page' '^dry run' -- python3 $B/repair/copydoc.py $M/copydoc-v11 --from $M/copydoc-base/App.mpr --doc Src.Pick_Page --to Shop --roles Shop.User --cross-version
+ctl copydoc-cross-version-newer-baseline-invalid 2 '--cross-version takes an older baseline only: app .*, baseline 11\.12\.7\.1' -- python3 $B/repair/copydoc.py $M/copydoc-new --from $M/copydoc-v11/App.mpr --doc Src.Pick_Page --to Shop --roles Shop.User --cross-version
 # javacjar.py (cold CMM 10.24.28): MendixSSO 10.6.2 needs CookieHeaderNames.SameSite (vendorlib netty 4.2); a userlib fat
 # jar's older Netty hid it from javac. The error names the jar that hides the class, --strip drops the vendorlib copies
 JC=$T/jc; mkdir -p $JC/app/userlib $JC/app/vendorlib $JC/app/javasource/sso $JC/solo/vendorlib
@@ -637,6 +720,13 @@ ctl cockpit-chat-line-says-recommended-catch 0 '^    chat: decisions\.py add .* 
 ctl cockpit-dvs-stop-flushed-twice-second-id-pass 0 '^rows: 2$' '^--item stop:update:1\.2$' '!^--item stop:update:1$' '^1$' -- bash $here/cockpit_control.sh dvs-stop-flush
 ctl cockpit-stop-ids-first-stop-plain-pass 0 '^--item stop:update:1$' -- bash $here/cockpit_control.sh stop-ids-first
 ctl cockpit-stop-ids-later-stop-own-id-catch 0 '^--item stop:update:1\.2$' '!^--item stop:update:1$' -- bash $here/cockpit_control.sh stop-ids-later
+# field report (Dec): the run drafted a learning, printed "send them back: ... --dry-run" and nobody ever sent it; the only ask
+# was a chat line at a run end that never came (the gate stayed open). A card now asks whenever unsent drafts exist, never blocking
+ctl cockpit-learnings-card-catch 0 '^learnings:[0-9a-f]{10}  Send 1 learning back to the toolkit$' '^    send \(recommended\): Send them$' '^    never: Never for this run$' '!Waiting for 1 answer' '^card on the page: [1-9]' -- bash $here/cockpit_control.sh learn-card
+ctl cockpit-learnings-send-runs-submit-catch 0 ': sent \(learnings/\.send\.log\)$' '^stub: submit toolkit --inbox .*/learn/work/learnings$' '^drafts left: 0$' '^asked after: 0$' -- bash $here/cockpit_control.sh learn-send
+ctl cockpit-learnings-send-failed-asks-again-catch 0 'send failed \(toolkit: exit 3, push failed\); the card asks again' '^asked again: 1$' '^The last send failed: toolkit: exit 3' -- bash $here/cockpit_control.sh learn-send-fail
+ctl cockpit-learnings-later-new-draft-asks-pass 0 '^after later: 0$' '^after a new draft: 1 new id: yes$' -- bash $here/cockpit_control.sh learn-later-new
+ctl cockpit-learnings-never-quiet-pass 0 '^after never and a new draft: 0$' '^sent: no$' -- bash $here/cockpit_control.sh learn-never
 # the pipeline's own stop site goes through widget_drop_stop; a failing widgetfix falls back to the generic wording (the controls above)
 ctl pipeline-update-widgetdrop-uses-widgetfix-catch 0 'nj_writes "\$\{ws\[@\]\}"' '--json "\$WORK/widgetdrop\.json"' '^  decisions_apply   # resume' -- grep -E 'nj_writes "\$\{ws|--json "\$WORK/widgetdrop.json"|^  decisions_apply   # resume' $B/cloud/upgrade-pipeline.sh
 # widgetrestore.py (repair row 33, cold CMM): an app where update-widgets already dropped the Roles filter's association
@@ -767,6 +857,168 @@ mkdir -p $RI/c; python3 $RI/mk.py $RI/c own
 ctl repoint-images-movedmodule-own-catch 0 '1 reference\(s\) in 1 unit\(s\); written' '^Home: PDS\.Restricted_Images\.Logo ' '^Inner: PDS\.Images\.Logo$' -- bash -c "python3 $B/repair/repoint_images.py $RI/c --log $RI/check.log --apply; python3 $RI/show.py $RI/c/App.mpr"
 ctl repoint-images-noproject-pass 2 'repoint_images: .*expected exactly one \.mpr' -- python3 $B/repair/repoint_images.py $RI --image PDS.Images.Logo
 ctl repoint-images-noinput-pass 2 'give --log' -- python3 $B/repair/repoint_images.py $RI/a
+# enum_conditions.py (repair row 9, LV-8): 11.18 adds AdHocSubProcess (and EndOfPath) to System.WorkflowActivityType; every visibility condition
+# on an attribute of it (Workflow Commons: WorkflowActivityRecord.ActivityType and WorkflowActivityDetails.ActivityType) lacks it,
+# CE0456. Added hidden, before "(empty)"; a condition on another attribute, an expression condition and a list that already has it stay
+EC=$T/ec; mkdir -p $EC/a
+cat > $EC/mk.py <<'EOF2'
+import bson, sqlite3, sys, uuid
+def I(): return uuid.uuid4().bytes
+def cond(v, vis): return {"$ID": I(), "$Type": "Enumerations$Condition", "AttributeValue": v, "EditableVisible": vis}
+def cv(attr, vals, expr=""): return {"$ID": I(), "$Type": "Forms$ConditionalVisibilitySettings", "Attribute": attr,
+    "Conditions": [2] + [cond(v, v == "UserTask") for v in vals], "Expression": expr}
+def box(name, s): return {"$ID": I(), "$Type": "Forms$DivContainer", "Name": name, "ConditionalVisibilitySettings": s}
+def snip(n, *w): return {"$ID": I(), "$Type": "Forms$Snippet", "Name": n, "Widgets": [2] + list(w)}
+def mod(n, store): return {"$ID": I(), "$Type": "Projects$ModuleImpl", "Name": n, "FromAppStore": store}
+con = sqlite3.connect(f"{sys.argv[1]}/App.mpr")
+con.execute("create table Unit (UnitID blob, ContainerID blob, ContainmentName text, TreeConflict long, ContentsHash text, ContentsConflicts text, Contents blob)")
+def put(d, cid=None):
+    u = uuid.uuid4().bytes_le
+    con.execute("insert into Unit (UnitID, ContainerID, Contents) values (?, ?, ?)", (u, cid, bson.encode(d)))
+    return u
+wfc, own = put(mod("WorkflowCommons", True)), put(mod("Shop", False))
+put({"$ID": I(), "$Type": "Enumerations$Enumeration", "Name": "Status", "Values": [3] + [{"$ID": I(), "$Type": "Enumerations$EnumerationValue", "Name": v} for v in ("Open", "Closed", "Held", "Lost")]}, own)
+put({"$ID": I(), "$Type": "DomainModels$DomainModel", "Entities": [3, {"$ID": I(), "$Type": "DomainModels$EntityImpl", "Name": "Order", "Attributes": [3,
+    {"$ID": I(), "$Type": "DomainModels$Attribute", "Name": "Status", "NewType": {"$ID": I(), "$Type": "DomainModels$EnumerationAttributeType", "Enumeration": "Shop.Status"}}]}]}, own)
+R, D = "System.WorkflowActivityRecord.ActivityType", "System.WorkflowActivityDetails.ActivityType"
+put(snip("Icon", box("c1", cv(R, ["Start", "UserTask", "(empty)"])), box("c2", cv(R, ["Start", "UserTask", "(empty)"]))), wfc)
+put(snip("Details", box("c1", cv(D, ["Start", "UserTask"]))), wfc)
+put(snip("Done", box("c1", cv(R, ["Start", "AdHocSubProcess", "UserTask", "(empty)"]))), wfc)
+put(snip("Order", box("c1", cv("Shop.Order.Status", ["Open", "Closed"])), box("c2", cv("", [], "$currentObject/Paid"))), own)
+if len(sys.argv) > 2:   # the Workflow Commons timeline shape: container13 shows everything except what accordion1 shows
+    def some(vals, shown): return dict(cv(R, vals), Conditions=[2] + [cond(v, v in shown) for v in vals])
+    V = ["Start", "End", "UserTask", "(empty)"]
+    put(snip("Timeline", box("container13", some(V, ["Start", "End", "(empty)"])), box("accordion1", some(V, ["UserTask"]))), wfc)
+    put(snip("Twins", box("same", some(V, ["Start", "End"])), box("same", some(V, ["UserTask"]))), wfc)
+    put(snip("Both", box("input1", some(V, ["Start", "End"])) | {"ConditionalEditabilitySettings": some(V, ["End"]) | {"$Type": "Forms$ConditionalEditabilitySettings"}}), wfc)
+    put(snip("Vendor", box("c1", some(V, ["UserTask"]))), put(mod("OtherVendor", True)))
+con.commit()
+EOF2
+# a stand-in toolset: the real modeler/Mendix.Modeler.Core.dll embeds the System module as an SQLite model; here the same shape with
+# the given values (synthetic container; the 26 names of ga26 are the ones read from the 11.18.0 toolset)
+cat > $EC/mkts.py <<'EOF2'
+import bson, os, sqlite3, sys, uuid
+out, vals = sys.argv[1], sys.argv[2:]
+def I(): return uuid.uuid4().bytes
+con = sqlite3.connect(out + ".db")
+con.execute("create table Unit (UnitID blob, ContainerID blob, ContainmentName text, TreeConflict long, ContentsHash text, ContentsConflicts text, Contents blob)")
+ent = lambda n: {"$ID": I(), "$Type": "DomainModels$EntityImpl", "Name": n, "Attributes": [3, {"$ID": I(), "$Type": "DomainModels$Attribute",
+    "Name": "ActivityType", "NewType": {"$ID": I(), "$Type": "DomainModels$EnumerationAttributeType", "Enumeration": "System.WorkflowActivityType"}}]}
+for d in ({"$ID": I(), "$Type": "Enumerations$Enumeration", "Name": "WorkflowActivityType",
+           "Values": [3] + [{"$ID": I(), "$Type": "Enumerations$EnumerationValue", "Name": v} for v in vals]},
+          {"$ID": I(), "$Type": "DomainModels$DomainModel", "Entities": [3, ent("WorkflowActivityRecord"), ent("WorkflowActivityDetails")]}):
+    con.execute("insert into Unit (UnitID, Contents) values (?, ?)", (I(), bson.encode(d)))
+con.commit(); con.close()
+os.makedirs(out + "/modeler")
+open(out + "/modeler/Mendix.Modeler.Core.dll", "wb").write(b"MZ" + bytes(4094) + open(out + ".db", "rb").read() + b"tail" * 99)
+EOF2
+python3 $EC/mkts.py $EC/ts3 Start UserTask AdHocSubProcess
+python3 $EC/mkts.py $EC/ts4 Start UserTask AdHocSubProcess EndOfPath
+python3 $EC/mkts.py $EC/ts5 Start End UserTask AdHocSubProcess EndOfPath
+python3 $EC/mkts.py $EC/ga26 Start End ExclusiveSplit ParallelSplit ParallelSplitBranchStopper ParallelSplitMerge UserTask CallMicroflow CallWorkflow JumpTo MultiInputUserTask Notification WaitForNotification WaitForTimer EndOfBoundaryEventPath NonInterruptingTimerEvent InterruptingTimerEvent NonInterruptingNotificationEventSubProcessStart AIAgentTask InterruptingNotificationEventSubProcessStart NonInterruptingNotificationEvent InterruptingNotificationEvent NonInterruptingTimerEventSubProcessStart InterruptingTimerEventSubProcessStart AdHocSubProcess EndOfPath
+cat > $EC/show.py <<'EOF2'
+import bson, sqlite3, sys
+for (b,) in sqlite3.connect(sys.argv[1]).execute("select Contents from Unit"):
+    d = bson.decode(b)
+    if d.get("$Type") == "Forms$Snippet":
+        for w in d["Widgets"][1:]:
+            s = w["ConditionalVisibilitySettings"]
+            print(d["Name"] + "." + w["Name"] + ": " + " ".join(c["AttributeValue"] + ("+" if c["EditableVisible"] else "-") for c in s["Conditions"][1:]))
+EOF2
+python3 $EC/mk.py $EC/a; cp -R $EC/a $EC/b; cp -R $EC/a $EC/c
+for d in look show vis rep nolist rb v1 v2 tw bk; do mkdir -p $EC/$d; python3 $EC/mk.py $EC/$d look; done
+ECA="--attribute System.WorkflowActivityRecord.ActivityType --attribute System.WorkflowActivityDetails.ActivityType --add AdHocSubProcess"
+ECP="python3 $B/repair/enum_conditions.py $EC/a $ECA --toolset $EC/ts3"
+ctl enum-conditions-dry-catch 0 '^ADD WorkflowCommons\.Icon: 2 condition\(s\) \+AdHocSubProcess \(hidden\)$' '^ADD WorkflowCommons\.Details: 1 condition' '^MARKETPLACE WorkflowCommons' '3 condition\(s\) in 2 unit\(s\); dry run' '!Done|Order' -- $ECP
+ctl enum-conditions-dry-unchanged-pass 0 '^Icon\.c1: Start- UserTask\+ \(empty\)-$' '!AdHocSubProcess-.*Icon' -- python3 $EC/show.py $EC/a/App.mpr
+ctl enum-conditions-apply-catch 0 '^Icon\.c1: Start- UserTask\+ AdHocSubProcess- \(empty\)-$' '^Icon\.c2: Start- UserTask\+ AdHocSubProcess- \(empty\)-$' '^Details\.c1: Start- UserTask\+ AdHocSubProcess-$' '^Done\.c1: Start- AdHocSubProcess- UserTask\+ \(empty\)-$' '^Order\.c1: Open- Closed-$' '^Order\.c2: $' -- bash -c "$ECP --apply > /dev/null && python3 $EC/show.py $EC/a/App.mpr"
+ctl enum-conditions-rerun-pass 0 '0 condition\(s\) in 0 unit\(s\); nothing to write' '!^ADD' -- $ECP
+ctl enum-conditions-visible-pass 0 '^Icon\.c1: Start- UserTask\+ AdHocSubProcess\+ \(empty\)-$' -- bash -c "python3 $B/repair/enum_conditions.py $EC/b --attribute System.WorkflowActivityRecord.ActivityType --add AdHocSubProcess --toolset $EC/ts3 --visible --apply > /dev/null && python3 $EC/show.py $EC/b/App.mpr"
+ctl enum-conditions-bad-attribute-catch 2 'must be Module\.Entity\.Attribute' -- python3 $B/repair/enum_conditions.py $EC/a --attribute ActivityType --add X
+# 11.18 field run: 37 x CE0456 before AND after, the tool said "written" and exit 0; Workflow Commons 3.12.0 lacked 8 more values. It must
+# name them and exit 1, still do what was asked, and never call an unreadable value list complete
+ctl enum-conditions-lacks-others-catch 1 '^LACKS WorkflowCommons\.Icon: 2 condition\(s\) still miss EndOfPath$' '^LACKS WorkflowCommons\.Done: 1 condition' '3 condition\(s\) in 2 unit\(s\); written' '^NOT FINISHED: 4 condition\(s\) still lack values.* --add EndOfPath$' '^Icon\.c1: Start- UserTask\+ AdHocSubProcess- \(empty\)-$' '!^NOT CHECKED' -- bash -c "python3 $B/repair/enum_conditions.py $EC/c $ECA --toolset $EC/ts4 --apply; rc=\$?; python3 $EC/show.py $EC/c/App.mpr; exit \$rc"
+ctl enum-conditions-lacks-rerun-catch 1 '0 condition\(s\) in 0 unit\(s\); nothing to write' '^NOT FINISHED: 4 condition\(s\).* --add EndOfPath$' -- python3 $B/repair/enum_conditions.py $EC/c $ECA --toolset $EC/ts4
+ctl enum-conditions-complete-pass 0 '4 condition\(s\) in 3 unit\(s\); written' '!LACKS|NOT FINISHED|NOT CHECKED' -- python3 $B/repair/enum_conditions.py $EC/c $ECA --add EndOfPath --toolset $EC/ts4 --apply
+ctl enum-conditions-ga-list-catch 1 '^NOT FINISHED: 4 condition\(s\).*--add Notification .*--add AIAgentTask .*--add InterruptingTimerEventSubProcessStart$' -- python3 $B/repair/enum_conditions.py $EC/c $ECA --add EndOfPath --toolset $EC/ga26
+ctl enum-conditions-not-checked-catch 1 '^NOT CHECKED: the value list of System\.WorkflowActivityDetails\.ActivityType, System\.WorkflowActivityRecord\.ActivityType could not be read' 'nothing to write' -- env HOME=$EC UPG_TOOLS= python3 $B/repair/enum_conditions.py $EC/a $ECA
+ctl enum-conditions-wrong-value-catch 2 'has no value AdhocSubprocess; it has Start, UserTask, AdHocSubProcess$' '!^ADD' -- python3 $B/repair/enum_conditions.py $EC/a --attribute System.WorkflowActivityRecord.ActivityType --add AdhocSubprocess --toolset $EC/ts3 --apply
+ctl enum-conditions-own-enum-catch 1 '^ADD Shop\.Order: 1 condition\(s\) \+Held' '^NOT FINISHED: 1 condition\(s\).* --add Lost$' '!NOT CHECKED|MARKETPLACE' -- python3 $B/repair/enum_conditions.py $EC/a --attribute Shop.Order.Status --add Held
+# review of #325: "hidden" is no neutral default. In an "everything except" condition (container13 shows all but the types accordion1
+# shows) the new type then shows in neither; a LOOK line names it, --show sets that one condition, nothing is decided by majority
+ECT="python3 $B/repair/enum_conditions.py"; ECR="--attribute System.WorkflowActivityRecord.ActivityType --add AdHocSubProcess --add EndOfPath --toolset $EC/ts5"
+ctl enum-conditions-look-catch 1 '^LOOK WorkflowCommons\.Timeline:container13: 3 of 4 listed values are visible; the added ones are hidden here' '^[0-9]+ LOOK line\(s\)' '!^LOOK WorkflowCommons\.Timeline:accordion1|^LOOK WorkflowCommons\.Icon|^LOOK OtherVendor' -- $ECT $EC/look $ECR
+ctl enum-conditions-show-catch 0 '^SHOW WorkflowCommons\.Timeline:container13: \+AdHocSubProcess visible; \+EndOfPath hidden$' '^Timeline\.container13: Start\+ End\+ UserTask- AdHocSubProcess\+ EndOfPath- \(empty\)\+$' '^Timeline\.accordion1: Start- End- UserTask\+ AdHocSubProcess- EndOfPath- \(empty\)-$' '!^LOOK .*container13' -- bash -c "$ECT $EC/show $ECR --show WorkflowCommons.Timeline:container13=AdHocSubProcess --apply; python3 $EC/show.py $EC/show/App.mpr"
+ctl enum-conditions-show-refused-catch 2 '^REFUSED --show WorkflowCommons\.Timeline:container99=AdHocSubProcess: ' 'must be Module\.Document:widget=Value' '^Timeline\.container13: Start\+ End\+ UserTask- \(empty\)\+$' '!; written$' -- bash -c "$ECT $EC/look $ECR --show WorkflowCommons.Timeline=Nope; $ECT $EC/look $ECR --show WorkflowCommons.Timeline:container99=AdHocSubProcess --apply; rc=\$?; python3 $EC/show.py $EC/look/App.mpr; exit \$rc"
+# --show says "that one condition": a name that fits two (twin widgets; visibility plus editability of one widget) was applied to both
+ctl enum-conditions-show-twins-catch 2 '^REFUSED --show WorkflowCommons\.Twins:same: 2 conditions have this name \(visibility .*; visibility ' '^Twins\.same: Start- End- UserTask\+ \(empty\)-$' '!; written$' -- bash -c "$ECT $EC/tw $ECR --show WorkflowCommons.Twins:same=AdHocSubProcess --apply; rc=\$?; python3 $EC/show.py $EC/tw/App.mpr; exit \$rc"
+ctl enum-conditions-show-both-kinds-catch 2 '^REFUSED --show WorkflowCommons\.Both:input1: 2 conditions have this name \(.*visibility .*editability |^REFUSED --show WorkflowCommons\.Both:input1: 2 conditions have this name \(editability .*visibility ' '^Both\.input1: Start\+ End\+ UserTask- \(empty\)-$' '!; written$' -- bash -c "$ECT $EC/bk $ECR --show WorkflowCommons.Both:input1=AdHocSubProcess --apply; rc=\$?; python3 $EC/show.py $EC/bk/App.mpr; exit \$rc"
+ctl enum-conditions-look-visible-catch 1 '^LOOK WorkflowCommons\.Timeline:accordion1: 1 of 4 listed values are visible; the added ones are visible here' '!^LOOK WorkflowCommons\.Timeline:container13' -- $ECT $EC/vis $ECR --visible
+# --add X --add X wrote the value twice and reported success, and mx check kept every CE0456
+ctl enum-conditions-repeated-add-catch 0 '^Timeline\.container13: Start\+ End\+ UserTask- AdHocSubProcess- EndOfPath- \(empty\)\+$' '!AdHocSubProcess- AdHocSubProcess' -- bash -c "$ECT $EC/rep $ECR --add AdHocSubProcess --add EndOfPath --apply > /dev/null; python3 $EC/show.py $EC/rep/App.mpr"
+python3 - $EC/rep/App.mpr <<'EOF2'
+import bson, sqlite3, sys, uuid
+con = sqlite3.connect(sys.argv[1])
+for u, b in con.execute("select UnitID, Contents from Unit").fetchall():
+    d = bson.decode(b)
+    if d.get("Name") == "Vendor":
+        c = d["Widgets"][1]["ConditionalVisibilitySettings"]["Conditions"]; c.append(dict(c[1], **{"$ID": uuid.uuid4().bytes}))
+        con.execute("update Unit set Contents = ? where UnitID = ?", (bson.encode(d), u))
+con.commit()
+EOF2
+ctl enum-conditions-duplicate-catch 1 '^DUPLICATE OtherVendor\.Vendor:c1: lists Start more than once$' '^NOT FINISHED: 1 condition\(s\) list a value more than once' -- $ECT $EC/rep $ECR
+# units that can't be read looked like "nothing to write", exit 0
+python3 -c "import sqlite3; c = sqlite3.connect('$EC/v1/App.mpr'); c.execute('update Unit set Contents = NULL where rowid > 3'); c.commit(); c = sqlite3.connect('$EC/v2/App.mpr'); c.execute('alter table Unit drop column Contents') if sqlite3.sqlite_version_info > (3, 35) else c.executescript('create table U as select UnitID, ContainerID from Unit; drop table Unit; alter table U rename to Unit'); c.commit()"
+ctl enum-conditions-unreadable-v1-catch 2 "^REFUSED: [1-9][0-9]* of 13 unit\(s\) of the model can't be read" '!nothing to write' -- $ECT $EC/v1 $ECR
+ctl enum-conditions-unreadable-v2-catch 2 "^REFUSED: 13 of 13 unit\(s\) of the model can't be read" '!nothing to write' -- $ECT $EC/v2 $ECR
+ctl enum-conditions-apply-unknown-list-catch 2 '^REFUSED: the value list of System\.WorkflowActivityRecord\.ActivityType could not be read' '^Timeline\.container13: Start\+ End\+ UserTask- \(empty\)\+$' '!; written$' -- bash -c "env HOME=$EC UPG_TOOLS= $ECT $EC/nolist --attribute System.WorkflowActivityRecord.ActivityType --add AdHocSubProcess --apply; rc=\$?; python3 $EC/show.py $EC/nolist/App.mpr; exit \$rc"
+ctl enum-conditions-readback-catch 3 '^WRITE FAILED .*WorkflowCommons\.Timeline' 'restore it from git' '!; written$' -- python3 -c "import sys; sys.path.insert(0, '$B/repair'); import enum_conditions as e; e.Mpr.write = lambda *a: None; sys.argv = ['x', '$EC/rb'] + '$ECR --apply'.split(); sys.exit(e.main())"
+mkdir -p $EC/cut/modeler; printf 'MZ....SQLite format 3\0\20' > $EC/cut/modeler/Mendix.Modeler.Core.dll
+ctl enum-conditions-cut-dll-catch 1 '^NOT CHECKED: the value list of System\.' '!Traceback' -- $ECT $EC/look --attribute System.WorkflowActivityRecord.ActivityType --add AdHocSubProcess --toolset $EC/cut
+ctl enum-conditions-marketplace-name-catch 1 '^MARKETPLACE WorkflowCommons: .*4\.13\.0' '^MARKETPLACE OtherVendor: .*then the update is the fix$' -- $ECT $EC/look $ECR
+# repoint_names.py (TCB-19): own associations recreated in an own module Ext, out of the Marketplace module Conn. Own units
+# still name Conn.Own_Assoc as a reference, inside an expression and inside XPath: all three are repointed. Conn.Own_Assoc_2
+# (a longer name) and Other.Conn.Own_Assoc are not; the Marketplace module's own unit is never edited. A unit that does not
+# re-encode byte for byte (a BSON 'undefined' value) refuses the whole run before anything is written.
+RN=$T/rn; mkdir -p $RN/a $RN/odd
+cat > $RN/mk.py <<'EOF2'
+import bson, sqlite3, sys, uuid
+def I(): return uuid.uuid4().bytes
+def mod(n, store): return {"$ID": I(), "$Type": "Projects$ModuleImpl", "Name": n, "FromAppStore": store}
+def mf(n, *s): return {"$ID": I(), "$Type": "Microflows$Microflow", "Name": n, "Objects": [2] + [{"$ID": I(), "$Type": "Microflows$X", "S": x} for x in s]}
+con = sqlite3.connect(f"{sys.argv[1]}/App.mpr")
+con.execute("create table Unit (UnitID blob, ContainerID blob, ContainmentName text, TreeConflict long, ContentsHash text, ContentsConflicts text, Contents blob)")
+def put(d, cid=None, raw=None):
+    u = uuid.uuid4().bytes_le
+    con.execute("insert into Unit (UnitID, ContainerID, Contents) values (?, ?, ?)", (u, cid, raw or bson.encode(d)))
+    return u
+shop, conn, ext = put(mod("Shop", False)), put(mod("Conn", True)), put(mod("Ext", False))
+put(mf("ACT_Do", "Conn.Own_Assoc", "$x/Conn.Own_Assoc/Conn.Item/Name != empty", "[Conn.Own_Assoc/Conn.Item/Id = 1]",
+       "Conn.Own_Assoc_2", "Other.Conn.Own_Assoc", "Conn.Item"), shop)
+put(mf("ACT_Clean", "Conn.Item"), shop)
+put(mf("Vendor", "Conn.Own_Assoc"), conn)
+if len(sys.argv) > 2:   # a unit whose BSON does not re-encode byte for byte: an 'undefined' (0x06) value decodes as None
+    b = bytearray(bson.encode(mf("ACT_Odd", "Conn.Own_Assoc") | {"U": None}))
+    i = b.index(b"\x0aU\x00"); b[i] = 0x06
+    put(None, shop, bytes(b))
+con.commit()
+EOF2
+cat > $RN/show.py <<'EOF2'
+import bson, sqlite3, sys
+for (b,) in sqlite3.connect(sys.argv[1]).execute("select Contents from Unit"):
+    d = bson.decode(b)
+    if d.get("$Type") == "Microflows$Microflow":
+        print(d["Name"] + ": " + " | ".join(o["S"] for o in d["Objects"][1:]))
+EOF2
+python3 $RN/mk.py $RN/a; python3 $RN/mk.py $RN/odd odd
+RNP="python3 $B/repair/repoint_names.py"
+ctl repoint-names-dry-catch 0 '^REPOINT Shop\.ACT_Do: 3 x Conn\.Own_Assoc -> Ext\.Own_Assoc$' '^LEFT Conn\.Unused: no own unit uses it$' '3 reference\(s\) in 1 unit\(s\); dry run' '!REPOINT Conn\.' '!REPOINT Shop\.ACT_Clean' '^ACT_Do: Conn\.Own_Assoc \| ' -- bash -c "$RNP $RN/a Conn.Own_Assoc=Ext.Own_Assoc Conn.Unused=Ext.Unused; python3 $RN/show.py $RN/a/App.mpr"
+cp -r $RN/a $RN/b
+ctl repoint-names-apply-catch 0 '3 reference\(s\) in 1 unit\(s\); written' '^again: repoint_names: 0 reference\(s\) in 0 unit\(s\); nothing to write$' '^ACT_Do: Ext\.Own_Assoc \| \$x/Ext\.Own_Assoc/Conn\.Item/Name != empty \| \[Ext\.Own_Assoc/Conn\.Item/Id = 1\] \| Conn\.Own_Assoc_2 \| Other\.Conn\.Own_Assoc \| Conn\.Item$' '^Vendor: Conn\.Own_Assoc$' '^ACT_Clean: Conn\.Item$' -- bash -c "$RNP $RN/b Conn.Own_Assoc=Ext.Own_Assoc --apply; echo again: \$($RNP $RN/b Conn.Own_Assoc=Ext.Own_Assoc | tail -1); python3 $RN/show.py $RN/b/App.mpr"
+ctl repoint-names-reencode-refused-catch 2 '^REFUSED Shop\.ACT_Odd: its unit does not re-encode byte for byte; nothing was written' '^ACT_Do: Conn\.Own_Assoc \| ' '!; written$' '^ACT_Odd: Conn\.Own_Assoc$' -- bash -c "$RNP $RN/odd Conn.Own_Assoc=Ext.Own_Assoc --apply; rc=\$?; python3 $RN/show.py $RN/odd/App.mpr; exit \$rc"
+ctl repoint-names-badpair-pass 2 "is not OLD=NEW with two different qualified names" -- $RNP $RN/a Conn.Own_Assoc
+ctl repoint-names-chain-pass 2 'overlaps another pair' -- $RNP $RN/a A.B=C.D C.D=E.F
+ctl repoint-names-noproject-pass 2 'repoint_names: .*expected exactly one \.mpr' -- $RNP $RN Conn.Own_Assoc=Ext.Own_Assoc
 # cold WM1: an update rerun kept an earlier replay's copy and menu pointer ("11 run, 0 committed", replay skipped as done);
 # step_update stops when this rung's convert is followed by replay commits, names the convert commit to rewind to
 RP=$T/rp; mkdir -p $RP
@@ -782,6 +1034,16 @@ ctl pipeline-update-replay-rerun-catch 0 '^NJ 12 Update rerun on an app that hol
 ctl pipeline-update-replay-none-pass 0 '!^NJ' '!FLUSH' '^done$' -- bash -c ". $RP/stub.sh; WORK=$RP/w APP=$RP/none; f; echo done"
 ctl pipeline-update-replay-earlier-rung-pass 0 '!^NJ' '!FLUSH' '^done$' -- bash -c ". $RP/stub.sh; WORK=$RP/w APP=$RP/old; f; echo done"
 ctl pipeline-update-replay-keep-pass 0 '!^NJ' '!FLUSH' '^done$' -- bash -c ". $RP/stub.sh; WORK=$RP/wack APP=$RP/ack; f; echo done"
+# TCR-17 (a Teamcenter app, 9.24 -> 10.24 -> 11.12): keep answered in chat (decisions.py add) recorded the choice but wrote no
+# replay-keep.txt, so the rerun asked the same question again under a new id. The keep option now carries a writes: line.
+RK=$T/rp-keep; rm -rf $RK; mkdir -p $RK/w
+for fn in nj_meta nj_add; do awk -v n="$fn" '$0 ~ "^"n"\\(\\) \\{"{p=1} p{print} p&&/^}/{exit}' $B/cloud/upgrade-pipeline.sh; done > $RK/fns.sh
+grep -E '^nj_writes\(\) \{' $B/cloud/upgrade-pipeline.sh >> $RK/fns.sh
+printf '%s\n' 'NJ_CODE=0; NJ_TMP='"$RK"'/nj.tmp; DRY=0; TARGET=11.12.7' 'git_app() { git -C "$APP" "$@"; }' \
+  'nj_flush() { { printf "# NEEDS JUDGMENT: step update, exit 12\n\nrerun:\n\n    ./x --from update\n"; cat $NJ_TMP; } > $WORK/NEEDS-JUDGMENT.md; }' > $RK/stub.sh
+bash -c ". $RK/stub.sh; . $RK/fns.sh; : > \$NJ_TMP; WORK=$RK/w APP=$RP/rep; . $RP/nj.sh" > /dev/null 2>&1 || true
+ctl pipeline-update-replay-keep-answer-writes-file-catch 0 '^file=yes$' '^replay commits kept since convert [0-9a-f]+ # \[item:stop:update:[0-9.]+\] by Owner via chat' -- sh -c "python3 $B/decisions.py add --work $RK/w --item \$(python3 $B/decisions.py pending --work $RK/w | awk '/^stop:update/{print \$1; exit}') --choice keep --by Owner --source chat > /dev/null && python3 $B/decisions.py apply --work $RK/w > /dev/null; [ -f $RK/w/replay-keep.txt ] && echo file=yes; cat $RK/w/replay-keep.txt"
+ctl pipeline-update-replay-rewind-answer-writes-no-file-pass 0 '^file=no$' '^decisions: apply done' -- sh -c "rm -f $RK/w/decisions.json $RK/w/replay-keep.txt; python3 $B/decisions.py add --work $RK/w --item \$(python3 $B/decisions.py pending --work $RK/w | awk '/^stop:update/{print \$1; exit}') --choice rewind --by Owner --source chat > /dev/null && python3 $B/decisions.py apply --work $RK/w; [ -f $RK/w/replay-keep.txt ] && echo file=yes || echo file=no"
 # step_build commits the regenerated stubs before a build stop (cold rfq rung 2: a javac stop left them uncommitted, the rerun
 # from update died in stepupdate's clean-tree check)
 ctl pipeline-build-stubs-before-stop-catch 0 '^stubs stop$' -- bash -c "awk '/^step_build\\(\\) \\{/{p=1} p&&/commit_app \"build: regenerated stubs\"/{printf \"stubs \"} p&&/nj_add 10 \"mxbuild failed/{print \"stop\"} p&&/^}/{exit}' $B/cloud/upgrade-pipeline.sh"
@@ -1543,6 +1805,77 @@ sed -n '/^# BAD-PATCH-NOTE/,/^# END BAD-PATCH-NOTE/p' ${PIPE:-$B/cloud/upgrade-p
 ctl pipeline-patch-window-override-note-catch 0 '^patch-window: target 10\.24\.7\.1 is in a patch window and was taken by override \(UPG_ALLOW_BAD_PATCH=1\)' '^lines: 1$' -- bash -c "DRY=0 WORK=$BP/w STEP=''; note() { [ \"\$DRY\" = 1 ] || printf '%s: %s\n' \"\$STEP\" \"\$*\" >> \"\$WORK/state/notes.txt\"; }; BAD_PATCH_NOTE='target 10.24.7.1 is in a patch window and was taken by override (UPG_ALLOW_BAD_PATCH=1): REFUSE'; . $BP/block.sh; cat \$WORK/state/notes.txt; echo lines: \$(wc -l < \$WORK/state/notes.txt | tr -d ' ')"
 ctl pipeline-patch-window-override-note-source-catch 0 'BAD_PATCH_NOTE=.*UPG_ALLOW_BAD_PATCH=1' -- grep -n 'BAD_PATCH_NOTE=' ${PIPE:-$B/cloud/upgrade-pipeline.sh}
 ctl pipeline-patch-window-notsv-pass 0 'patch-window check not run for 10\.24\.7\.1 \(exit 2\)' -- env UPG_PATCH_WINDOWS=$FR/no-such.tsv bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir $FR/app --source 10.24.1.1 --target 10.24.7.1 --work $FR/w5 --dry-run
+# 11.18 field run: the pipeline checked a target without --uses, so 11.18.0 (PW8) only warned for an app that uses client certificates.
+# targetpick.py --detect answers now: yes refuses, "not seen" and "unknown" warn and say which; the source is named, never refused.
+PWC=$T/pwcert; mkdir -p $PWC; cp -R $(model clientcert-call) $PWC/app; for m in call none; do (cd $(model clientcert-$m) && python3 -m zipfile -c $PWC/$m.zip App.mpr); done
+(mkdir -p $PWC/top/proj && cp $(model clientcert-call)/App.mpr $PWC/top/proj/ && cd $PWC/top && python3 -m zipfile -c $PWC/nested.zip proj); echo no-zip > $PWC/bad.zip
+python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("create table Unit (UnitID blob, ContainerID blob, ContentsHash text)"); c.execute("insert into Unit values (?, ?, ?)", (b"1" * 16, b"2" * 16, "h")); c.commit()' $PWC/v2lost.mpr
+pwcert() { bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} $1 $2 --source $3 --target $4 --work $PWC/w --only fetch --dry-run; }
+ctl pipeline-patch-window-clientcert-yes-refused-catch 2 '^upgrade-pipeline\.sh: client-certificate use of the app: yes$' "identifier 'PartnerCert'" '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: .*\[PW8' 'UPG_ALLOW_BAD_PATCH=1' '!^fetch +running' -- pwcert --app-dir $PWC/app 10.24.28.1 11.18.0
+ctl pipeline-patch-window-clientcert-zip-refused-catch 2 '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' -- pwcert --app-zip $PWC/nested.zip 10.24.28.1 11.18.0
+ctl pipeline-patch-window-clientcert-override-pass 0 'warning: 11\.18\.0 is in a patch window, going on' '^fetch +running' -- env UPG_ALLOW_BAD_PATCH=1 bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir $PWC/app --source 10.24.28.1 --target 11.18.0 --work $PWC/w --only fetch --dry-run
+ctl pipeline-patch-window-clientcert-not-seen-warns-catch 0 '^upgrade-pipeline\.sh: client-certificate use of the app: not seen in the model or javasource' '^WARN 11\.18\.0 ' '^fetch +running' '!REFUSE' '![Nn]ot used' -- pwcert --app-zip $PWC/none.zip 10.24.28.1 11.18.0
+ctl pipeline-patch-window-clientcert-unknown-said-catch 0 '^upgrade-pipeline\.sh: client-certificate use of the app: unknown: the package could not be read' '^WARN 11\.18\.0 ' '^fetch +running' '!not seen' -- pwcert --app-zip $PWC/bad.zip 10.24.28.1 11.18.0
+ctl pipeline-patch-window-clientcert-not-asked-pass 0 '^fetch +running' '!client-certificate use' -- pwcert --app-dir $PWC/app 10.24.28.1 11.12.6
+ctl pipeline-patch-window-source-can-leave-catch 0 '^upgrade-pipeline\.sh: note: the source is in a patch window \(not refused.*10\.24\.27\.1: .*\[PW5' '^fetch +running' '!^upgrade-pipeline\.sh: REFUSE' -- pwcert --app-dir $PWC/app 10.24.27.1 11.12.6
+ctl pipeline-patch-window-source-same-window-refused-catch 2 '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' -- pwcert --app-dir $PWC/app 11.17.1 11.18.0
+# review of #375: the External Database Connector's stock Java (6.2.3 and 6.3.0; the lines are from its three files) names
+# ClientCertificate for JDBC in every app that holds it: "possible", said with the files, never refused and never "not seen"
+edcjava() { local d=$1/javasource/externaldatabaseconnector; mkdir -p $d/utils $d/database/constants $d/database/impl/dbsource/factory
+  echo '  public static ICertificateInfo getClientCertificateInfo(String identifier) {' > $d/utils/CertificateUtil.java
+  echo '  String CLIENT_CERTIFICATE_IDENTIFIER = "ClientCertificateIdentifier";' > $d/database/constants/IMxDataSource.java
+  echo '        CertificateUtil.getClientCertificateInfo(properties.getProperty(IMxDataSource.CLIENT_CERTIFICATE_IDENTIFIER));' > $d/database/impl/dbsource/factory/MxSSLFactory.java; }
+cp -R $(model clientcert-none) $PWC/edc; edcjava $PWC/edc; cp -R $(model clientcert-call) $PWC/edccall; edcjava $PWC/edccall
+ctl pipeline-patch-window-clientcert-java-only-warns-catch 0 '^upgrade-pipeline\.sh: client-certificate use of the app: possible: only javasource names it \(.*IMxDataSource\.java, .*MxSSLFactory\.java, .*CertificateUtil\.java\)$' '^WARN 11\.18\.0 ' '^fetch +running' '!REFUSE' '!not seen' '![Nn]ot used' -- pwcert --app-dir $PWC/edc 10.24.28.1 11.18.0
+ctl pipeline-patch-window-clientcert-java-and-model-refused-catch 2 "identifier 'PartnerCert'" 'CertificateUtil\.java names ClientCertificate' '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' '^  python3 .*/targetpick\.py .*--client-cert no --answer 11\.18 --by' -- pwcert --app-dir $PWC/edccall 10.24.28.1 11.18.0
+# a CONFIRMED owner answer is followed (decisions.json), an ASSUMED one never; an old "no" does not cover evidence found later
+tpans() { local w=$1 s=$2 app=$3; shift 3; python3 $B/targetpick.py --source $s --app $app --work $w "$@" > /dev/null; }
+pwown() { bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir $PWC/$2 --source 10.24.28.1 --target 11.18.0 --work $1 --only fetch --dry-run; }
+tpans $PWC/ono 10.24.28.1 $PWC/app --mode attended --client-cert no --answer 11.18 --by Owner
+tpans $PWC/oass 10.24.28.1 $PWC/app --mode auto --client-cert no
+tpans $PWC/oold 10.24.28.1 $PWC/edc --mode attended --client-cert no --answer 11.18 --by Owner
+tpans $PWC/oyes 10.24.28.1 $PWC/edc --mode attended --client-cert yes --answer 11.12 --by Owner
+ctl pipeline-patch-window-owner-no-confirmed-followed-catch 0 "client-certificate use of the app: no: the owner's CONFIRMED answer \\(Owner\\); found: yes" "identifier 'PartnerCert'" '^fetch +running' '!REFUSE' -- pwown $PWC/ono app
+mkdir -p $PWC/ono/rung2
+ctl pipeline-patch-window-owner-no-rung2-followed-catch 0 "^CLIENT-CERT no: the owner's CONFIRMED answer" -- python3 $B/targetpick.py --detect --app $PWC/app --work $PWC/ono/rung2
+ctl pipeline-patch-window-owner-no-assumed-refused-pass 2 '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' -- pwown $PWC/oass app
+ctl pipeline-patch-window-owner-no-new-evidence-refused-catch 2 'owner: Owner answered no, but newer evidence was not shown then \(identifier PartnerCert\): ask again' '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' -- pwown $PWC/oold app
+ctl pipeline-patch-window-owner-yes-refused-catch 2 'owner: Owner answered yes \(CONFIRMED\)' '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' -- pwown $PWC/oyes edc
+# review of #375 at c4904fce: the "no" covers exactly the evidence it was given on, a newer row of the target question ends it, and
+# only a person's row counts, however it was written
+sed 's/PartnerCert/OtherCert/g' $FX/models/clientcert-call.json > $PWC/other.json; mkdir -p $PWC/other $PWC/setting; python3 $here/lib/mkmodel.py $PWC/other.json $PWC/other > /dev/null; cp $(model clientcert-setting)/App.mpr $PWC/setting/
+ctl pipeline-patch-window-owner-no-other-identifier-refused-catch 2 'newer evidence was not shown then \(identifier OtherCert\): ask again' '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' -- pwown $PWC/ono other
+ctl pipeline-patch-window-owner-no-other-setting-refused-catch 2 'newer evidence was not shown then \(setting ClientCertificateUsages\): ask again' '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' -- pwown $PWC/ono setting
+cp -R $PWC/ono $PWC/olater; python3 $B/targetpick.py --source 10.24.28.1 --app $PWC/app --work $PWC/olater --mode attended --answer 11.12 --by Owner > /dev/null
+ctl pipeline-patch-window-owner-no-superseded-refused-catch 2 '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' -- pwown $PWC/olater app
+cp -R $PWC/ono $PWC/orej; python3 $B/decisions.py add --work $PWC/orej --item S-1 --choice reject --by Owner --source chat > /dev/null
+ctl pipeline-patch-window-owner-no-rejected-later-refused-pass 2 '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' -- pwown $PWC/orej app
+# one rule for who is a person (bin/signer.py), both ways, from one table; a row that disagrees is printed
+ctl signer-names-table-catch 0 '^signer: 27 persons, 95 not, 0 wrong$' -- python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import signer
+rows = [l.rstrip("\n").split("\t") for l in open(sys.argv[2], encoding="utf-8") if not l.startswith("#")]
+bad = [(v, n) for v, n in rows if signer.is_person(n.replace("\\u200b", "\u200b"), "chat") != (v == "person")]
+[print("WRONG", *b) for b in bad]; p = sum(v == "person" for v, _ in rows); print(f"signer: {p} persons, {len(rows) - p} not, {len(bad)} wrong")' $B $FX/signer-names.tsv
+ctl signer-source-only-chat-or-page-pass 0 '^True True False False$' -- python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from signer import is_person as p; print(p("Jan", "chat"), p("Jan", "page"), p("Jan", "auto"), p("Jan", None))' $B
+ctl targetpick-answer-by-refusal-says-how-catch 2 "'Claude Code' is refused: type your name" -- python3 $B/targetpick.py --source 10.24.28.1 --app $PWC/app --work $PWC/nop --mode attended --client-cert no --answer 11.18 --by 'Claude Code'
+ctl targetpick-answer-by-no-person-refused-catch 0 '^refused: 10 of 10$' '^ledger: none$' -- bash -c 'n=0; for b in agent Agent "agent " toolkit unattended auto Assumed Claude "agent (lab run)" "<name>"; do python3 $0/targetpick.py --source 10.24.28.1 --app $1/app --work $1/nop --mode attended --client-cert no --answer 11.18 --by "$b" > /dev/null 2>&1; [ $? != 2 ] || n=$((n+1)); done; echo "refused: $n of 10"; [ -e $1/nop/decisions.json ] && echo "ledger: rows" || echo "ledger: none"' $B $PWC
+ctl pipeline-patch-window-owner-no-by-agent-row-refused-catch 0 '^refused: 3 of 3$' -- bash -c "$(declare -f pwown); B=$B PWC=$PWC; n=0; for b in Agent unattended Claude; do rm -rf \$PWC/oag; cp -R \$PWC/ono \$PWC/oag; r=\$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[-1][\"reason\"])' \$PWC/oag/decisions.json); python3 \$B/decisions.py add --work \$PWC/oag --item S-1 --choice approve --by \$b --source chat --reason \"\$r\" > /dev/null; pwown \$PWC/oag app > /dev/null 2>&1; [ \$? != 2 ] || n=\$((n+1)); done; echo refused: \$n of 3"
+# the printed command is run as it stands (only <name> filled in), from a rung-2 stop in a path with a space
+RP="$PWC/with space"; mkdir -p "$RP/rung2"; cp -R $PWC/app "$RP/app"
+rpown() { bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir "$RP/app" --source 10.24.28.1 --target 11.18.0 --work "$RP/rung2" --only fetch --dry-run; }
+ctl pipeline-patch-window-printed-remedy-works-rung2-catch 0 '^before: 2$' '^after: 0$' "found: yes" -- bash -c "$(declare -f rpown); B=$B PIPE='${PIPE:-}' RP='$RP'; o=\$(rpown 2>&1); echo before: \$?; c=\$(grep -oE 'python3 .*targetpick\.py --source .*|targetpick\.py --source .*' <<< \"\$o\" | head -n 1); c=\${c//<name>/Owner}; PATH=$B:\$PATH bash -c \"\$c\" > /dev/null; o=\$(rpown 2>&1); echo after: \$?; grep 'found: yes' <<< \"\$o\""
+ctl triage-target-paragraph-not-split-catch 0 '^ok$' -- bash -c "grep -A1 '10\.24 to 11\$' $TK/steps/triage.md | tail -n 1 | grep -q '^   \[10-to-11\]' && echo ok"
+ctl targetpick-owner-no-recorded-truthfully-catch 0 "client certificates: the owner said no; found: yes \\(model: 1 call action\\(s\\) use client certificate identifier 'PartnerCert'\\) \\| Owner \\| CONFIRMED" '!no client certificates seen' -- cat $PWC/ono/DECISIONS.md
+ctl targetpick-java-only-1118-possible-catch 0 '^CLIENT-CERT possible: only javasource names it' '^RECOMMEND 11\.18: .*POSSIBLE \(only javasource names it: .*ask the owner' '!--uses client-certificate' -- python3 $B/targetpick.py --source 10.24.28.1 --app $PWC/edc
+ctl targetpick-java-only-1115-not-stay-catch 0 '^RECOMMEND 11\.18: .*POSSIBLE .*ask the owner' -- python3 $B/targetpick.py --source 11.15.0 --app $PWC/edc
+ctl targetpick-java-only-auto-keeps-caveat-catch 0 '\| 11\.18 \| .*POSSIBLE \(only javasource names it: .*ask the owner.* \| agent \| ASSUMED \|' -- bash -c "python3 $B/targetpick.py --source 10.24.28.1 --app $PWC/edc --work $PWC/oauto --mode auto > /dev/null && cat $PWC/oauto/DECISIONS.md"
+ctl targetpick-java-and-model-1112-pass 0 '^CLIENT-CERT yes$' '^RECOMMEND 11\.12: ' -- python3 $B/targetpick.py --source 10.24.28.1 --app $PWC/edccall
+RRC="$(sed -n '/^quoted() {/p;/^rerun_cmd() {/,/^}/p' ${PIPE:-$B/cloud/upgrade-pipeline.sh})"
+ctl pipeline-rerun-line-keeps-bad-patch-override-catch 0 '^env UPG_ALLOW_BAD_PATCH=1 /p\.sh --work /w --from repair$' '^env RUN=/r UPG_ALLOW_BAD_PATCH=1 /p\.sh --work /w --from repair$' -- bash -c "$RRC"'
+SELF=/p.sh; STEP=repair; ARGS_ORIG=(--work /w --from fetch); export UPG_ALLOW_BAD_PATCH=1; unset RUN UPG_PHASE UPG_COCKPIT_OUT; WORK=/w; rerun_cmd; echo; WORK=/w/rung2; RUN=/r; rerun_cmd; echo'
+ctl pipeline-rerun-line-no-override-pass 0 '^/p\.sh --work /w --from repair$' -- bash -c "$RRC"'
+SELF=/p.sh; STEP=repair; ARGS_ORIG=(--work /w); unset UPG_ALLOW_BAD_PATCH; WORK=/w; rerun_cmd; echo'
+ctl targetpick-detect-bad-package-unknown-catch 0 '^CLIENT-CERT unknown: the package could not be read \(BadZipFile\)$' '!not seen' -- python3 $B/targetpick.py --detect --app $PWC/bad.zip
+ctl targetpick-detect-v2-lost-content-unknown-catch 0 '^CLIENT-CERT unknown: 1 of 1 model documents have no readable content$' '!not seen' -- python3 $B/targetpick.py --detect --app $PWC/v2lost.mpr
 ctl pipeline-from-skips-optional-undone-pass 0 '^from +--from diff skips heal \(not done, optional\)$' '!refused' '!^heal +running' '!^fetch +running' '!^journeys +running' '^diff +running' -- bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir $FR/app --source 10.24.26.1 --target 11.15.0.1 --work $FR/w2 --from diff --dry-run
 # GH-282: a relaunch from a fresh shell reuses the run's DOCKER_HOST and UPG_PYTHON from <work>/state/env (one line each), a
 # shell value wins with a line naming the difference, and UPG_INTERVIEW_MODE=auto is never restored (a line says how to keep it).
@@ -1987,6 +2320,13 @@ AB=$T/addon-blocked; cp -R $M/base $AB; mkdir -p $AB/modules; mkaddon $AB/module
 ctl missing-deps-addon-below-1021-catch 1 'ADD-ON MFN_Authentication.mxmodule built with 9\.24\.4\.58223: BLOCKS Mendix 11\.15\.0' '!NewVendor.mxmodule built with 10.*BLOCKS' -- python3 $B/repair/missing_deps.py --target 11.15.0 $AB
 ctl missing-deps-addon-below-1021-target10-pass 0 '!BLOCKS' 'nothing missing' -- python3 $B/repair/missing_deps.py --target 10.24.26 $AB
 ctl missing-deps-addon-other-catch 1 '^MISSING module UserCommons' '!ADD-ON' -- python3 $B/repair/missing_deps.py --catalog $FX/catalog/catalog.json $AO
+# an add-on's inner project.mpr need not be SQLite: reading it raised SystemExit through units() and the whole run
+# ended INVALID (exit 2). The add-on is still matched by its file name; a module it does not provide stays MISSING.
+mkaddon_nosql() { python3 -c "import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], 'w'); z.writestr('project.mpr', b'not an sqlite file' * 64); z.close()" "$1"; }
+NS=$T/addon-nosqlite; cp -R $M/missing-deps $NS; mkdir -p $NS/modules; mkaddon_nosql $NS/modules/UserCommons.mxmodule
+ctl missing-deps-addon-inner-not-sqlite-catch 1 'ADD-ON \(\.mxmodule, built with .*\) UserCommons\.mxmodule: module UserCommons' '!MISSING module UserCommons' '!Traceback' -- python3 $B/repair/missing_deps.py --catalog $FX/catalog/catalog.json $NS
+NO=$T/addon-nosqlite-other; cp -R $M/missing-deps $NO; mkdir -p $NO/modules; mkaddon_nosql $NO/modules/Unrelated.mxmodule
+ctl missing-deps-addon-inner-not-sqlite-other-pass 1 '^MISSING module UserCommons' '!ADD-ON' '!Traceback' -- python3 $B/repair/missing_deps.py --catalog $FX/catalog/catalog.json $NO
 # AC-6 (App C 10.18 to 11.15): an old library copy hidden INSIDE another jar breaks the build; file names show nothing
 python3 $here/lib/mkjars.py $T/jarclash clash; python3 $here/lib/mkjars.py $T/jarclean clean
 ctl jarclash-hidden-catch 1 'hidden copy: userlib/markdown-all-0\.50\.jar!lib/pdfbox-2\.0\.24\.jar' 'pdfbox 2\.0\.24' 'pdfbox 3\.0\.3' -- python3 $B/repair/jarclash.py $T/jarclash
@@ -2203,6 +2543,48 @@ ctl javaapi-rewrite-commit-catch 0 '^repair: Java API rewrites \(3 call sites, j
   bash -c "cd $JA && GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@x GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@x python3 $B/javaapi.py app --rewrite --apply --commit > /dev/null; git -C app log -1 --format=%B; python3 $B/javaapi.py app | head -1; git -C app status --short; echo '?? end'"
 ctl javaapi-rewrite-noop-pass 0 '0 mechanical rewrites in 0 files' -- python3 $B/javaapi.py $FX/javaapi/clean --rewrite
 ctl javaapi-commit-needs-apply-catch 2 'needs --apply' -- python3 $B/javaapi.py $FX/javaapi/clean --rewrite --commit
+# field report CR1: three own Java actions kept `extends CustomJavaAction` after the build (J16 counts on the build writing them
+# again); javac stopped. bin/repair/java_base_class.py rewrites the import and the base class only, never comments, strings or user code
+JB=$T/javabase; mkdir -p $JB/app/javasource/mxmetrics/actions $JB/app/javasource/rc/actions $JB/app/javasource/proxies $JB/ok/javasource/m/actions
+cat > $JB/app/javasource/mxmetrics/actions/JA_Entity_AddListener.java <<'JAVA'
+package mxmetrics.actions;
+
+import com.mendix.systemwideinterfaces.core.IContext;
+import com.mendix.webui.CustomJavaAction;
+
+public class JA_Entity_AddListener extends CustomJavaAction<java.lang.Boolean>
+{
+	public JA_Entity_AddListener(IContext context) { super(context); }
+
+	@java.lang.Override
+	public java.lang.Boolean executeAction() throws Exception
+	{
+		// BEGIN USER CODE
+		String note = "extends CustomJavaAction in a string stays"; // a CustomJavaAction comment stays
+		return true;
+		// END USER CODE
+	}
+}
+JAVA
+printf 'package rc.actions;\npublic class JA_Q extends com.mendix.webui.CustomJavaAction<Void> { }\n' > $JB/app/javasource/rc/actions/JA_Q.java
+printf 'package proxies;\npublic class P extends com.mendix.webui.CustomJavaAction<Void> { }\n' > $JB/app/javasource/proxies/P.java
+printf 'package m.actions;\nimport com.mendix.systemwideinterfaces.core.UserAction;\npublic class A extends UserAction<Void> { }\n' > $JB/ok/javasource/m/actions/A.java
+ctl java-base-class-dry-catch 1 '^REWRITE javasource/mxmetrics/actions/JA_Entity_AddListener\.java: CustomJavaAction -> UserAction \(2 place\(s\)\) \(dry run\)$' '^REWRITE javasource/rc/actions/JA_Q\.java' '!proxies' '^java_base_class: 2 file\(s\) to rewrite$' -- python3 $B/repair/java_base_class.py $JB/app
+ctl java-base-class-dry-writes-nothing-pass 0 '^1$' -- grep -c 'import com.mendix.webui.CustomJavaAction;' $JB/app/javasource/mxmetrics/actions/JA_Entity_AddListener.java
+python3 $B/repair/java_base_class.py $JB/app --apply > /dev/null
+ctl java-base-class-apply-catch 0 '^import com\.mendix\.systemwideinterfaces\.core\.UserAction;$' '^public class JA_Entity_AddListener extends UserAction<java\.lang\.Boolean>$' 'String note = "extends CustomJavaAction in a string stays"; // a CustomJavaAction comment stays' '!import com\.mendix\.webui' -- cat $JB/app/javasource/mxmetrics/actions/JA_Entity_AddListener.java
+ctl java-base-class-fq-pass 0 'extends com\.mendix\.systemwideinterfaces\.core\.UserAction<Void>' -- cat $JB/app/javasource/rc/actions/JA_Q.java
+ctl java-base-class-proxies-untouched-pass 0 'com\.mendix\.webui\.CustomJavaAction' -- cat $JB/app/javasource/proxies/P.java
+ctl java-base-class-clean-pass 0 '^java_base_class: 0 file\(s\) to rewrite$' -- python3 $B/repair/java_base_class.py $JB/ok
+# the build step's hook: only on a build log that names the old base class; one repair commit, then the caller builds again
+jbfix() { ( DRY=0; WORK=$JB/w; APP=$1; mkdir -p $WORK; xo() { local o=$1; shift; "$@" > "$o" 2>&1; }
+  commit_app() { echo "commit: $1 ($2 $3)"; }; note() { echo "note: $*"; }
+  eval "$(sed -n '/^javabase_fix() {/,/^}/p' $B/cloud/upgrade-pipeline.sh)"; javabase_fix "$2" && echo "rebuild: yes" || echo "rebuild: no" ); }
+cp -R $JB/ok $JB/ok2; mkdir -p $JB/app2/javasource/x; printf 'public class X extends CustomJavaAction<Void> { }\n' > $JB/app2/javasource/x/X.java
+printf 'ERROR at x.X\nX.java:1: error: cannot find symbol\n  symbol: class CustomJavaAction\n' > $JB/javac.log; printf 'ERROR at x.Y\nY.java:3: error: cannot find symbol\n  symbol: class Foo\n' > $JB/other.log
+ctl java-base-class-build-hook-other-error-pass 0 '^rebuild: no$' '!commit:' -- jbfix $JB/app2 $JB/other.log
+ctl java-base-class-build-hook-catch 0 '^commit: repair: Java action base class CustomJavaAction -> UserAction \(1 file\(s\)\) \(repair repair-java-base-class\)$' '^rebuild: yes$' -- jbfix $JB/app2 $JB/javac.log
+ctl java-base-class-build-hook-nothing-to-fix-pass 0 '^rebuild: no$' '!commit:' -- jbfix $JB/ok2 $JB/javac.log
 # R18 (replacement_check.py) and the R18 rows of java-api.tsv name the same APIs, so R18 never says HIT where javaapi.py says
 # "checked: not used in this app" (#189 and #258 added R18 terms java-api.tsv did not have). Compared on the probes in
 # controls/fixtures/javaapi/r18-probes.tsv; the catches: java-api.tsv without the rows for the #189/#258 terms, and an R18 term with no probe
@@ -2237,6 +2619,11 @@ SPM() { bash -c 'WORK=$1; MPR=$2; B=/b; X=app; must() { echo "MUST $*"; }; psql_
   eval "$(sed -n "/^seed_synthetic() {/,/^}/p" "$3")"; eval "$(grep -m1 "seed_demo || " "$3")"' _ "$1" "$2" ${PIPE:-$B/cloud/upgrade-pipeline.sh}; }
 ctl pipeline-seed-mpr-catch 0 "^MUST python3 /b/seed_pg\.py --psql app --per-entity 5 --mpr $SPM/w/original\.mpr$" -- SPM $SPM/w ''
 ctl pipeline-seed-no-model-noted-pass 0 '^NOTE: seed_pg\.py without --mpr: no model file found' '^MUST python3 /b/seed_pg\.py --psql app --per-entity 5$' -- SPM $SPM/none ''
+# TCL-7: seeder options reach the pipeline's synthetic seed through UPG_SEED_ARGS (word-split, noted); unset adds nothing
+SPMA() { UPG_SEED_ARGS="$1" SPM "$2" ''; }
+ctl pipeline-seed-args-catch 0 "^MUST python3 /b/seed_pg\.py --psql app --per-entity 5 --mpr $SPM/w/original\.mpr --skip-module DatabaseConnector --seed-module SAML20$" \
+    '^NOTE: seed_pg\.py with UPG_SEED_ARGS: --skip-module DatabaseConnector --seed-module SAML20$' -- SPMA '--skip-module DatabaseConnector --seed-module SAML20' $SPM/w
+ctl pipeline-seed-args-unset-pass 0 "^MUST python3 /b/seed_pg\.py --psql app --per-entity 5 --mpr $SPM/w/original\.mpr$" '!UPG_SEED_ARGS' -- SPMA '' $SPM/w
 ctl seed-mpr-missing-catch 1 'no such file' -- python3 $B/seed_pg.py --psql "$FPE" --dry-run --mpr $T/nope.mpr
 # N3-7, T7-9, T7R-3, T6-3: System objects are never seeded (also with --skip-module), nor singletons (1 row); override wins
 FS="python3 $here/lib/fakepsql.py $FX/seed/system-and-singleton.json"
@@ -2261,6 +2648,24 @@ ctl seed-parsed-string-digits-catch 0 'string columns the model parses as number
     "INSERT INTO \"freight\\\$shipment\" \(\"id\", \"tonnage\", \"weight\", \"reference\"\) VALUES \('[0-9]+', '[0-9]+', '[0-9]+', 's31x[0-9]+'\);" \
     "!'s31x[0-9]+', 's31x[0-9]+', 's31x" -- python3 $B/seed_pg.py --psql "$FPR" --dry-run --per-entity 5 --mpr $SR/App.mpr
 ctl seed-parsed-string-no-model-pass 0 '!string columns the model parses' "VALUES \('[0-9]+', 's31x8', 's31x8', 's31x8'\);" -- python3 $B/seed_pg.py --psql "$FPR" --dry-run --per-entity 5
+# TCL-6: an enum attribute with a unique validation (a master table, one row per value) got the FIRST value on every row:
+# "duplicate key value violates unique constraint", the baseline stopped. Each value once across the entity and its
+# specializations (they share the table), never the value a row of the app's first start holds (Beta), capped at the values
+# left; a plain enum column cycles its values. The old code wrote Alpha four times.
+FPU="python3 $here/lib/fakepsql.py $FX/seed/unique-enum.json"; SU=$(model seed-unique-enum)
+ctl seed-unique-enum-catch 0 "\"kind\"\) VALUES \('[0-9]+', 'Masters\.Category', 'Alpha'\)" "\"kind\"\) VALUES \('[0-9]+', 'Masters\.Category', 'Gamma'\)" \
+    "\"kind\"\) VALUES \('[0-9]+', 'Masters\.SubCategory', 'Delta'\)" "!'Beta'" \
+    '^unique enum columns, one row per enumeration value \(fewer than --per-entity\): Masters\.SubCategory 1 of 2 \(Masters\.Category\.Kind\)$' \
+    -- python3 $B/seed_pg.py --psql "$FPU" --dry-run --per-entity 2 --mpr $SU/App.mpr
+ctl seed-unique-enum-cap-pass 0 'Masters\.Category 3 of 5 .*; Masters\.SubCategory 0 of 5' '!masters\$subcategory' -- python3 $B/seed_pg.py --psql "$FPU" --dry-run --per-entity 5 --mpr $SU/App.mpr
+ctl seed-enum-cycle-pass 0 "\"status\"\) VALUES \('[0-9]+', 'Open'\)" "\"status\"\) VALUES \('[0-9]+', 'Closed'\)" -- python3 $B/seed_pg.py --psql "$FPU" --dry-run --per-entity 2 --mpr $SU/App.mpr
+# TCL-7: synthetic rows in an SSO configuration module stopped the old app's start (SAML20 after-startup migration hit a seeded
+# row with a NULL boolean). SAML20 and OIDC are skipped and named; --seed-module lifts one, --per-entity-override still
+# wins for one entity; other modules are seeded as before
+FPC="python3 $here/lib/fakepsql.py $FX/seed/config-modules.json"
+ctl seed-config-modules-skipped-catch 0 '^configuration modules NOT seeded .*: OIDC, SAML20$' '!INSERT INTO "saml20\$' '!INSERT INTO "oidc\$' 'INSERT INTO "shop\$order"' -- python3 $B/seed_pg.py --psql "$FPC" --dry-run
+ctl seed-config-modules-optin-pass 0 '^configuration modules NOT seeded .*: OIDC$' 'INSERT INTO "saml20\$ssoconfiguration"' '!INSERT INTO "oidc\$' -- python3 $B/seed_pg.py --psql "$FPC" --dry-run --seed-module SAML20
+ctl seed-config-modules-override-wins-pass 0 '^configuration modules NOT seeded .*: OIDC$' "^INSERT INTO \"saml20\\\$ssoconfiguration\" .*'14073748835532802'" "!'14073748835532803'" '!INSERT INTO "oidc\$' -- python3 $B/seed_pg.py --psql "$FPC" --dry-run --per-entity-override SAML20.SSOConfiguration=2
 
 # --- seed: the publisher's demo data (data-snapshot.zip, HSQLDB) into Postgres (T5-10, T3-11) -------------------------------
 # fixtures/snapshot is FORMAT-DERIVED (HSQLDB 2.x script lines as the three worker loaders parse them), not a capture: no
@@ -2390,6 +2795,14 @@ ctl smoke-rtlog-shared-baseline-pass 0 '^  BASELINE DEFECT \(runtime log on both
   '^ +runtime-log: ERROR Connector: .*Caused by: java\.lang\.NumberFormatException: Not parsable to Decimal: .~. \(x2\)$' '^  runtime log per step: 1 step\(s\) with the same ERROR on both sides' '^  regressions: 0$' '^rc 0$' '!REGRESSION' '!SE_Nightly' -- $RTL $T/rtlog-shared shared
 ctl smoke-rtlog-log-cmd-pass 0 '^  BASELINE DEFECT \(runtime log on both sides\) Clerk \| menu \| Orders' '^  regressions: 0$' '^rc 0$' -- $RTL $T/rtlog-cmd logcmd
 ctl smoke-rtlog-new-only-catch 0 '^== Clerk: PASS$' '^  REGRESSION Clerk \| menu \| Orders \| Shop\.Orders_Overview: PASS -> runtime-log ERROR only on the new app: ERROR MicroflowEngine: .*Shop\.DS_Orders_Totals' '^  regressions: 1$' '^rc 1$' '!BASELINE DEFECT' -- $RTL $T/rtlog-newonly newonly
+# TOOLKIT-NOTES 42 (Teamcenter run): a runtime-log ERROR only on the new app (a stale platform task from the old runtime)
+# could not be accepted in writing, smoke read no allow file. --log-allow FILE (the run's log-allow.txt) lists it ALLOWED with
+# its line and reason; a line without a reason, or one that matches another ERROR, leaves the REGRESSION
+ctl smoke-rtlog-allowed-pass 0 '^  ALLOWED \(runtime log, log allow file line 2\) Clerk \| menu \| Orders \| Shop\.Orders_Overview: ERROR MicroflowEngine: .*# D-7: totals job fails on the test data only$' \
+  '1 with an ERROR accepted in the log allow file' '^  regressions: 0$' '^rc 0$' '!REGRESSION' -- $RTL $T/rtlog-allowed allowed
+ctl smoke-rtlog-allow-no-reason-catch 0 'log-allow.txt:1: no "# reason", line ignored' '^  REGRESSION Clerk \| menu \| Orders \| Shop\.Orders_Overview: PASS -> runtime-log ERROR only on the new app' '^  regressions: 1$' '^rc 1$' '!ALLOWED' -- $RTL $T/rtlog-allownr allownoreason
+ctl smoke-rtlog-allow-other-catch 0 '^  REGRESSION Clerk \| menu \| Orders \| Shop\.Orders_Overview: PASS -> runtime-log ERROR only on the new app' '^  regressions: 1$' '^rc 1$' '!ALLOWED' -- $RTL $T/rtlog-allowot allowother
+ctl smoke-log-allow-wired-pass 0 'opt --log-allow "\$V_LOG_ALLOW"; return; fi' 'LOG_ALLOW:f"; fi;;' 'smokewalk.js ALLOWED' 'sla=\(--log-allow "\$WORK/log-allow.txt"\)' -- grep -h 'LOG_ALLOW\|sla=' $B/gate.sh $B/cloud/upgrade-pipeline.sh
 ctl smoke-rtlog-unexplained-console-catch 0 '^  REGRESSION Clerk \| menu \| Orders \| Shop\.Orders_Overview: PASS -> FAIL$' '^  regressions: 1$' '^rc 1$' '!BASELINE DEFECT' -- $RTL $T/rtlog-unexpl unexplained
 ctl smoke-rtlog-old-without-log-catch 0 '^  runtime log not read on the old walk: Clerk \| menu \| Orders .* 1 runtime-log ERROR signature\(s\) on the new app, not judged' '^  REGRESSION Clerk \| menu \| Orders \| Shop\.Orders_Overview: PASS -> FAIL$' '^rc 1$' '!BASELINE DEFECT' -- $RTL $T/rtlog-oldnolog oldnolog
 ctl smoke-rtlog-no-log-as-before-pass 0 '^  REGRESSION Clerk \| menu \| Orders \| Shop\.Orders_Overview: PASS -> FAIL$' '^rc 1$' '!runtime.log' -- $RTL $T/rtlog-nolog nolog
@@ -2427,6 +2840,21 @@ for pwt in "layoutwalk:--plan $PWF/plan.json --url http://127.0.0.1:1 --out $PWF
 done
 ctl pwlaunch-ago1-doctor-pw-executable-catch 0 'ok    chromium +launches \(Playwright in .*; PW_EXECUTABLE=/fake/chrome\)' '!FAIL  chromium' -- sh -c "env DOCKER_HOST=unix://$T/no.sock UPG_PW_DIR=$PWF/dr PW_EXECUTABLE=/fake/chrome bash $B/doctor.sh; exit 0"
 ctl pwlaunch-ago1-doctor-no-pw-executable-fails-pass 0 'FAIL  chromium +Chromium does not launch' 'PW_EXECUTABLE=<a Chromium already installed>' -- sh -c "env -u PW_EXECUTABLE DOCKER_HOST=unix://$T/no.sock UPG_PW_DIR=$PWF/dr bash $B/doctor.sh; exit 0"
+# T3 (11.18 field run): the cloud image held chromium-1243, Playwright 1.56.1 pins 1194; both setups said done and nothing launched.
+# A stand-in Playwright launches only the build under .../chromium-1243 (the message is Playwright's own); setup must find it by
+# launching, keep it in env.sh, and say NOT done when no browser launches.
+T3P=$T/t3pw; mkdir -p $T3P/h/mendix-playwright/node_modules/playwright $T3P/none
+echo "module.exports={chromium:{launch: async (o)=>{ if (!/chromium-1243/.test(o.executablePath || '')) throw new Error('browserType.launch: Executable doesn\\'t exist at /opt/pw-browsers/chromium_headless_shell-1194/chrome-linux/headless_shell'); return {newPage: async()=>({evaluate: async()=>42}), close: async()=>{}}; }}}" > $T3P/h/mendix-playwright/node_modules/playwright/index.js
+for r in 1200/chrome-linux 1243/chrome-linux64 1250/chrome-linux64; do mkdir -p $T3P/opt/chromium-$r; printf '#!/bin/sh\n' > $T3P/opt/chromium-$r/chrome; chmod +x $T3P/opt/chromium-$r/chrome; done
+t3pw() { env -u PW_EXECUTABLE -u PLAYWRIGHT_BROWSERS_PATH -u XDG_CACHE_HOME HOME=$T3P/h UPG_PW_OPT=$T3P/${OPT:-opt} "$@"; }
+t3cloud() { t3pw bash $B/cloud/setup.sh --run-dir $T3P/$1 --source 10.24.28.1 --target 11.18.0 --only $2; }
+ctl t3-cloud-setup-finds-installed-chromium-catch 0 '^export PW_EXECUTABLE=.*/opt/chromium-1243/chrome-linux64/chrome$' '^lines: 1$' '^export TARGET_FULL="11\.18\.0"$' -- bash -c "$(declare -f t3pw t3cloud); B=$B T3P=$T3P; t3cloud r1 playwright,envsh > /dev/null; t3cloud r1 playwright,envsh > /dev/null; grep -E '^export (PW_EXECUTABLE|TARGET_FULL)' $T3P/r1/env.sh; echo lines: \$(grep -c PW_EXECUTABLE= $T3P/r1/env.sh)"
+ctl t3-cloud-setup-no-browser-not-done-catch 1 'pwfind: no Chromium launches' 'chromium_headless_shell-1194' 'failed steps: playwright' '!already done' -- bash -c "$(declare -f t3pw t3cloud); B=$B T3P=$T3P OPT=none; t3cloud r2 playwright"
+ctl t3-cloud-setup-person-choice-kept-pass 0 '^export PW_EXECUTABLE=/my/chromium-1243/chrome$' -- bash -c "$(declare -f t3pw t3cloud); B=$B T3P=$T3P; mkdir -p $T3P/r3; echo 'export PW_EXECUTABLE=/my/chromium-1243/chrome' > $T3P/r3/env.sh; t3cloud r3 playwright,envsh > /dev/null; grep '^export PW_EXECUTABLE=' $T3P/r3/env.sh"
+ctl t3-setup-container-finds-installed-chromium-catch 0 '^export PW_EXECUTABLE=.*/opt/chromium-1243/chrome-linux64/chrome$' -- bash -c "$(declare -f t3pw); B=$B T3P=$T3P; t3pw UPG_SETUP_STEPS=playwright bash $B/setup-container.sh $T3P/r4 11.18.0 > /dev/null; cat $T3P/r4/env.sh"
+ctl t3-setup-container-no-browser-not-ready-catch 1 'NOT READY: no installed Chromium launches' -- bash -c "$(declare -f t3pw); B=$B T3P=$T3P OPT=none; t3pw UPG_SETUP_STEPS=playwright bash $B/setup-container.sh $T3P/r5 11.18.0"
+mkdir -p $T3P/nonpm $T3P/hn; printf '#!/bin/sh\n[ "$1" = init ] && exit 0\necho "npm ERR! code E403" >&2; exit 1\n' > $T3P/nonpm/npm; chmod +x $T3P/nonpm/npm
+ctl t3-setup-container-npm-failure-named-catch 1 'NOT READY: npm install playwright@1\.56\.1 failed in .*npm ERR! code E403' '!no installed Chromium launches' -- env HOME=$T3P/hn UPG_PW_OPT=$T3P/opt PATH=$T3P/nonpm:$PATH UPG_SETUP_STEPS=playwright bash $B/setup-container.sh $T3P/r6 11.18.0
 # T5: --login-path (default /login.html), also through the gate (SMOKE_LOGIN_PATH)
 lp() { node -e "process.argv=['node','x','--plan','p','--url','http://h:1','--rejudge','r','--compare','c'$1]; const m=require('$B/smokewalk.js'); const o=m.args(); console.log('loginPath', o.loginPath, 'url', m.loginUrl(o.url, o.loginPath))"; }
 ctl smokewalk-login-path-catch 0 '^loginPath /login-without-sso.html url http://h:1/login-without-sso.html$' -- lp ",'--login-path','/login-without-sso.html'"
@@ -2629,6 +3057,18 @@ ctl runapp-stop-refused-nothing-removed-pass 0 '^0$' -- sh -c "test -f $T/stop.l
 ctl runapp-stop-with-name-pass 0 'stopping container fm-new' 'stopped fm-new' -- env UPG_NAME=fm "PATH=$T/stopdocker:$PATH" WORKDIR=$T/stopwork STOP_LOG=$T/stop.log STOP_NAMES='mig-new fm-new mig-pg' python3 $B/runapp.py stop new
 ctl runapp-stop-only-default-pass 0 'stopping container mig-new' -- env -u UPG_NAME "PATH=$T/stopdocker:$PATH" WORKDIR=$T/stopwork STOP_LOG=$T/stop.log STOP_NAMES='mig-new mig-pg' python3 $B/runapp.py stop new
 ctl runapp-stop-allow-default-pass 0 'stopping container mig-new' -- env -u UPG_NAME UPG_ALLOW_DEFAULT_PREFIX=1 "PATH=$T/stopdocker:$PATH" WORKDIR=$T/stopwork STOP_LOG=$T/stop.log STOP_NAMES='mig-new fm-new' python3 $B/runapp.py stop new
+# TCL-9: a failed start ("NOT started", or no admin API) left the runtime container running and holding the run database open,
+# so the next --from baseline could not recreate the database. A failed start now saves the log and removes its container
+# (UPG_KEEP_FAILED=1 keeps it); a started app keeps it; a later stop of the removed container keeps the failed start's log
+RF=$T/failstart; FS1() { rm -f $RF.rm; env UPG_NAME=mig "PATH=$T/stopdocker:$PATH" STOP_LOG=$RF.rm STOP_NAMES= "$@"; echo "DOCKER rm calls: $(cat $RF.rm 2> /dev/null | grep -c '^rm -f mig-old$')"; }   # 1 = the clean-up before docker run
+ctl runapp-failed-start-frees-db-catch 0 '^runapp: NOT started; .*runtime-old\.log; container mig-old removed, database fx_run is free' '^rc 1$' '^DOCKER rm calls: 2$' \
+    -- FS1 python3 $here/lib/runapp_failstart.py $B $RF/a notstarted
+ctl runapp-no-admin-frees-db-catch 0 '^runapp: admin API did not come up; .*container mig-old removed' '^rc 1$' '^DOCKER rm calls: 2$' -- FS1 python3 $here/lib/runapp_failstart.py $B $RF/b noadmin
+ctl runapp-start-raises-frees-db-catch 0 '^runapp: start broke off; .*container mig-old removed' '^raised$' '^DOCKER rm calls: 2$' -- FS1 python3 $here/lib/runapp_failstart.py $B $RF/c raise
+ctl runapp-failed-start-keep-pass 0 'container mig-old kept \(UPG_KEEP_FAILED=1\)' '^DOCKER rm calls: 1$' -- FS1 env UPG_KEEP_FAILED=1 python3 $here/lib/runapp_failstart.py $B $RF/d notstarted
+ctl runapp-started-keeps-container-pass 0 '^rc 0$' '^DOCKER rm calls: 1$' '!removed' -- FS1 python3 $here/lib/runapp_failstart.py $B $RF/e started
+ctl runapp-stop-gone-keeps-log-pass 0 '^runapp: stopped mig-old: no container left .*its log stays' '^log of mig-old$' '!DOCKER' -- \
+    sh -c "env UPG_NAME=mig PATH=$T/stopdocker:\$PATH WORKDIR=$RF/a STOP_LOG=$RF.rm2 STOP_NAMES='mig-pg' python3 $B/runapp.py stop old; cat $RF/a/logs/runtime-old.log; test -f $RF.rm2 && sed 's/^/DOCKER /' $RF.rm2; true"
 # cold WM1 next to cold CMM: the pipeline used ${UPG_NAME:-mig} without exporting it; runapp stop of mig-oldjp was REFUSED
 # (cmm-oldjp exists) and newjp found port 8080 taken. With the pipeline's own UPG_NAME line the stop goes through.
 awk '/^export UPG_NAME=/' $B/cloud/upgrade-pipeline.sh > $T/upgname.sh
@@ -2766,13 +3206,53 @@ ctl mxversion-window-pick-noavailable-catch 2 '--available' '!Traceback' -- pyth
 ctl mxversion-window-uses-novalue-catch 2 '--uses needs a value' '!Traceback' -- python3 $B/mxversion.py --check 10.24.7 --uses
 ctl mxversion-window-uses-unknown-catch 2 'unknown --uses tag clientcert; known tags: client-certificate, decimal-remote-key' -- python3 $B/mxversion.py --check 11.12.5 --uses clientcert
 ctl mxversion-window-shortrow-catch 0 'line 3 has 3 columns, want 8: row skipped' -- bash -c "printf 'id\tfrom\n#c\nPWX\t1\t2\n' > $T/short.tsv; python3 -c 'import sys; sys.path.insert(0, \"$B\"); import mxversion as m; m.windows(sys.argv[1])' $T/short.tsv"
-ctl mxversion-window-clientcert-11-15-catch 1 '^REFUSE 11\.15\.0: .*Fixed in 11\.16\.0' -- python3 $B/mxversion.py --check 11.15.0 --uses client-certificate
+ctl mxversion-window-clientcert-11-15-catch 1 '^REFUSE 11\.15\.0: .*Fixed in 11\.16\.0\. \[PW6: .*11\.16\.0 Fixes' '!No fixed version yet' -- python3 $B/mxversion.py --check 11.15.0 --uses client-certificate
+# the 11.18 target list names the 11.17.0 and 11.18.0 upgrade-relevant items the field run found missing, in both playbooks
+for pb in 10-to-11 11-to-11; do ctl target-1118-items-$pb-catch 0 '^items: 6$' -- bash -c "echo items: \$(tr '\n' ' ' < $TK/playbooks/$pb.md | grep -oE 'deployment/websource|JDBC driver|[Pp]age and snippet variables|XSD imports|[Pp]rimitive variables as widget arguments|System\.TokenInformation' | tr 'A-Z' 'a-z' | sort -u | wc -l | tr -d ' ')"; done
 ctl mxversion-window-clientcert-11-15-warn-catch 0 '^WARN 11\.15\.0 \(applies if: client-certificate\).*Fixed in 11\.16\.0' -- python3 $B/mxversion.py --check 11.15.0
+# PW8: the 11.16.0 notes list the fix (no 11.16 patch lists the issue); the 11.17.0, 11.17.1 and 11.18.0 notes carry it again ("do not
+# upgrade until a fixed version is released", no fixed version named): each is refused with the tag, warned without it
 ctl mxversion-window-clientcert-11-16-pass 0 '^OK 11\.16\.0' '^OK 11\.16\.1' -- bash -c "python3 $B/mxversion.py --check 11.16.0 --uses client-certificate; python3 $B/mxversion.py --check 11.16.1 --uses client-certificate"
+# the brain's own records say the same (docs.mendix.com 11.15 and 11.16 pages): the issue in 11.15.0, the fix in 11.16.0, no issue in 11.16.x
+ctl mxversion-window-clientcert-records-catch 0 '^11\.15\.0 known-issue 11\.16\.0,11\.16\.0 fix None,11\.17\.0 known-issue None,11\.17\.1 known-issue None,11\.18\.0 known-issue None$' -- python3 -c "import json, sys; print(','.join(sorted(f\"{d['version']} {d['change_type']} {d['fixed_in']}\" for d in map(json.loads, open(sys.argv[1])) if d['version'][:5] in ('11.15', '11.16', '11.17', '11.18') and 'client certificate authentication' in d['text'])))" $TK/../releasenotes/sp-changes.jsonl
+ctl mxversion-window-clientcert-11-17-catch 1 '^REFUSE 11\.17\.0: ' '^REFUSE 11\.17\.1: ' -- bash -c "python3 $B/mxversion.py --check 11.17.0 --uses client-certificate; python3 $B/mxversion.py --check 11.17.1 --uses client-certificate"
+ctl mxversion-window-clientcert-11-18-catch 1 '^REFUSE 11\.18\.0: .*No fixed version yet\. \[PW8: .*11/11\.18 \(11\.18\.0 Known Issues\)' -- python3 $B/mxversion.py --check 11.18.0 --uses client-certificate
+ctl mxversion-window-clientcert-11-18-warn-catch 0 '^WARN 11\.18\.0 \(applies if: client-certificate\)' -- python3 $B/mxversion.py --check 11.18.0
+ctl mxversion-window-clientcert-11-18-pick-catch 2 'no usable 11\.18 patch' -- python3 $B/mxversion.py --pick 11.18 --available 11.18.0 --uses client-certificate
+ctl mxversion-window-clientcert-11-18-pick-pass 0 '^11\.18\.0$' -- python3 $B/mxversion.py --pick 11.18 --available 11.18.0
+# PW9: a later 11.18 patch is not read as clean while PW8 names no fix: it warns (its notes are unchecked), never "OK, in no window"
+ctl mxversion-window-clientcert-11-18-later-warn-catch 0 '^WARN 11\.18\.1 .*notes this table has not checked yet' '!^OK 11\.18\.1' -- python3 $B/mxversion.py --check 11.18.1 --uses client-certificate
 ctl mxversion-window-clientcert-11-15-pick-catch 2 'no usable 11\.15 patch' -- python3 $B/mxversion.py --pick 11.15 --available 11.15.0 --uses client-certificate
 ctl mxversion-window-clientcert-11-15-pick-pass 0 '^11\.15\.0$' -- python3 $B/mxversion.py --pick 11.15 --available 11.15.0
 ctl mxversion-window-notsv-catch 2 'cannot read' -- env UPG_PATCH_WINDOWS=$FR/no-such.tsv python3 $B/mxversion.py --check 10.24.7
 ctl mxversion-window-clientcert-11-16-pick-pass 0 '^11\.16\.1$' -- python3 $B/mxversion.py --pick 11.16 --available 11.16.0,11.16.1 --uses client-certificate
+# LTS-1 recommended target (11.18 move): targetpick.py recommends 11.12 for an app that uses client certificates (a call
+# action's ClientCertificate identifier, a ClientCertificate* runtime setting), 11.18 otherwise and for a source on 11.13 to
+# 11.17 (formerly parked; 11.12 would be a downgrade); auto mode records the recommendation ASSUMED, attended asks (exit 13)
+TP="python3 $B/targetpick.py"; TPW=$T/targetpick; mkdir -p $TPW
+ctl targetpick-clientcert-call-1112-catch 0 '^CLIENT-CERT yes$' "identifier 'PartnerCert'" '^RECOMMEND 11\.12: the app uses client certificates' '^  2\. 11\.12 .*\(recommended\)$' '^NEXT mxversion\.py --pick 11\.12 .*--uses client-certificate$' -- $TP --source 10.24.28.129343 --app $(model clientcert-call)
+ctl targetpick-clientcert-setting-1112-catch 0 '^  model: runtime setting ClientCertificateUsages in 1 place' '^RECOMMEND 11\.12: ' -- $TP --source 10.24.28.129343 --app $(model clientcert-setting)
+ctl targetpick-no-clientcert-1118-pass 0 '^CLIENT-CERT not seen' '^RECOMMEND 11\.18: ' '^  1\. 11\.18 \(latest LTS\) \(recommended\)$' '!--uses client-certificate' -- $TP --source 10.24.28.129343 --app $(model clientcert-none)
+ctl targetpick-hold-1112-catch 0 '^RECOMMEND 11\.12: Workflow module not ready$' -- $TP --source 10.24.28.129343 --app $(model clientcert-none) --hold "Workflow module not ready"
+ctl targetpick-owner-says-no-1118-pass 0 '^CLIENT-CERT no \(the owner' '^RECOMMEND 11\.18: ' -- $TP --source 10.24.28.129343 --app $(model clientcert-call) --client-cert no
+ctl targetpick-1113-1117-to-1118-catch 0 '^RECOMMEND 11\.18: the source 11\.15\.1 is on a non-LTS' '!^  [0-9]\. 11\.12' -- $TP --source 11.15.1 --app $(model clientcert-none)
+ctl targetpick-1114-clientcert-stays-catch 0 '^RECOMMEND stay: the app uses client certificates' '^  2\. stay on 11\.14\.0 for now \(the run ends with a report, no convert\) \(recommended\)$' '!^  [0-9]\. 11\.12' -- $TP --source 11.14.0 --app $(model clientcert-setting)
+ctl targetpick-auto-records-assumed-catch 0 '^TARGET 11\.12 ASSUMED' '^S-1 \| target: Mendix version \| version \| 11\.12 \| the app uses client certificates.* \| agent \| ASSUMED \| closes by: triage item 2$' '^S-1 +\[open\] +target:mendix-version' '^ +approval: assumed' -- bash -c "$TP --source 10.24.28 --app $(model clientcert-call) --work $TPW/auto --mode auto; cat $TPW/auto/DECISIONS.md; python3 $B/steps.py show --work $TPW/auto"
+ctl targetpick-auto-rerun-adds-nothing-pass 0 'already holds the target question' '^lines: 1$' -- bash -c "$TP --source 10.24.28 --app $(model clientcert-call) --work $TPW/auto --mode auto; echo lines: \$(wc -l < $TPW/auto/DECISIONS.md)"
+ctl targetpick-attended-asks-catch 13 '^ASK the person' -- $TP --source 10.24.28 --app $(model clientcert-none) --work $TPW/att --mode attended
+ctl targetpick-attended-reasoned-1112-confirmed-catch 0 '^TARGET 11\.12 CONFIRMED by Owner' '\| 11\.12 \| the person chose it over the recommendation .*\| Owner \| CONFIRMED \|' '^ +approval: approved' '!INVALID' -- bash -c "$TP --source 10.24.28 --app $(model clientcert-none) --work $TPW/att --mode attended --answer 11.12 --by Owner; cat $TPW/att/DECISIONS.md; python3 $B/steps.py show --work $TPW/att"
+ctl targetpick-attended-bad-answer-invalid 2 'is not an option' -- $TP --source 11.15.1 --app $(model clientcert-none) --work $TPW/att2 --mode attended --answer 11.12 --by Owner
+# review of #374: an unknown check (no single .mpr, unreadable model) is never "no client certificates": auto records nothing and exits 2
+mkdir -p $TPW/empty-app
+ctl targetpick-auto-unknown-refused-catch 2 'client-certificate use unknown \(no single model file in the app folder\): nothing recorded' '!^DECISION' '^no-ledger$' -- bash -c "$TP --source 10.24.28 --app $TPW/empty-app --work $TPW/unk --mode auto; rc=\$?; [ -e $TPW/unk/DECISIONS.md ] || echo no-ledger; exit \$rc"
+ctl targetpick-unknown-says-not-checked-catch 0 '^CLIENT-CERT unknown: no single model file' 'client-certificate use NOT checked' '!no client certificates seen' -- $TP --source 10.24.28 --app $TPW/empty-app
+ctl targetpick-auto-not-seen-residual-risk-catch 0 '\| 11\.18 \| no client certificates seen .*residual risk: a certificate set only in an environment.s runtime settings .*\| agent \| ASSUMED \|' -- bash -c "$TP --source 10.24.28 --app $(model clientcert-none) --work $TPW/seen --mode auto > /dev/null; cat $TPW/seen/DECISIONS.md"
+ctl targetpick-1117-source-has-issue-catch 0 '^RECOMMEND stay: .*the source 11\.17\.1 itself already has this known issue' -- $TP --source 11.17.1 --app $(model clientcert-setting)
+ctl targetpick-1115-source-has-issue-fixed-1116-catch 0 '^RECOMMEND stay: .*the source 11\.15\.0 itself already has this known issue \(11\.16\.0 fixes it, 11\.17\.0 to 11\.18\.0 have it again\)' '!^  [0-9]\. 11\.12' -- $TP --source 11.15.0 --app $(model clientcert-setting)
+ctl targetpick-1116-source-stays-without-issue-catch 0 '^RECOMMEND stay: the app uses client certificates and 11\.18\.0 does not send them' '!itself already has' '!^  [0-9]\. 11\.12' -- $TP --source 11.16.1 --app $(model clientcert-setting)
+ctl targetpick-hold-pipe-kept-in-cell-catch 0 '^S-1 \| target: Mendix version \| version \| 11\.12 \| policy A / B \| agent \| ASSUMED \| closes by: triage item 2$' -- bash -c "$TP --source 10.24.28 --app $(model clientcert-none) --hold 'policy A | B' --work $TPW/pipe --mode auto > /dev/null; cat $TPW/pipe/DECISIONS.md"
+# the rule text: 11.18 is the recommended target, a reasoned 11.12 pick is valid (not INVALID), 11.13 to 11.17 are no longer parked
+ctl lts1-reasoned-1112-valid-catch 0 'recommended target is the latest released LTS, Mendix 11\.18' 'A reasoned 11\.12 pick is valid, never INVALID' 'or 11\.12 with no recorded reason, is INVALID' '!parked until the next LTS' '^triage: targetpick\.py' -- bash -c "tr '\n' ' ' < $TK/SKILL.md | tr -s ' ' | grep -oE 'recommended target is the latest released LTS, Mendix 11\.18|A reasoned 11\.12 pick is valid, never INVALID|or 11\.12 with no recorded reason, is INVALID|parked until the next LTS'; grep -q 'targetpick\.py --source' $TK/steps/triage.md && echo 'triage: targetpick.py'"
 ctl mxversion-window-badversion-row-catch 0 'line 3 .*PWX.*has from .TBD., not x\.y\.z: row skipped' '!Traceback' '^rows: 1$' '^rows ok: PWY$' -- bash -c "printf 'id\tfrom\n#c\nPWX\tTBD\t11.1.0\t11.1.1\talways\trefuse\tw\ts\nPWY\t11.2.0\t11.2.0\t11.2.1\talways\trefuse\tw\ts\n' > $T/badver.tsv; python3 -c 'import sys; sys.path.insert(0, \"$B\"); import mxversion as m; r = m.windows(sys.argv[1]); print(\"rows:\", len(r)); print(\"rows ok:\", r[0][\"id\"])' $T/badver.tsv"
 ctl mxversion-window-badversion-check-pass 0 '^OK 9\.24\.1' -- env UPG_PATCH_WINDOWS=$T/badver.tsv python3 $B/mxversion.py --check 9.24.1
 # AC-1, AC-7 (App C; E6 convert.log): mx convert exits 0 with errors and on a refused source; read the log and the mpr
@@ -3179,6 +3659,27 @@ echo '{"items":[{"id":"mod-ModX","step":"update","question":"Update ModX?","opti
 ctl sw7-module-errors-stop-listed-pass 0 '^open items \(1\)' '^stop:update:[0-9]+  Updating ModX to 2\.0\.0 breaks the model: .*CE6085 x' 'keep \(recommended\)' 'accept: Carry on with the update' -- python3 $B/decisions.py pending --work $SW7/w
 ctl sw7-module-errors-stop-listed-with-closed-agent-item-catch 0 '^open items \(1\)' '^stop:update:[0-9]+  Updating ModX to 2\.0\.0 breaks the model' -- python3 $B/decisions.py pending --work $SW7/w2
 ctl sw7-module-errors-answer-writes-file-pass 0 '^ModX # \[item:stop:update:[0-9]+\] by Owner via chat: Keep ModX at the installed version' -- sh -c "python3 $B/decisions.py add --work $SW7/w --item \$(python3 $B/decisions.py pending --work $SW7/w | awk '/^stop:/{print \$1; exit}') --choice keep --by Owner --source chat > /dev/null && python3 $B/decisions.py apply --work $SW7/w; cat $SW7/w/step-keep.txt"
+# TCR-15 (a Teamcenter app, 9.24 -> 10.24 -> 11.12): the agent recorded a stop's answer from chat, the run resumed and closed the
+# stop, and the owner's same answer on the still-open page failed with "unknown item, option or name". The same choice is now
+# kept as a confirmation (and the page says who answered first); another choice is refused naming the first answer.
+LA=$T/late-answer; rm -rf $LA; mkdir -p $LA/w; cp $SW7/w/NEEDS-JUDGMENT.md $LA/w/
+LAI=$(python3 $B/decisions.py pending --work $LA/w | awk '/^stop:update/{print $1; exit}')
+python3 $B/decisions.py add --work $LA/w --item "$LAI" --choice accept --by Agent --source chat > /dev/null 2>&1
+python3 $B/decisions.py apply --work $LA/w > /dev/null 2>&1; rm -f $LA/w/NEEDS-JUDGMENT.md   # the run resumed: the stop is closed
+printf '{"decisions":[{"item":"%s","choice":"accept","by":"Owner"}]}' "$LAI" > $LA/same.json
+printf '{"decisions":[{"item":"%s","choice":"keep","by":"Owner"}]}' "$LAI" > $LA/other.json
+printf '{"decisions":[{"item":"stop:update:99","choice":"keep","by":"Owner"}]}' > $LA/never.json
+ctl decisions-late-same-answer-confirms-catch 0 "already answered by Agent via chat \(accept, .*\) and that stop is closed; your answer is the same and is kept as a confirmation" 'imported 1 row' '^confirms=1 consumed=1$' '!unknown item' -- sh -c "python3 $B/decisions.py import --work $LA/w --json $LA/same.json 2>&1; rc=\$?; python3 -c \"import json; r=json.load(open('$LA/w/decisions.json'))[-1]; print('confirms=%d consumed=%d' % (r.get('confirms', 0), r.get('consumed', 0)))\"; exit \$rc"
+# review of #362: import reads the whole exported page database again each time; the late path ran before the dedupe and
+# stamped a fresh time, so every re-import added another confirmation row
+ctl decisions-late-same-answer-reimport-no-dup-catch 0 'kept as a confirmation' 'imported 0 row' '^confirms=1$' -- sh -c "python3 $B/decisions.py import --work $LA/w --json $LA/same.json 2>&1; rc=\$?; python3 -c \"import json; print('confirms=%d' % sum(1 for r in json.load(open('$LA/w/decisions.json')) if r.get('confirms')))\"; exit \$rc"
+ctl decisions-late-same-answer-opens-nothing-pass 0 '^open items \(0\)' -- python3 $B/decisions.py pending --work $LA/w
+ctl decisions-late-other-answer-refused-pass 0 "not saved: .*already answered by Agent via chat \(accept, .*\) and that stop is closed; your answer 'keep' differs, ask the agent to change it" 'imported 0 row' -- sh -c "python3 $B/decisions.py import --work $LA/w --json $LA/other.json 2>&1"
+ctl decisions-late-chat-same-answer-confirms-catch 0 'kept as a confirmation' -- python3 $B/decisions.py add --work $LA/w --item "$LAI" --choice accept --by Owner --source chat
+ctl decisions-never-answered-still-unknown-pass 0 "skipped row for 'stop:update:99': unknown item" 'imported 0 row' -- sh -c "python3 $B/decisions.py import --work $LA/w --json $LA/never.json 2>&1"
+mkdir -p $LA/d
+ctl cockpitserve-late-same-answer-saved-catch 0 "^200 Saved: stop:update:[0-9.]+ was already answered by Agent via chat .*kept as a confirmation$" -- python3 -c "import sys; sys.path.insert(0, '$B'); import cockpitserve; print(*cockpitserve.decide('$LA/d', '$LA/w', {'item': '$LAI', 'choice': 'accept', 'by': 'Owner'}))"
+ctl cockpitserve-late-other-answer-not-saved-pass 0 '^422 ' 'not saved: .*differs, ask the agent to change it' -- python3 -c "import sys; sys.path.insert(0, '$B'); import cockpitserve; print(*cockpitserve.decide('$LA/d', '$LA/w', {'item': '$LAI', 'choice': 'keep', 'by': 'Owner'}))"
 
 printf '#!/bin/sh\nif cmp -s "$1" %s/step1-adds/App.mpr; then cp %s/after-worse.log "$2"; else cp %s/before.log "$2"; fi\n' $S5 $FX/check $FX/check > $S5/chk.sh
 printf '#!/bin/sh\ncp %s/before.log "$2"\n' $FX/check > $S5/chk-clean.sh
@@ -3187,6 +3688,7 @@ ctl stepupdate-stepcheck-catch 4 'STOP: step1-adds 1\.6\.0 adds model errors' 'N
 ctl stepupdate-stepcheck-nothing-committed 0 'base' '!step: step1-adds' -- git -C $S5/app log --format=%s
 ctl stepupdate-stepcheck-tree-undone 0 '!.' -- git -C $S5/app status --porcelain --untracked-files=no
 ctl stepupdate-stepcheck-stop-file 0 '^Q.*breaks the model' '^R.*keep$' '^W.*keep\|step-keep\.txt\|step1-adds' -- cat $S5/app/.stepupdate/stepcheck-stop.txt
+ctl stepupdate-stepcheck-stop-new-file-catch 0 '^lines=142$' '^CE6085 ' -- sh -c "echo lines=\$(wc -l < $S5/app/.stepupdate/stepcheck-stop-new.txt | tr -d ' '); head -1 $S5/app/.stepupdate/stepcheck-stop-new.txt"
 S5f=$T/step-chk-forceui; mkdir -p $S5f/app $S5f/edits; cp $M/base/App.mpr $S5f/app/App.mpr; cp $S5/plan.txt $S5f/
 (cd $S5f/app && git init -q && git add App.mpr && git -c user.email=c@c -c user.name=ctl commit -qm base)
 printf '#!/bin/sh\ncp "$1" "$2"\n' > $S5f/upd.sh
@@ -3194,6 +3696,12 @@ ctl stepupdate-forceui-wired-stops-at-4-catch 4 'STOP: step1-adds' -- env UPG_ST
 ctl stepupdate-forceui-wired-stop-file 0 '^R.*accept$' '!^R.*keep$' -- cat $S5f/app/.stepupdate/stepcheck-stop.txt
 echo 'step1-adds CE6085  # accepted' > $S5/acc.txt
 ctl stepupdate-stepcheck-accepted-pass 0 'committed' '!STOP' -- env UPG_STEPCHECK_CMD="sh $S5/chk.sh {mpr} {log}" bash $B/stepupdate.sh $S5/app $S5/plan.txt --check-accepted $S5/acc.txt
+# 11.18 field run: the flags reach stepcheck.py through stepupdate.sh, and the pipeline passes them
+S5b=$T/step-chk-build; mkdir -p $S5b/app; cp $M/base/App.mpr $S5b/app/App.mpr; cp $S5/plan.txt $S5b/
+(cd $S5b/app && git init -q && git add App.mpr && git -c user.email=c@c -c user.name=ctl commit -qm base)
+printf '#!/bin/sh\nif cmp -s "$1" %s/step1-adds/App.mpr; then cp %s/atlas-core-after.log "$2"; else cp %s/atlas-core-before.log "$2"; fi\n' $S5 $FX/f1118 $FX/f1118 > $S5b/chk.sh
+ctl f1118-stepupdate-build-repairs-commits-catch 0 'BUILD CE0463 x197' 'committed [0-9a-f]' '!^STOP' -- env UPG_STEPCHECK_CMD="sh $S5b/chk.sh {mpr} {log}" bash $B/stepupdate.sh $S5b/app $S5b/plan.txt --build-repairs --known $FX/f1118/owngone.out --decisions $FX/f1118/DECISIONS.md
+ctl f1118-pipeline-passes-build-repairs-catch 0 'sc\+=\(--build-repairs\)' 'sc\+=\(--known "\$WORK/owngone\.out" --decisions "\$WORK/DECISIONS\.md"\)' -- sed -n '/^run_stepupdate() {/,/^}/p' $B/cloud/upgrade-pipeline.sh
 S6=$T/step-chk2; mkdir -p $S6/app $S6/step1-adds; cp $M/base/App.mpr $S6/app/App.mpr; cp $M/step1-adds/App.mpr $S6/step1-adds/; cp $S5/plan.txt $S5/chk-clean.sh $S5/chk-none.sh $S6/
 (cd $S6/app && git init -q && git add App.mpr && git -c user.email=c@c -c user.name=ctl commit -qm base)
 ctl stepupdate-stepcheck-clean-pass 0 'no new error' 'committed' '!STEPCHECK NOT RUN' -- env UPG_STEPCHECK_CMD="sh $S6/chk-clean.sh {mpr} {log}" UPG_UPDATE_CMD="cp $S5/{module}/App.mpr {mpr}" bash $B/stepupdate.sh $S6/app $S6/plan.txt
@@ -3204,6 +3712,33 @@ ctl stepupdate-stepcheck-notrun-catch 1 'STEPCHECK NOT RUN: the model check afte
 S7b=$T/step-chk3b; mkdir -p $S7b/app; cp $M/base/App.mpr $S7b/app/App.mpr; cp $S5/plan.txt $S5/chk-none.sh $S7b/
 (cd $S7b/app && git init -q && git add App.mpr && git -c user.email=c@c -c user.name=ctl commit -qm base)
 ctl stepupdate-stepcheck-crashed-baseline-not-remembered-catch 0 '^check-head absent$' -- bash -c "env UPG_STEPCHECK_CMD='sh $S7b/chk-none.sh {mpr} {log}' UPG_UPDATE_CMD='cp $S5/{module}/App.mpr {mpr}' bash $B/stepupdate.sh $S7b/app $S7b/plan.txt > /dev/null 2>&1; [ -e $S7b/app/.stepupdate/check-head ] && echo check-head present || echo check-head absent"
+# TCR-16 (a Teamcenter app, 9.24 -> 10.24 -> 11.12): MxModelReflection 7 -> 9.1 was stepped before its dependants XLSReport and
+# SAML20 (built for 9.x) and stopped on 115 CE1613 in THEIR elements, which their own steps later in the plan clear. A CE1613 in
+# an element of a later module now waits for that module's step; still there after it, it stops that step.
+SD=$T/step-defer; mkdir -p $SD
+printf '%s\n' "[error] [CE1613] \"The selected association 'LaterMod.A_B' no longer exists.\" at Reference selector 'r1'" "[error] [CE1613] \"The selected association 'LaterMod.A_C' no longer exists.\" at Reference selector 'r2'" > $SD/two.txt
+{ grep -v 'The app contains' $FX/check/before.log; cat $SD/two.txt; echo 'The app contains: 5 errors.'; } > $SD/later.log
+{ grep -v 'The app contains' $FX/check/before.log; printf '%s\n' "[error] [CE1613] \"The selected association 'Other.A_B' no longer exists.\" at Reference selector 'r1'"; echo 'The app contains: 4 errors.'; } > $SD/other.log
+ctl stepcheck-later-module-error-waits-catch 0 '^LATER CE1613 .*LaterMod\.A_B.*judged at the LaterMod step' 'no new error .*; 2 wait for LaterMod \(later in this plan\)' '^owners=LaterMod LaterMod$' -- sh -c "rm -f $SD/def.txt; python3 $B/stepcheck.py $FX/check/before.log $SD/later.log --module Base --later LaterMod,Else --deferred $SD/def.txt; rc=\$?; echo owners=\$(cut -f1 $SD/def.txt | paste -sd' ' -); exit \$rc"
+ctl stepcheck-later-due-still-there-catch 1 '^DUE CE1613 .*LaterMod\.A_B' '2 new error\(s\) \(CE1613 x2\)' '^kept=2$' -- sh -c "python3 $B/stepcheck.py $SD/later.log $SD/later.log --module LaterMod --deferred $SD/def.txt; rc=\$?; echo kept=\$(grep -c . $SD/def.txt); exit \$rc"
+ctl stepcheck-later-due-cleared-pass 0 'no new error' '!^DUE' '^left=0$' -- sh -c "python3 $B/stepcheck.py $SD/later.log $FX/check/before.log --module LaterMod --deferred $SD/def.txt; rc=\$?; echo left=\$(grep -c . $SD/def.txt); exit \$rc"
+# an accept of the code for the owner module holds at its DUE stop (it stopped the same step on every rerun)
+ctl stepcheck-later-due-accepted-holds-catch 0 'stepcheck: LaterMod .*no new error' '!^DUE' '^left=0$' -- sh -c "rm -f $SD/acc-def.txt; echo 'LaterMod CE1613' > $SD/acc.txt; python3 $B/stepcheck.py $FX/check/before.log $SD/later.log --module Base --later LaterMod --deferred $SD/acc-def.txt > /dev/null; python3 $B/stepcheck.py $SD/later.log $SD/later.log --module LaterMod --deferred $SD/acc-def.txt --accepted $SD/acc.txt; rc=\$?; echo left=\$(grep -c . $SD/acc-def.txt); exit \$rc"
+# #350's --all file holds what is judged now: the DUE errors, never the deferred ones
+ctl stepcheck-later-all-file-due-not-deferred-catch 1 '^deferred-step=0$' '^due-step=2$' -- sh -c "rm -f $SD/all-def.txt; python3 $B/stepcheck.py $FX/check/before.log $SD/later.log --module Base --later LaterMod --deferred $SD/all-def.txt --all $SD/all1.txt > /dev/null; echo deferred-step=\$(grep -c . $SD/all1.txt); python3 $B/stepcheck.py $SD/later.log $SD/later.log --module LaterMod --deferred $SD/all-def.txt --all $SD/all2.txt > /dev/null; rc=\$?; echo due-step=\$(grep -c CE1613 $SD/all2.txt); exit \$rc"
+ctl stepcheck-not-later-module-still-stops-pass 1 '^NEW CE1613 .*Other\.A_B' '!^LATER' -- python3 $B/stepcheck.py $FX/check/before.log $SD/other.log --module Base --later LaterMod
+# stepupdate end to end: step 1 leaves CE1613 in LaterMod's elements, LaterMod's step clears them (pass) or leaves them (stop)
+mkdir -p $SD/app $SD/mods/step1-adds $SD/mods/LaterMod; cp $M/base/App.mpr $SD/app/App.mpr; cp $M/step1-adds/App.mpr $SD/mods/step1-adds/; cp $M/step1-adds/App.mpr $SD/mods/LaterMod/
+printf '120743 1.6.0 step1-adds\n0 2.0.0 LaterMod\n' > $SD/plan.txt
+(cd $SD/app && git init -q && git add App.mpr && git -c user.email=c@c -c user.name=ctl commit -qm base)
+printf '#!/bin/sh\nn=$(cat %s/n 2>/dev/null || echo 0); n=$((n + 1)); echo $n > %s/n\ncase $n in 1) cp %s "$2";; 2) cp %s "$2";; *) if [ "$MODE" = clear ]; then cp %s "$2"; else cp %s "$2"; fi;; esac\n' $SD $SD $FX/check/before.log $SD/later.log $FX/check/before.log $SD/later.log > $SD/chk.sh
+ctl stepupdate-later-dependant-clears-pass 0 '^   LATER CE1613 .*LaterMod\.A_B' '2 wait for LaterMod' 'stepcheck: LaterMod 2\.0\.0: no new error' '!STOP' '!STEPCHECK DEFERRED' -- sh -c "rm -f $SD/n; MODE=clear UPG_STEPCHECK_CMD='sh $SD/chk.sh {mpr} {log}' UPG_UPDATE_CMD='cp $SD/mods/{module}/App.mpr {mpr}' bash $B/stepupdate.sh $SD/app $SD/plan.txt"
+(cd $SD/app && git reset -q --hard HEAD~1 && rm -rf .stepupdate)
+ctl stepupdate-later-dependant-leaves-them-catch 4 '^   DUE CE1613 .*LaterMod\.A_B' 'STOP: LaterMod 2\.0\.0 adds model errors' -- sh -c "rm -f $SD/n; MODE=keep UPG_STEPCHECK_CMD='sh $SD/chk.sh {mpr} {log}' UPG_UPDATE_CMD='cp $SD/mods/{module}/App.mpr {mpr}' bash $B/stepupdate.sh $SD/app $SD/plan.txt"
+# the pipeline reruns after a stop without --from: the deferred list must survive it, or the errors sit in LaterMod's BEFORE log and pass
+ctl stepupdate-later-due-survives-rerun-catch 4 '^   DUE CE1613 .*LaterMod\.A_B' 'STOP: LaterMod 2\.0\.0 adds model errors' -- sh -c "echo 1 > $SD/n; MODE=keep UPG_STEPCHECK_CMD='sh $SD/chk.sh {mpr} {log}' UPG_UPDATE_CMD='cp $SD/mods/{module}/App.mpr {mpr}' bash $B/stepupdate.sh $SD/app $SD/plan.txt"
+(cd $SD/app && git reset -q --hard HEAD~1 && rm -rf .stepupdate)
+ctl stepupdate-later-dependant-skipped-stops-first-step-pass 4 'STOP: step1-adds 1\.6\.0 adds model errors' '!^   LATER' -- sh -c "rm -f $SD/n; MODE=clear UPG_STEPCHECK_CMD='sh $SD/chk.sh {mpr} {log}' UPG_UPDATE_CMD='cp $SD/mods/{module}/App.mpr {mpr}' bash $B/stepupdate.sh $SD/app $SD/plan.txt --skip LaterMod"
 # GM-24: idcheck original -> now at the end of the batch. guid-changed against the original (--baseline base) reads BATCH-IDCHECK; with
 # the finding approved in writing it reads PASS
 S8=$T/step-batch; mkdir -p $S8/app $S8/gc; cp $M/base/App.mpr $S8/app/App.mpr; cp $M/guid-changed/App.mpr $S8/gc/
@@ -3584,7 +4119,7 @@ ctl pipeline-build-javaapi-signed-applies-pass 0 '^Upgrade-Change: repair repair
 ctl pipeline-build-javaapi-signed-only-waits-catch 0 '^base$' 'rewrites waiting, not approved: the Java item P-3 needs an explicit answer: the proposal was signed without answering it' 'decisions\.py add --work <work> --item P-3 --choice rec' '!fixed by the toolkit' '!createXPathQuery' -- bash -c "cd $JR/signedonly && printf '# Proposal\\n\\n## 6. Sign-off\\n\\nSigned-off: owner 2026-12-01\\n' > w/PROPOSAL.md && printf 'P-3 | R18 Runtime Java API removals | Java | let the toolkit rewrite the mechanical calls and port the rest by hand: 3 of the 5 calls | accepted with the sign-off of owner (no separate answer) | owner | CONFIRMED | closes by: x\\n' > w/DECISIONS.md && B=$B APP=$JR/signedonly/app WORK=$JR/signedonly/w LOG=$JR/signedonly/w/log STEP=build DRY=0 TARGET=11.15.0.1 UPG_INTERVIEW_MODE= bash $JR/fn.sh; git -C app log -1 --format=%s; cat w/state/notes.txt; grep -h createXPathQuery app/javasource/myown/actions/Fetch.java; true"
 # ... and the stop the owner sees: a build that then fails (javac on the removed calls) names the unanswered Java item and the command
 # first, before the agent's "mxbuild failed" item (the real nj_meta/nj_add/java_wait_nj, the Java block and the build-stop block)
-{ for f in major say quoted x xo note die4 git_app storage_ok commit_app interview_unattended nj_meta nj_add java_wait_nj; do awk -v f="$f" 'index($0, f "() {") == 1 {p = 1; print; if (/}$/) exit; next} p {print} p && /^}$/ {exit}' ${PIPE:-$B/cloud/upgrade-pipeline.sh}; done
+{ for f in major say quoted x xo note die4 git_app storage_ok commit_app interview_unattended nj_meta nj_add java_wait_nj build_owner nj_meta_build; do awk -v f="$f" 'index($0, f "() {") == 1 {p = 1; print; if (/}$/) exit; next} p {print} p && /^}$/ {exit}' ${PIPE:-$B/cloud/upgrade-pipeline.sh}; done
   echo 'disk_cause() { :; }; nj_file() { nj_add "$1" "$2" "file: $3"; }; nj_flush() { :; }; mda_new() { echo "$WORK/none.mda"; }; NJ_CODE=0; NJ_TMP=$WORK/state/nj.tmp'
   awk '/# removed Java API, 1:1 rewrites/,/# all fixed rows done/' ${PIPE:-$B/cloud/upgrade-pipeline.sh}
   echo 'rc=2; n=1; printf "ERROR at x\nerror: cannot find symbol\n" > "$WORK/build-$TARGET.log"'
@@ -3619,6 +4154,10 @@ ctl pipeline-build-javaapi-untracked-waits-catch 0 '^base$' 'rewrites not applie
 { sed '/# removed Java API, 1:1 rewrites/,$d' $JR/fn.sh; echo 'storage_ok() { note "$1: refused (control)"; return 1; }'; awk '/# removed Java API, 1:1 rewrites/,/# all fixed rows done/' ${PIPE:-$B/cloud/upgrade-pipeline.sh}; } > $JR/fn-refuse.sh
 ctl pipeline-build-javaapi-refused-restores-catch 0 '^base$' 'commit refused \(storage format\): the 1 rewritten Java files are restored' '^clean$' '!createXPathQuery' -- bash -c "cd $JR/refused && B=$B APP=$JR/refused/app WORK=$JR/refused/w LOG=$JR/refused/w/log STEP=build DRY=0 TARGET=11.15.0.1 UPG_INTERVIEW_MODE=auto bash $JR/fn-refuse.sh; git -C app status --porcelain | grep -q . || echo clean; git -C app log -1 --format=%s; cat w/state/notes.txt; grep -h createXPathQuery app/javasource/myown/actions/Fetch.java; true"
 ctl pipeline-dry-diff-gate-pass 0 'gate\.sh .*--config .*gate\.conf --only build.?,idcheck.?,const.?,data.?,logdiff.?,screens(.?,release)?(.?,journeys)? --dry-run' 'OLD_MDA=.*/old-10\.24\.26\.1\.mda' -- bash $B/cloud/upgrade-pipeline.sh --app-dir $V/papp --source 10.24.26.1 --target 11.15.0.1 --work $V/pw --only diff --dry-run
+# TCL-29: a relative --old-mda is taken from the folder the pipeline was started in, not from --work (runapp.py reads a relative
+# .mda from the run folder, so a hand-started rung 2 died "not found" at baseline)
+ctl tcl29-relative-old-mda-absolute-catch 0 "OLD_MDA=$V/rung1/old\.mda" '!OLD_MDA=rung1/' -- bash -c "cd $V && bash $B/cloud/upgrade-pipeline.sh --app-dir $V/papp --source 10.24.26.1 --target 11.15.0.1 --work $V/pw29 --old-mda rung1/old.mda --only diff --dry-run"
+ctl tcl29-absolute-old-mda-kept-pass 0 "OLD_MDA=/abs/rung1/old\.mda" -- bash $B/cloud/upgrade-pipeline.sh --app-dir $V/papp --source 10.24.26.1 --target 11.15.0.1 --work $V/pw29a --old-mda /abs/rung1/old.mda --only diff --dry-run
 # the NEEDS-JUDGMENT rerun hint carries exactly one --from (the stopped step), not the run's own plus a second
 NJ=$V/njrun; mkdir -p $NJ/app $NJ/tools/mxbuild-10.24.26.1 $NJ/tools/mxbuild-11.15.0.1 $NJ/tools/runtime-10.24.26.1 $NJ/tools/runtime-11.15.0.1; touch $NJ/app/App.mpr; git init -q $NJ/app; printf '#!/bin/sh\nexit 0\n' > $NJ/tools/mxcli-linux; chmod +x $NJ/tools/mxcli-linux
 ctl pipeline-nj-one-from-pass 0 'needs judgment \(exit 13\)' 'upgrade-pipeline\.sh .*--only update --from update$' '!--from update .*--from' -- bash -c "MXCLI= bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/work --from update --only update; cat $NJ/work/NEEDS-JUDGMENT.md"
@@ -3640,6 +4179,45 @@ mkdir -p $NJ/w13; printf '1 1.0 Administration\n' > $NJ/w13/plan.txt
 ctl pipeline-no-plan-pre-catch 0 'needs judgment \(exit 13\)' '--pre-target <source> --pre-out' 'plan-pre.txt missing on a 10.x to 11 run' '!mx convert exit' -- bash -c "MXCLI= bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/w13 --from convert --only convert; cat $NJ/w13/NEEDS-JUDGMENT.md"
 mkdir -p $NJ/w13b; printf '1 1.0 Administration\n' > $NJ/w13b/plan.txt; printf '# nothing before the convert\n' > $NJ/w13b/plan-pre.txt
 ctl pipeline-plan-pre-stated-pass 0 '!plan-pre.txt missing' 'convert' -- bash -c "MXCLI= bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/w13b --from convert --only convert; cat $NJ/w13b/NEEDS-JUDGMENT.md 2>/dev/null; true"
+# TCB-30: a unit whose $ID is BSON binary subtype 3 (a hand tool's Binary(uuid, 3)) passes mx check on 10.24 but mx convert
+# to 11 fails with "Expected '$ID' as the first property of a storage object". idsubtype.py lists them and sets them to
+# subtype 0 in place; the convert step stops before mx convert while one is left; mxrun.sh does not retry it as a race.
+IS=$T/idsub; mkdir -p $IS/bad $IS/good
+cat > $IS/mk.py <<'EOF2'
+import bson, sqlite3, sys, uuid
+from bson.binary import Binary
+st = int(sys.argv[2])
+def I(): return Binary(uuid.uuid4().bytes, st) if st else uuid.uuid4().bytes
+con = sqlite3.connect(f"{sys.argv[1]}/App.mpr")
+con.execute("create table Unit (UnitID blob, ContainerID blob, ContainmentName text, TreeConflict long, ContentsHash text, ContentsConflicts text, Contents blob)")
+def put(d, cid=None):
+    u = uuid.uuid4().bytes_le
+    con.execute("insert into Unit (UnitID, ContainerID, Contents) values (?, ?, ?)", (u, cid, bson.encode(d)))
+    return u
+shop = put({"$ID": uuid.uuid4().bytes, "$Type": "Projects$ModuleImpl", "Name": "Shop", "FromAppStore": False})
+put({"$ID": I(), "$Type": "Microflows$Microflow", "Name": "ACT_Copied", "Ptr": uuid.uuid4().bytes,
+     "Objects": [2, {"$ID": I(), "$Type": "Microflows$ActionActivity", "Caption": "$ID text stays"}]}, shop)
+put({"$ID": uuid.uuid4().bytes, "$Type": "Microflows$Microflow", "Name": "ACT_Own"}, shop)
+con.commit()
+EOF2
+cat > $IS/show.py <<'EOF2'
+import bson, sqlite3, sys
+for (b,) in sqlite3.connect(sys.argv[1]).execute("select Contents from Unit"):
+    d = bson.decode(b)
+    if d.get("Name") == "ACT_Copied":
+        print("len", len(b), "ids", type(d["$ID"]).__name__, type(d["Objects"][1]["$ID"]).__name__, "caption", d["Objects"][1]["Caption"])
+EOF2
+python3 $IS/mk.py $IS/bad 3; python3 $IS/mk.py $IS/good 0
+ctl idsubtype-found-catch 1 '^ID-SUBTYPE Shop\.ACT_Copied: 2 \$ID value\(s\) stored as BSON binary subtype 3$' '!ACT_Own' 'not subtype 0; mx convert to 11 fails on them' -- python3 $B/repair/idsubtype.py $IS/bad
+cp -r $IS/bad $IS/fix; python3 $IS/show.py $IS/bad/App.mpr > $IS/before.txt
+ctl idsubtype-apply-catch 0 '2 \$ID value\(s\) in 1 unit\(s\) set to subtype 0; written' '^again: idsubtype: every \$ID is subtype 0 \(3 unit\(s\)\)$' "^len $(cut -d' ' -f2 $IS/before.txt) ids bytes bytes caption \\\$ID text stays$" -- bash -c "python3 $B/repair/idsubtype.py $IS/fix --apply; echo again: \$(python3 $B/repair/idsubtype.py $IS/fix); python3 $IS/show.py $IS/fix/App.mpr"
+ctl idsubtype-clean-pass 0 '^idsubtype: every \$ID is subtype 0 \(3 unit\(s\)\)$' '!ID-SUBTYPE' -- python3 $B/repair/idsubtype.py $IS/good
+ctl idsubtype-noproject-pass 2 'idsubtype: INVALID, .*expected exactly one \.mpr' -- python3 $B/repair/idsubtype.py $IS
+# the convert step: found = held before mx convert (exit 4); the dry run shows the check ahead of the convert
+IP=$V/idsubrun; mkdir -p $IP/w $IP/tools; cp -R $NJ/tools/. $IP/tools/; cp -R $NJ/app $IP/app; cp $IS/bad/App.mpr $IP/app/App.mpr
+printf '1 1.0 Administration\n' > $IP/w/plan.txt; printf '# nothing before the convert\n' > $IP/w/plan-pre.txt
+ctl pipeline-convert-idsubtype-held-catch 4 'convert held: model units store \$ID as a BSON binary subtype other than 0' 'idsubtype\.py .*--apply' '!mx convert exit' -- bash -c "MXCLI= UPG_TOOLS=$IP/tools bash $B/cloud/upgrade-pipeline.sh --app-dir $IP/app --source 10.24.26.1 --target 11.15.0.1 --work $IP/w --from convert --only convert"
+ctl pipeline-dry-convert-idsubtype-pass 0 'repair/idsubtype\.py .* > .*/idsubtype\.out' 'mx convert --in-place' -- bash $B/cloud/upgrade-pipeline.sh --app-dir $IP/app --source 10.24.26.1 --target 11.15.0.1 --work $IP/dry --only convert --dry-run
 # GH-217: the plan-pre.txt modplan writes when nothing installs before the convert is a stated plan: the convert does not stop with exit 13
 ctl pipeline-modplan-empty-plan-pre-pass 0 '!plan-pre.txt missing' 'convert' -- bash -c "mkdir -p $NJ/w13c; python3 -I $B/modplan.py $MP/le.json --target 11.12.2 --versions-dir $MF --no-fetch --pre-target 10.6.0 --pre-out $NJ/w13c/plan-pre.txt > /dev/null; printf '1 1.0 Administration\n' > $NJ/w13c/plan.txt; MXCLI= bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/w13c --from convert --only convert; cat $NJ/w13c/NEEDS-JUDGMENT.md 2>/dev/null; true"
 # WK-6 (WKS, ERRH): on a ladder the plan of each rung holds picks that fit THAT rung (11 picks at 10.24 / 10.24 picks at 10.21 kept every module)
@@ -3741,6 +4319,12 @@ newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-catch 2 'UNSAVED: NoBaseUi updated through --no-baseline and saved 0 files' 'STOP: NoBaseUi would lose its UI edits' 'Nothing committed' '!saved edits for replay' -- bash $B/stepupdate.sh $S/nbu $S/nbu.plan --force-ui NoBaseUi
 newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-unattended-catch 1 'KEPT: NoBaseUi .*UNSAVED' 'kept: NoBaseUi UNSAVED' -- bash $B/stepupdate.sh $S/nbu $S/nbu.plan --force-ui NoBaseUi --unattended
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-accept-settings-no-yes-pass 2 'STOP: NoBaseUi would lose its UI edits' 'Nothing committed' -- bash $B/stepupdate.sh $S/nbu $S/nbu.plan --force-ui NoBaseUi --accept-unsaved NoBaseUi:settings
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-accept-ui-catch 0 'accepted \(--accept-unsaved NoBaseUi\)' 'committed' -- bash $B/stepupdate.sh $S/nbu $S/nbu.plan --force-ui NoBaseUi --accept-unsaved NoBaseUi:ui
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-accept-files-no-yes-catch 2 'STOP: NoBaseUi would lose its UI edits' 'Nothing committed' -- bash $B/stepupdate.sh $S/nbu $S/nbu.plan --force-ui NoBaseUi --accept-files NoBaseUi
 newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-accept-pass 0 'accepted \(--accept-unsaved NoBaseUi\)' 'committed' 'UNSAVED \(replay by hand\): NoBaseUi 1.0' -- bash $B/stepupdate.sh $S/nbu $S/nbu.plan --force-ui NoBaseUi --accept-unsaved NoBaseUi
 # cold CMM 2026-11-17: a module forced for another route (XASSOC) whose localedits list no UI edit loses nothing when the
@@ -4018,6 +4602,8 @@ ctl themefiles-authored-other-module-step-unproven-catch 3 'files were last comm
 # untracked, authored exit 2; or the newest commit is the pipeline's first "original" commit or a replay commit, authored exit 3)
 # the backstop stops, and --accept-drop <Module> overrides it
 ctl stepupdate-files-drop-git-clean-restructure-pass 0 '!FILES-DROP' 'accepted \(--accept-unsaved Administration\)' 'committed [0-9a-f]{7}' -- env FAKE_DROP=1 UPG_CACHE_TH=$TH/empty bash -c "$(declare -f thstep); thstep bash $B/stepupdate.sh $S/skel $S/skel.plan --accept-unsaved Administration"
+rm -rf $S/skelf; cp -R $TH/skel $S/skelf
+ctl stepupdate-files-accept-files-catch 0 'FILES-UNKNOWN: the update replaced' 'accepted \(--accept-files Administration\)' 'committed [0-9a-f]{7}' -- env FAKE_DROP=1 UPG_CACHE_TH=$TH/empty bash -c "$(declare -f thstep); thstep bash $B/stepupdate.sh $S/skelf $S/skel.plan --accept-files Administration"
 thapp sku $TH/vars-same.scss; cp $TH/sku.plan $S/sku.plan
 for i in 1 2 3 4 5 6 7 8 9 10 11 12; do printf '$v%s: 1;\n' $i > $TH/sku/themesource/administration/web/_part$i.scss; done
 (cd $TH/sku && git rm -rq --cached themesource javascriptsource && git -c user.email=c@c -c user.name=ctl commit -qm "untrack the module files")
@@ -4135,6 +4721,13 @@ rm -rf $S/net-state; newapp d2 '1 1.0 Down\n2 1.0 Down2\n3 1.1 Fine\n'
 UPG_UPDATE_CMD=$NET ctl stepupdate-network-twice-catch 3 'same network error \(TLS handshake timeout\) on Down and Down2 in a row' '!step 3' -- bash $B/stepupdate.sh $S/d2 $S/d2.plan --unattended
 rm -rf $S/net-state; newapp bz '1 1.0 Busy\n'
 UPG_UPDATE_CMD=$NET ctl stepupdate-network-attended-catch 2 'retry 3 of 3' 'STOP: NETWORK error on Busy \(HTTP 503\)' '!KEPT' -- bash $B/stepupdate.sh $S/bz $S/bz.plan
+# field report CR1: no network at all after laptop sleep ("connect: network is unreachable", "no such host") is NETWORK too:
+# retried, then kept as NETWORK (widgetskew_stop reads that as "the network failed", not a refusal); two in a row is the infrastructure
+rm -rf $S/net-state; newapp nunr '1 1.0 Unreach\n2 1.1 Fine\n'
+UPG_UPDATE_CMD=$NET ctl stepupdate-network-unreachable-catch 1 'network error on Unreach \(network is unreachable\): retry 1 of 3' 'NETWORK: Unreach not updated' '1 committed, 0 kept, 1 network$' '!update failed' -- bash $B/stepupdate.sh $S/nunr $S/nunr.plan --unattended
+ctl stepupdate-network-unreachable-kept-reason-pass 0 '^Unreach NETWORK: network is unreachable after 3 retries' -- cat $S/nunr/.stepupdate/kept.txt
+rm -rf $S/net-state; newapp nund '1 1.0 NoDns\n2 1.0 NoDns2\n3 1.1 Fine\n'
+UPG_UPDATE_CMD=$NET ctl stepupdate-network-no-dns-twice-catch 3 'same network error \(no such host\) on NoDns and NoDns2 in a row' '!step 3' -- bash $B/stepupdate.sh $S/nund $S/nund.plan --unattended
 # the baseline refusal "expected redirect, got HTTP 500" stays a refusal (no retry), as before
 newapp g5 '1 1.0 Gone\n'
 ctl stepupdate-http500-baseline-pass 0 'Gone cannot serve .*expected redirect' '!network error' -- bash $B/stepupdate.sh $S/g5 $S/g5.plan
@@ -4591,6 +5184,39 @@ for pair in "old/before:anonymous" "new/after:anonymous (guest home, no sign-in 
 ctl journeys-anonymous-home-changed-note-pass 0 '^  NOTE anonymous role anonymous-Guest: the visitor.s home changed, before "anonymous", now "anonymous \(guest home, no sign-in form\)"' -- python3 $B/run_journeys.py x --label after --work $JL/new --compare $JL/old --rejudge "${NOACT[@]}"
 python3 -c "import json,sys; f=sys.argv[1]; d=json.load(open(f)); d['roles']['anonymous-Guest']['login_detail']='anonymous'; json.dump(d, open(f, 'w'))" $JL/new/after/summary.json
 ctl journeys-anonymous-home-same-no-note-pass 0 '!NOTE anonymous role' -- python3 $B/run_journeys.py x --label after --work $JL/new --compare $JL/old --rejudge "${NOACT[@]}"
+# TCDX (P-30): a journey that PASSed on the old app and FAILs because a decision took its page out is REMOVED (PASS*),
+# never a REGRESSION, but only when a reasoned approved.txt line names that page; another page, or no reason, stays a REGRESSION
+JRM=$T/rjrm; cp -R $J2 $JRM
+for side in old/before:PASS new/after:FAIL; do python3 -c "import json,sys; f=sys.argv[1]+'/summary.json'; d=json.load(open(f)); d['journeys']={j: {'role': 'Administrator', 'verdict': sys.argv[2], 'effects': [{'n': 1, 'changed': {}}]} for j in ('act-Shop.Settings_Overview.actionButton1', 'act-Shop.Orders_Overview.actionButton1')}; json.dump(d, open(f, 'w'))" "$JRM/${side%%:*}" "${side#*:}"; done
+printf 'Shop.Settings_* # D-1: the settings pages retired, the module was replaced\n' > $JRM/approved.txt
+printf 'Shop.Settings_*\n' > $JRM/approved-noreason.txt
+printf 'act-Shop.* REMOVED approved.txt # control\n' > $JRM/ev.txt; printf 'act-Shop.* REMOVED approved-noreason.txt # control\n' > $JRM/ev-noreason.txt
+RJRM="python3 $B/run_journeys.py x --label after --work $JRM/new --compare $JRM/old --rejudge ${NOACT[*]@Q}"
+ctl journeys-removed-pass 1 '^  REMOVED act-Shop\.Settings_Overview\.actionButton1 .*\[REMOVED: Shop\.Settings_Overview removed on purpose, approved\.txt:1: D-1: the settings pages retired' \
+  '^  FAIL +act-Shop\.Orders_Overview\.actionButton1 .*\[REGRESSION\] .*has no line for Shop\.Orders_Overview' '^journeys: 0 PASS, 1 FAIL, 0 INVALID, 1 PASS\* \(page removed on purpose, approved list checked\)$' \
+  -- sh -c "$RJRM --baseline-evidence $JRM/ev.txt"
+ctl journeys-removed-no-reason-catch 1 '^  FAIL +act-Shop\.Settings_Overview\.actionButton1 .*\[REGRESSION\] .*approved-noreason\.txt:1 names Shop\.Settings_Overview without a reason' '!PASS\* \(page removed' \
+  -- sh -c "$RJRM --baseline-evidence $JRM/ev-noreason.txt"
+ctl journeys-removed-no-evidence-catch 1 '^  FAIL +act-Shop\.Settings_Overview\.actionButton1 .*\[REGRESSION\]' '!REMOVED' -- sh -c "$RJRM"
+# TC2: one approval closes the gate too. approved.txt 'Mod.* # reason' alone (no hand-written REMOVED line) left the gate's
+# journeys rung FAIL after heal had closed the rows: heal.py evidence writes baseline-evidence-effective.txt (the person's
+# lines + one REMOVED line per approved module removal), step_diff hands it to the gate. Still in the new model: no line.
+JRE=$T/rjre; cp -R $J2 $JRE
+for side in old/before:PASS new/after:FAIL; do python3 -c "import json,sys; f=sys.argv[1]+'/summary.json'; d=json.load(open(f)); d['journeys']={j: {'role': 'Administrator', 'verdict': sys.argv[2], 'effects': [{'n': 1, 'changed': {}}]} for j in ('act-Gone.Config.btnSave', 'act-Shop.Orders_Overview.actionButton1')}; json.dump(d, open(f, 'w'))" "$JRE/${side%%:*}" "${side#*:}"; done
+printf 'Gone.* # P-07: the owner removed the module on purpose\n' > $JRE/approved.txt
+printf 'act-Old.* OLD-APP approved.txt # a person'"'"'s line, kept first\n' > $JRE/baseline-evidence.txt
+python3 $B/heal.py evidence --work $JRE > $JRE/evidence.out 2>&1
+ctl heal-evidence-removed-line-catch 0 "^act-Old\.\* OLD-APP approved\.txt # a person's line, kept first$" "^act-Gone\.\* REMOVED approved\.txt # written by heal\.py from approved\.txt 'Gone\.\*': P-07: the owner removed" -- cat $JRE/baseline-evidence-effective.txt
+ctl heal-evidence-gate-journeys-pass-star-catch 1 '^  REMOVED act-Gone\.Config\.btnSave .*\[REMOVED: Gone\.Config removed on purpose, approved\.txt:1: P-07' \
+  '^  FAIL +act-Shop\.Orders_Overview\.actionButton1 .*\[REGRESSION\]' '^journeys: 0 PASS, 1 FAIL, 0 INVALID, 1 PASS\* \(page removed on purpose' \
+  -- python3 $B/run_journeys.py x --label after --work $JRE/new --compare $JRE/old --rejudge "${NOACT[@]}" --baseline-evidence $JRE/baseline-evidence-effective.txt
+JRE2=$T/rjre2; mkdir -p $JRE2; cp $JRE/approved.txt $JRE2/
+printf 'act-Gone.* REMOVED approved.txt # the person wrote it already\n' > $JRE2/baseline-evidence.txt
+python3 $B/heal.py evidence --work $JRE2 > /dev/null 2>&1
+ctl heal-evidence-no-duplicate-line-pass 0 '^act-Gone\.\* REMOVED approved\.txt # the person wrote it already$' '!written by heal\.py' -- cat $JRE2/baseline-evidence-effective.txt
+JRE3=$T/rjre3; mkdir -p $JRE3; cp $JRE/approved.txt $JRE3/; echo '{"model": "new", "modules": ["Gone"], "docs": ["Gone.Config"]}' > $JRE3/heal-new-docs.json
+ctl heal-evidence-module-still-in-new-model-pass 0 '^heal evidence: no baseline-evidence\.txt and no approved module removal: nothing written$' -- sh -c "python3 $B/heal.py evidence --work $JRE3; ls $JRE3"
+ctl heal-evidence-wired-in-pipeline-pass 0 'heal\.py" evidence --work "\$WORK"' 'JOURNEY_EVIDENCE=\$WORK/baseline-evidence-effective\.txt' -- grep -E 'heal\.py" evidence|baseline-evidence-effective' $B/cloud/upgrade-pipeline.sh
 # an open pair that no journey owns still keeps the run red (it used to vanish from the verdict)
 J3=$T/rj3; mkdir -p $J3/old/before $J3/new/after
 cp -R $SH/old/shots-Administrator $J3/old/before/; cp -R $SH/empty/shots-Administrator $J3/new/after/
@@ -5282,6 +5908,8 @@ ctl setup-playwright-chromium-catch 0 'no /opt/pw-browsers: installing Chromium'
 ctl setup-playwright-chromium-npx-pass 0 '^--yes playwright@1\.56\.1 install chromium$' -- cat $SC/mac-pw/npx.log
 ctl setup-playwright-skip-nextstep-catch 0 'NEXT-STEP: Chromium not installed .*npx --yes playwright@1\.56\.1 install chromium' -- macsetup mac-pws PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 UPG_SETUP_STEPS=playwright
 ctl setup-playwright-skip-no-npx-pass 1 -- test -e $SC/mac-pws/npx.log
+# the cloud image has a browser folder: setup proves that a browser launches (T3), here a stand-in Playwright whose pinned build works
+mkdir -p $SC/mac-pwc/mendix-playwright/node_modules/playwright; echo "module.exports={chromium:{launch: async ()=>({newPage: async()=>({evaluate: async()=>42}), close: async()=>{}})}}" > $SC/mac-pwc/mendix-playwright/node_modules/playwright/index.js
 ctl setup-playwright-cloud-pass 0 '!installing Chromium' '!NEXT-STEP' -- macsetup mac-pwc UPG_PW_OPT=$SC/haspw UPG_SETUP_STEPS=playwright
 ctl setup-playwright-cloud-no-npx-pass 1 -- test -e $SC/mac-pwc/npx.log
 # GH-247 (field run AGO1, macOS behind a proxy): step 8 downloaded chromium-1194 again while the Playwright cache held builds, and a
@@ -5306,10 +5934,27 @@ ctl setup-gh247-linux-cache-catch 0 'already in .*/gh247-lin/\.cache/ms-playwrig
 ctl setup-gh247-mac-path-not-on-linux-pass 0 'installing Chromium 1194 into .*/gh247-linmac/\.cache/ms-playwright' '!Library' -- macsetup gh247-linmac XDG_CACHE_HOME= FAKE_UNAME=Linux UPG_SETUP_STEPS=playwright
 ctl setup-gh247-other-dir-nextstep-catch 0 'NEXT-STEP: Chromium 1194 .* is in .*/gh247-other/Library/Caches/ms-playwright, not where Playwright looks \(.*/gh247-other/pwp\): export PLAYWRIGHT_BROWSERS_PATH=' '!installing Chromium' -- macsetup gh247-other PLAYWRIGHT_BROWSERS_PATH=$SC/gh247-other/pwp UPG_SETUP_STEPS=playwright
 ctl setup-gh247-other-dir-no-npx-pass 1 -- test -e $SC/gh247-other/npx.log
-ctl setup-gh247-stall-bounded-catch 124 'did not finish in 2 s' 'export HTTPS_PROXY' '__dirlock is left by an interrupted install' 'export PW_EXECUTABLE=' -- macsetup gh247-stall PATH=$PWS:$MAC:$NM UPG_PW_INSTALL_TIMEOUT=2 UPG_SETUP_STEPS=playwright
-ctl setup-gh247-failed-download-exit-pass 7 'the Chromium download failed \(exit 7\)' 'HTTPS_PROXY' '!__dirlock' -- macsetup gh247-fail PATH=$T/pwfail:$MAC:$NM UPG_SETUP_STEPS=playwright
+ctl setup-gh247-stall-bounded-catch 124 'did not finish in 2 s' 'export HTTPS_PROXY' '__dirlock is left by an interrupted install' 'export PW_EXECUTABLE=' -- macsetup gh247-stall PATH=$PWS:$MAC:$NM UPG_PW_INSTALL_TIMEOUT=2 UPG_PW_ZIP_FALLBACK=0 UPG_SETUP_STEPS=playwright
+ctl setup-gh247-failed-download-exit-pass 7 'the Chromium download failed \(exit 7\)' 'HTTPS_PROXY' '!__dirlock' -- macsetup gh247-fail PATH=$T/pwfail:$MAC:$NM UPG_PW_ZIP_FALLBACK=0 UPG_SETUP_STEPS=playwright
 ctl setup-gh247-plan-pinned-no-chromium-line-pass 0 '!Chromium.* in the Playwright browser cache' -- env HOME=$SC/gh247-mac PATH=$MAC:$NM UPG_PW_OPT=$SC/nopw PLAYWRIGHT_BROWSERS_PATH= PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD= UPG_SETUP_STEPS=playwright bash $B/setup-container.sh --plan $SC/run-gh247-p 11.6.3
 ctl setup-gh247-plan-unpinned-chromium-line-pass 0 'Chromium 1194 in the Playwright browser cache \(.*/gh247-newer/Library/Caches/ms-playwright' -- env HOME=$SC/gh247-newer PATH=$MAC:$NM UPG_PW_OPT=$SC/nopw PLAYWRIGHT_BROWSERS_PATH= PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD= UPG_SETUP_STEPS=playwright bash $B/setup-container.sh --plan $SC/run-gh247-p 11.6.3
+# TCX (field run TCX, macOS arm64): npx playwright install downloaded Chromium 1194 and hung in the unpack. On macOS a failed or
+# stalled install now falls back to the pinned zips from the Playwright CDN, unpacked with ditto, plus Playwright's marker files.
+# Stand-in curl, unzip and ditto (no network; CI is Linux, ditto is macOS only); npx fails (exit 7) as the hung install did.
+ZF=$T/pwzip; mkdir -p $ZF
+printf '#!/bin/sh\nout=; p=; for a; do [ "$p" = -o ] && out=$a; p=$a; done\necho "$*" >> "$HOME/curl.log"\n[ -z "${FAKE_ZIP_CURL:-}" ] || { echo "curl: (22) The requested URL returned error: 404" >&2; exit 22; }\nprintf "PK fake zip" > "$out"\n' > $ZF/curl
+printf '#!/bin/sh\nexit 0\n' > $ZF/unzip
+printf '#!/bin/sh\necho "ditto $*" >> "$HOME/ditto.log"\nmkdir -p "$4/chrome-mac"\n' > $ZF/ditto
+chmod +x $ZF/*
+PWC=Library/Caches/ms-playwright
+ctl setup-tcx-pw-zip-fallback-catch 0 'npx playwright install did not finish \(exit 7\): fallback' 'fallback: chromium-1194 unpacked from chromium-mac-arm64\.zip with ditto' 'fallback: chromium_headless_shell-1194 unpacked from chromium-headless-shell-mac-arm64\.zip with ditto' 'Chromium 1194 .* placed in .*/tcx-zip/Library/Caches/ms-playwright by the fallback' '!the Chromium download failed' -- macsetup tcx-zip PATH=$ZF:$T/pwfail:$MAC:$NM UPG_SETUP_STEPS=playwright
+ctl setup-tcx-pw-zip-markers-pass 0 '^marked$' -- sh -c "for k in chromium chromium_headless_shell; do test -f $SC/tcx-zip/$PWC/\$k-1194/INSTALLATION_COMPLETE && test -f $SC/tcx-zip/$PWC/\$k-1194/DEPENDENCIES_VALIDATED || exit 1; done; test -d $SC/tcx-zip/$PWC/chromium-1194/chrome-mac && ! ls $SC/tcx-zip/$PWC/*.part 2>/dev/null && echo marked"
+ctl setup-tcx-pw-zip-cdn-url-pass 0 'https://cdn\.playwright\.dev/dbazure/download/playwright/builds/chromium/1194/chromium-mac-arm64\.zip$' 'builds/chromium/1194/chromium-headless-shell-mac-arm64\.zip$' -- cat $SC/tcx-zip/curl.log
+ctl setup-tcx-pw-zip-rerun-no-download-pass 0 'already in .*/tcx-zip/Library/Caches/ms-playwright: no download' '!fallback' -- macsetup tcx-zip PATH=$ZF:$T/pwfail:$MAC:$NM UPG_SETUP_STEPS=playwright
+ctl setup-tcx-pw-zip-cdn-fails-catch 7 'fallback: .*chromium-mac-arm64\.zip did not download whole \(curl exit 22\)' 'the Chromium download failed \(exit 7\)' 'export PW_EXECUTABLE=' '!placed in' -- macsetup tcx-zipfail PATH=$ZF:$T/pwfail:$MAC:$NM FAKE_ZIP_CURL=1 UPG_SETUP_STEPS=playwright
+ctl setup-tcx-pw-zip-cdn-fails-nothing-marked-pass 1 -- test -e $SC/tcx-zipfail/$PWC/chromium-1194/INSTALLATION_COMPLETE
+ctl setup-tcx-pw-zip-linux-no-fallback-pass 7 '!fallback' 'the Chromium download failed \(exit 7\)' -- macsetup tcx-ziplin PATH=$ZF:$T/pwfail:$MAC:$NM FAKE_UNAME=Linux UPG_SETUP_STEPS=playwright
+ctl setup-tcx-pw-zip-off-pass 7 '!fallback' -- macsetup tcx-zipoff PATH=$ZF:$T/pwfail:$MAC:$NM UPG_PW_ZIP_FALLBACK=0 UPG_SETUP_STEPS=playwright
 # AGO1-SETUP-1 (field run AGO1, macOS bash 3.2): the bash >= 4.4 refusal came at step 11, after the images, the mxcli build and the
 # toolset downloads. Step 2 now refuses first (nothing after it runs: no docker call) and --plan lists it; 4.4 passes.
 ctl setup-ago1-bash32-step2-refused-catch 1 'REFUSED, bash 3\.2 on PATH is too old' 'Nothing long has run yet' 'brew install bash' -- macsetup ago1-b32 UPG_ASSUME_BASH=3.2 UPG_SETUP_STEPS=zsh,images
@@ -5369,6 +6014,42 @@ mkdir -p $SC/run-gf5d; printf '# >>> setup-container.sh (x) >>>\nexport UPG_EXTR
 ctl cloudsetup-gf5-envsh-cloud-extra-wins-catch 0 '^extra=--network host .*https_proxy=.*NO_PROXY=localhost' '!from-block' -- sh -c "env HOME=$CS/home PATH=$CS/bin:\$PATH bash $B/cloud/setup.sh --run-dir $SC/run-gf5d --source 9.24.10.18073 --target 10.24.28.129343 --only envsh > /dev/null; sh -c '. $SC/run-gf5d/env.sh; echo extra=\$UPG_EXTRA'"
 mkdir -p $SC/run-gf5e; printf 'export UPG_EXTRA="from-cloud"\n' > $SC/run-gf5e/env.sh
 ctl setup-gf5-block-before-cloud-lines-catch 0 '^block-first$' -- sh -c "env HOME=$SC/home-env UPG_SETUP_STEPS=env bash $B/setup-container.sh $SC/run-gf5e 11.6.3 > /dev/null; awk '/^# >>> setup-container.sh/{b=NR} /from-cloud/{c=NR} END{print (b && c && b<c) ? \"block-first\" : \"wrong-order\"}' $SC/run-gf5e/env.sh"
+# TCX (field run TCX, macOS, Homebrew python 3.15): (a) PEP 668: the python refuses `pip install` (externally-managed-environment),
+# so setup now makes <run>/venv from it, pips into the venv and env.sh exports UPG_PYTHON=<run>/venv/bin/python; a venv that
+# cannot be made is REFUSED with the manual route; a python that is not externally managed gets no venv. (b) env.sh is written as
+# soon as the toolsets are placed: a late step that fails (pip, Chromium, auth) no longer leaves a run folder without env.sh.
+TCX=$T/tcx; mkdir -p $TCX
+cat > $TCX/py-venv <<'PYV'
+#!/bin/sh
+case "$*" in
+  *EXTERNALLY-MANAGED*) echo pip-ok;;
+  *"-m pip install"*) echo "venv $*" >> "$HOME/pip.log";;
+  *) exit 1;;
+esac
+PYV
+cat > $TCX/py-managed <<PYM
+#!/bin/sh
+case "\$*" in
+  *EXTERNALLY-MANAGED*) echo pep668-managed;;
+  "-m venv "*) [ -z "\${FAKE_VENV_FAIL:-}" ] || { echo "Error: ensurepip is not available" >&2; exit 1; }; mkdir -p "\$3/bin"; cp $TCX/py-venv "\$3/bin/python";;
+  *"-m pip install"*) echo "managed \$*" >> "\$HOME/pip.log"; echo "error: externally-managed-environment" >&2; exit 1;;
+  *) exit 1;;
+esac
+PYM
+cp $TCX/py-venv $TCX/py-plain; chmod +x $TCX/py-*
+tcx() { local h=$1; shift; mkdir -p $TCX/$h; env HOME=$TCX/$h "$@" bash $B/setup-container.sh $TCX/run-$h 11.6.3; }
+ctl setup-tcx-pep668-venv-made-catch 0 'externally managed \(PEP 668: pip install refused\): making a venv at .*/run-a/venv' 'python: .*/run-a/venv/bin/python \(venv' -- tcx a UPG_PYTHON=$TCX/py-managed UPG_SETUP_STEPS=host,env
+ctl setup-tcx-pep668-pip-into-venv-catch 0 '^venv -m pip install -q pymongo$' '!^managed ' -- cat $TCX/a/pip.log
+ctl setup-tcx-pep668-env-python-catch 0 "^export UPG_PYTHON=$TCX/run-a/venv/bin/python\$" -- cat $TCX/run-a/env.sh
+ctl setup-tcx-venv-reused-env-only-pass 0 "^export UPG_PYTHON=$TCX/run-a/venv/bin/python\$" -- sh -c "env HOME=$TCX/a UPG_SETUP_STEPS=env bash $B/setup-container.sh $TCX/run-a 11.6.3 > /dev/null && cat $TCX/run-a/env.sh"
+ctl setup-tcx-venv-fails-refused-catch 1 'REFUSED, .*py-managed is externally managed \(PEP 668\) and .*-m venv .*failed' 'python3 -m venv ~/upg-venv, then export UPG_PYTHON=' -- tcx b UPG_PYTHON=$TCX/py-managed FAKE_VENV_FAIL=1 UPG_SETUP_STEPS=host,env
+ctl setup-tcx-venv-fails-no-half-venv-pass 1 -- test -e $TCX/run-b/venv
+ctl setup-tcx-plain-python-no-venv-pass 0 '!PEP 668' '!venv' -- tcx c UPG_PYTHON=$TCX/py-plain UPG_SETUP_STEPS=host,env
+ctl setup-tcx-plain-python-kept-pass 0 "^export UPG_PYTHON=$TCX/py-plain\$" -- sh -c "cat $TCX/run-c/env.sh; test ! -e $TCX/run-c/venv"
+ctl setup-tcx-stub-exit0-not-managed-pass 0 '!PEP 668' -- tcx d UPG_PYTHON=$T/py-ok UPG_SETUP_STEPS=host
+# (b) a Chromium download that fails after the toolsets: exit non-zero as before, but env.sh is there
+ctl setup-tcx-late-fail-exit-pass 7 'the Chromium download failed \(exit 7\)' -- macsetup tcx-late PATH=$T/pwfail:$MAC:$NM UPG_PW_ZIP_FALLBACK=0 UPG_SETUP_STEPS=playwright,env
+ctl setup-tcx-late-fail-env-written-catch 0 '^export UPG_ROOT=.*/run-tcx-late UPG_TOOLS=' -- cat $SC/run-tcx-late/env.sh
 # GF-6, GF-7: dockerhost.sh on Apple Silicon (stub uname and docker): Docker Desktop passes when an amd64 container shows Rosetta;
 # otherwise it stops with both ways out, the VM size, and the command that puts the docker context back; setup stops there too
 DHB=$T/dhb; mkdir -p $DHB $SC/dhhome
@@ -5493,6 +6174,8 @@ rm -f $T/crash9.n; ctl mx10-real-failure-not-retried-no-crash-note-catch 1 '!ret
 # inside Parallel.ForEach, on an unchanged model that built fine in between: a non-zero rc naming BsonUnitBuilder is retried as a crash
 rm -f $T/race1.n; ctl ago1-reader-race-retried-catch 0 'suspected \.NET thread race under emulation, retry 1 of 2, waiting 0 s' 'mx check done' -- env "PATH=$T/crashdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH_SLEEP=0 UPG_HOST_ARCH=arm64 CRASH_COUNT=$T/race1.n CRASH_FIRST=1 CRASH_RC=1 CRASH_MSG='System.EntryPointNotFoundException: Entry point was not found. at Mendix.Modeler.Storage.BsonUnitBuilder.Build() at System.Threading.Tasks.Parallel.ForEach' zsh $B/mx10.sh 11.12.2 mxbuild --target=package x.mpr
 rm -f $T/race2.n; ctl ago1-reader-race-gives-up-catch 1 'retry 2 of 2' '!mx check done' -- env "PATH=$T/crashdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH_SLEEP=0 UPG_HOST_ARCH=arm64 CRASH_COUNT=$T/race2.n CRASH_FIRST=9 CRASH_RC=1 CRASH_MSG='System.NullReferenceException at Mendix.Modeler.Storage.BsonUnitBuilder.Build()' zsh $B/mx10.sh 11.12.2 mxbuild --target=package x.mpr
+# mxrun.sh: the $ID message names BsonUnitBuilder too, but it is the model: one try, no race retry, the message names idsubtype.py
+rm -f $T/idsub.n; ctl mxrun-idsubtype-not-a-race-catch 1 'not BSON binary subtype 0, not a \.NET race: not retried' 'repair/idsubtype\.py' '!retry 1 of' '!suspected \.NET thread race' '!call 2$' -- env "PATH=$T/crashdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH_SLEEP=0 UPG_HOST_ARCH=arm64 CRASH_COUNT=$T/idsub.n CRASH_FIRST=9 CRASH_RC=1 CRASH_MSG="System.InvalidOperationException: Expected '\$ID' as the first property of a storage object, but got '\$ID' at Mendix.Modeler.Storage.BsonUnitBuilder.Build()" zsh $B/mx10.sh 11.12.2 mx convert --in-place /x
 rm -f $T/race3.n; ctl ago1-model-error-not-a-race-pass 1 '!retry' '!race' -- env "PATH=$T/crashdocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok UPG_RETRY_CRASH_SLEEP=0 UPG_HOST_ARCH=arm64 CRASH_COUNT=$T/race3.n CRASH_FIRST=9 CRASH_RC=1 CRASH_MSG='Error CE1613: the selected attribute no longer exists' zsh $B/mx10.sh 11.12.2 mxbuild --target=package x.mpr
 # GH-220: a direct runapp start without UPG_SESSION_TIMEOUT runs with the pipeline's 30000 and says so; 0 keeps the runtime default
 ctl runapp-session-timeout-default-source-pass 0 'int\(os.environ.get\("UPG_SESSION_TIMEOUT"\) or 30000\)' 'session timeout \{st\} ms' -- cat $B/runapp.py
@@ -5795,6 +6478,15 @@ ctl gen-journeys-signout-deep-catch 0 '^nav Account Leave$' '^by inferred from t
 ctl gen-journeys-signout-action-wins-pass 0 '^by None$' '^nav None Sign out$' '!Log out' -- SO5 Both
 ctl gen-journeys-signout-why-catch 0 'Shop.Layout_D.menuBar2 \(menu MFN_Addon.User_Menu\): menu document not in the model' "Shop.Layout_E.menuBar2 \(menu Shop.User_Menu_None\): 3 items, none signs out: 'Help' FormAction" '!^sign-out\.journey\.json$' -- sh -c "ls $G5/Addon,None/journeys/*/ ; python3 -c \"import json; [print(t['id'], t['why']) for t in json.load(open('$G5/Addon,None/plan.json'))['todo'] if t['id']=='sign-out']\""
 ctl gen-journeys-signout-probe-pass 0 "^Shop.Home_A flow \['menuBar2-0', 'menuBar2-0-1'\]$" '^Shop.Home_B caption ' '^Shop.Home_C flow ' '^Shop.Home_D None$' '^Shop.Home_E None$' '^Shop.Home_F action ' -- python3 -c "import sys; sys.path.insert(0,'$B'); import impact_map as I, mprmodel; m=mprmodel.Model.load('$M/guard5'); [print(q, *((r['by'], r.get('clicks')) if (r:=I.layout_sign_out(m, q)) else (None,))) for q in ['Shop.Home_'+c for c in 'ABCDEF']]"
+# TC2-10: a layout menu item that OPENS a page is no sign-out, even when a button on that page calls a logout flow (a
+# connector's ExecuteLogout). The old flow walk followed the page's refs: an app with no sign-out item got a sign-out
+# journey to a settings item, labelled "Sign out", that FAILed on the old app. Now: a todo; a real logout item still wins.
+model signout-page > /dev/null
+cp $FX/journeys/impact-signout-page.json $T/impact-signout-page.json
+GSP=$T/gen-signout-page; for r in Info Real; do (cd / && python3 $B/gen_journeys.py $T/impact-signout-page.json --out-dir $GSP/$r --roles-with-users $r > $GSP-$r.out 2>&1); done
+ctl gen-journeys-signout-page-item-catch 0 '^Shop.Home_G None$' "^Shop.Home_H flow \['Setting', 'Leave'\] MicroflowAction reaches Shop.ACT_Logout$" -- python3 -c "import sys; sys.path.insert(0,'$B'); import impact_map as I, mprmodel; m=mprmodel.Model.load('$M/signout-page'); [print(q, *((r['by'], r.get('path'), r['detail']) if (r:=I.layout_sign_out(m, q)) else (None,))) for q in ('Shop.Home_G', 'Shop.Home_H')]"
+ctl gen-journeys-signout-page-item-todo-catch 0 '^sign-out no tested role has a sign-out item' "Shop.Layout_G.menuBar2 \(menu Shop.Setting_Menu\)" '!sign-out\.journey\.json' "'Setting > Connection info' FormAction" -- sh -c "ls $GSP/Info/journeys/*/ ; python3 -c \"import json; [print(t['id'], t['why']) for t in json.load(open('$GSP/Info/plan.json'))['todo'] if t['id']=='sign-out']\""
+ctl gen-journeys-signout-real-item-beside-page-pass 0 '^nav Setting Leave$' '!Connection info' -- python3 -c "import json; j=json.load(open('$GSP/Real/journeys/Real/sign-out.journey.json')); [print(a['do'], a.get('group'), a.get('item')) for a in j['steps'][0]['actions']]"
 # T6R-3: a data view on a microflow/nanoflow/association/association-path source renders only with data: no guard, nor
 # anything inside it; a widget around one is the last resort; a page-parameter data view stays a guard; nothing left: todo
 model guard3 > /dev/null
@@ -5893,6 +6585,21 @@ ctl release-impact-types-pass 0 '\| 3\.1\.0 \| improvement \| Upgraded widgets' 
 cp -R $RB $RI/brain-mig; echo '| 3.1.0 | migration-step | Replace snippet Snip_Old with Snip_New. | Snip_Old | Snip_New |' >> $RI/brain-mig/baseline/versions/modules/task-queue-helpers.md
 ctl release-impact-migration-step-catch 0 'Module TaskQueueHelpers \(2\.0\.2 to 3\.1\.0, 3 rows' '\| 3\.1\.0 \| migration-step \| Replace snippet Snip_Old with Snip_New' 'module rows also: migration-step' -- sh -c "python3 $B/release_impact.py --brain $RI/brain-mig --from 10.12.9 --to 10.24.16 --plan $FX/release-impact/plan.txt --out $RI/mig.md && cat $RI/mig.md"
 ctl release-impact-migration-step-narrowed-pass 0 'Module TaskQueueHelpers \(2\.0\.2 to 3\.1\.0, 2 rows' '!migration-step' -- sh -c "python3 $B/release_impact.py --brain $RI/brain-mig --from 10.12.9 --to 10.24.16 --plan $FX/release-impact/plan.txt --types requirement,removal --out $RI/mig2.md && cat $RI/mig2.md"
+# R370-1 (review of #370): 11.18 has no Breaking Changes section; its behaviour changes are Fixes. The default also takes
+# every Studio Pro row flagged upgrade_relevant in <brain>/../releasenotes/sp-changes.jsonl and every known issue of the
+# target; a "do not upgrade" known issue is row 1 and listed under STOP. fixtures/brain-relevant: real 11.18 wording.
+RR=$FX/brain-relevant
+ctl release-impact-r370-default-catch 0 'Studio Pro 4 rows' '^## STOP: known issues that say do not upgrade \(1\)' '^- STOP row 1 \(11\.18\.0, odata-rest\): REST, OData' '^\| 1 \| 11\.18\.0 \| known-issue \| odata-rest \| REST, OData' '\| 11\.18\.0 \| fix \| security \| Existing Send email actions .*Check server identity Yes' '\| 11\.18\.0 \| known-issue \| maia-ai \| Fixture target known issue' 'upgrade_relevant \(1 rows, flags from the brain.s \.\./releasenotes/sp-changes\.jsonl\) and every known issue of 11\.18\.0 itself \(2 rows\)' -- sh -c "python3 $B/release_impact.py --brain $RR/brain --from 11.16.1 --to 11.18.0 --out $RI/r370.md && cat $RI/r370.md"
+ctl release-impact-r370-unrelated-fix-pass 0 '\| 11\.17\.0 \| deprecation' '!Fixture unrelated fix' '!Fixture known issue of a version below' '!Fixture known issue at the from version' -- cat $RI/r370.md
+ctl release-impact-r370-full-version-catch 0 'Studio Pro 4 rows' '^## STOP: known issues that say do not upgrade \(1\)' -- sh -c "python3 $B/release_impact.py --brain $RR/brain --from 11.16.1.90000 --to 11.18.0.91234 --out $RI/r370f.md && cat $RI/r370f.md"
+ctl release-impact-r370-types-override-pass 0 'Studio Pro 1 rows \(deprecation 1\)' -- python3 $B/release_impact.py --brain $RR/brain --from 11.16.1 --to 11.18.0 --types breaking,removal,requirement,deprecation --out $RI/r370t.md
+ctl release-impact-r370-types-override-says-pass 0 '\(--types given: exactly these types' '!STOP' '!\| known-issue \|' '!Check server identity' -- cat $RI/r370t.md
+# review of #371: a brain with no releasenotes/ beside it (a company brain from brainpath.py) reads the toolkit's own
+# sp-changes.jsonl; the fixture's Send email row is the real 11.18.0 wording, so it matches there. An isolated copy of the
+# script (no toolkit jsonl at parents[2]) keeps the "none:" header tested.
+mkdir -p $RI/r370-nojsonl $RI/r370-iso/x/bin && cp -R $RR/brain $RI/r370-nojsonl/ && cp $B/release_impact.py $B/brainpath.py $RI/r370-iso/x/bin/
+ctl release-impact-r370-toolkit-jsonl-catch 0 'Studio Pro 4 rows' 'flags from the toolkit.s releasenotes/sp-changes\.jsonl \(none next to the brain\)' '\| 11\.18\.0 \| fix \| security \| Existing Send email actions .*Check server identity Yes' '^## STOP' '!Fixture unrelated fix' -- sh -c "python3 $B/release_impact.py --brain $RI/r370-nojsonl/brain --from 11.16.1 --to 11.18.0 --out $RI/r370k.md && cat $RI/r370k.md"
+ctl release-impact-r370-no-jsonl-pass 0 'Studio Pro 3 rows' 'upgrade_relevant \(none: no \.\./releasenotes/sp-changes\.jsonl next to the brain and no releasenotes/sp-changes\.jsonl in the toolkit\)' '^## STOP' '!Check server identity' -- sh -c "python3 $RI/r370-iso/x/bin/release_impact.py --brain $RI/r370-nojsonl/brain --from 11.16.1 --to 11.18.0 --out $RI/r370n.md && cat $RI/r370n.md"
 ctl release-impact-empty-pass 0 'Studio Pro 0 rows \(none\), modules 0 rows, not covered 0' -- python3 $B/release_impact.py --brain $RB --from 10.24.16 --to 10.24.16 --out $RI/e.md
 ctl release-impact-empty-check-pass 0 '0 of 0 rows handled' -- python3 $B/release_impact.py --check $RI/e.md
 ctl release-impact-unknown-catch 2 'UNKNOWN FakeModuleXyz: no brain file' 'not covered 1' -- python3 $B/release_impact.py --brain $RB --from 10.12.9 --to 10.24.16 --plan $FX/release-impact/plan-unknown.txt --out $RI/u.md
@@ -7310,6 +8017,17 @@ print("error layout ignored" if A.norm_error(old) == A.norm_error(new) else "LAY
 print("real error difference kept" if A.norm_error(old) != A.norm_error(new.replace("Error calling REST service", "Error parsing JSON")) else "ERROR MASKED")
 print("real value difference kept" if resp([o("1", "h", "x")], []) != resp([o("2", "h", "z")], []) else "VALUE MASKED")
 EOF
+# field report CR1: the same 500 on both sides, only the stack frame differs (the old runtime names the sub-microflow, the new one
+# its caller and the wrapper): compare the message, not the frame; a different message is still a difference
+ctl apidirect-error-frame-ignored-catch 0 '^same error: yes$' '^other message: differs$' -- python3 - $B <<'EOF'
+import sys
+sys.path.insert(0, sys.argv[1]); import apidirect as A
+old = "ERROR - Connector: An error has occurred while handling the request.: Error calling REST service | at Survey.SUB_GetAndCache (CallRest : 'Get') | at Survey.SUB_GetResponse (SubMicroflow : 'Call')"
+new = "ERROR - Connector: An error has occurred while handling the request.: Error calling REST service | at Survey.SUB_GetResponse (CallRest : 'Get') | at ApiDirectTest.T_0040 (SubMicroflow : 'Call')"
+r = lambda m: A.norm_response({"http": 500, "response": {"message": m}, "log_error": m})
+print("same error:", "yes" if A.first_diff(r(old), r(new)) is None else "no: " + str(A.first_diff(r(old), r(new))))
+print("other message:", "differs" if A.first_diff(r(old), r(new.replace("calling REST service", "parsing JSON"))) else "MASKED")
+EOF
 else
   for c in apidirect-compare-pass apidirect-check-pass apidirect-request-diff-catch apidirect-request-diff-check-catch apidirect-response-diff-catch apidirect-response-diff-check-catch apidirect-error-diff-catch apidirect-error-diff-check-catch apidirect-invalid-catch apidirect-invalid-check-catch apidirect-info-pass apidirect-info-check-pass apidirect-volatile-ids-pass apimock-check-classified-info-pass apimock-check-direct-pass apimock-check-direct-fail-catch apimock-check-direct-invalid-catch apidirect-standin-modes-pass apidirect-normalize-pass; do skip $c "no python bson"; done
 fi
@@ -8567,6 +9285,66 @@ else
   for c in $AM_NAMES; do skip access-matrix-$c "no python bson"; done
 fi
 
+# --- vendor access after a vendor update (TC2-20/22/27/32): bin/repair/vendor_access.py over fixtures/models/va-*.json --------
+# va-base.json: a vendor TcConnector (ModelObject <- Workspace, non-persistable) and an own Shop.Item that specialises Workspace,
+# its rule complete; Shop.Order_Workspace is owner Default. va-missing: the vendor update adds ModelObject.fnd0Status to the
+# vendor rules, the own rule lacks it (CE0066, `update security` said up to date). va-missing-none: the same with a None
+# default on the non-persistable own entity (ReadOnly, CE0073). va-owner-both: the association went owner Both and a
+# reconcile wrote ReadWrite for two vendor roles inside TcConnector. va-owner-both-ro: the kept form (ReadOnly, one role).
+VA_NAMES="clean-pass missing-catch missing-none-catch owner-both-catch owner-both-ro-pass changed-vendor-catch changed-own-pass
+          unreadable-catch usage-catch"
+VA=$T/va; mkdir -p $VA
+if python3 -c 'import bson' 2>/dev/null; then
+  for v in va-base va-missing va-missing-none va-owner-both va-owner-both-ro va-own-edit; do
+    python3 "$here/lib/mkmodel.py" "$FX/models/$v.json" "$VA/$v" > /dev/null || { echo "mkmodel $v failed"; exit 2; }
+  done
+  mkdir -p $VA/garbage; printf 'this is not a database\n' > $VA/garbage/App.mpr
+  VAC="python3 $B/repair/vendor_access.py"
+  ctl vendor-access-clean-pass 0 '^vendor access: 0 missing inherited member\(s\), 0 vendor edit\(s\), 0 replay line\(s\) over 1 vendor module\(s\)$' \
+    '!^(MISSING|VENDOR-EDIT|REPLAY)' -- $VAC check $VA/va-base
+  ctl vendor-access-missing-catch 1 '^MISSING Shop\.Item rule 1 \(Shop\.User\): TcConnector\.ModelObject\.fnd0Status, granted by the nearest vendor ancestor TcConnector\.Workspace; add it with ReadWrite$' \
+    '^vendor access: 1 missing' -- $VAC check $VA/va-missing
+  ctl vendor-access-missing-none-catch 1 'fnd0Status, .*add it with ReadOnly \(None is CE0073 on a non-persistable entity\)$' \
+    -- $VAC check $VA/va-missing-none
+  ctl vendor-access-owner-both-catch 1 '^VENDOR-EDIT TcConnector\.Workspace rule 1 \(TcConnector\.User, TcConnector\.Administrator\): ReadWrite on own association Shop\.Order_Workspace: .*owner Default' \
+    '^MISSING Shop\.Item rule 1 \(Shop\.User\): Shop\.Order_Workspace, ' '^note: OWNER-BOTH Shop\.Order_Workspace: owner Both into vendor entity TcConnector\.Workspace' \
+    -- $VAC check $VA/va-owner-both
+  ctl vendor-access-owner-both-ro-pass 0 '^REPLAY TcConnector\.Workspace rule 1 \(TcConnector\.User\): ReadOnly on own association Shop\.Order_Workspace: .*replay it after every update of TcConnector$' \
+    '!^(MISSING|VENDOR-EDIT)' -- $VAC check $VA/va-owner-both-ro
+  ctl vendor-access-changed-vendor-catch 1 '^CHANGED TcConnector \(1 units\): a vendor module changed' '^own Shop \(1 units\)$' \
+    -- $VAC changed $VA/va-base $VA/va-owner-both
+  ctl vendor-access-changed-own-pass 0 '^own Shop \(1 units\)$' '^vendor modules changed: 0; own modules changed: 1$' '!^CHANGED' \
+    -- $VAC changed $VA/va-base $VA/va-own-edit
+  ctl vendor-access-unreadable-catch 3 '^vendor_access: cannot read: .*/garbage: DatabaseError' -- $VAC check $VA/garbage
+  ctl vendor-access-usage-catch 2 'the following arguments are required: after' -- $VAC changed $VA/va-base
+else
+  for c in $VA_NAMES; do skip vendor-access-$c "no python bson"; done
+fi
+
+# --- URL wrapper (TC2 security review, replacements.tsv R4): bin/urlflows.py over fixtures/models/uf-*.json ---------------
+# uf-base.json: Shop.URL_Item has a URL and calls Shop.ACT_Open, which runs without entity access and has no allowed roles
+# (the fixed form). uf-exposed: ACT_Open keeps Shop.User and Shop.Anonymous, which the guest role holds (the field defect:
+# a direct client call skips the wrapper). uf-user-only: signed-in role only, and another flow calls it too.
+# uf-entity-access: the exposed roles, but the callee applies entity access (not this risk).
+UF_NAMES="fixed-pass guest-catch user-only-catch entity-access-pass unreadable-catch"
+UF=$T/uf; mkdir -p $UF
+if python3 -c 'import bson' 2>/dev/null; then
+  for v in uf-base uf-exposed uf-user-only uf-entity-access; do
+    python3 "$here/lib/mkmodel.py" "$FX/models/$v.json" "$UF/$v" > /dev/null || { echo "mkmodel $v failed"; exit 2; }
+  done
+  mkdir -p $UF/garbage; printf 'this is not a database\n' > $UF/garbage/App.mpr
+  UFC="python3 $B/urlflows.py"
+  ctl urlflows-fixed-pass 0 '^urlflows: 1 URL microflow\(s\), 1 callee\(s\) checked, 0 exposed$' '!^EXPOSED' -- $UFC $UF/uf-base
+  ctl urlflows-guest-catch 1 "^EXPOSED Shop\.ACT_Open: runs without entity access and is called by the URL microflow Shop\.URL_Item \('item/\{ID\}'\), but its allowed roles \(Shop\.User, Shop\.Anonymous\) let a client call it directly, skipping the wrapper; the anonymous user role Guest holds Shop\.Anonymous: remove all its allowed roles" \
+    '^urlflows: 1 URL microflow\(s\), 1 callee\(s\) checked, 1 exposed$' -- $UFC $UF/uf-exposed
+  ctl urlflows-user-only-catch 1 '^EXPOSED Shop\.ACT_Open: .*\(Shop\.User\) let a client call it directly, skipping the wrapper: remove' \
+    '^note: Shop\.ACT_Open is also called by 1 other document\(s\): Shop\.ACT_Other' '!anonymous user role' -- $UFC $UF/uf-user-only
+  ctl urlflows-entity-access-pass 0 '0 exposed$' '!^EXPOSED' -- $UFC $UF/uf-entity-access
+  ctl urlflows-unreadable-catch 3 '^urlflows: cannot read: .*/garbage: DatabaseError' -- $UFC $UF/garbage
+else
+  for c in $UF_NAMES; do skip urlflows-$c "no python bson"; done
+fi
+
 # --- D2 effect values (quality-judgement-plan.md item 5): bin/effect_values.py compares the VALUES a journey wrote -------
 # compare controls read fixtures/effect-values/ (no database); snap controls run on the sqlite stand-in with the synthetic
 # shop fixture (no Postgres needed). Planted defects: Qty 42 -> 0 (the zero), a changed association target, a dropped
@@ -8963,6 +9741,45 @@ ctl brainnotes-stop-none-matched-catch 0 '^brain notes: none matched$' '!^  - ' 
 ctl brainnotes-stop-no-brain-silent-catch 0 '^bytes=0$' -- sh -c "o=\$(env HOME=$BPH/empty UPG_BRAIN= UPG_BRAIN_SHIPPED=0 python3 $B/brainnotes.py --stop 'custom reason phrases' 2>&1); echo bytes=\${#o}"
 ctl brainnotes-stop-brain-without-notes-silent-catch 0 '^bytes=0$' -- sh -c "o=\$(env HOME=$BPH/empty UPG_BRAIN=$RB python3 $B/brainnotes.py --stop 'custom reason phrases' 2>&1); echo bytes=\${#o}"
 ctl brainnotes-stop-shipped-found-catch 0 '^brain notes:$' '^  - internal/upgrade/' -- env -u UPG_BRAIN -u UPG_BRAIN_SHIPPED HOME="$BPH/empty" python3 $B/brainnotes.py --stop "Community Commons update PDFBox JAR userlib"
+# Brain coverage (research/brain-coverage.md, GH-233): brainreview.py marks a field note reviewed / wrong / stale / unverifiable
+# with who, when and the source; braincover.py is the coverage card (KNOWN / PARTLY / UNKNOWN per module of the plan)
+BRV=$T/brv; mkdir -p $BRV; BCF=$FX/brain-cover
+cp -R $BCF/brain $BRV/b
+ctl brainreview-no-against-refused 2 '--against is required' -- python3 $B/brainreview.py mark draft-note --verdict reviewed --by ctl --brain $BRV/b
+ctl brainreview-wrong-no-why-refused 2 '--why is required for wrong' -- python3 $B/brainreview.py mark draft-note --verdict wrong --by ctl --against 'src row' --brain $BRV/b
+ctl brainreview-duplicate-verdict-refused 2 'duplicate is no verdict' -- python3 $B/brainreview.py mark draft-note --verdict duplicate --by ctl --against x --brain $BRV/b
+ctl brainreview-unknown-note-refused 2 'no note no-such-note under' -- python3 $B/brainreview.py mark no-such-note --verdict reviewed --by ctl --against x --brain $BRV/b
+ctl brainreview-mark-wrong-catch 0 '^marked wrong: upgrade/draft-note\.md$' '^status: wrong$' '^review: \{by: "ctl", kind: "agent", date: "2026-12-11", checked_against: "src row", why: "says other"\}$' '!draft-unreviewed' -- sh -c "python3 $B/brainreview.py mark draft-note --verdict wrong --by ctl --agent --date 2026-12-11 --against 'src row' --why 'says other' --brain $BRV/b && cat $BRV/b/internal/upgrade/draft-note.md"
+ctl brainreview-draft-roundtrip-pass 0 '^identical$' -- sh -c "python3 $B/brainreview.py mark draft-note --verdict draft --brain $BRV/b > /dev/null && cmp -s $BCF/brain/internal/upgrade/draft-note.md $BRV/b/internal/upgrade/draft-note.md && echo identical"
+ctl brainreview-status-pass 0 '^brain notes: 3 under .*: 1 draft-unreviewed, 1 reviewed, 1 wrong, 0 stale, 0 unverifiable \(reviews by a person 1, by an agent 1\)$' '^  WRONG  upgrade/known-module-wrong\.md - the table has the break in 2\.0\.0, not 1\.5$' -- python3 $B/brainreview.py status --brain $BCF/brain
+ctl brainreview-check-fixture-pass 0 '^brainreview check: 3 notes, 0 problem\(s\)$' -- python3 $B/brainreview.py check --brain $BCF/brain
+cp -R $BCF/brain $BRV/bad; sedi 's/^review: .*$//' $BRV/bad/internal/upgrade/known-module-reviewed.md; sedi 's/^status: draft-unreviewed$/status: approved/' $BRV/bad/internal/upgrade/draft-note.md
+ctl brainreview-check-incomplete-catch 1 '^REVIEW upgrade/known-module-reviewed\.md: reviewed without review by, kind, date, checked_against$' "^REVIEW upgrade/draft-note\.md: status 'approved' is not one of" '2 problem\(s\)' -- python3 $B/brainreview.py check --brain $BRV/bad
+# the shipped brain: every note has a known status and every reviewed, wrong, stale or unverifiable one a complete review line
+ctl brainreview-shipped-brain-pass 0 ' 0 problem\(s\)$' -- python3 $B/brainreview.py check --brain $TK/../brain
+printf 'slug\tverdict\tduplicate_of\tevidence\tnote\ndraft-note\tsolid\t\tsrc row\t\nknown-module-reviewed\tstale\t\tsrc row\t\n' > $BRV/apply.tsv
+cp -R $BCF/brain $BRV/ap
+ctl brainreview-apply-refused-row-catch 2 '^marked reviewed: upgrade/draft-note\.md$' '--why is required for stale' '^applied 1 review\(s\), 1 refused$' -- python3 $B/brainreview.py apply $BRV/apply.tsv --by ctl --brain $BRV/ap
+ctl brainnotes-stop-wrong-tagged-catch 0 '^  - internal/upgrade/known-module-wrong\.md - Known Module 2 drops the old API in 1\.5 \[marked wrong: read its review line\]$' -- python3 $B/brainnotes.py --stop "Known Module old API 1.5" --brain $BCF/brain
+ctl brainnotes-stop-reviewed-untagged-pass 0 '^  - internal/upgrade/known-module-reviewed\.md - Known Module 2 needs the new setting$' -- python3 $B/brainnotes.py --stop "Known Module new setting" --brain $BCF/brain
+ctl braincover-all-known-pass 0 '^brain coverage: 1 modules: 1 known, 0 partly, 0 unknown$' '!^(PARTLY|UNKNOWN)' -- python3 $B/braincover.py --brain $BCF/brain --plan $BCF/plan-known.txt
+ctl braincover-partly-unknown-catch 1 '^brain coverage: 5 modules: 1 known, 2 partly, 2 unknown$' '^PARTLY +VersionsOnly: versions only, no release-note rows' '^PARTLY +OldTable: table ends at 1\.5\.0, older than 2\.0\.0' '^UNKNOWN MysteryModule: no brain table' '^UNKNOWN KeptThing: no brain table' -- python3 $B/braincover.py --brain $BCF/brain --plan $BCF/plan-gaps.txt --installed $BCF/installed.txt --md $BRV/card.md
+ctl braincover-card-catch 0 '^\| KnownModule \| 1\.0\.0 -> 2\.0\.0 \| KNOWN \| modules/known-module\.md \| 2 \(1\) \| 3 \| 2\.0\.0 \| 2 \(1 reviewed, 1 wrong or stale: known-module-wrong\) \|' '^\| KeptThing \| 3\.1\.0 \(kept\) \| UNKNOWN \|' '^## Toolkit gaps \(2\)$' '^- MysteryModule: no brain table' -- cat $BRV/card.md
+ctl braincover-company-brain-layer-pass 1 '^brain coverage: 4 modules: 2 known, 2 partly, 0 unknown$' '^\| MysteryModule .*\| KNOWN \| modules/mystery-module\.md \(brain 1\) \|' '^\| KnownModule .*modules/known-module\.md \(brain 2\)' '^Brain 1: ' -- sh -c "python3 $B/braincover.py --brain $BCF/company --brain $BCF/brain --plan $BCF/plan-gaps.txt --md $BRV/layer.md; rc=\$?; cat $BRV/layer.md; exit \$rc"
+printf 'Renamed_Known 1.0.0 -> 2.0.0\n' > $BRV/plan-cid.txt; printf 'Renamed_Known 1.0.0 1001\n' > $BRV/inst-cid.txt
+ctl braincover-cid-from-installed-pass 0 '1 known, 0 partly, 0 unknown' -- python3 $B/braincover.py --brain $BCF/brain --plan $BRV/plan-cid.txt --installed $BRV/inst-cid.txt
+ctl braincover-cid-missing-catch 1 '^UNKNOWN Renamed_Known: no brain table' -- python3 $B/braincover.py --brain $BCF/brain --plan $BRV/plan-cid.txt
+ctl braincover-nobrain-invalid 2 'no brain module tables' -- python3 $B/braincover.py --brain $T/no-brain --plan $BCF/plan-known.txt
+printf 'KnownModule 1.0.0 -> 2.0.0\nthis is no plan line at all\n' > $BRV/bad-plan.txt
+ctl braincover-bad-plan-invalid 2 'line 2: not a plan line' -- python3 $B/braincover.py --brain $BCF/brain --plan $BRV/bad-plan.txt
+# the pipeline's triage runs brain_coverage after the release impact: a note with the summary line, never a stop
+BCP=$T/bcpipe; mkdir -p $BCP/w/state $BCP/w2/state
+{ awk '/^brain_coverage\(\) \{/,/^}$/' $B/cloud/upgrade-pipeline.sh; printf '%s\n' 'say() { echo "$*"; }' 'xo() { local o=$1; shift; "$@" > "$o" 2>&1; }' \
+  'note() { echo "$STEP: $*" >> "$WORK/state/notes.txt"; }' 'brain_coverage; echo rc=$?'; } > $BCP/fn.sh
+cp $BCF/plan-gaps.txt $BCP/w/module-jumps.txt
+ctl pipeline-brain-coverage-catch 0 '^rc=0$' '^triage: brain coverage: 4 modules: 1 known, 2 partly, 1 unknown \(target 11\.12\.6\), see .*/brain-coverage\.md$' '^## Toolkit gaps \(1\)$' -- bash -c "B=$B WORK=$BCP/w STEP=triage DRY=0 TARGET=11.12.6 UPG_BRAIN=$BCF/brain HOME=$BPH/empty UPG_BRAIN_SHIPPED=0 bash $BCP/fn.sh; cat $BCP/w/state/notes.txt $BCP/w/brain-coverage.md"
+ctl pipeline-brain-coverage-no-plan-pass 0 '^rc=0$' '^no-card$' -- bash -c "B=$B WORK=$BCP/w2 STEP=triage DRY=0 TARGET=11.12.6 bash $BCP/fn.sh; test -f $BCP/w2/brain-coverage.md || echo no-card; cat $BCP/w2/state/notes.txt 2>/dev/null; true"
+ctl pipeline-brain-coverage-dry-pass 0 '^\+ braincover\.py --plan .*/module-jumps\.txt --to 11\.12\.6 --md .*/brain-coverage\.md$' -- bash -c "B=$B WORK=$BCP/w2 STEP=triage DRY=1 TARGET=11.12.6 bash $BCP/fn.sh"
 # a pipeline stop (the module plan is missing, exit 13) starts with the matching notes; without a brain it is unchanged
 mkdir -p $BPH/fakebin; printf '#!/bin/sh\nexit 0\n' > $BPH/fakebin/docker; chmod +x $BPH/fakebin/docker   # preflight asks `docker info`
 ctl pipeline-stop-brain-notes-catch 0 'needs judgment \(exit 13\)' '^brain notes:$' '^  - internal/upgrade/module-plan-order\.md - Write the module plan before the update step' -- bash -c "rm -rf $NJ/wbn; PATH=$BPH/fakebin:\$PATH MXCLI= UPG_BRAIN=$BNB bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/wbn --from update --only update; cat $NJ/wbn/NEEDS-JUDGMENT.md"
@@ -9013,7 +9830,7 @@ ctl pipeline-commit-app-trailers-catch 0 '^convert 11\.12\.6$' '^Changed-By: too
 # The work folders are built by the REAL triage tools over fixture models (localedits.py, replacement_check.py,
 # dojo_report.py, release_impact.py), so the parsers in bin/proposal.py read real output; plan.txt, kept.txt and stranded.md
 # are written by hand because a person or the triage skill writes them. Each must-catch has a must-pass next to it.
-if [ -z "$only" ] || printf '%s\n' proposal-x pipeline-propose-x gate-proposal-x gm12-proposal-x gm21-proposal-x gh217-x mc11-proposal-x gf-proposal-x gf23-x gf24-x gf25-x gf27-x gf30-x gf32-x tcu2-x | grep -Eq "$only"; then
+if [ -z "$only" ] || printf '%s\n' proposal-x planloss-x proposal-planloss-x proposal-ahead-x pipeline-planloss-x pipeline-answers-ahead-x pipeline-propose-x gate-proposal-x gm12-proposal-x gm21-proposal-x gh217-x mc11-proposal-x gf-proposal-x gf23-x gf24-x gf25-x gf27-x gf30-x gf32-x tcu2-x | grep -Eq "$only"; then
 PR=$T/proposal; rm -rf $PR; mkdir -p $PR
 for m in dojo-react replace-wc3 local-edit pkg-administration replace-snippet replace-oidc2 replace-java-m2ee-old; do model $m > /dev/null; done
 # mkw NAME [kept]: work folder $PR/NAME with the triage outputs; with "kept" DataWidgets is on kept.txt
@@ -9060,6 +9877,307 @@ bash $PR/prop.sh $PR/fd11 --original $M/fd-files/App.mpr --source 11.0.0 > /dev/
 ctl proposal-file-documents-blocker-catch 0 '^- \[P-[0-9]+\] data: BLOCKER: pre-5\.12 file documents in each environment.s database' 'FileDocument specializations: Shop\.Attachment, Shop\.Photo' 'which databases do the app.s environments' 'select count\(\*\) from "system\$filedocument" where __uuid__ is null' '!to be confirmed on a real database' 'in Postgres syntax' 'file document rows with no uuid \(it does not filter hascontents\)' 'recommendation: I cannot read an environment.s database: hand to a named person; the convert waits for their answer' 'the convert goes ahead' 'as the 11\.0 release note describes' 'first created on Mendix 5\.12 or later' '!local file system' '!10\.x only' -- bash $PR/sec.sh $PR/fd 3
 ctl proposal-file-documents-no-entities-pass 0 '!BLOCKER' '!file documents' -- bash $PR/sec.sh $PR/fdclean 3
 ctl proposal-file-documents-already-on-11-pass 0 '!BLOCKER' -- bash $PR/sec.sh $PR/fd11 3
+# planloss.py, 11.18 field run T11/T16/T1: planned updates that need each other and the stored data they drop are ONE question before the first
+# update. The model is the field case in small: WorkflowCommons 4.13.0's pages use a design property only Atlas_Core 4.8.0 has, and the
+# new Atlas_Web_Content / WorkflowCommons no longer store an entity / an attribute (names and the property file's shape as captured there)
+PL=$PR/planloss; mkdir -p "$PL/cache" "$PL/cache-part" "$PL/app3/themesource/atlas_core/web" "$PL/app4/themesource/atlas_core/web"
+python3 - "$PL" <<'PY'
+import json, sys
+T = sys.argv[1]
+dp = lambda *names: json.dumps({"DivContainer": [{"name": n, "type": "Toggle", "class": "x"} for n in names]})
+page = lambda k: [{"type": "Forms$Page", "name": "P", "data": {"Appearance": {"DesignProperties": [{"$Type": "Forms$DesignPropertyValue", "Key": k}, {"$Type": "Forms$DesignPropertyValue", "Key": k}]}}}]
+core = lambda v: {"name": "Atlas_Core", "appstore": [117187, v]}
+web = lambda v, p: {"name": "Atlas_Web_Content", "appstore": [117183, v], "entities": [{"name": "LoginContext", "persistent": p, "attributes": [{"name": "Username"}]}], "docs": page("Align content (deprecated)") if not p else []}
+wfc = lambda v, a, k: {"name": "WorkflowCommons", "appstore": [117066, v], "entities": [{"name": "Configuration", "attributes": [{"name": n} for n in a]}], "docs": page(k)}
+sso = lambda v, a: {"name": "MendixSSO", "appstore": [111349, v], "entities": [{"name": "AuthRequest", "attributes": [{"name": n} for n in a]}]}
+S = {"old": [core("3.14.4"), web("3.6.0", True), wfc("3.12.0", ["Name", "ShowKeyMigration"], "Spacing top"), sso("4.2.0", ["State", "Nonce"])],
+     "core": [core("4.8.0")], "web": [web("4.4.0", False)], "wfc": [wfc("4.13.0", ["Name"], "Align content (deprecated)")], "sso": [sso("10.7.0", ["State"])]}
+for k, v in S.items():
+    json.dump({"modules": v}, open(f"{T}/{k}.json", "w"))
+open(T + "/app3/themesource/atlas_core/web/design-properties.json", "w").write(dp("Spacing top"))
+for f in ("/app4/themesource/atlas_core/web/design-properties.json", "/dp4.json"):
+    open(T + f, "w", encoding="utf-8").write("\ufeff" + dp("Spacing top", "Align content (deprecated)"))
+open(T + "/plan.txt", "w").write("117187 4.8.0 Atlas_Core\n117183 4.4.0 Atlas_Web_Content\n117066 4.13.0 WorkflowCommons\n111349 10.7.0 MendixSSO\n")
+PY
+for k in old core web wfc sso; do python3 "$here/lib/mkmodel.py" "$PL/$k.json" "$PL/$k" > /dev/null; done
+python3 - "$PL" <<'PY'
+import sys, zipfile
+T = sys.argv[1]
+for k, n in (("core", "117187-4.8.0"), ("web", "117183-4.4.0"), ("wfc", "117066-4.13.0"), ("sso", "111349-10.7.0")):
+    for c in ("cache", "cache-part"):
+        if c == "cache-part" and k == "wfc":
+            continue
+        with zipfile.ZipFile(f"{T}/{c}/{n}.mpk", "w") as z:
+            z.write(f"{T}/{k}/App.mpr", "App.mpr")
+            if k == "core":
+                z.write(T + "/dp4.json", "themesource/atlas_core/web/design-properties.json")
+PY
+cat > "$PL/report.sh" <<'SH'
+#!/bin/bash
+# report.sh PL WORK APP CACHE: one planloss report into PL/WORK
+mkdir -p "$1/$2"; echo '[]' > "$1/$2/localedits.json"
+python3 "$B/planloss.py" report --work "$1/$2" --original "$1/old/App.mpr" --app "$1/$3" --plan-file "$1/plan.txt" --cache "$1/$4"
+SH
+cat > "$PL/answer.sh" <<'SH'
+#!/bin/bash
+# answer.sh PR FROM NAME ITEM OPTION SIGNER STATUS: a copy of work FROM with one DECISIONS.md line for the item, then apply; prints both files
+cp -R "$1/$2" "$1/$3"; grep -v 'linked module updates' "$1/$2/DECISIONS.md" > "$1/$3/DECISIONS.md"
+echo "$4 | linked module updates: Atlas_Core, Atlas_Web_Content, WorkflowCommons | data | $5 | by $6 via chat | $6 | $7 | closes by: x" >> "$1/$3/DECISIONS.md"
+python3 "$B/planloss.py" apply --work "$1/$3"; r=$?
+for f in approved.txt step-keep.txt; do [ ! -f "$1/$3/$f" ] || sed "s/^/$f: /" "$1/$3/$f"; done
+exit $r
+SH
+ctl planloss-linked-group-catch 1 "^NEEDS WorkflowCommons 4\.13\.0 -> Atlas_Core 4\.8\.0: 2 use\(s\) of 1 design property the app.s Atlas_Core does not have: 'Align content \(deprecated\)' x2" \
+  '^LOSS Atlas_Web_Content 4\.4\.0: PERSISTENCE_LOST entity Atlas_Web_Content\.LoginContext$' '^LOSS WorkflowCommons 4\.13\.0: REMOVED attribute WorkflowCommons\.Configuration\.ShowKeyMigration$' \
+  '^GROUP list=[0-9a-f]{8} modules=Atlas_Core,Atlas_Web_Content,WorkflowCommons$' '!LoginContext\.Username' '!Spacing top' -- bash $PL/report.sh $PL w app3 cache
+ctl planloss-property-already-there-pass 0 '0 linked group' '!^NEEDS' '!^GROUP' -- bash $PL/report.sh $PL w4 app4 cache
+ctl planloss-package-not-cached-said-catch 1 '^NOTE WorkflowCommons 4\.13\.0: NOT CHECKED' '^GROUP list=[0-9a-f]{8} modules=Atlas_Core,Atlas_Web_Content$' '^planloss: 3 of 4 planned' -- bash $PL/report.sh $PL wpart app3 cache-part
+ctl planloss-unreadable-original-invalid 2 'NOT CHECKED' -- python3 $B/planloss.py report --work $PL/w4 --original $PL/none.mpr --app $PL/app3 --plan-file $PL/plan.txt --cache $PL/cache
+# the plan item: every element named, a person must answer (the convert waits), and no catalogue entry replaces its options (RA-14 did)
+cp -R "$PR/plain" "$PR/pl0"; for f in DECISIONS.md PROPOSAL.md; do : > "$PR/pl0/$f"; done
+cp "$PL/w/planloss.json" "$PR/pl0/" 2> /dev/null; cp -R "$PR/pl0" "$PR/pl1"; bash $PR/prop.sh $PR/pl1 --unattended > /dev/null
+ctl proposal-planloss-one-question-catch 0 '^- \[P-[0-9]+\] data: linked module updates: Atlas_Core, Atlas_Web_Content, WorkflowCommons$' 'entity Atlas_Web_Content\.LoginContext \(no longer stored\); attribute WorkflowCommons\.Configuration\.ShowKeyMigration \(removed\)' \
+  'options: update all 3 together and approve the loss of list [0-9a-f]{8} \(2 elements\) \| keep all 3' '!MendixSSO\.AuthRequest' -- sh -c "bash $PR/sec.sh $PR/pl1 3 | sed -n '/linked module updates/,/answer:/p'"
+ctl proposal-planloss-holds-convert-catch 1 '^P-[0-9]+ data: linked module updates' -- python3 $B/proposal.py --handoffs --work $PR/pl1
+ctl planloss-apply-unattended-approves-nothing-catch 0 '^ASSUMED: 1$' '^files: 0$' -- sh -c "echo ASSUMED: \$(grep -c 'linked module updates.*ASSUMED' $PR/pl1/DECISIONS.md); python3 $B/planloss.py apply --work $PR/pl1; echo files: \$(ls $PR/pl1 | grep -cE '^(approved|step-keep)\.txt$')"
+PLI=$(sed -n 's/^\(P-[0-9]*\) | linked module updates.*/\1/p' "$PR/pl1/DECISIONS.md" | head -1)
+PLL=$(python3 -c "import json; print(json.load(open('$PL/w/planloss.json'))['groups'][0]['list'])" 2> /dev/null)
+PLA="bash $PL/answer.sh $PR pl1"; PLY="update all 3 together and approve the loss of list $PLL (2 elements)"
+ctl planloss-apply-owner-approves-exact-list-catch 0 "^approved\.txt: PERSISTENCE_LOST entity Atlas_Web_Content\.LoginContext # approved by Owner before the update, list $PLL( |$)" '^approved\.txt: REMOVED attribute WorkflowCommons\.Configuration\.ShowKeyMigration # ' '!MendixSSO' '!step-keep' -- $PLA pl2 "$PLI" "$PLY" Owner DECIDED
+ctl planloss-apply-twice-adds-nothing-pass 0 '^2$' '!APPLIED' -- sh -c "python3 $B/planloss.py apply --work $PR/pl2; grep -c . $PR/pl2/approved.txt"
+ctl proposal-planloss-answer-releases-pass 1 '^P-[0-9]+ module: PDFReader$' '!linked module updates' -- python3 $B/proposal.py --handoffs --work $PR/pl2
+ctl planloss-apply-other-list-stale-catch 1 '^STALE linked module updates.* answer of Owner .*for another list' '!^approved\.txt' -- $PLA pl3 "$PLI" "update all 3 together and approve the loss of list 00000000 (2 elements)" Owner DECIDED
+ctl planloss-apply-agent-signer-approves-nothing-catch 0 '!^approved\.txt' -- $PLA pl4 "$PLI" "$PLY" agent DECIDED
+ctl planloss-apply-assumed-named-approves-nothing-catch 0 '!^approved\.txt' -- $PLA pl5 "$PLI" "$PLY" Owner ASSUMED
+ctl planloss-apply-keep-catch 0 '^step-keep\.txt: Atlas_Core # kept by Owner' '^step-keep\.txt: WorkflowCommons # ' '!^approved\.txt' -- $PLA pl6 "$PLI" "keep all 3 at their installed versions" Owner DECIDED
+# review of #379: who counts as a person is bin/signer.py, for a line in DECISIONS.md, for the hold and for the ledger (add, import, a row written around them)
+cat > "$PL/names.sh" <<'SH'
+#!/bin/bash
+# names.sh PR ITEM OPTION HOW NAME...: the approval of the whole list given by each NAME; per name the approvals written and whether the convert waits
+PR=$1; I=$2; O=$3; HOW=$4; shift 4
+for who in "$@"; do
+  W=$PR/nm; rm -f "$W/approved.txt" "$W/step-keep.txt" "$W/decisions.json"; mkdir -p "$W"; cp -R "$PR/pl1/." "$W/"; grep -v 'linked module updates' "$PR/pl1/DECISIONS.md" > "$W/DECISIONS.md"
+  key=$(python3 "$B/decisions.py" pending --work "$W" | sed -n "/^$I  /,/^\$/p" | sed -n 's/^    \(o[0-9][^ :]*\): update all .*/\1/p')
+  case "$HOW" in
+    line) echo "$I | linked module updates: Atlas_Core, Atlas_Web_Content, WorkflowCommons | data | $O | by $who via chat | $who | DECIDED | closes by: x" >> "$W/DECISIONS.md" ;;
+    reason) echo "$I | linked module updates: Atlas_Core, Atlas_Web_Content, WorkflowCommons | data | $O | by $who via chat | Jan de Vries | DECIDED | closes by: x" >> "$W/DECISIONS.md" ;;
+    add) python3 "$B/decisions.py" add --work "$W" --item "$I" --choice "$key" --by "$who" --source chat > /dev/null 2>&1; echo "add '$who': exit $?" ;;
+    import) printf '{"decisions": [{"item": "%s", "choice": "%s", "by": "%s", "at": "2026-12-01T10:00:00Z"}]}' "$I" "$key" "$who" > "$W/in.json"; python3 "$B/decisions.py" import --work "$W" --json "$W/in.json" 2> /dev/null ;;
+    ledger) printf '[{"item": "%s", "choice": "%s", "by": "%s", "at": "2026-12-01T10:00:00Z", "source": "chat"}]' "$I" "$key" "$who" > "$W/decisions.json" ;;
+  esac
+  case "$HOW" in line|reason) ;; *) python3 "$B/decisions.py" apply --work "$W" > /dev/null 2>&1 ;; esac
+  python3 "$B/planloss.py" apply --work "$W" > /dev/null
+  n=$(grep -c . "$W/approved.txt" 2> /dev/null); h=$(python3 "$B/proposal.py" --handoffs --work "$W" | grep -c 'linked module updates'); echo "$HOW '$who': approvals ${n:-0}, waits $h"
+done
+SH
+NOBODIES=("the agent" auto unattended assumed claude "Claude Code" AI orchestrator); PEOPLE=("Jan de Vries" "Claude Monet" "Ai Weiwei" Owner "José Núñez" "Louis Botha")
+for h in line reason add import ledger; do
+  ctl planloss-signer-$h-no-person-catch 0 "!approvals [1-9]" "!waits 0" "^$h 'the agent': approvals 0, waits 1$" "^$h 'orchestrator': approvals 0, waits 1$" "!exit 0" -- bash "$PL/names.sh" "$PR" "$PLI" "$PLY" $h "${NOBODIES[@]}"
+  ctl planloss-signer-$h-person-pass 0 "!approvals 0" "!waits 1" "^$h 'Claude Monet': approvals 2, waits 0$" "^$h 'Owner': approvals 2, waits 0$" "!exit [1-9]" -- bash "$PL/names.sh" "$PR" "$PLI" "$PLY" $h "${PEOPLE[@]}"
+done
+ctl planloss-signer-refused-row-pending-catch 0 "^$PLI  linked module updates" -- sh -c "bash $PL/names.sh $PR $PLI '$PLY' ledger 'Claude Code' > /dev/null; python3 $B/decisions.py pending --work $PR/nm"
+# review of #379: the item carries every element the answer gives up, stored data first and uncut: in pending, on the page, in the convert stop
+cat > "$PL/list.sh" <<'SH'
+#!/bin/bash
+# list.sh PR DIR: DIR = the answered-by-nobody run with the 7 elements of the 11.18 field run plus 38 made-up ones in its list (45)
+PR=$1; W=$1/$2; cp -R "$PR/pl1" "$W"
+python3 - "$W" "$B" <<'PY'
+import json, sys
+w, b = sys.argv[1:]; sys.path.insert(0, b); import planloss
+d = json.load(open(w + "/planloss.json")); g = d["groups"][0]; old, was = g["list"], len(planloss.elements(g))
+seven = ["REMOVED attribute WorkflowCommons.Configuration.ShowAssigneeMigration", "REMOVED attribute WorkflowCommons.Configuration.ShowKeyMigration",
+         "REMOVED attribute WorkflowCommons.Configuration.VerifiedAssigneeMigration", "REMOVED attribute WorkflowCommons.Configuration.VerifiedKeyMigration",
+         "REMOVED association WorkflowCommons.UserTaskView_Assignee", "REMOVED association WorkflowCommons.WorkflowComment_WorkflowView",
+         "PERSISTENCE_LOST entity Atlas_Web_Content.LoginContext"]
+for m in g["modules"]:
+    m["loss"] = []
+g["other"] = []; g["modules"][0]["loss"] = seven + [f"REMOVED attribute WorkflowCommons.Extra.A{n:02d}" for n in range(38)]
+g["list"] = planloss.list_id(g); json.dump(d, open(w + "/planloss.json", "w"))
+for f in ("PROPOSAL.md", "DECISIONS.md", "steps.jsonl"):
+    t = open(f"{w}/{f}").read().replace(old, g["list"]).replace(f"({was} elements)", "(45 elements)"); open(f"{w}/{f}", "w").write(t)
+PY
+SH
+PLHOC="B=$B DRY=0 RUN=$PR SOURCE=10.24.26.1 TARGET=11.18.0; eval \"\$(sed -n '/^die4() {/p; /^step_convert() {/,/^}/p' $B/cloud/upgrade-pipeline.sh)\"; APP=$PR/hoapp; mkdir -p \$APP; project_version() { echo 10.24.26.1; }; major() { echo \${1%%.*}; }; disk_gate() { :; }; nj_meta() { :; }; NJC=; nj_add() { NJC=\$1; echo \"STOP \$1 \$2\"; printf '%s\n' \"\$3\"; }; nj_flush() { [ -z \"\$NJC\" ] || exit \$NJC; }; rerun_cmd() { echo rerun; }; note() { echo \"NOTE \$*\"; }; say() { echo \"SAY \$*\"; }"
+bash "$PL/list.sh" "$PR" pl45
+ctl planloss-list-pending-catch 0 '^FIRST:       - entity Atlas_Web_Content\.LoginContext \(no longer stored\)$' '^COUNT: 45$' '^      - association WorkflowCommons\.WorkflowComment_WorkflowView \(removed\)$' '^      - attribute WorkflowCommons\.Extra\.A37 \(removed\)$' '!too many' -- sh -c "python3 $B/decisions.py pending --work $PR/pl45 > $PR/pl45.txt; sed -n '/^$PLI  /,/^\$/p' $PR/pl45.txt > $PR/pl45.item; echo \"FIRST: \$(grep '^      - ' $PR/pl45.item | head -1)\"; echo \"COUNT: \$(grep -c '^      - ' $PR/pl45.item)\"; cat $PR/pl45.item"
+ctl planloss-list-page-catch 0 '^items: 45$' '^first: entity Atlas_Web_Content\.LoginContext \(no longer stored\)$' '^question: Update these 3 modules together and lose the stored data listed here: Atlas_Core, Atlas_Web_Content, WorkflowCommons\?$' '^hand options: 1$' -- sh -c "python3 $B/cockpitpage.py --work $PR/pl45 --out $PR/pl45.html --standalone > /dev/null; python3 - $PR/pl45.html $PLI <<'PY'
+import html, re, sys
+t = open(sys.argv[1]).read(); i = t.find('data-item=\"' + sys.argv[2] + '\"'); c = t[i:t.find('</dialog>', i)] if i >= 0 else ''
+l = re.findall('<li>(.*?)</li>', (re.findall('<ul class=\"covers\">.*?</ul>', c) or [''])[0])
+print('items:', len(l)); print('first:', (l or [''])[0]); print('question:', html.unescape(''.join(re.findall('<h3>(.*?)</h3>', c)))); print('hand options:', c.count('<b>hand to a named person'))
+PY"
+ctl planloss-list-convert-stop-catch 13 'STOP 13 Convert held' 'data: linked module updates' '^- entity Atlas_Web_Content\.LoginContext \(no longer stored\)$' '^- attribute WorkflowCommons\.Extra\.A37 \(removed\)$' '^- association WorkflowCommons\.UserTaskView_Assignee \(removed\)$' '!convert-reached' -- bash -c "$PLHOC; WORK=$PR/pl45; step_convert"
+ctl planloss-list-handoffs-count-catch 1 '^45$' -- sh -c "python3 $B/proposal.py --handoffs --work $PR/pl45 > $PR/pl45.ho; r=\$?; grep -c '^- ' $PR/pl45.ho; exit \$r"
+ctl planloss-not-chosen-text-catch 0 "'l': 'Needs an answer'" 'Only a named person can answer this' 'the conversion waits for the answer' '!nobody was asked' '!does not wait' 'line: .*nobody chose for a person, the convert waits' -- sh -c "cd $B; python3 -c \"
+import sys, steps, cockpitmatrix as cm
+r = next(r for r in steps.load(sys.argv[1])[0] if 'inked module updates' in (r.get('title') or ''))
+c = cm.step_cells(r); p = (c[0] if isinstance(c, tuple) else c)['plan']; print('cell:', p)\" $PR/pl1; echo \"line: \$(grep 'linked module updates' $PR/pl1/DECISIONS.md)\""
+ctl planloss-other-item-still-nobody-asked-pass 0 'recommendation taken, nobody asked' -- sh -c "grep '^P-' $PR/pl1/DECISIONS.md | grep -v 'hand to a named person'"
+ctl planloss-page-opens-at-top-catch 0 'd\.showModal\(\);d\.scrollTop=0' -- cat $PR/pl45.html
+# re-review of #379: every other item handed to a named person (here the file documents) follows the same rule, and its card is open exactly while the convert is held
+cp -R "$PR/fd" "$PR/hd-auto"; cp -R "$PR/fd" "$PR/hd-signed"; bash $PR/prop.sh $PR/hd-auto --original $M/fd-files/App.mpr --unattended > /dev/null
+sedi 's/^Status: open$/Signed-off: Jan de Vries 2026-10-15/' $PR/hd-signed/PROPOSAL.md; bash $PR/prop.sh $PR/hd-signed --original $M/fd-files/App.mpr > /dev/null
+HDI=$(sed -n 's/^- \[\(P-[0-9]*\)\] data: BLOCKER: pre-5.*/\1/p' "$PR/hd-auto/PROPOSAL.md" | head -1)
+cat > "$PL/hand.sh" <<'SH'
+#!/bin/bash
+# hand.sh PR FROM CASE ITEM HOW [CHOICE NAME]: a copy of FROM where NAME gives CHOICE (HOW add, import, ledger = a row an older version saved,
+# applied = the DECISIONS.md line an older version wrote for it, none); then what pending, the page and the hold say of ITEM
+PR=$1; W=$1/hd-$3; I=$4; cp -R "$PR/$2" "$W"
+case "$5" in
+  add) python3 "$B/decisions.py" add --work "$W" --item "$I" --choice "$6" --by "$7" --source chat 2>&1; echo "add: exit $?" ;;
+  import) printf '{"decisions": [{"item": "%s", "choice": "%s", "by": "%s", "at": "2026-12-01T10:00:00Z"}]}' "$I" "$6" "$7" > "$W/in.json"; python3 "$B/decisions.py" import --work "$W" --json "$W/in.json" 2>&1 ;;
+  ledger) printf '[{"item": "%s", "choice": "%s", "by": "%s", "at": "2026-12-01T10:00:00Z", "source": "chat"}]' "$I" "$6" "$7" > "$W/decisions.json" ;;
+  applied) grep -v "^$I |" "$W/DECISIONS.md" > "$W/d.txt"; echo "$I | BLOCKER: pre-5.12 file documents in each environment's database | data | $6 | by $7 via chat: x | $7 | DECIDED | closes by: x" | cat "$W/d.txt" - > "$W/DECISIONS.md" ;;
+esac
+look() {
+  python3 "$B/decisions.py" pending --work "$W" | sed -n "/^$I  /,/^\$/p" > "$W/p.txt"; echo "$1 pending: $([ -s "$W/p.txt" ] && echo open || echo closed) $(sed -n 2p "$W/p.txt")"
+  python3 "$B/cockpitpage.py" --work "$W" --out "$W/c.html" --standalone > /dev/null; grep -q "data-item=\"$I\"" "$W/c.html" && echo "$1 card: open, $(grep -c 'none holds pre-5.12' "$W/c.html") line(s) with a real option" || echo "$1 card: closed"
+  python3 "$B/proposal.py" --handoffs --work "$W" | grep -q "^$I " && echo "$1 convert: held" || echo "$1 convert: free"
+}
+look before; python3 "$B/decisions.py" apply --work "$W" > /dev/null 2>&1; look after
+SH
+HD="bash $PL/hand.sh $PR"
+ctl planloss-handoff-other-item-agent-add-catch 0 '^add: exit 2$' "not saved: $HDI needs a person's own answer" '^after pending: open' '^after card: open' '^after convert: held$' -- $HD hd-auto a1 $HDI add o1 Claude
+ctl planloss-handoff-other-item-agent-import-catch 0 "skipped row for '$HDI': it needs a person" 'imported 0 row' '^after pending: open' '^after card: open' '^after convert: held$' -- $HD hd-auto a2 $HDI import o1 Claude
+ctl planloss-handoff-other-item-old-agent-row-catch 0 "^before pending: open .*the answer of Claude is not a person's" '^before card: open' "^after pending: open .*the answer of Claude is not a person's" '^after card: open' '^after convert: held$' -- $HD hd-auto a3 $HDI ledger o1 Claude
+ctl planloss-handoff-other-item-old-agent-line-catch 0 "^before pending: open .*the answer of Claude is not a person's" '^after card: open' '^after convert: held$' -- $HD hd-auto a4 $HDI applied 'I checked each database' Claude
+ctl planloss-handoff-other-item-person-answers-pass 0 '^add: exit 0$' '^after pending: closed' '^after card: closed$' '^after convert: free$' -- $HD hd-auto p1 $HDI add o2 'Jan de Vries'
+ctl planloss-handoff-other-item-handed-on-stays-open-catch 0 '^add: exit 0$' '^after pending: open .*Jan de Vries handed it to a named person' '^after card: open' '^after convert: held$' -- $HD hd-auto p2 $HDI add rec 'Jan de Vries'
+ctl planloss-handoff-other-item-signed-plan-catch 0 '^before pending: open .*waits for a person' '^before card: open, [1-9]' '^before convert: held$' -- $HD hd-signed s1 $HDI none
+ctl planloss-handoff-other-item-signed-plan-person-pass 0 '^after pending: closed' '^after card: closed$' '^after convert: free$' -- $HD hd-signed s2 $HDI add o2 'Jan de Vries'
+ctl planloss-handoff-after-convert-says-no-wait-catch 0 '^unattended: nobody chose for a person$' '^Handed to a named person\. Nothing was chosen for them\.$' '!conversion waits' -- sh -c "cp -R $PR/fd $PR/hd-conv; mkdir -p $PR/hd-conv/state; echo x > $PR/hd-conv/state/convert.done; bash $PR/prop.sh $PR/hd-conv --original $M/fd-files/App.mpr --unattended > /dev/null
+  grep '^$HDI |' $PR/hd-conv/DECISIONS.md | cut -d'|' -f5 | sed 's/^ //;s/ \$//'; python3 $B/cockpitpage.py --work $PR/hd-conv --out $PR/hd-conv.html --standalone > /dev/null; grep -o 'Handed to a named person\. Nothing was chosen for them\.' $PR/hd-conv.html | head -1; grep -o 'the conversion waits[^<\"]*' $PR/hd-conv.html || true"
+# only local edits, no data loss: still one question, but its recommendation is the update and nothing waits for a person
+cp -R "$PR/pl0" "$PR/pl7"
+python3 - "$PR/pl7/planloss.json" <<'PY'
+import json, os, sys
+d = json.load(open(sys.argv[1]))
+for m in d["groups"][0]["modules"]:
+    m["loss"], m["edited"] = [], m["name"] == "Atlas_Core"
+sys.path.insert(0, os.environ["B"] + "/bin" if os.path.isdir(os.environ["B"] + "/bin") else os.environ["B"])
+import planloss
+if hasattr(planloss, "list_id"):
+    d["groups"][0]["list"] = planloss.list_id(d["groups"][0])
+json.dump(d, open(sys.argv[1], "w"))
+PY
+bash $PR/prop.sh $PR/pl7 --unattended > /dev/null
+ctl proposal-planloss-no-loss-recommends-update-pass 0 'LOCAL EDITS in Atlas_Core' 'recommendation: update all 3 together' '!approve' -- sh -c "bash $PR/sec.sh $PR/pl7 3 | sed -n '/linked module updates/,/answer:/p'"
+ctl proposal-planloss-no-loss-holds-nothing-pass 1 '^P-[0-9]+ module: PDFReader$' '!linked module updates' -- python3 $B/proposal.py --handoffs --work $PR/pl7
+# review of #379: approvals follow the answer. again.sh PR DIR ITEM OPTION SIGNER: the item is answered again in the same work folder
+cat > "$PL/again.sh" <<'SH'
+#!/bin/bash
+W=$1/$2; grep -v 'linked module updates' "$W/DECISIONS.md" > "$W/d.new"; mv "$W/d.new" "$W/DECISIONS.md"
+[ -z "$4" ] || echo "$3 | linked module updates: Atlas_Core, Atlas_Web_Content, WorkflowCommons | data | $4 | by $5 via chat | $5 | DECIDED | closes by: x" >> "$W/DECISIONS.md"
+python3 "$B/planloss.py" apply --work "$W"; r=$?
+for f in approved.txt step-keep.txt; do [ ! -f "$W/$f" ] || sed "s/^/$f: /" "$W/$f"; done
+exit $r
+SH
+KEEP="keep all 3 at their installed versions"
+for x in chg chg2 wdr old forged gone; do cp -R "$PR/pl0" "$PR/a-$x"; cp "$PR/pl1/DECISIONS.md" "$PR/pl1/PROPOSAL.md" "$PR/a-$x/"; echo 'REMOVED entity Own.Thing # a person, for another item' > "$PR/a-$x/approved.txt"; echo 'OtherModule # kept by hand' > "$PR/a-$x/step-keep.txt"; done
+for x in chg wdr old gone; do bash "$PL/again.sh" "$PR" a-$x "$PLI" "$PLY" Owner > "$PR/a-$x.first" 2>&1; done; bash "$PL/again.sh" "$PR" a-chg2 "$PLI" "$KEEP" Owner > "$PR/a-chg2.first" 2>&1
+ctl planloss-apply-first-answer-written-pass 0 '^approved\.txt: PERSISTENCE_LOST entity Atlas_Web_Content\.LoginContext ' '^approved\.txt: REMOVED entity Own\.Thing # a person, for another item$' -- cat "$PR/a-chg.first"
+ctl planloss-apply-changed-to-keep-takes-back-catch 0 '!LoginContext' '!ShowKeyMigration' '^approved\.txt: REMOVED entity Own\.Thing # a person, for another item$' '^step-keep\.txt: Atlas_Core ' '^step-keep\.txt: OtherModule # kept by hand$' -- bash "$PL/again.sh" "$PR" a-chg "$PLI" "$KEEP" Owner
+ctl planloss-apply-changed-to-update-takes-back-catch 0 '^approved\.txt: PERSISTENCE_LOST entity ' '!step-keep\.txt: Atlas_Core' '^step-keep\.txt: OtherModule # kept by hand$' -- bash "$PL/again.sh" "$PR" a-chg2 "$PLI" "$PLY" Owner
+ctl planloss-apply-withdrawn-takes-back-catch 0 '!LoginContext' '!ShowKeyMigration' '^approved\.txt: REMOVED entity Own\.Thing # ' -- bash "$PL/again.sh" "$PR" a-wdr "$PLI" "" Owner
+# the plan changes after the answer: WorkflowCommons drops one more attribute, so the list is another one. The convert waits again, the question
+# is open again, the earlier lines go; an answer to the first list stored in the ledger (decisions.json) never approves the second
+python3 - "$PL" <<'PY'
+import json, sys
+T = sys.argv[1]
+d = json.load(open(T + "/wfc.json")); d["modules"][0]["entities"][0]["attributes"] = [{"name": "Other"}]
+json.dump(d, open(T + "/wfcb.json", "w"))
+PY
+python3 "$here/lib/mkmodel.py" "$PL/wfcb.json" "$PL/wfcb" > /dev/null; cp -R "$PL/cache" "$PL/cache-b"; find "$PL/cache-b" -mindepth 1 -maxdepth 1 -type d -exec rm -r {} +
+python3 -c "import sys, zipfile; z = zipfile.ZipFile(sys.argv[1] + '/cache-b/117066-4.13.0.mpk', 'w'); z.write(sys.argv[1] + '/wfcb/App.mpr', 'App.mpr'); z.close()" "$PL"
+bash "$PL/report.sh" "$PL" wb app3 cache-b > /dev/null; cp -R "$PR/a-old" "$PR/a-led"; cp "$PL/wb/planloss.json" "$PR/a-old/"; bash $PR/prop.sh $PR/a-old --unattended > /dev/null
+ctl planloss-outdated-answer-holds-convert-catch 1 '^P-[0-9]+ data: linked module updates.*the answer of Owner no longer counts: it is for another list' -- python3 $B/proposal.py --handoffs --work $PR/a-old
+ctl planloss-outdated-answer-pending-again-catch 0 "^$PLI  linked module updates" 'needs your answer again' -- python3 $B/decisions.py pending --work $PR/a-old
+ctl planloss-outdated-answer-takes-back-catch 1 '^STALE linked module updates' '!^approved\.txt: .*LoginContext' '^approved\.txt: REMOVED entity Own\.Thing # ' -- sh -c "python3 $B/planloss.py apply --work $PR/a-old; r=\$?; sed 's/^/approved.txt: /' $PR/a-old/approved.txt; exit \$r"
+# the same through the ledger: the owner answers list one with decisions.py, the list changes, `decisions.py apply` runs again
+cat > "$PL/ledger.sh" <<'SH'
+#!/bin/bash
+# ledger.sh W ITEM NEWJSON PROP: answer by the key of the approve option, apply, change the list, render, apply again; prints approved.txt after each
+key=$(python3 "$B/decisions.py" pending --work "$1" | sed -n "/^$2  /,/^\$/p" | sed -n 's/^    \(o[0-9][^ :]*\): update all .*/\1/p'); [ -n "$key" ] || key=o1
+python3 "$B/decisions.py" add --work "$1" --item "$2" --choice "$key" --by Owner --source chat; python3 "$B/decisions.py" apply --work "$1"; python3 "$B/planloss.py" apply --work "$1"; sed 's/^/first: /' "$1/approved.txt"
+cp "$3" "$1/planloss.json"; bash "$4" "$1" --unattended > /dev/null
+python3 "$B/decisions.py" apply --work "$1"; python3 "$B/planloss.py" apply --work "$1"; sed 's/^/second: /' "$1/approved.txt"
+python3 "$B/decisions.py" pending --work "$1" | grep "^$2 "
+SH
+grep -v 'linked module updates' "$PR/a-led/DECISIONS.md" > "$PR/d.new"; mv "$PR/d.new" "$PR/a-led/DECISIONS.md"
+ctl planloss-ledger-answer-never-moves-to-new-list-catch 0 '^first: PERSISTENCE_LOST entity Atlas_Web_Content\.LoginContext ' '!^second: .*(LoginContext|Configuration)' "^$PLI  linked module updates" -- bash $PL/ledger.sh $PR/a-led "$PLI" $PL/wb/planloss.json $PR/prop.sh
+# planloss.json edited by hand under the same list id: refused, the earlier lines go, the convert waits
+python3 - "$PR/a-forged/planloss.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["groups"][0]["modules"][0]["loss"].append("REMOVED entity Own.Customer"); json.dump(d, open(sys.argv[1], "w"))
+PY
+ctl planloss-edited-list-refused-catch 1 '^REFUSED linked module updates' '!Own\.Customer' '!LoginContext' -- bash "$PL/again.sh" "$PR" a-forged "$PLI" "$PLY" Owner
+ctl planloss-edited-list-holds-convert-catch 1 '^P-[0-9]+ data: linked module updates.*planloss\.json was changed after the report' -- python3 $B/proposal.py --handoffs --work $PR/a-forged
+rm "$PR/a-gone/planloss.json"
+ctl planloss-missing-report-takes-back-catch 1 '^REFUSED .*no readable planloss\.json' '!LoginContext' -- sh -c "python3 $B/planloss.py apply --work $PR/a-gone; r=\$?; cat $PR/a-gone/approved.txt; exit \$r"
+bash $PR/prop.sh $PR/a-gone --unattended > /dev/null
+ctl proposal-planloss-missing-report-said-catch 0 'not measured: planloss\.py: no readable planloss\.json' -- cat $PR/a-gone/PROPOSAL.md
+# "exactly these elements" is all of them: a list with a removed entity (and its attributes), an attribute of an entity no longer stored, an
+# association and an entity of the app's own module. The updated app is the same model with the packages in; idcheck is the judge
+python3 - "$PL" <<'PY'
+import json, sys
+T = sys.argv[1]
+page = json.load(open(T + "/wfc.json"))["modules"][0]["docs"]
+core = json.load(open(T + "/core.json"))["modules"][0]
+wfc = lambda v, ents, docs=(): {"name": "WorkflowCommons", "appstore": [117066, v], "entities": ents, "docs": list(docs)}
+ent = lambda n, p, attrs: {"name": n, "persistent": p, "attributes": [{"name": a} for a in attrs]}
+OLD = [ent("Gone", True, ["A", "B"]), ent("Volatile", True, ["Kept", "Dropped"]), ent("Stays", True, ["X"]), {"name": "Retyped", "attributes": [{"name": "N", "type": "String"}]}]
+NEW = [ent("Volatile", False, ["Kept"]), ent("Stays", True, ["X"]), {"name": "Retyped", "attributes": [{"name": "N", "type": "Integer"}]}]
+def own(after):
+    e = [ent("Order", True, ["No"]), {"name": "Special", "generalization": "WorkflowCommons.Volatile", "attributes": [{"name": "Extra"}]}]
+    x = [{"name": "Order_Gone", "parent": "Order", "child": "WorkflowCommons.Gone"}, {"name": "Order_Volatile", "parent": "Order", "child": "WorkflowCommons.Volatile"}]
+    return {"name": "Shop", "entities": e, "cross": x[1:] if after else x}
+old_core = {"name": "Atlas_Core", "appstore": [117187, "3.14.4"]}
+S = {"xold": [old_core, wfc("3.12.0", OLD), own(False)], "xwfc": [wfc("4.13.0", NEW, page)], "xnew": [core, wfc("4.13.0", NEW, page), own(True)]}
+for k, v in S.items():
+    json.dump({"modules": v}, open(f"{T}/{k}.json", "w"))
+PY
+for k in xold xwfc xnew; do python3 "$here/lib/mkmodel.py" "$PL/$k.json" "$PL/$k" > /dev/null; done
+mkdir -p "$PL/cache-x" "$PL/wx"; cp "$PL/cache/117187-4.8.0.mpk" "$PL/cache-x/"; echo '[]' > "$PL/wx/localedits.json"; grep -E '^(117187|117066) ' "$PL/plan.txt" > "$PL/xplan.txt"
+python3 -c "import sys, zipfile; z = zipfile.ZipFile(sys.argv[1] + '/cache-x/117066-4.13.0.mpk', 'w'); z.write(sys.argv[1] + '/xwfc/App.mpr', 'App.mpr'); z.close()" "$PL"
+python3 $B/planloss.py report --work $PL/wx --original $PL/xold/App.mpr --app $PL/app3 --plan-file $PL/xplan.txt --cache $PL/cache-x > "$PL/wx.out" 2>&1
+cp -R "$PR/pl0" "$PR/plx"; cp "$PL/wx/planloss.json" "$PR/plx/"; bash $PR/prop.sh $PR/plx --unattended > /dev/null
+cat > "$PL/full.sh" <<'SH'
+#!/bin/bash
+# full.sh PR PL: the owner approves the whole list as the proposal offers it; idcheck then compares the original with the updated app
+W=$1/plx; id=$(sed -n 's/^\(P-[0-9]*\) | linked module updates.*/\1/p' "$W/DECISIONS.md"); opt=$(sed -n 's/^  - options: \(update all 2 together and approve [^|]*[^| ]\) *|.*/\1/p' "$W/PROPOSAL.md")
+grep -v 'linked module updates' "$W/DECISIONS.md" > "$W/d.new"; mv "$W/d.new" "$W/DECISIONS.md"
+echo "$id | linked module updates: Atlas_Core, WorkflowCommons | data | $opt | by Owner via chat | Owner | DECIDED | closes by: x" >> "$W/DECISIONS.md"
+python3 "$B/planloss.py" apply --work "$W"; python3 "$B/idcheck.py" "$2/xold/App.mpr" "$2/xnew/App.mpr" --approved "$W/approved.txt"
+SH
+ctl planloss-full-list-leaves-idcheck-nothing-open-catch 0 '(^|[^0-9])0 open' -- bash $PL/full.sh $PR $PL
+ctl planloss-other-modules-named-catch 0 'association Shop\.Order_Gone \(removed\)' 'association Shop\.Order_Volatile \(no longer stored\)' 'entity Shop\.Special \(no longer stored\)' 'attribute WorkflowCommons\.Gone\.A \(removed\)' 'attribute WorkflowCommons\.Volatile\.Dropped \(removed\)' \
+  'sit in a module of its own' '!Stays' 'NOT COVERED by any answer here.*attribute WorkflowCommons\.Retyped\.N changes type \(String to Integer\)' -- sh -c "sed -n '/linked module updates/,/answer:/p' $PR/plx/PROPOSAL.md"
+# an unchecked planned module is named in the question; a loss in no group is one line of the plan, not in any list
+cp -R "$PR/pl0" "$PR/plp"; cp "$PL/wpart/planloss.json" "$PR/plp/"; bash $PR/prop.sh $PR/plp --unattended > /dev/null
+ctl proposal-planloss-unchecked-named-catch 0 'NOT CHECKED, so what these planned updates need or drop is not in this item: WorkflowCommons 4\.13\.0, its package is not in the cache' -- sh -c "sed -n '/linked module updates/,/answer:/p' $PR/plp/PROPOSAL.md"
+ctl proposal-planloss-outside-group-one-line-catch 0 '^Stored data that other planned updates drop.*: MendixSSO 10\.7\.0: attribute MendixSSO\.AuthRequest\.Nonce\.$' -- cat $PR/pl1/PROPOSAL.md
+# the pipeline's real report function: a package that was missing arrives, nothing else changed: measured again; a second run does nothing
+cp -R "$PL/cache-part" "$PL/cache-late"; cp -R "$PR/pl0" "$PR/late"; rm -f "$PR/late/planloss.json"; cp "$PL/old/App.mpr" "$PR/late/original.mpr"; cp "$PL/plan.txt" "$PR/late/"; echo '[]' > "$PR/late/localedits.json"
+{ sed -n '/^plan_loss_report() {/,/^}/p' "${PIPE:-$B/cloud/upgrade-pipeline.sh}"; printf '%s\n' 'note() { echo "NOTE: $*"; }' 'xo() { local o=$1; shift; echo RUN; "$@" > "$o" 2>&1; }' 'plan_loss_report; grep -h "^GROUP" "$WORK/planloss.out"' \
+  'cp "$FROM" "$UPG_CACHE/"; plan_loss_report; grep -h "^GROUP" "$WORK/planloss.out"; echo third; plan_loss_report'; } > "$PR/late.sh"
+ctl planloss-report-again-when-package-arrives-catch 0 '^GROUP .*=Atlas_Core,Atlas_Web_Content$' '^GROUP .*=Atlas_Core,Atlas_Web_Content,WorkflowCommons$' -- env DRY=0 B=$B WORK=$PR/late APP=$PL/app3 UPG_CACHE=$PL/cache-late FROM=$PL/cache/117066-4.13.0.mpk bash -uo pipefail $PR/late.sh
+# a report rerun after the first update (the app has the new Atlas_Core and a step commit) keeps the group and its list: the approval stands
+cp -R "$PL/app3" "$PL/app5"; bash $PL/report.sh $PL w5 app5 cache > "$PL/w5.first"; cp "$PL/app4/themesource/atlas_core/web/design-properties.json" "$PL/app5/themesource/atlas_core/web/"
+( cd "$PL/app5" && git init -q . && git add -A && git -c user.name=ctl -c user.email=ctl@example.invalid commit -qm 'step: Atlas_Core 4.8.0' ) > /dev/null 2>&1
+ctl planloss-report-after-update-keeps-list-catch 1 "^GROUP list=$PLL modules=Atlas_Core,Atlas_Web_Content,WorkflowCommons$" -- bash $PL/report.sh $PL w5 app5 cache
+# T1: what will hold the convert is said from triage's own facts, and writes nothing; an app without file documents is not asked about them (PDFReader is the fixture's own hand-off)
+cp -R "$PR/pl0" "$PR/ah"
+ctl proposal-ahead-lists-blockers-catch 1 '^data: BLOCKER: pre-5\.12 file documents' '^data: linked module updates: ' -- bash $PR/prop.sh $PR/ah --original $M/fd-files/App.mpr --unattended --ahead
+ctl proposal-ahead-writes-nothing-pass 0 '^bytes 0$' -- sh -c "echo bytes \$(cat $PR/ah/PROPOSAL.md $PR/ah/DECISIONS.md | wc -c | tr -d ' ')"
+ctl proposal-ahead-only-what-applies-pass 1 '^module: PDFReader$' '!^data: ' -- bash $PR/prop.sh $PR/fdclean --original $M/facts-clean/App.mpr --unattended --ahead
+# the pipeline's real functions: said at the end of triage; the report runs at triage and propose, the answer is read before every update pass
+PLP=${PIPE:-$B/cloud/upgrade-pipeline.sh}
+{ sed -n '/^answers_ahead() {/,/^}/p;/^proposal_args() {/,/^}/p' "$PLP"
+  printf '%s\n' 'say() { echo "SAY: $*"; }' 'note() { echo "NOTE: $*"; }' 'interview_unattended() { return 0; }' 'answers_ahead'; } > "$PR/ahead-fn.sh"
+cp "$M/fd-files/App.mpr" "$PR/ah/original.mpr"
+ctl pipeline-answers-ahead-said-catch 0 '^SAY: ANSWER NEEDED FROM A PERSON before the convert, also in an unattended run: 3 item' '^SAY:   data: BLOCKER: pre-5\.12' '^NOTE: 3 item\(s\) will hold the convert' -- env DRY=0 B=$B WORK=$PR/ah APP=$PL/app3 SOURCE=10.24.26 TARGET=11.18.0 TARGET2= bash -euo pipefail $PR/ahead-fn.sh
+for f in step_triage step_propose run_stepupdate; do sed -n "/^$f() {/,/^}/p" "$PLP" | grep -E '^  (own_gone_report|plan_loss_report|plan_loss_apply|answers_ahead|nj_flush)$' | tr -d ' ' | tr '\n' ' ' | sed "s/^/$f: /"; echo; done > "$PR/planloss-order.txt"
+ctl pipeline-planloss-wired-catch 0 '^step_triage: .*plan_loss_report answers_ahead nj_flush $' '^step_propose: own_gone_report plan_loss_report $' '^run_stepupdate: plan_loss_apply $' -- cat $PR/planloss-order.txt
 # re-architecture catalogue (playbooks/rearchitecture.md): a section-3 item that fits RA-1's match gets the RA options and cites the id; a non-matching item does not
 mkw ra kept; python3 - "$PR/ra/dojo-react.md" <<'PY'
 import re, sys
@@ -9069,7 +10187,7 @@ t.insert(i + 1, t[i].replace("Stuck.mpk", "com.mendix.widget.custom.mxtreetable.
 open(p, "w").write("\n".join(t) + "\n")
 PY
 bash $PR/prop.sh $PR/ra > /dev/null
-ctl proposal-ra1-match-prefills-catch 0 '^- \[P-[0-9]+\] widget: com\.mendix\.widget\.custom\.mxtreetable' 'nested Data grid 2.*\[RA-1, idea, playbooks/rearchitecture\.md\]' 'replace by Data grid 2 with a parent-child expand' -- bash $PR/sec.sh $PR/ra 3
+ctl proposal-ra1-match-prefills-catch 0 '^- \[P-[0-9]+\] widget: com\.mendix\.widget\.custom\.mxtreetable' 'nested Tree Node.*\[RA-1, tried once, playbooks/rearchitecture\.md\]' 'replace by Data grid 2 with a parent-child expand' -- bash $PR/sec.sh $PR/ra 3
 ctl proposal-ra1-nonmatch-untouched-pass 0 '^- \[P-[0-9]+\] widget: Stuck\.mpk' '\[RA-10, ' '!RA-1,' -- sh -c "sed -n '/widget: Stuck.mpk/,/answer:/p' $PR/ra/PROPOSAL.md"
 # RA-22: the none-found widget's decision item names the custom-widget route on its "rebuild as pluggable" option
 ctl proposal-ra22-none-found-cites-catch 0 'rebuild as a pluggable widget \(L, RA-22: upgrade the source if the owner has it, else write a new one\)' -- sh -c "sed -n '/widget: Stuck.mpk/,/answer:/p' $PR/ra/PROPOSAL.md"
@@ -9162,8 +10280,9 @@ for r in cm.derive(sys.argv[2], m)[0]:
         print(f"plan summary cell: {r['cells']['plan']['s']} {r['cells']['plan']['l']}")
 PY
 ctl proposal-javaapi-cockpit-signed-only-open-card-catch 0 '^R18: hidden=False decided=no card=yes \| Needs your explicit answer: the plan was signed without answering this item, and signing alone does not approve the Java rewrite' \
-  '^R18 plan cell: you$' '^plan summary cell: wait [0-9]+ choices, 1 needs your answer$' '^R30: hidden=True decided=yes card=no' '!^R30 plan cell: you$' -- python3 $PR/jcard.py $B $PR/ja-signed
-cp -R $PR/ja-signed $PR/ja-page
+  '^R18 plan cell: you$' '^plan summary cell: wait [0-9]+ choices, 2 needs your answer$' '^R30: hidden=True decided=yes card=no' '!^R30 plan cell: you$' -- python3 $PR/jcard.py $B $PR/ja-signed
+cp -R $PR/ja-signed $PR/ja-page   # PDFReader is handed to a named person: signing does not answer it either (the convert is held), so it counts above and a person answers it here
+sedi 's/^\(P-[0-9]* | PDFReader | module | \).*/\1keep old version | a person read it | Jan Jansen | CONFIRMED | closes by: x/' $PR/ja-page/DECISIONS.md
 ctl proposal-javaapi-cockpit-page-answer-decides-pass 0 '^R18: hidden=True decided=yes card=no' '!^R18 plan cell: you$' '^plan summary cell: ok ' '^approved: P-[0-9]+ \(R18 .*\(Jan Jansen, DECIDED\)$' -- bash -c "p=\$(sed -n 's/^\(P-[0-9]*\) | R18 .*/\1/p' $PR/ja-page/DECISIONS.md); printf '{\"decisions\":[{\"item\":\"%s\",\"choice\":\"rec\",\"by\":\"u_1\",\"at\":\"2026-10-16T00:00:00Z\",\"source\":\"page\"}],\"signoffs\":[]}' \$p > $PR/ja-page/e.json; echo '{\"u_1\":\"Jan Jansen\"}' > $PR/ja-page/n.json; python3 $B/decisions.py import --work $PR/ja-page --json $PR/ja-page/e.json --names $PR/ja-page/n.json > /dev/null && python3 $B/decisions.py apply --work $PR/ja-page > /dev/null; python3 $PR/jcard.py $B $PR/ja-page; python3 $B/javaapi.py --approved $PR/ja-page/DECISIONS.md"
 mkw ra-none kept
 ctl proposal-ra-missing-file-pass 0 'widget: Stuck\.mpk' 'widget: com\.mendix\.widget\.custom\.mxtreetable|widget: Stuck' '!\[RA-' -- sh -c "bash $PR/prop.sh $PR/ra-none --ra-file /nonexistent > /dev/null; sed -n '/^## 3\\./,/^## 4\\./p' $PR/ra-none/PROPOSAL.md"
@@ -9253,7 +10372,7 @@ ctl gf39-pipeline-plan-pre-comment-only-catch 0 '^NOTE: crosscalls --own: own mo
 # is "not measured" in section 5; no file, no item. The proposal states findings and never decides.
 mkw tcu2; mkw tcu2-unchecked; mkw tcu2-clean
 python3 $B/tcconnector.py $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc --json $PR/tcu2/tcconnector.json > /dev/null || true
-python3 $B/tcconnector.py $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc-none --json $PR/tcu2-unchecked/tcconnector.json > /dev/null || true
+env UPG_MXCLI=$T/no-such-mxcli python3 $B/tcconnector.py $M/tc-app --plan-file $T/tc-plan.txt --cache $T/cache-tc-none --json $PR/tcu2-unchecked/tcconnector.json > /dev/null || true
 python3 $B/tcconnector.py $M/tc-clean --plan-file $T/tc-plan.txt --cache $T/cache-tc --json $PR/tcu2-clean/tcconnector.json > /dev/null || true
 bash $PR/prop.sh $PR/tcu2 > /dev/null; bash $PR/prop.sh $PR/tcu2-unchecked > /dev/null; bash $PR/prop.sh $PR/tcu2-clean > /dev/null
 ctl tcu2-proposal-removed-item-catch 0 '^- \[P-[0-9]+\] module: TcConnector 2512\.0\.0: 4 own use\(s\) removed' 'attribute TcConnector\.TcSession\.SSOEnabled used by Plm\.ACT_Sso' 'module role TcConnector\.Administrator used by project security' -- bash $PR/sec.sh $PR/tcu2 3
@@ -10267,6 +11386,48 @@ fr6frozen() { local s=$FR6/pg; rm -rf $s; mkdir -p $s/upg_a_frozen
 ctl fr6-frozen-stamp-quote-in-run-path-catch 0 '^rc=0$' "^comment: upgrade-toolkit run /runs/it's\$" '!syntax error' -- bash -c "$(declare -f fr6frozen); FR6=$FR6; fr6frozen \"/runs/it's\""
 ctl fr6-frozen-stamp-plain-run-path-pass 0 '^rc=0$' '^comment: upgrade-toolkit run /runs/a$' -- bash -c "$(declare -f fr6frozen); FR6=$FR6; fr6frozen /runs/a"
 ctl fr6-baseline-wired-pass 0 '^[0-9]+:    if \[ -n "\$SEED_FROM" \]; then seed_copy "\$SEED_FROM" "\$X"; fi$' '!copy_db "\$SEED_FROM"' -- grep -n 'SEED_FROM" "\$X"' $B/cloud/upgrade-pipeline.sh
+# TCL-8: --from baseline after a failed seed reused the half-seeded working database X. A baseline that is not frozen yet
+# starts on a fresh X: this run's stamped X is dropped and made again (stamped); an unstamped X is kept, reused and said;
+# another run's X is refused. The real run_db_fresh on the FR-6 fake docker (databases as folders, a file marks old rows).
+for f in db_exists db_stamp run_db_fresh; do awk -v n="$f" '$0 ~ "^"n"\\(\\) \\{"{p=1} p{print} p&&/^}/{exit} p&&/^'"$f"'\(\) \{.*\}$/{exit}' $B/cloud/upgrade-pipeline.sh; done > $FR6/fresh.sh
+tcl8() { local s=$FR6/pg8; rm -rf $s; mkdir -p $s; eval "$1"
+  ( export PATH=$FR6/bin:$PATH FAKE_PG=$s; PGC=mig-pg; DRY=0; STEP=baseline; RUNP=/runs/a; X=upg_a
+    note() { echo "note: $*"; }; die4() { echo "upgrade-pipeline.sh: $*" >&2; exit 4; }; x() { "$@"; }; must() { "$@" || die4 "command failed: $*"; }
+    . $FR6/fresh.sh; run_db_fresh; echo "rc=$?"; echo "dbs: $(ls $s | tr '\n' ' ')"; echo "rows: $(ls $s/upg_a 2> /dev/null | grep -v comment | tr '\n' ' ')"; echo "comment: $(cat $s/upg_a/comment 2> /dev/null)" ); }
+ctl tcl8-baseline-own-half-seeded-dropped-catch 0 '^note: dropping upg_a: the working database of an earlier baseline attempt of this run' '^rc=0$' '^rows: $' '^comment: upgrade-toolkit run /runs/a$' \
+    -- bash -c "$(declare -f tcl8); FR6=$FR6; tcl8 'mkdir \$s/upg_a; echo \"upgrade-toolkit run /runs/a\" > \$s/upg_a/comment; touch \$s/upg_a/seeded-rows'"
+ctl tcl8-baseline-fresh-stamped-pass 0 '^rc=0$' '^dbs: upg_a $' '^comment: upgrade-toolkit run /runs/a$' '!dropping' '!reusing' -- bash -c "$(declare -f tcl8); FR6=$FR6; tcl8 ':'"
+ctl tcl8-baseline-unstamped-reused-said-pass 0 '^note: reusing upg_a: it exists without this run.s stamp' "reusing database upg_a \(not stamped by this run, not dropped\); for a clean baseline: docker exec mig-pg dropdb -U mendix upg_a" '^rows: keep-me $' \
+    -- bash -c "$(declare -f tcl8); FR6=$FR6; tcl8 'mkdir \$s/upg_a; touch \$s/upg_a/keep-me'"
+ctl tcl8-baseline-other-run-refused-pass 4 'database upg_a already exists and belongs to another run \(upgrade-toolkit run /runs/b' '!^rc=' -- bash -c "$(declare -f tcl8); FR6=$FR6; tcl8 'mkdir \$s/upg_a; echo \"upgrade-toolkit run /runs/b\" > \$s/upg_a/comment'"
+ctl tcl8-baseline-wired-pass 0 '^[0-9]+:    \[ -n "\$SEED_FROM" \] \|\| run_db_fresh$' -- grep -n 'run_db_fresh$' $B/cloud/upgrade-pipeline.sh
+# T2 (11.18 field run): on a fresh host the baseline ran createdb before anything had started mig-pg ("No such container: mig-pg",
+# exit 4). The real step_baseline and runapp.py pg on a fake docker that knows no container until one is run or started; the
+# control ends at the old app's start.
+T2D=$T/t2pg; mkdir -p $T2D/bin
+{ for f in db_exists db_stamp run_db_fresh infra_rc pg_up step_baseline; do awk -v n="$f" 'index($0, n "() {") == 1 {p=1} p{print} p&&(/^}/ || (index($0, n "() {") == 1 && /}$/)){exit}' $B/cloud/upgrade-pipeline.sh; done; } > $T2D/fns.sh
+cat > $T2D/bin/docker <<'EOF2'
+#!/bin/bash
+S=$FAKE_PG; echo "$*" >> $S/calls
+case $1 in
+  ps) [ ! -e $S/up ] || echo "mig-pg running"; [ ! -e $S/stopped ] || echo "mig-pg exited"; exit 0;;
+  network|volume) exit 0;;
+  run|start) [ -z "${FAKE_NO_RUN:-}" ] || { echo "docker: Error response from daemon: pull access denied" >&2; exit 125; }; rm -f $S/stopped; touch $S/up; exit 0;;
+  exec) [ -e $S/up ] || { echo "Error response from daemon: No such container: mig-pg" >&2; exit 1; }; shift 2
+    case $1 in createdb) mkdir "$S/db_${@: -1}";; psql) case ${@: -1} in "SELECT 1 FROM"*) n=${@: -1}; n=${n##*datname=\'}; [ ! -d "$S/db_${n%\'}" ] || echo 1;; esac;; esac; exit 0;;
+esac
+EOF2
+chmod +x $T2D/bin/docker
+t2run() { local s=$T2D/pg; rm -rf $s; mkdir -p $s; : > $s/calls; eval "$1"
+  ( export PATH=$T2D/bin:$PATH FAKE_PG=$s; PGC=mig-pg; DRY=0; STEP=baseline; RUNP=/runs/a; X=upg_a; X_FROZEN=upg_a_frozen; OLD_MDA=/x.mda; SEED_FROM=; SOURCE=10.24.1.1; WORK=$s; LOG=$s/log; APP=/x
+    note() { :; }; die4() { echo "die4: $*" >&2; cat $LOG >&2; exit 4; }; mda_old() { echo /x.mda; }; ports_gate() { :; }; frozen_owner() { echo "frozen database found"; exit 0; }
+    x() { case "$*" in *buildout.py*) return 0;; esac; "$@" >> $LOG 2>&1; }; must() { x "$@" || die4 "command failed: $*"; }
+    app_up() { echo "old app starts on $4"; ls $s | grep '^db_'; exit 0; }
+    . $T2D/fns.sh; step_baseline ); }
+ctl t2-baseline-fresh-host-starts-postgres-catch 0 '^old app starts on upg_a$' '^db_upg_a$' '!No such container' -- bash -c "$(declare -f t2run); B=$B T2D=$T2D; t2run ':'"
+ctl t2-baseline-stopped-postgres-frozen-found-catch 0 '^frozen database found$' '!old app starts' -- bash -c "$(declare -f t2run); B=$B T2D=$T2D; t2run 'touch \$s/stopped; mkdir \$s/db_upg_a_frozen'"
+ctl t2-baseline-running-postgres-left-alone-pass 0 '^old app starts on upg_a$' '^created or started: 0$' -- bash -c "$(declare -f t2run); B=$B T2D=$T2D; t2run 'touch \$s/up'; echo created or started: \$(grep -cE '^(run|start) ' $T2D/pg/calls)"
+ctl t2-baseline-postgres-cannot-start-infra-catch 3 'Postgres could not start: environment fault: cannot start the Postgres container mig-pg: .*pull access denied' '!old app starts' -- bash -c "$(declare -f t2run); B=$B T2D=$T2D; export FAKE_NO_RUN=1; t2run ':'"
 # GH-250 (AGO1): about 20 copies in one run filled the Postgres container's VM disk. A copy a step has finished with is dropped
 # (drop_copy, logged in db-copies.txt); X, X_frozen and the snapshot copies X_base / X_after stay; UPG_KEEP_DB_COPIES=1 keeps all.
 # The real functions on the FR-6 fake docker (databases as folders).
@@ -10576,6 +11737,25 @@ ctl lv3-mx10-project-java25-missing-image-says-how-catch 3 'needs the image mig-
 ctl lv3-mx10-check-ignores-java-pass 0 '^docker run .* mig-mx10 .*mxbuild-11\.12\.2/modeler/mx check' '!mig-mx10-j25' -- env "PATH=$T/fakedocker:$PATH" UPG_ROOT=$T UPG_TOOLS=$TS/ok zsh $B/mx10.sh 11.12.2 mx check $JV/j25/App.mpr
 ctl lv3-mx10-image-override-wins-pass 0 'myimage .*mxbuild-11\.12\.2' '!mig-mx10-j25' -- env "PATH=$T/fakedocker:$PATH" UPG_IMAGE10=myimage UPG_ROOT=$T UPG_TOOLS=$TS/ok zsh $B/mx10.sh 11.12.2 mxbuild --target=package $JV/j25/App.mpr
 ctl lv3-mx10-dockerfile-jdk-arg-pass 0 '^ARG JDK=21$' '^FROM eclipse-temurin:\$\{JDK\}-jdk$' -- grep -E '^ARG|^FROM' $B/docker/Dockerfile.mx10
+# setup: the image is made for a source that can be on Java 25, not for every run to 11.18 (a converted app keeps Java 21)
+mkdir -p $JV/dk $JV/home; printf '#!/bin/sh\ncase "$1 $2" in "image inspect") case "$3" in mig-mx10-j25) exit 1 ;; esac ;; build*) echo "docker $*" >> "$DKLOG" ;; esac\nexit 0\n' > $JV/dk/docker; chmod +x $JV/dk/docker
+cat > $JV/setup-j25.sh <<'SH'
+# setup-j25.sh OUT cloud|container SOURCE TARGET: the docker builds the setup script's image step runs when only mig-mx10-j25 is missing
+export DKLOG=$1.log; : > "$DKLOG"; how=$2; shift 2
+if [ "$how" = cloud ]; then
+  TK=/tk; SOURCE_FULL=$1; TARGET_FULL=$2; SRC_MAJOR=${1%%.*}; VERSIONS=("$1" "$2"); retry() { "$@"; }; dprobe() { :; }
+  eval "$(sed -n '/^need_[a-z0-9]*() {/p;/^base_images() {/,/^}/p;/^chk_build() {/,/^}/p;/^step_build() {/,/^}/p' "$B/cloud/setup.sh")"
+  chk_build && echo "check: done" || echo "check: to do"; step_build; echo "base: $(base_images | tr '\n' ' ')"
+else
+  TK=/tk; want() { :; }; have_image() { docker image inspect "$1"; }
+  eval "$(sed -n '/^want images && { have_image mig-mx10 /,/; }$/p' "$B/setup-container.sh")"
+fi
+echo "builds: $(cat "$DKLOG")"
+SH
+for h in cloud container; do
+  ctl lv3-setup-$h-source-1118-builds-j25-catch 0 'build .*--build-arg JDK=25 -t mig-mx10-j25 -f /tk/bin/docker/Dockerfile\.mx10 ' -- env "PATH=$JV/dk:$PATH" B=$B bash $JV/setup-j25.sh $JV/s1$h $h 11.18.0 11.18.1
+  ctl lv3-setup-$h-target-1118-builds-nothing-pass 0 '^builds: $' '!check: to do' '!25-jdk' -- env "PATH=$JV/dk:$PATH" B=$B bash $JV/setup-j25.sh $JV/s2$h $h 10.24.26.1 11.18.0
+done
 ctl ago1-runapp-image-9-project-java21-catch 0 '^eclipse-temurin:21-jdk$' -- python3 -c "import sys; sys.path.insert(0,'$B'); import runapp; print(runapp.image_for('9.24.35.1', 21))"
 ctl ago1-runapp-image-9-project-java21-string-pass 0 '^eclipse-temurin:21-jdk$' -- python3 -c "import sys; sys.path.insert(0,'$B'); import runapp; print(runapp.image_for('9.24.35.1', 'Java21'))"
 ctl ago1-runapp-image-9-project-unset-pass 0 '^eclipse-temurin:11-jdk$' -- python3 -c "import sys; sys.path.insert(0,'$B'); import runapp; print(runapp.image_for('9.24.35.1', None))"
@@ -10678,7 +11858,11 @@ ctl stepupdate-forced-nothing-saved-stop-catch 2 'UNSAVED-FORCED: the forced upd
 newapp fa2 '111349 10.6.2 MendixSSO\n'
 ctl stepupdate-forced-nothing-saved-unattended-catch 1 'KEPT: MendixSSO .*FORCED-UNSAVED' 'kept: MendixSSO FORCED-UNSAVED' '!committed [0-9a-f]{7}' -- env UPG_UPDATE_CMD="$FLG" FAKE_REFUSE=$L28/update-refused-constants.log FAKE_FORCE=$L28/update-force-constants-unsaved.log FAKE_FORCE_RC=0 FAKE_OK=$M/step1-adds/App.mpr bash -c "bash $B/stepupdate.sh $S/fa2 $S/fa2.plan --force-ui MendixSSO --unattended; rc=\$?; cat $S/fa2/.stepupdate/kept.txt | sed 's/^/kept: /'; exit \$rc"
 newapp fa3 '111349 10.6.2 MendixSSO\n'
+ctl stepupdate-forced-accept-ui-no-yes-pass 1 'KEPT: MendixSSO .*FORCED-UNSAVED' '!committed [0-9a-f]{7}' -- env UPG_UPDATE_CMD="$FLG" FAKE_REFUSE=$L28/update-refused-constants.log FAKE_FORCE=$L28/update-force-constants-unsaved.log FAKE_FORCE_RC=0 FAKE_OK=$M/step1-adds/App.mpr bash $B/stepupdate.sh $S/fa3 $S/fa3.plan --force-ui MendixSSO --accept-unsaved MendixSSO:ui --unattended
+ctl stepupdate-forced-accept-files-no-yes-catch 1 'KEPT: MendixSSO .*FORCED-UNSAVED' '!committed [0-9a-f]{7}' -- env UPG_UPDATE_CMD="$FLG" FAKE_REFUSE=$L28/update-refused-constants.log FAKE_FORCE=$L28/update-force-constants-unsaved.log FAKE_FORCE_RC=0 FAKE_OK=$M/step1-adds/App.mpr bash $B/stepupdate.sh $S/fa3 $S/fa3.plan --force-ui MendixSSO --accept-files MendixSSO --unattended
 ctl stepupdate-forced-nothing-saved-accept-pass 0 'accepted \(--accept-unsaved MendixSSO\)' 'committed [0-9a-f]{7}' 'UNSAVED \(replay by hand\): MendixSSO' -- env UPG_UPDATE_CMD="$FLG" FAKE_REFUSE=$L28/update-refused-constants.log FAKE_FORCE=$L28/update-force-constants-unsaved.log FAKE_FORCE_RC=0 FAKE_OK=$M/step1-adds/App.mpr bash $B/stepupdate.sh $S/fa3 $S/fa3.plan --force-ui MendixSSO --accept-unsaved MendixSSO
+newapp fa3 '111349 10.6.2 MendixSSO\n'
+ctl stepupdate-forced-accept-settings-catch 0 'accepted \(--accept-unsaved MendixSSO\)' 'committed [0-9a-f]{7}' 'UNSAVED \(replay by hand\): MendixSSO' -- env UPG_UPDATE_CMD="$FLG" FAKE_REFUSE=$L28/update-refused-constants.log FAKE_FORCE=$L28/update-force-constants-unsaved.log FAKE_FORCE_RC=0 FAKE_OK=$M/step1-adds/App.mpr bash $B/stepupdate.sh $S/fa3 $S/fa3.plan --force-ui MendixSSO --accept-unsaved MendixSSO:settings
 # review of GF-48: one element saved is no reason to ignore the ones that were not (a page saved, two constants lost), and a JAR_DEPENDENCY
 # row ("not evidence of an edit" in the log itself) is no loss at all
 newapp fa4 '111349 10.6.2 MendixSSO\n'
@@ -10835,6 +12019,57 @@ sed -i.bak 's/^- FAIL Shop.Customer.name: 2 rows differ$/- PASS* Shop.Customer.n
 python3 $B/heal.py finalize --work $HL/h7 > /dev/null 2>&1
 ctl heal-gate-accepted-row-closed-catch 0 '!Shop\.Customer\.name' -- python3 $B/heal.py nj --work $HL/h7
 ctl heal-gate-accepted-keeps-others-open-pass 0 'Shop\.Order\.total' -- python3 $B/heal.py nj --work $HL/h7
+# field report CR1: a REAL-REGRESSION data row (rows lost) the person accepted in allow.txt (PASS* in diff.md after --from diff)
+# stayed in the stop; it closes now, while a check that still has an open row stays
+python3 $here/lib/mkheal.py $HL/h7r > /dev/null 2>&1
+python3 $B/heal.py plan --work $HL/h7r --round 1 > /dev/null 2>&1
+sed -i.bak 's/^- FAIL Shop.Order.total: 5 -> 4 rows$/- PASS* Shop.Order.total: 5 -> 4 rows (accepted: removed by the module update)/' $HL/h7r/diff.md
+python3 $B/heal.py finalize --work $HL/h7r > /dev/null 2>&1
+ctl heal-gate-accepted-real-regression-closed-catch 0 '!Shop\.Order\.total' 'Shop\.Customer\.name' -- python3 $B/heal.py nj --work $HL/h7r
+python3 $here/lib/mkheal.py $HL/h7s > /dev/null 2>&1
+python3 $B/heal.py plan --work $HL/h7s --round 1 > /dev/null 2>&1
+sed -i.bak 's/^- FAIL Shop.Order.total: 5 -> 4 rows$/- PASS* Shop.Order.total: 5 -> 4 rows (accepted: x)/' $HL/h7s/diff.md; printf -- '- FAIL Shop.Order.total: values changed
+' >> $HL/h7s/diff.md
+python3 $B/heal.py finalize --work $HL/h7s > /dev/null 2>&1
+ctl heal-gate-accepted-check-still-open-pass 0 'Shop\.Order\.total' -- python3 $B/heal.py nj --work $HL/h7s
+# TC2 rung 2: the owner removed a whole module on purpose (approved.txt "Mod.* # reason", idcheck closed its data), yet the
+# journeys on its pages stayed real-regression (7 actions on 4 pages) and the cockpit asked "Fix the <module> pages".
+# One approved removal now closes those journey rows as "removed", with the decision's reason; other modules stay open.
+mkrm() { python3 $here/lib/mkheal.py $1 > /dev/null 2>&1; python3 -I - $1 <<'PY'
+import json, sys
+w = sys.argv[1]
+for side, rows in (("e2e-after/after", {"act-Gone.Config.btnSave": {"verdict": "FAIL", "not_pass": ["FAIL open Gone.Config: the title changed"]},
+                                         "act-Gone.List.btnNew": {"verdict": "INVALID", "why": "not run: the old app did not run it either"},
+                                         "page:Gone.Home": {"verdict": "FAIL", "not_pass": ["FAIL open Gone.Home: not found"]},
+                                         "act-Kept.Edit.btnSave": {"verdict": "FAIL", "not_pass": ["FAIL open Kept.Edit: the title changed"]}}),
+                   ("e2e-before-picked/before-picked", {"act-Gone.Config.btnSave": {"verdict": "PASS"}, "page:Gone.Home": {"verdict": "PASS"},
+                                                        "act-Kept.Edit.btnSave": {"verdict": "PASS"}})):
+    p = f"{w}/{side}/summary.json"; d = json.load(open(p)); d["journeys"].update(rows); json.dump(d, open(p, "w"))
+PY
+}
+hclsr() { python3 -I -c "
+import json,sys
+for r in json.load(open(sys.argv[1]+'/heal.json'))['rows']:
+    if r['id']==sys.argv[2]: print(r['id'], '=>', r['class'], '/', r['result'], '/', r['evidence'])" "$1" "$2"; }
+mkrm $HL/rm1; printf '# accepted\nGone.* # P-7 owner decision: module Gone removed, its links are microflow URLs now\nKept.Edit # a page-level line is not a module removal\n' > $HL/rm1/approved.txt
+python3 $B/heal.py plan --work $HL/rm1 --round 1 > $HL/planrm1.out 2>&1
+ctl heal-removed-module-closes-journey-catch 0 "journey:act-Gone\.Config\.btnSave => removed / accepted: removed on purpose: P-7 owner decision: module Gone removed" "belongs to the module Gone, removed on purpose \(approved\.txt 'Gone\.\*'\)" '!real-regression' -- hclsr $HL/rm1 journey:act-Gone.Config.btnSave
+ctl heal-removed-module-invalid-and-page-ids-pass 0 'journey:act-Gone\.List\.btnNew => removed /' 'journey:page:Gone\.Home => removed /' -- sh -c "$(declare -f hclsr); hclsr $HL/rm1 journey:act-Gone.List.btnNew; hclsr $HL/rm1 journey:page:Gone.Home"
+ctl heal-removed-other-module-stays-open-pass 0 'journey:act-Kept\.Edit\.btnSave => real-regression' -- hclsr $HL/rm1 journey:act-Kept.Edit.btnSave
+ctl heal-removed-not-in-stop-catch 0 'Kept\.Edit' '!Gone\.' -- python3 $B/heal.py nj --work $HL/rm1
+ctl heal-removed-class-line-pass 0 'removed 3' -- cat $HL/planrm1.out
+# the new model still has the module (heal-new-docs.json): the approval does not explain the failure, the row is classified as before
+mkrm $HL/rm2; printf 'Gone.* # P-7 removed\n' > $HL/rm2/approved.txt; echo '{"modules": ["Gone", "Kept"], "docs": ["Gone.Config"]}' > $HL/rm2/heal-new-docs.json
+python3 $B/heal.py plan --work $HL/rm2 --round 1 > /dev/null 2>&1
+ctl heal-removed-module-still-in-new-model-pass 0 'journey:act-Gone\.Config\.btnSave => real-regression' '!removed' -- hclsr $HL/rm2 journey:act-Gone.Config.btnSave
+mkrm $HL/rm3; printf 'Gone.* # P-7 removed\n' > $HL/rm3/approved.txt; echo '{"modules": ["Kept"], "docs": ["Kept.Edit"]}' > $HL/rm3/heal-new-docs.json
+python3 $B/heal.py plan --work $HL/rm3 --round 1 > /dev/null 2>&1
+ctl heal-removed-module-gone-from-new-model-pass 0 'journey:act-Gone\.Config\.btnSave => removed / .*the new model has no module Gone' -- hclsr $HL/rm3 journey:act-Gone.Config.btnSave
+# heal.py docs: the new model's modules and documents (a synthetic model, mkmodel.py)
+mkdir -p $HL/docs; printf '{"modules": [{"name": "Kept", "pages": [{"name": "Edit"}]}, {"name": "Other", "docs": [{"type": "Microflows$Microflow", "name": "ACT_Go", "data": {}}]}]}\n' > $HL/docs/spec.json
+python3 $here/lib/mkmodel.py $HL/docs/spec.json $HL/docs/new > /dev/null 2>&1
+ctl heal-docs-new-model-names-pass 0 '"Kept"' '"Kept\.Edit"' '"Other\.ACT_Go"' -- sh -c "python3 $B/heal.py docs --model $HL/docs/new/App.mpr --out $HL/docs/out.json > /dev/null && cat $HL/docs/out.json"
+ctl heal-docs-wired-in-pipeline-pass 0 'heal\.py" docs --model "\$MPR" --out "\$WORK/heal-new-docs\.json"' -- sed -n '/^step_heal() {/,/^}/p' $B/cloud/upgrade-pipeline.sh
 # seedname (a seeded value used as an entity or member name): the classifier, the plan, the owner note, and bin/seedname_fix.py itself
 python3 $here/lib/mkheal.py $HL/h4 > /dev/null 2>&1
 python3 -I - $HL/h4 <<'PY'
@@ -10981,6 +12216,85 @@ ctl proposal-testing-plan-no-inventory-says-so-pass 0 'external calls: not measu
 
 
 # build loop (steps/heal.md): the fixed repair rows run again while they lower the error count, at most UPG_BUILD_ROUNDS (default 2) more rounds
+# T7/T12 (11.18 field run): who a build stop waits for, over the check logs, kept list and routes that run recorded
+BOC=controls/build_owner_control.sh
+ctl build-owner-stored-data-asks-catch 0 'Paused, waiting for 1 answer from you' '!Nothing for you to answer' -- bash $TK/$BOC data
+ctl build-owner-stored-data-options-catch 0 'May 4 fields and 2 links between records be deleted\?' '^    update: Yes, update WorkflowCommons' '^    replan: ' '!\(recommended\)' -- bash $TK/$BOC data pending
+ctl build-owner-stored-data-writes-all-six-catch 0 '^6$' -- bash -c "bash $TK/$BOC data writes | grep -c '^approved.txt: REMOVED .* by Ana via chat'"
+ctl build-owner-replan-writes-nothing-pass 0 'nothing to write for the pipeline' '!^approved.txt' -- bash $TK/$BOC data writes replan
+ctl build-owner-held-theme-asks-catch 0 'Paused, waiting for 1 answer from you' 'We recommend: Update Atlas_Core to 4\.8\.0' '!Nothing for you to answer' -- bash $TK/$BOC files
+ctl build-owner-held-theme-reruns-update-catch 0 'pipeline --work w --from update' '^owner: person' '!^owner: agent' -- bash $TK/$BOC files stop
+ctl build-owner-answered-not-asked-again-catch 0 'already approved; the update step has to run again' '!waiting for' '!Nothing for you to answer' -- bash $TK/$BOC answered-files
+ctl build-owner-data-answered-not-asked-again-catch 0 'already approved; the update step has to run again' '!waiting for' -- bash $TK/$BOC answered-data
+ctl build-owner-unknown-error-not-claimed-catch 0 'It is not known yet whether you have to answer|the agent looks at the errors first' '!Nothing for you to answer' '!Nothing you can answer' -- bash $TK/$BOC none
+ctl build-owner-tool-fails-not-claimed-catch 0 'did not run' '!Nothing for you to answer' -- bash $TK/$BOC nofacts
+ctl build-owner-network-kept-not-asked-pass 0 '^owner: agent' 'pipeline --work w --from build' '!^owner: person' -- bash $TK/$BOC network stop
+ctl build-owner-repairable-stays-agent-pass 0 'Nothing for you to answer' '!not known' -- bash $TK/$BOC repair
+ctl build-owner-mxbuild-in-held-module-catch 0 'sit in Atlas_Core, which was kept' '!Nothing for you to answer' -- bash $TK/$BOC mxbuild-held
+ctl build-owner-mxbuild-own-code-pass 0 'Nothing for you to answer' -- bash $TK/$BOC mxbuild-free
+# review of PR #377: the resume command, who may answer, what the card shows, changes the update cannot save, --skip
+ctl build-owner-only-build-dropped-catch 0 'pipeline --work w --from update$' '!--only' -- bash $TK/$BOC only stop
+ctl build-owner-only-kept-same-step-pass 0 'pipeline --work w --only build --from build$' -- bash $TK/$BOC repair-only stop
+ctl build-owner-agent-add-refused-catch 0 "needs a person's own answer, not 'agent'" '^add: exit 2$' '!^approved.txt' -- bash $TK/$BOC data writes update agent
+ctl build-owner-unattended-add-refused-catch 0 '^add: exit 2$' '!^force-ui.txt' -- bash $TK/$BOC files writes update 'ASSUMED (unattended)'
+ctl build-owner-agent-apply-refused-catch 0 "REFUSED, 'agent' is not a person" '^approved lines: none$' -- bash $TK/$BOC data ledger agent
+ctl build-owner-toolkit-apply-refused-catch 0 "REFUSED, 'toolkit" '^approved lines: none$' -- bash $TK/$BOC data ledger 'toolkit (night run)'
+ctl build-owner-unattended-source-apply-refused-catch 0 'REFUSED' '^approved lines: none$' -- bash $TK/$BOC data ledger Ana unattended
+ctl build-owner-person-apply-pass 0 '^approved lines: 6$' '!REFUSED' -- bash $TK/$BOC data ledger Ana
+ctl build-owner-unsaved-not-accepted-at-once-catch 0 '^force-ui.txt: Atlas_Core ' '!^accept-unsaved.txt' -- bash $TK/$BOC unsaved writes
+ctl build-owner-unsaved-list-first-catch 0 '^unsure: You chose to update Atlas_Core; the agent first has to list' '--from build$' '!^owner: person' -- bash $TK/$BOC answered-unsaved stop
+ctl build-owner-unsaved-listed-asks-catch 0 'overwrite 6 changes of your own\?' '^      - layout Atlas_Core.Phone_Sidebar: own logo$' -- bash $TK/$BOC unsaved-listed pending
+ctl build-owner-unsaved-listed-writes-accept-catch 0 '^accept-unsaved.txt: Atlas_Core ' -- bash $TK/$BOC unsaved-listed writes
+ctl build-owner-forced-unsaved-names-settings-catch 0 "cannot save 3 settings of the app's own" '!screen changes' -- bash $TK/$BOC forced pending
+ctl build-owner-person-line-before-editroute-catch 0 'already approved' '!waiting for' -- bash $TK/$BOC answered-both
+ctl build-owner-skip-released-catch 0 '^kept: MendixSSO$' '!^kept: -?Atlas_Core' -- bash $TK/$BOC answered-skipped keeps
+ctl build-owner-skip-not-asked-again-catch 0 'already approved' '!waiting for' -- bash $TK/$BOC answered-skipped
+ctl build-owner-pending-lists-all-20-catch 0 'May 20 fields be deleted' 'OldSetting1$' 'OldSetting20$' -- bash $TK/$BOC many-data pending
+ctl build-owner-page-lists-all-20-catch 0 '^card: 20$' '^question whole: 1$' -- bash $TK/$BOC many-data card
+ctl build-owner-long-list-names-file-catch 0 '60 items, too many to show here' 'work/NEEDS-JUDGMENT.md$' '!OldSetting2$' -- bash $TK/$BOC long-data pending
+ctl build-owner-agent-card-names-real-step-catch 0 'It reruns from update' '!reruns from build' -- bash $TK/$BOC answered-files card
+# the page for the person: copied where the harness can send it, a picture at a stop, never a stopped run
+# the update after all is asked again when the module went back on the keep list: its last line counts (step_keeps)
+ctl build-owner-kept-again-asks-again-catch 0 'waiting for 1 answer from you' '!already approved' -- bash $TK/$BOC answered-rekept
+# a yes to a list never covers a change the list does not name, and holds for that list only
+ctl build-owner-unsaved-short-list-not-asked-catch 0 'misses 5 of the 6 changes the run recorded in Atlas_Core \(.*layout NativePhone_TopBarOnly' '--from build$' '!^owner: person' -- bash $TK/$BOC unsaved-short stop
+ctl build-owner-forced-short-list-not-asked-catch 0 'misses 2 of the 3 changes the run recorded in Atlas_Core;' '!^owner: person' -- bash $TK/$BOC forced-short stop
+ctl build-owner-forced-full-list-asks-pass 0 'overwrite 3 changes of your own\?' '^      - constant Atlas_Core.C: 3$' -- bash $TK/$BOC forced-listed pending
+ctl build-owner-unsaved-uncounted-said-catch 0 'The run did not record how many there are' -- bash $TK/$BOC unsaved-uncounted card
+ctl build-owner-listed-yes-carries-hash-catch 0 '^accept-unsaved.txt: Atlas_Core list=ui:[0-9a-f]{12} # ' -- bash $TK/$BOC unsaved-listed writes
+ctl build-owner-listed-yes-passed-pass 0 '^args: --accept-unsaved Atlas_Core:ui$' -- bash $TK/$BOC answered-unsaved-listed args
+ctl build-owner-listed-yes-not-asked-again-pass 0 'already approved' '!waiting for' -- bash $TK/$BOC answered-unsaved-listed
+ctl build-owner-yes-to-settings-not-to-screens-catch 0 '^args: --accept-unsaved Atlas_Core:settings$' -- bash $TK/$BOC answered-forced-listed-other args
+ctl build-owner-other-loss-asks-again-catch 0 'overwrite 3 changes of your own\?' "cannot save the app's own screen changes" '!already approved' -- bash $TK/$BOC answered-forced-listed-other stop-text
+ctl build-owner-changed-list-asks-again-catch 0 'overwrite 7 changes of your own\?' -- bash $TK/$BOC answered-unsaved-listed-changed pending
+ctl build-owner-changed-list-yes-not-passed-catch 0 '^args: none$' -- bash $TK/$BOC answered-unsaved-listed-changed args
+# editroute's FILES line has no list hash: the pipeline still passes it for the files, and it is no yes to a list of unsaved changes
+ctl build-owner-files-line-still-passed-pass 0 '^args: .*--accept-(files|unsaved) Atlas_Core$' -- bash $TK/$BOC unsaved-bare args
+ctl build-owner-files-line-no-yes-to-list-pass 0 'overwrite 6 changes of your own\?' -- bash $TK/$BOC unsaved-bare pending
+ctl build-owner-files-line-not-as-unsaved-catch 0 '^args: --accept-files Atlas_Core$' '!--accept-unsaved' -- bash $TK/$BOC unsaved-bare args
+# an answer is recorded where the rerun reads it: these three wrote nothing, or something the pipeline never passed, and came back
+ctl build-owner-logic-answer-recorded-catch 0 'You chose to update Atlas_Core; the agent first moves that logic into a module .*Atlas_Core_Ext' '--from update$' '!^owner: person' -- bash $TK/$BOC answered-logic stop
+ctl build-owner-logic-agent-first-catch 0 '--from build$' '^owner: person' -- bash $TK/$BOC logic stop
+ctl build-owner-files-unknown-answer-acts-catch 0 '^args: --accept-files Atlas_Core$' -- bash $TK/$BOC answered-unknown args
+ctl build-owner-files-unknown-not-asked-again-catch 0 'already approved' '!waiting for' -- bash $TK/$BOC answered-unknown
+ctl build-owner-files-drop-asks-with-counts-catch 0 'cut its style and script files from 35 to 4\?' '!\(recommended\)' -- bash $TK/$BOC drop pending
+ctl build-owner-files-drop-answer-acts-catch 0 '^args: --accept-files Atlas_Core --accept-drop Atlas_Core$' -- bash $TK/$BOC answered-drop args
+ctl build-owner-files-drop-not-asked-again-catch 0 'already approved' '!waiting for' -- bash $TK/$BOC answered-drop
+ctl build-owner-files-drop-agent-refused-pass 0 '^add: exit 2$' '!^accept-' -- bash $TK/$BOC drop writes update agent
+# the served page where the machine's Git name is the agent's (a cloud session): it asks for a name, and takes a person's
+ctl cockpit-name-asked-catch 0 '^who: .*"ask": true' "^no name: .*'Claude' is not a person's name: type your name.*answer in chat.*\[422\]" '^typed: .*by Ana de Vries.*\[200\]' '^ledger: update by Ana de Vries via page$' -- bash $TK/$BOC data serve Claude
+ctl cockpit-name-agent-typed-refused-catch 0 '^typed: .*type your name.*\[422\]' '^ledger: empty$' -- bash $TK/$BOC data serve Claude 'Claude Code'
+ctl cockpit-name-real-person-accepted-catch 0 '^typed: .*by Claude Monet.*\[200\]' -- bash $TK/$BOC data serve Claude 'Claude Monet'
+ctl cockpit-name-git-person-not-asked-pass 0 '^who: .*"ask": false' '^no name: .*by Cleo Vos.*\[200\]' -- bash $TK/$BOC data serve 'Cleo Vos'
+ctl cockpit-name-phone-catch 0 '^name field: shown|^SKIP' '^after a reload: Ana de Vries$|^SKIP' '^answer: Saved: .* by Ana de Vries|^SKIP' '!sideways scroll: yes' -- bash $TK/$BOC data click Claude
+ctl cockpit-copy-no-dead-buttons-catch 0 '^copy: 0 answer buttons; says: .*Answer in chat|^SKIP' '^copy closes: yes$|^SKIP' '^name field: hidden$|^SKIP' '!sideways scroll: yes' -- bash $TK/$BOC data click 'Cleo Vos'
+CSC=controls/cockpitshot_control.sh
+ctl cockpitshot-copy-then-unchanged-catch 0 '^cockpitshot: page .*/COCKPIT\.html$' '^cockpitshot: unchanged' '^changed: cockpitshot: page' -- bash $TK/$CSC copy
+ctl cockpitshot-header-clock-is-no-change-catch 0 '^cockpitshot: page' '^cockpitshot: unchanged' '^header: 22 h 5' '^header: 24 h ' -- bash $TK/$CSC clock
+ctl cockpitshot-no-browser-never-stops-catch 0 '^cockpitshot: no picture \(' '^exit 0$' '^picture file: no$' -- bash $TK/$CSC nobrowser
+ctl cockpitshot-no-page-never-stops-catch 0 '^cockpitshot: no page' '^exit 0$' -- bash $TK/$CSC nopage
+ctl cockpitshot-picture-top-of-page-pass 0 '^cockpitshot: picture|^SKIP no browser' '^width: 780|^SKIP' -- bash $TK/$CSC shot
+ctl skill-show-the-page-once-pass 0 '^SKILL\.md:1$' '^elsewhere:0$' '^unless the owner asks$' -- bash -c "cd $TK; grep -c 'Show the page\.' SKILL.md | sed 's/^/SKILL.md:/'; grep -l 'SendUserFile' SETUP-PROMPT.md steps/*.md | wc -l | tr -d ' ' | sed 's/^/elsewhere:/'; grep -o 'unless the owner asks' SKILL.md"
 ctl pipeline-build-loop-bounded-pass 0 'UPG_BUILD_ROUNDS:-2' 'no progress: stop' -- sh -c "sed -n '/^step_build() {/,/^}/p' $B/cloud/upgrade-pipeline.sh | grep -oE 'UPG_BUILD_ROUNDS:-2|no progress: stop' | sort -u"
 ctl pipeline-build-loop-skipped-in-dry-run-pass 0 'DRY" != 1 .*UPG_BUILD_ROUNDS' -- sh -c "sed -n '/^step_build() {/,/^}/p' $B/cloud/upgrade-pipeline.sh | grep -E 'DRY.* != 1 .*UPG_BUILD_ROUNDS'"
 ctl pipeline-heal-step-order-pass 0 'journeys heal apidirect diff gate' -- sh -c "grep -E '^STEPS=' $B/cloud/upgrade-pipeline.sh | sed 's/.*afterwalk //; s/)//'"
@@ -11012,12 +12326,16 @@ ctl cockpit-case-file-pass 0 "^case files: \['regression_module-X\.json'\]$" '^o
 # a regression without a case file gets one from the run's own files (no manual case writing): count, old and new shot of the failing
 # step, the carried screen edits as the first place to look; a written case file wins
 ctl cockpit-auto-case-pass 0 '^auto: 2 actions that work on the old app fail on the new one \(M\.P, M\.Q\)\. \| tiles: \[2, 2, 1\] \| shots: True True \| carried: .*screen edits in Theme\. .*options: \[.accept., .fix., .old-wrong.\]$' '^written case kept: Seven break$' -- python3 $here/found_means_control.py $T/fmc2 cases
+# TC2 rung 2: the pages of a module the new model no longer has were explained as "the update carried over the app's own screen
+# edits in Atlas_Core". With heal-new-docs.json the case says the pages are gone first; the screen-edit line goes when every page is gone
+ctl cockpit-auto-case-gone-pages-catch 0 "^gone why: .* \|\| 2 of the 2 pages no longer exist in the new model: M\.P, M\.Q \(module M removed\)\. Restore them, or accept the removal in writing" '^gone why: .*\| tiles: \[2, 2, 2\]$' '!^gone why: .*carried over' -- python3 $here/found_means_control.py $T/fmc3 cases gone
+ctl cockpit-auto-case-some-gone-keeps-edits-pass 0 '^part why: .* \|\| 1 of the 2 pages no longer exist in the new model: M\.P\. .* \|\| The update carried over the app.s own screen edits in Theme\.' -- python3 $here/found_means_control.py $T/fmc4 cases gone
 ctl cockpit-render-time-from-timing-pass 0 'Shop|App upgrade' '1 h 40|1 h 30' -- $CK render
 # cockpit clarity (10-second test, runs TLT / pr6 / fixture): the page opens with one plain sentence, what is broken apart from what is not measured,
 # ONE action with its recommended choice, who changed what; the rest is folded. Stop files are real captures with paths replaced (fixtures/cockpit/stops).
 ctl cockpit-brief-status-sentence-catch 0 '^Upgrade from Mendix 10\.24\.1 to 11\.1\.0: 13 of 14 steps done\. Paused, waiting for 6 answers from you\.$' -- $CK brief
 ctl cockpit-brief-broken-apart-from-unmeasured-catch 0 '^Broken for your users$' '^2 things worked on the old app and fail on the new one\.$' '^Not measured yet$' -- $CK brief
-ctl cockpit-brief-one-action-with-choice-catch 0 '^Do this now$' '^Decide: Overlay blocks 2 clicks$' '^We recommend: Fix the app$' '^One click, then 5 more$' -- $CK brief
+ctl cockpit-brief-one-action-with-choice-catch 0 '^Do this now$' '^Decide: Overlay blocks 2 clicks$' '^We recommend: Fix the app$' '^Answer in chat, then 5 more$' -- $CK brief
 ctl cockpit-brief-gate-lines-pass 0 '^Upgrade from Mendix 10\.24\.1 to 11\.1\.0: 5 of 10 checks closed \(50%\)\.' '^2 checks have not run yet\. That is not a failure: nobody knows yet\. 1 needs a decision\.$' "^30 changes to the app so far: 5 by the toolkit's automatic tools, 1 by the AI agent, 0 by a person, 24 not labelled" -- $CK brief-who
 ctl cockpit-brief-agent-stop-not-yours-catch 0 '^Upgrade from Mendix 9\.24\.23 to 10\.24\.0: just started\. Paused: the agent has to do something and rerun\. Nothing for you to answer\.$' '^Nothing you can answer here\. The agent has to finish this \(Module plan missing\) and rerun\.$' '!Resolve' '!waiting for' -- $CK brief-stop-agent
 ctl cockpit-brief-stop-title-plain-catch 0 '^Decide: Journeys on the upgraded app$' '!NEW app' '!REGRESSION' '!INVALID' '!exit 1' '^The run stopped during this step: Running the user paths on old and new\.$' '!user user' -- $CK brief-stop-judgment
@@ -11081,7 +12399,8 @@ ctl cockpit-brief-tests-stopped-not-unstarted-catch 0 '^The tests stopped during
 ctl cockpit-brief-nothing-needed-ranked-choices-catch 0 '^Nothing needed from you now\.$' '^The AI made 18 choices on its own\. Open this to see the 3 with the most impact$' '^ranked: Atlas_Web_Content: held back at its old version, a person has to look\. \| DeepLink: held back at its old version, a person has to look\. \| AmazonTranslateConnector: your own edits are kept or carried over\.$' '^The other 15 are routine version updates and rules\.' '!choices are open for your review' -- $CK chk-chosen
 ctl cockpit-brief-routine-choices-no-ranking-pass 0 '^The AI made 18 choices on its own$' '^None of the 18 changes how the app behaves; they are routine version updates and rules\.' '!most impact' -- $CK chk-routine-only
 ctl cockpit-brief-who-plain-catch 0 '^Shown after the final check\. So far every change is a commit you can review\. Nobody has approved the plan yet; the AI made 18 choices on its own \(unattended run\)\.$' '^Who changed what:$' '!ASSUMED' '!Counted from' -- $CK chk-who
-ctl cockpit-header-time-labelled-catch 0 '· chk · 60 min run time so far$' '· chk · 1 h 01 run time$' -- $CK chk-header
+ctl cockpit-clock-split-catch 0 '^open stop: 60 min machine time so far · 1 h 36 waiting for you · 2 h 38 since start$' '^running: 1 h 10 machine time so far · 1 h 26 waiting for you · 2 h 38 since start$' '^no timing: None$' -- $CK clock
+ctl cockpit-header-time-labelled-catch 0 '· chk · 1 h 0[12] machine time so far · [0-9][0-9 hmin]* waiting for you · [0-9][0-9 hmin]* since start$' '· chk · 1 h 01 machine time · 26 min waited for you · 1 h 29 start to end$' '!run time' -- $CK chk-header
 # WTD round (field run WTD, auto mode): parked items are counted and located on the page, never "Nothing needed"; with nothing parked it still says so
 ctl cockpit-parked-not-nothing-catch 0 '^3 parked items wait for your answer\. The run went on without them\.$' '^They are listed in NEEDS-JUDGMENT\.md in the work folder' '!^Nothing needed from you now\.$' -- $CK parked-idle
 ctl cockpit-parked-none-says-nothing-pass 0 '^Nothing needed from you now\.$' '!parked' -- $CK parked-none
@@ -11193,6 +12512,13 @@ ctl editroute-brain-notes-pass 0 "^brain: Realmod \['architecture/ext'" "^brain:
 ctl editroute-reset-pass 0 '^editroute-reset: [1-9][0-9]* line' '^force-ui.txt: Handmod # a person forced this$' '!^force-ui.txt: .*# editroute' '^approved-step editroute lines: 0$' '!^work: edit-routes.json$' '^rc=0$' -- $ER reset
 ctl editroute-reroute-adds-route-pass 0 '^ROUTE Cosmo XASSOC' '^routes: Cosmo COSMETIC\+XASSOC$' '^route-plan.txt: 7 2.0.0 Cosmo$' -- $ER reroute
 ctl editroute-reroute-same-reason-held-catch 0 '^ROUTE Cosmo HOLD: the routed update kept it again for the same reason' '^rc=1$' -- $ER reroute
+ctl f1118-editroute-pre-only-module-gets-line-catch 0 '^ROUTE Uimod REPLAY' '^route-plan\.txt: 7 2\.0\.0 Uimod ' '^force-ui\.txt: Uimod ' '!^route-plan\.txt: 9 ' '!^NOPLAN' -- $ER preonly routed
+ctl f1118-editroute-pre-only-old-package-held-catch 0 '^ROUTE Uimod HOLD: 2\.0\.0 target package made before 10\.21' '!^route-plan\.txt: 7 ' '!^force-ui\.txt: ' -- $ER preonly old-package
+ctl f1118-editroute-no-plan-line-said-catch 0 '^NOPLAN Uimod: routed, but neither plan\.txt nor plan-pre\.txt' -- $ER preonly no-line
+# 11.18 field run: Administration went first (planorder: the owner's import restores the association), WorkflowCommons was then kept, 12 CE1613
+ctl f1118-editroute-kept-owner-assoc-catch 0 '^ASSOC Administration: WorkflowCommons\.TaskAssignmentHelper_Account -> replay/Administration\.mdl' '^rc=0$' '^Administration\.mdl: create or modify association WorkflowCommons\.TaskAssignmentHelper_Account$' '^Administration\.mdl: grant read .*TaskAssignmentHelper_Account' '^Administration\.guids: WorkflowCommons\.TaskAssignmentHelper_Account$' '!^Administration\.mdl: /$' -- $ER assocs kept
+for k in owner-updated approved target-kept; do ctl f1118-editroute-assoc-$k-untouched-pass 0 '^editroute-assocs: no association of a kept module was dropped' '^rc=1$' '!^Administration\.mdl' -- $ER assocs $k; done
+ctl f1118-pipeline-assocs-before-replay-catch 0 '^route_kept kept_owner_assocs replay_edits $' -- sh -c "sed -n '/^step_update() {/,/^}/p' $B/cloud/upgrade-pipeline.sh | grep -oE '^  (route_kept|kept_owner_assocs|replay_edits)$' | tr -d '\n' | sed 's/^  //; s/  / /g; s/\$/ /'; echo"
 # GF-36: reset dropped the approvals of steps already committed, reopening findings the step had closed
 ctl editroute-reset-keeps-done-approval-catch 0 '^approved.txt: Vendmod.E.Gone # editroute VENDOR' '^rc=0$' -- $ER reset-done
 # GF-31: a kept line left by an earlier pass is not "kept again" when the last pass never reached the module
@@ -11234,9 +12560,29 @@ PDO=$T/podman-only; mkdir -p $PDO; printf '#!/bin/sh\ncase "$1" in info) echo "5
 PDK=$T/podman-docker; mkdir -p $PDK; cp $PDO/podman $PDK/podman; printf '#!/bin/sh\ncase "$1" in info) echo "5.0 x86_64";; context) exit 1;; *) exit 0;; esac\n' > $PDK/docker; chmod +x $PDK/podman $PDK/docker
 ctl doctor-podman-no-docker-shim-catch 1 'FAIL  docker +podman answers but docker info does not' 'fix: install the docker shim \(the podman-docker package\) or alias docker to podman' '!ok    docker' -- env UPG_CONTAINER_RUNTIME=podman PATH=$PDO:$PATH bash $B/doctor.sh
 ctl doctor-podman-with-docker-shim-pass 0 'ok    docker +podman daemon up' '!FAIL  docker' -- sh -c "env UPG_CONTAINER_RUNTIME=podman PATH=$PDK:\$PATH bash $B/doctor.sh; exit 0"
+# T3 (11.18 field run): a 10 to 11 run has no e5-mx9 image and needs none; a Mendix 9 run, or no version known, still asks for it
+T3D=$T/t3doctor; mkdir -p $T3D; printf '#!/bin/sh\ncase "$1" in info) echo "5.0 x86_64";; context) exit 1;; image) [ "$3" != e5-mx9 ];; *) exit 0;; esac\n' > $T3D/docker; chmod +x $T3D/docker
+t3doc() { env -u SOURCE_FULL -u TARGET_FULL -u TARGET2_FULL -u UPG_CONTAINER_RUNTIME DOCKER_HOST=unix:///var/run/docker.sock PATH=$T3D:$PATH "$@"; true; }
+ctl doctor-t3-mx9-image-not-needed-10to11-catch 0 'ok    images +mig-mx10 postgres:16 eclipse-temurin:21-jdk .*e5-mx9 not needed: no Mendix 9 in the versions given' '!FAIL  images' -- t3doc SOURCE_FULL=10.24.0.73019 TARGET_FULL=11.18.0 bash $B/doctor.sh
+ctl doctor-t3-mx9-image-args-10to11-catch 0 '!FAIL  images' 'ok    images' -- t3doc bash $B/doctor.sh 10.24.0.73019 11.18.0
+ctl doctor-t3-mx9-image-needed-mx9-pass 0 'FAIL  images +missing: e5-mx9' -- t3doc SOURCE_FULL=9.24.10.18073 TARGET_FULL=10.24.28.1 bash $B/doctor.sh
+ctl doctor-t3-mx9-image-versions-unknown-pass 0 'FAIL  images +missing: e5-mx9' -- t3doc bash $B/doctor.sh
 # Darwin arm64, DOCKER_HOST unset: the old ${DOCKER_HOST#unix://} died with "unbound variable"; now the Rosetta check runs and says it cannot tell (WARN)
 UND=$T/darwin-arm64; mkdir -p $UND; printf '#!/bin/sh\n[ "$1" = "-sm" ] && { echo "Darwin arm64"; exit 0; }\nexec /usr/bin/env uname "$@"\n' > $UND/uname; sed -i.sedi 's|exec /usr/bin/env uname|exec "$(PATH=${PATH#*:} command -v uname)"|' $UND/uname; rm -f $UND/uname.sedi; cp $PDK/docker $UND/docker; chmod +x $UND/uname $UND/docker
 ctl doctor-darwin-arm64-docker-host-unset-pass 0 'WARN  rosetta +cannot tell whether amd64 runs through Rosetta' '!unbound variable' -- sh -c "env -u DOCKER_HOST PATH=$UND:\$PATH bash $B/doctor.sh; exit 0"
+# TCX (field run, macOS): a stale MENDIX_PAT beat a valid ~/.mxcli/auth.json and downloads gave 401 "credential for profile
+# default was rejected" while the doctor said the token was fine. Both present = WARN naming MENDIX_PAT; the token never shows.
+DH=$T/doctor-tcx-home; mkdir -p $DH/.mxcli; echo '{"profiles":{}}' > $DH/.mxcli/auth.json; DHN=$T/doctor-tcx-noauth; mkdir -p $DHN
+ctl doctor-tcx-pat-overrides-authjson-catch 0 'WARN  login +MENDIX_PAT is set and ~/.mxcli/auth.json exists: mxcli uses MENDIX_PAT' 'fix: unset MENDIX_PAT' '!ok    login' '!tcx-stale-token' -- sh -c "env HOME=$DH MENDIX_PAT=tcx-stale-token DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh; exit 0"
+ctl doctor-tcx-authjson-only-pass 0 'ok    login +Marketplace token' '!WARN  login' '!FAIL  login' -- sh -c "env -u MENDIX_PAT HOME=$DH DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh; exit 0"
+ctl doctor-tcx-pat-only-pass 0 'ok    login +Marketplace token' '!WARN  login' '!tcx-stale-token' -- sh -c "env HOME=$DHN MENDIX_PAT=tcx-stale-token DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh; exit 0"
+# TCX: colima mounts only $HOME into its VM (mounts: []); a docker -v of a /tmp folder mounted an empty folder, no error.
+# A run folder outside $HOME on a colima socket = WARN mounts; under $HOME = ok; custom mounts or another socket = no line.
+mkdir -p $DH/.colima/upgrade $DH/.colima/wide; printf 'cpu: 4\nmounts: []\n' > $DH/.colima/upgrade/colima.yaml; printf 'mounts:\n  - location: /tmp\n    writable: true\n' > $DH/.colima/wide/colima.yaml
+ctl doctor-tcx-colima-run-in-tmp-catch 0 'WARN  mounts +colima mounts only \$HOME into its VM: UPG_ROOT=/tmp/tcx-run WORKDIR=/tmp/tcx-run/work is outside it' 'fix: make the run folder under \$HOME' -- sh -c "env HOME=$DH UPG_ROOT=/tmp/tcx-run WORKDIR=/tmp/tcx-run/work DOCKER_HOST=unix://$DH/.colima/upgrade/docker.sock PATH=$PDK:\$PATH bash $B/doctor.sh; exit 0"
+ctl doctor-tcx-colima-run-under-home-pass 0 'ok    mounts +colima mounts \$HOME; the run folders are under it' '!WARN  mounts' -- sh -c "env HOME=$DH UPG_ROOT=$DH/run WORKDIR=$DH/run/work DOCKER_HOST=unix://$DH/.colima/upgrade/docker.sock PATH=$PDK:\$PATH bash $B/doctor.sh; exit 0"
+ctl doctor-tcx-colima-custom-mounts-pass 0 '!WARN  mounts' '!ok    mounts' 'ok    docker' -- sh -c "env HOME=$DH UPG_ROOT=/tmp/tcx-run DOCKER_HOST=unix://$DH/.colima/wide/docker.sock PATH=$PDK:\$PATH bash $B/doctor.sh; exit 0"
+ctl doctor-tcx-not-colima-no-mounts-line-pass 0 '!WARN  mounts' '!ok    mounts' 'ok    docker' -- sh -c "env HOME=$DH UPG_ROOT=/tmp/tcx-run DOCKER_HOST=unix:///var/run/docker.sock PATH=$PDK:\$PATH bash $B/doctor.sh; exit 0"
 # AGO1-SETUP-2 (field run AGO1, Docker Desktop 29.9 with Rosetta on): the doctor said "cannot tell" for every non-colima docker, while
 # an amd64 container showed vendor_id VirtualApple. It now runs dockerhost.sh's probe (binfmt rosetta or VirtualApple) in an amd64
 # image already there: exit 0 = ok, else FAIL; no amd64 image = the WARN, and no image is pulled (the doctor changes nothing).
@@ -11611,6 +12957,15 @@ ctl harvest-old-brain-path-drafts-written-pass 0 '^[1-9]' -- sh -c "ls $HV/bio |
 ctl harvest-toolkit-written-pass 0 'frob_fix\.py' '!e2e-base/engine' '!replay/Mod' '!saved-edits/' -- cat $HV/tk/2026-01-02-HV1-harvest.md
 ctl harvest-brain-lookup-pass 0 '^- CE9987 .*brain has a note' 'decision-frob.*brain has no note' -- cat $HV/tk/2026-01-02-HV1-harvest.md
 ctl harvest-brain-draft-pass 0 'confidentiality: internal' 'status: draft-unreviewed' 'Widget_Fake\.FrobAction\(\)' '!mx\.logger calls crash' '!CE9987' -- cat $HV/bi/2026-01-02-HV1-upgrade.md
+# field report CR1: about 20 gaps in the run, one drafted learning. The rows no rule explains (toolkit-gaps.md) and the lines
+# written by hand to get past a stop are drafted too; lines a cockpit or chat answer wrote ([item:...]) and the pipeline's own rows are not
+HW=$HV/run-wa; mkdir -p $HW
+printf '# Toolkit gaps: 2 row(s)\n\n- `data:db.assoc.Mod.A_B` (unexplained difference): association gone | result: open | rule goes in: bin/diff.py\n- `journey:act-Mod.Page.btn` (test does not run on either app): no click path | result: fails on both apps | rule goes in: bin/gen_journeys.py\n' > $HW/toolkit-gaps.md
+printf '# accepted changes\ndb.assoc.Mod.A_B # removed by the module update, owner said so in chat\ndb.assoc.Mod.C_D # [item:regression:module-db] by Ana via page: x\n' > $HW/allow.txt
+printf 'db.assoc.Mod.X_Y # written by the toolkit\n' > $HW/allow-effective.txt
+printf 'P-1 | Gridmod | module | keep old version | Ana | - | CONFIRMED\nK-1 | keep 3 unlisted modules | module | keep | owner | - | DECIDED\n' > $HW/DECISIONS.md
+ctl harvest-workarounds-catch 0 ', 2 toolkit gaps, 2 hand workarounds$' -- hv --work $HW --inbox $HV/tkw --brain-inbox $HV/biw
+ctl harvest-workarounds-draft-catch 0 '^## Rows no toolkit rule explains' 'data:db\.assoc\.Mod\.A_B` \(unexplained difference\)' '^## Workarounds written by hand' 'allow\.txt: db\.assoc\.Mod\.A_B # removed by the module update' 'DECISIONS\.md: K-1 \| keep 3 unlisted modules' '!item:regression' '!Mod\.X_Y' '!P-1 \| Gridmod' -- cat $HV/tkw/2026-01-02-HV1-harvest.md
 ctl harvest-scrub-pass 0 '!'"$HV" -- cat $HV/tk/2026-01-02-HV1-harvest.md $HV/bi/2026-01-02-HV1-upgrade.md
 ctl harvest-denylist-catch 1 'Acmecorp' '!^harvest: wrote' -- sh -c "python3 -I $B/harvest.py --code HV1 --brain $HV/brain --date 2026-01-02 --work $HV/run-deny --inbox $HV/tk-deny --brain-inbox $HV/bi-deny 2>&1; rc=\$?; ls $HV/tk-deny 2>/dev/null; exit \$rc"
 ctl harvest-denylist-wrote-nothing-pass 0 '^none$' -- sh -c "ls $HV/tk-deny/*.md 2>/dev/null || echo none"
@@ -11786,12 +13141,15 @@ ctl submit-loose-inbox-lands-in-contrib-pass 0 'upgrade-toolkit/contrib/inbox/20
 ctl submit-loose-inbox-draft-left-pass 0 '^2026-01-02-HV1-upgrade.md$' '!harvest' -- ls $LS/brain
 # 4. the line at the end of a run
 cp -R $HV/run $FB/eol; fbr --work $FB/eol --exit 4 --step build --code HV1 --source 9.24.0 --target 10.24.0 > $FB/eol.out 2>&1
-ctl feedback-end-line-catch 0 '^1 learnings drafted .{1,3} send them back: bin/submit-learnings\.sh toolkit --inbox .*/eol/learnings --dry-run$' 'toolkit bug\? the issue summary is in .*FEEDBACK-REPORT\.md' -- cat $FB/eol.out
+ctl feedback-end-line-catch 0 '^1 learnings drafted, not sent: the cockpit asks .Send them back. \(decisions\.py pending --work .*/eol lists it; by hand: bin/submit-learnings\.sh toolkit --inbox .*/eol/learnings --dry-run\)$' 'toolkit bug\? the issue summary is in .*FEEDBACK-REPORT\.md' -- cat $FB/eol.out
 ctl feedback-end-line-is-last-pass 0 'learnings drafted' -- tail -n 1 $FB/eol.out
 fbr --work $FB/eol --exit 0 --step x --code HV1 > $FB/eol0.out 2>&1
 ctl feedback-end-line-pass-run-no-bug-line-pass 0 '^1 learnings drafted' '!toolkit bug' -- cat $FB/eol0.out
 ctl feedback-end-line-no-drafts-quiet-pass 0 '^feedback: ' '!learnings drafted' -- fbr --work $FB/nocode --exit 13
 ctl feedback-end-line-command-works-pass 0 'checks clean, 1 file' '^dry run: nothing committed or pushed$' -- sl toolkit --inbox $FB/eol/learnings --repo $SL/repo --dry-run
+# the leak checks run at every exit, so the learnings card shows what Send would do (field report, Dec)
+ctl feedback-dry-run-written-catch 0 'checks clean, 1 file' '^dry run: nothing committed or pushed$' '^exit 0$' -- cat $FB/eol/learnings/.dry-run.txt
+ctl feedback-dry-run-in-report-pass 0 '^Dry run of the send, now:$' 'press Send on the cockpit card' -- cat $FB/eol/FEEDBACK-REPORT.md
 # 6. the triage workflow: a stand-in gh, the labelling block of the workflow file run as written
 WF=$TK/../.github/workflows/triage.yml; TRI=$T/triage; mkdir -p $TRI/bin
 awk '/# --- triage begin/{f=1;next}/# --- triage end/{f=0}f' $WF | sed 's/^ \{10\}//' > $TRI/label.sh
@@ -11862,7 +13220,7 @@ ctl cockpit-allow-unmatched-fold-catch 0 'fold section: 1' 'allow line 1 matched
 ctl cockpit-allow-matched-no-section-pass 0 'fold section: 0' -- $CK allow-all-matched
 
 # --- cockpit clarity, round 7 (SNOW, issue 25): a decision for a person is the top card, with its choices said in it ---
-ctl cockpit-person-stop-card-names-choices-catch 0 '^The update rerun finds replay commits already in the app\. What should we do\?$' '^Your choices: Rewind the app to the convert commit or Keep the replays\.$' '^The run is paused until you answer\. One click$' '^cards: 1$' '!Nothing you can answer' -- $CK p7-replay
+ctl cockpit-person-stop-card-names-choices-catch 0 '^The update rerun finds replay commits already in the app\. What should we do\?$' '^Your choices: Rewind the app to the convert commit or Keep the replays\.$' '^The run is paused until you answer\. Answer in chat$' '^cards: 1$' '!Nothing you can answer' -- $CK p7-replay
 ctl cockpit-person-stop-three-choices-catch 0 '^Your choices: Update the kept module, Put the old widget back or Accept the skew\.$' '!Nothing you can answer' -- $CK p7-widgetskew
 ctl cockpit-one-option-question-no-choices-line-pass 0 '^Continue with the old jar\?$' '!Your choices' -- $CK p7-one-option
 ctl cockpit-agent-stop-headline-no-file-name-catch 0 '^Nothing you can answer here\. The agent has to finish this \(the list of add-on updates that go before the Mendix 11 conversion is missing\) and rerun\.$' '!plan-pre' -- $CK p7-agent-file
@@ -11892,7 +13250,7 @@ ctl target-text-names-no-patch-catch 0 '^no target patch in the text$' -- bash -
 DV1=$T/dv1; mkdir -p $DV1
 ctl docs-no-sibling-toolkit-path-catch 0 '^none$' -- sh -c "cd $TK && grep -nE 'Mendix/mxcli-project-toolkit|mxcli-project-toolkit/upgrade-toolkit' SKILL.md SETUP.md SETUP-PROMPT.md steps/*.md playbooks/*.md READING-THE-VERDICT.md || echo none"
 # GM-A2: SKILL.md carries the permission-check rule; every bin/ file that writes the model (bson.encode, UPDATE/INSERT on Unit, binary unit write) is named there by path, and each listed tool exists.
-ctl skill-permission-rule-catch 0 'permission rules' 'covers any wrapper' 'never route around' '!MISSING' -- sh -c 'cd "$1" || exit 2; grep -o -e "permission rules" -e "covers any wrapper" -e "never route around" SKILL.md | sort -u; for f in $(grep -rliE "bson\.encode|\.write\(uid|UPDATE +Unit|INSERT (OR REPLACE )?INTO +Unit|open\(f, \"wb\"\)" bin | sort); do grep -qF "$f" SKILL.md || echo "MISSING $f"; done; for f in bin/repair/copy_mappings.py bin/repair/copydoc.py bin/repair/exprparam_source.py bin/repair/repoint_images.py bin/repair/widgetrestore.py bin/repair/widgetroute.py bin/restore_guid.py bin/restoreunit.py; do [ -f "$f" ] || echo "MISSING $f"; done' _ "$TK"
+ctl skill-permission-rule-catch 0 'permission rules' 'covers any wrapper' 'never route around' '!MISSING' -- sh -c 'cd "$1" || exit 2; grep -o -e "permission rules" -e "covers any wrapper" -e "never route around" SKILL.md | sort -u; for f in $(grep -rliE "bson\.encode|\.write\(uid|UPDATE +Unit|INSERT (OR REPLACE )?INTO +Unit|open\(f, \"wb\"\)" bin | sort); do grep -qF "$f" SKILL.md || echo "MISSING $f"; done; for f in bin/repair/copy_mappings.py bin/repair/copydoc.py bin/repair/exprparam_source.py bin/repair/idsubtype.py bin/repair/repoint_images.py bin/repair/widgetrestore.py bin/repair/widgetroute.py bin/restore_guid.py bin/restoreunit.py; do [ -f "$f" ] || echo "MISSING $f"; done' _ "$TK"
 ctl skill-widget-xml-lesson-catch 0 'package XML' 'removing it removes' 'GM-19' '!MISSING' -- sh -c 'cd "$1" || exit 2; grep -o -e "package XML" -e "removing it removes" -e "GM-19" SKILL.md | sort -u; [ -f bin/replacement_check.py ] || echo "MISSING replacement_check.py"' _ "$TK"
 # GM-39: the R4 (Deep Link) row of replacements.tsv, the card triage prints, names the role trap, UrlPrefix (no mxcli syntax, by hand) and the /p/ to /link/ move.
 ctl replacements-r4-card-three-items-catch 0 '^role trap$' '^UrlPrefix$' '^p-to-link$' '!MISSING' -- sh -c 'r=$(grep -P "^R4\t" "$1/playbooks/replacements.tsv"); for k in "role trap:allowed roles" "UrlPrefix:UrlPrefix: mxcli has no syntax for it" "p-to-link:/p/ to /link/.*breaks bookmarks"; do if printf "%s" "$r" | grep -Eq "${k#*:}"; then echo "${k%%:*}"; else echo "MISSING ${k%%:*}"; fi; done' _ "$TK"

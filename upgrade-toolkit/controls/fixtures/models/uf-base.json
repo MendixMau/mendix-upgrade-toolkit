@@ -1,0 +1,13 @@
+{"modules": [
+  {"name": "Shop", "module_roles": ["User", "Anonymous"],
+   "docs": [
+     {"type": "Microflows$Microflow", "name": "URL_Item",
+      "data": {"AllowedModuleRoles": [3, "Shop.User", "Shop.Anonymous"], "ApplyEntityAccess": true, "Url": "item/{ID}",
+               "ObjectCollection": {"$Type": "Microflows$MicroflowObjectCollection", "Objects": [3,
+                 {"$Type": "Microflows$ActionActivity", "Action": {"$Type": "Microflows$MicroflowCallAction",
+                  "MicroflowCall": {"$Type": "Microflows$MicroflowCall", "Microflow": "Shop.ACT_Open"}}}]}}},
+     {"type": "Microflows$Microflow", "name": "ACT_Open",
+      "data": {"AllowedModuleRoles": [3], "ApplyEntityAccess": false, "Url": ""}},
+     {"type": "Microflows$Microflow", "name": "ACT_Other",
+      "data": {"AllowedModuleRoles": [3, "Shop.User"], "ApplyEntityAccess": false, "Url": ""}}]}],
+ "security": {"user_roles": {"User": ["Shop.User"], "Guest": ["Shop.Anonymous"]}, "admin": "User", "guest": "Guest"}}

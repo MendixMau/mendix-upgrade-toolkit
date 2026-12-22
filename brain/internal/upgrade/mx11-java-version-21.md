@@ -12,7 +12,8 @@ sources:
   - {title: "Studio Pro 11.14 release notes", url: "https://docs.mendix.com/releasenotes/studio-pro/11.14/", date: "2026-09-15"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: stale
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.14.0: 'Apps can now be configured to use Java 25 in App Settings.'; 'Newly created apps are now configured to use Java 25 by default.'; 'Deprecated support for Java 21 ... Mendix recommends using Java 25.'; upgrade guide: 'Studio Pro 10.21 and above requires your application to use Java 21.'", why: "Java 21 is required only for 11.0 to 11.13. From 11.14, Java 25 is supported and recommended, so the fix 'set Java version to 21' is outdated there. Overlaps with mx11-java-version-21-deprecated but makes a different claim."}
 
 ---
 **What changes:** Java 21 is required. Category: platform or configuration change. Severity in the catalog: blocker.

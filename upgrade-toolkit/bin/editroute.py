@@ -37,15 +37,20 @@ Routes, per refused module (the module is updated in all of them except HOLD):
   editroute.py score   --work W --app A --plan W/plan.txt [--ledger F]   did each route work: editroute-score.tsv, exit 1 when a
                        kept module did not end on the plan's version (held, replay failed, or kept again)
   editroute.py plan    --work W --app A --original W/original.mpr --plan W/plan.txt   writes the route files, prints ROUTE lines
+  editroute.py assocs  --work W --app A --original W/original.mpr                     after the routes: an association a KEPT module
+                       owns that the update of the module it points into dropped (the owner's own update, which restores it, did
+                       not run) -> replay/<Target>.mdl and .guids. Exit 0 = something to replay, 1 = nothing
   editroute.py collect --work W                                                       after the routed update: builds replay/
-Files: W/edit-routes.json (one row per module), W/route-plan.txt (the plan lines of the routed modules, plan order), and
+Files: W/edit-routes.json (one row per module), W/route-plan.txt (the plan lines of the routed modules, plan order;
+W/plan-pre.txt gives the line of a module only that plan has), and
 appends to W/force-ui.txt, W/accept-unsaved.txt, W/approved.txt, W/approved-step.txt. Exit 0 = something routed, 1 = nothing.
 """
-import argparse, difflib, glob, json, os, re, subprocess, sys, time
+import argparse, difflib, fnmatch, glob, json, os, re, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localedits  # noqa: E402  (MXCLI, CACHE, fetch_pkg)
 import idcheck  # noqa: E402
+import mprmodel  # noqa: E402
 import planorder  # noqa: E402
 
 UI_KINDS = {"PAGE", "LAYOUT", "SNIPPET", "IMAGE", "IMAGECOLLECTION", "CONSTANT"}
@@ -137,7 +142,7 @@ def route_module(mod, why, S, ledit, original, cache, mpr, planned=()):
     """-> (route, reason, extra) for one kept module."""
     logs = sorted(glob.glob(os.path.join(S, f"step*-{mod}.log")), key=lambda p: int(re.search(r"step(\d+)-", p).group(1)))
     log = logs[-1] if logs else ""
-    if re.search(r"NETWORK|update failed|Java user code|javasource", why):
+    if re.search(r"NETWORK|update failed|Java user code|javasource|target package made before", why):
         return "HOLD", why, {}
     if "idcheck REVIEW" in why:
         # the file the kept reason names: a later step of the same module (WM1: step10, a refusal) has no idcheck, and
@@ -212,6 +217,16 @@ def append(path, lines):
             f.write("".join(ln + "\n" for ln in new))
 
 
+def plan_lines(W, plan):
+    """The plan lines of PLAN, after those of plan-pre.txt whose module PLAN does not have: a module updated only before the convert
+    and kept there is routed here too (11.18 field run: FeedbackModule was forced and never got a plan line, so nothing updated it)."""
+    def of(p):
+        return [ln for ln in rd(p).splitlines() if len(ln.split()) >= 3 and not ln.startswith("#")]
+    main_ = of(plan)
+    have = {ln.split()[2] for ln in main_}
+    return [ln for ln in of(os.path.join(W, "plan-pre.txt")) if ln.split()[2] not in have] + main_
+
+
 def cmd_plan(a):
     W, app = os.path.abspath(a.work), os.path.abspath(a.app)
     S = os.path.join(app, ".stepupdate")
@@ -256,7 +271,9 @@ def cmd_plan(a):
     json.dump(list(rows.values()), open(os.path.join(W, "edit-routes.json"), "w"), indent=1)
     rows = now
     go = {x["module"] for x in rows if x["route"] != "HOLD"}
-    plan = [ln for ln in rd(a.plan).splitlines() if len(ln.split()) >= 3 and not ln.startswith("#") and ln.split()[2] in go]
+    plan = [ln for ln in plan_lines(W, a.plan) if ln.split()[2] in go]
+    for mod in sorted(go - {ln.split()[2] for ln in plan}):
+        print(f"NOPLAN {mod}: routed, but neither plan.txt nor plan-pre.txt has a line for it, so nothing updates it")
     with open(os.path.join(W, "route-plan.txt"), "w") as f:
         f.write("# modules the update kept, routed by editroute.py (edit-routes.json)\n" + "".join(ln + "\n" for ln in plan))
     append(os.path.join(W, "force-ui.txt"), [f"{x['module']} # editroute {x['route']}" for x in rows
@@ -482,6 +499,49 @@ def member_grant(line, names):
     return f"grant {', '.join(rights)} on entity {m.group(2)}" if rights else None
 
 
+def assoc_parts(x, d, tmp):
+    """([(label, mdl)], [held]) for x["assocs"]: associations a module update dropped, back with the member access they had."""
+    parts, held = [], []
+    # from the ORIGINAL model, not save-edits: on WM1 the forced update wrote no association-*.mdl for the 4
+    # associations the app's Email module owns into Email_Connector (data test 2026-11-16), so nothing was replayed
+    owners, others = {}, {}
+    for q in x.get("assocs", []):
+        f = os.path.join(d, f"association-{q.replace('.', '_')}.mdl")
+        mdl = describe(x["original"], "association", q) if x.get("original") else None
+        mdl = mdl or (rd(f) if os.path.exists(f) else None)
+        if not mdl:
+            held.append(f"association {q}: not in the original model or the saved edits")
+            continue
+        # GF-35: DESCRIBE ends a statement with a lone "/" line and mxcli exec refuses it; and the part is dry-run
+        # like every other replay part, so a result mxcli check refuses is held, never executed
+        mdl = re.sub(r"(?m)^[ \t]*/[ \t]*\r?\n?", "", mdl)
+        ok, why = checked(mdl, x["app_mpr"], tmp, q) if x.get("app_mpr") else (True, "")
+        if not ok:
+            held.append(f"association {q}: mxcli check refuses the result: {why}")
+            continue
+        parts.append((f"association {q}: from the original model, original id restored after", mdl))
+        m = re.search(r"\bfrom\s+([\w.]+)\s+to\s+([\w.]+)", mdl)
+        if m:
+            owners.setdefault(m.group(1), []).append(q.split(".", 1)[1])
+            if m.group(2) != m.group(1):
+                others.setdefault(m.group(2), []).append(q.split(".", 1)[1])
+    # a re-created association has no member access (ReadWrite became None; a build error on a non-persistent
+    # owner, data test 2026-11-16): the owner's grant lines that name it go in again
+    for ent, names in owners.items():
+        g = [ln.strip() for ln in (describe(x["original"], "entity", ent) or "").splitlines()
+             if ln.strip().startswith("grant ") and any(re.search(rf"\b{re.escape(n)}\b", ln) for n in names)]
+        if g:
+            parts.append((f"member access on {ent} for {len(names)} association(s)", "\n".join(g)))
+    # the other entity lost it too (cold CMM run 8: Employee_Account to Administration.Account, 5 CE2729 on the
+    # Employee pages); that one is often a vendor entity, so only the association member goes back, merged into
+    # each rule (mxcli's grant adds members to the role's rule, it keeps the rest)
+    for ent, names in others.items():
+        g = [y for ln in (describe(x["original"], "entity", ent) or "").splitlines() if (y := member_grant(ln, names))]
+        if g:
+            parts.append((f"member access on {ent} for {len(names)} association(s), the other side", "\n".join(g)))
+    return parts, held
+
+
 def cmd_collect(a):
     W = os.path.abspath(a.work)
     try:
@@ -540,43 +600,9 @@ def cmd_collect(a):
                     continue
                 parts.append((f"{kind} {name}: {how}", mdl))
         if "XASSOC" in routes:
-            # from the ORIGINAL model, not save-edits: on WM1 the forced update wrote no association-*.mdl for the 4
-            # associations the app's Email module owns into Email_Connector (data test 2026-11-16), so nothing was replayed
-            owners, others = {}, {}
-            for q in x.get("assocs", []):
-                f = os.path.join(d, f"association-{q.replace('.', '_')}.mdl")
-                mdl = describe(x["original"], "association", q) if x.get("original") else None
-                mdl = mdl or (rd(f) if os.path.exists(f) else None)
-                if not mdl:
-                    held.append(f"association {q}: not in the original model or the saved edits")
-                    continue
-                # GF-35: DESCRIBE ends a statement with a lone "/" line and mxcli exec refuses it; and the part is dry-run
-                # like every other replay part, so a result mxcli check refuses is held, never executed
-                mdl = re.sub(r"(?m)^[ \t]*/[ \t]*\r?\n?", "", mdl)
-                ok, why = checked(mdl, x["app_mpr"], tmp, q) if x.get("app_mpr") else (True, "")
-                if not ok:
-                    held.append(f"association {q}: mxcli check refuses the result: {why}")
-                    continue
-                parts.append((f"association {q}: from the original model, original id restored after", mdl))
-                m = re.search(r"\bfrom\s+([\w.]+)\s+to\s+([\w.]+)", mdl)
-                if m:
-                    owners.setdefault(m.group(1), []).append(q.split(".", 1)[1])
-                    if m.group(2) != m.group(1):
-                        others.setdefault(m.group(2), []).append(q.split(".", 1)[1])
-            # a re-created association has no member access (ReadWrite became None; a build error on a non-persistent
-            # owner, data test 2026-11-16): the owner's grant lines that name it go in again
-            for ent, names in owners.items():
-                g = [ln.strip() for ln in (describe(x["original"], "entity", ent) or "").splitlines()
-                     if ln.strip().startswith("grant ") and any(re.search(rf"\b{re.escape(n)}\b", ln) for n in names)]
-                if g:
-                    parts.append((f"member access on {ent} for {len(names)} association(s)", "\n".join(g)))
-            # the other entity lost it too (cold CMM run 8: Employee_Account to Administration.Account, 5 CE2729 on the
-            # Employee pages); that one is often a vendor entity, so only the association member goes back, merged into
-            # each rule (mxcli's grant adds members to the role's rule, it keeps the rest)
-            for ent, names in others.items():
-                g = [y for ln in (describe(x["original"], "entity", ent) or "").splitlines() if (y := member_grant(ln, names))]
-                if g:
-                    parts.append((f"member access on {ent} for {len(names)} association(s), the other side", "\n".join(g)))
+            ap, ah = assoc_parts(x, d, tmp)
+            parts += ap
+            held += ah
             with open(os.path.join(W, "replay", f"{mod}.guids"), "w") as g:
                 g.write("".join(q + "\n" for q in x.get("assocs", [])))
         for h in held:
@@ -593,6 +619,69 @@ def cmd_collect(a):
         print(f"COLLECT {mod}: {len(parts)} element(s) -> replay/{mod}.mdl" + (f", {len(held)} held for a person" if held else ""))
         n += 1
     json.dump(allrows, open(os.path.join(W, "edit-routes.json"), "w"), indent=1)
+    return 0 if n else 1
+
+
+def cmd_assocs(a):
+    """11.18 field run: Administration was updated before WorkflowCommons, as planorder says (the owner's import puts its association
+    back), then WorkflowCommons was kept for a data finding. Nothing put WorkflowCommons.TaskAssignmentHelper_Account back, and its 12
+    CE1613 hid every other error at the build. The order is right; what was missing is the owner's import."""
+    W, app = os.path.abspath(a.work), os.path.abspath(a.app)
+    mpr = os.path.join(app, next((f for f in os.listdir(app) if f.endswith(".mpr")), ""))
+    try:
+        old, new = (idcheck.build(idcheck.load(p)[0]) for p in (a.original, mpr))
+        vold, vnew = ({m: v["version"] for m, v in mprmodel.Model.load(p).modules.items()} for p in (a.original, mpr))
+    except (SystemExit, Exception) as e:
+        print(f"editroute-assocs: NOT CHECKED, a model could not be read: {e}")
+        return 2
+    try:
+        rows = json.load(open(os.path.join(W, "edit-routes.json")))
+    except (OSError, ValueError):
+        rows = []
+    routed = {q for x in rows for q in x.get("assocs", [])}
+    ap = os.path.join(W, "approved.txt")
+    gone_ok = [p for p, _ in idcheck.read_approved(ap)] if os.path.exists(ap) else []
+    guids = {i["guid"] for i in new["association"].values()}
+    by = {}
+    for q, i in sorted(old["association"].items()):
+        ends = [e for e in (i["parent"], i["child"]) if e]
+        target = next((e.split(".")[0] for e in ends if e.split(".")[0] != i["module"]), None)
+        if q in new["association"] or i["guid"] in guids or q in routed or not target or target == "System":
+            continue
+        if i["module"] not in vnew or vold.get(i["module"]) != vnew[i["module"]] or vold.get(target) == vnew.get(target):
+            continue   # the owner was updated (its new version decides), or the target was not (not this drop)
+        if len(ends) == 2 and all(e in new["entity"] for e in ends) and not any(fnmatch.fnmatch(q, p) for p in gone_ok):
+            by.setdefault(target, []).append(q)
+    if not by:
+        print("editroute-assocs: no association of a kept module was dropped by another module's update")
+        return 1
+    tmp = os.path.join(W, "replay", ".merge")
+    os.makedirs(tmp, exist_ok=True)
+    n = 0
+    for target, qs in by.items():
+        x = {"module": target, "route": "XASSOC", "assocs": qs, "original": a.original, "app_mpr": mpr, "kept_because": "",
+             "reason": f"its update dropped {len(qs)} association(s) that modules kept at their version own into it"}
+        parts, x["held"] = assoc_parts(x, os.path.join(W, "saved-edits", target), tmp)
+        done = [q for q in qs if any(lab.startswith(f"association {q}:") for lab, _ in parts)]
+        for h in x["held"]:
+            print(f"HELD {target} {h}")
+        if done:
+            f = os.path.join(W, "replay", f"{target}.mdl")
+            with open(f, "a") as out:
+                out.write(("" if out.tell() else "mdl 1;\n") + f"/* associations of kept modules the {target} update dropped (editroute assocs) */\n")
+                for label, mdl in parts:
+                    out.write(f"\n/* {label} */\n" + re.sub(r"^mdl 1;\s*", "", mdl.strip(), flags=re.M) + "\n")
+            with open(os.path.join(W, "replay", f"{target}.guids"), "a") as g:
+                g.write("".join(q + "\n" for q in done))
+            print(f"ASSOC {target}: {', '.join(done)} -> replay/{target}.mdl, original id restored after")
+            n += len(done)
+        prev = next((r for r in rows if r["module"] == target), None)
+        if prev is None:
+            rows.append(x)
+        else:
+            prev["assocs"], prev["held"] = prev.get("assocs", []) + qs, (prev.get("held") or []) + x["held"]
+            prev["route"] = "XASSOC" if prev["route"] == "HOLD" else "+".join(dict.fromkeys(prev["route"].split("+") + ["XASSOC"]))
+    json.dump(rows, open(os.path.join(W, "edit-routes.json"), "w"), indent=1)
     return 0 if n else 1
 
 
@@ -647,7 +736,7 @@ def cmd_score(a):
     r = subprocess.run(["git", "-C", app, "log", "--format=%s"], capture_output=True, text=True)
     log = r.stdout.splitlines() if r.returncode == 0 else []
     want = {}
-    for ln in rd(a.plan).splitlines() if a.plan else []:
+    for ln in plan_lines(W, a.plan) if a.plan else []:
         f = ln.split()
         if len(f) >= 3 and f[0].isdigit():
             want[f[2]] = f[1]
@@ -695,10 +784,12 @@ def main():
     s = sp.add_parser("score")
     s.add_argument("--work", required=True); s.add_argument("--app", required=True); s.add_argument("--plan")
     s.add_argument("--ledger", help="append the rows here too (cross-run: UPG_ROUTE_LEDGER)"); s.add_argument("--label")
+    o = sp.add_parser("assocs")
+    o.add_argument("--work", required=True); o.add_argument("--app", required=True); o.add_argument("--original", required=True)
     r = sp.add_parser("reset")
     r.add_argument("--work", required=True); r.add_argument("--app", help="keeps the approvals of modules whose step commit exists here (GF-36)")
     a = ap.parse_args()
-    return {"plan": cmd_plan, "collect": cmd_collect, "score": cmd_score, "reset": cmd_reset}[a.cmd](a)
+    return {"plan": cmd_plan, "collect": cmd_collect, "score": cmd_score, "reset": cmd_reset, "assocs": cmd_assocs}[a.cmd](a)
 
 
 if __name__ == "__main__":

@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: unverifiable
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 9.0.5: 'Atlas UI 3.0 introduces refreshed look, new themesource folder structure...' confirms Atlas 3 structure change only. No row for the 7.23.4 -> 8.18.22 -> 9.18 procedure, Atlas 1.2.4, settings.json or login.css steps.", why: "Procedure is field-only; only the Atlas 3 folder-structure context is public."}
 ---
 **When**
 - An Mx7 app with a custom theme goes to Mx9.

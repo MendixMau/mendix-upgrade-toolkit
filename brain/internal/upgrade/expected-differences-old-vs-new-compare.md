@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 10.1.0: 'Now publish OpenAPI 3.0 specification for published REST services alongside OAS or Swagger 2.0'. 11.6.7: 'Improved default values for SessionKeepAliveUpdatesInterval (now 100 seconds) and ClusterManagerActionInterval (now 5 minutes) with automatic derivation on incompatibility' (also 11.11.0).", why: ""}
 ---
 **Use:** when you compare an app before and after an upgrade (start log, published endpoints, database contents), these rows
 showed up on a 9.24 app and are platform or tooling changes, so expect them on others. They are expected. List them as notes, do not file them as regressions.

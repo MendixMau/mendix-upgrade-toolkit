@@ -11,7 +11,8 @@ sources:
   - {title: "Studio Pro 11.0 release notes", url: "https://docs.mendix.com/releasenotes/studio-pro/11.0/", date: "2026-09-19"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.0.0: 'Block app start if file documents created before Mendix 5.12 exist; migrate first.'", why: ""}
 
 ---
 **What changes:** Apps with unmigrated pre-5.12 local file documents are blocked from starting. Category: behaviour change. Severity in the catalog: high.

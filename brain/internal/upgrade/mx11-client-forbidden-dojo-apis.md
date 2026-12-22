@@ -11,7 +11,8 @@ sources:
   - {title: "Mendix React Client", url: "https://docs.mendix.com/refguide/mendix-client/react/", date: "2026-09-15"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "docs.mendix.com/refguide/mendix-client/react/: 'JavaScript actions must not use any of the following client APIs: The global symbol dojo, dijit, mx.modulePath, mx.ui.openForm. These APIs are related to Dojo and are no longer needed.'", why: ""}
 
 ---
 **What changes:** JavaScript actions must not use the Dojo-era client APIs. Category: breaks only in the React client. Severity in the catalog: blocker.

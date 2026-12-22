@@ -11,7 +11,8 @@ sources:
   - {title: "Studio Pro 11.0 release notes", url: "https://docs.mendix.com/releasenotes/studio-pro/11.0/", date: "2026-09-19"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.0.0: 'OQL COALESCE function result type now uses type precedence for numeric arguments: Decimal, Long, Integer.'; 11.0.0: 'No longer allow aliases in OQL to contain dot ('.')'", why: ""}
 
 ---
 **What changes:** OQL COALESCE result type and alias-dot rules changed. Category: behaviour change. Severity in the catalog: medium.

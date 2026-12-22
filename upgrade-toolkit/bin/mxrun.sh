@@ -32,6 +32,9 @@
 #                 Reader race (AGO1, a HYPOTHESIS): a non-zero rc whose output names BsonUnitBuilder (the project reader's
 #                 Parallel.ForEach; mxbuild 11.12.8 failed 3 times in 'Reading project file' on an unchanged model, each time with
 #                 a different .NET exception) counts as a crash too, said as "suspected .NET thread race under emulation".
+#                 Not when the output says "Expected '$ID' as the first property of a storage object" (TCB-30): that is a unit
+#                 whose $ID is BSON binary subtype 3, it fails the same on every try (and with DOTNET_PROCESSOR_COUNT=1), so it
+#                 is not retried and the message names bin/repair/idsubtype.py.
 # .NET under emulation (AGO1, a HYPOTHESIS, not proven beyond 7 builds): on an arm64 host the container also gets
 #      DOTNET_PROCESSOR_COUNT=2 and DOTNET_TieredPGO=0 (next to DOTNET_EnableWriteXorExecute=0); with them the next three
 #      mxbuild calls of the field run passed first time. UPG_DOTNET_TAME=0 leaves them out, =1 adds them on any host; a variable
@@ -86,6 +89,7 @@ if [[ ${UPG_RETRY_CRASH:-0} -gt 0 ]]; then
     crashed=0; [[ $rc == 139 ]] && crashed=1
     [[ $rc != 0 ]] && grep -Eq 'signal: aborted|AccessViolationException|Segmentation fault' $o $e && crashed=1
     race=0; [[ $crashed == 0 && $rc != 0 ]] && grep -q 'BsonUnitBuilder' $o $e && { race=1; crashed=1; }   # AGO1 (hypothesis)
+    idsub=0; [[ $rc != 0 ]] && grep -Fq "Expected '\$ID' as the first property" $o $e && { idsub=1; race=0; crashed=0; }   # TCB-30: the model, not a race
     flake=0
     if [[ $crashed == 0 && $rc != 0 && $flaked == 0 ]] && grep -Eq 'Object reference not set|Collection was of a fixed size' $o $e; then
       if [[ $prevcrash == 1 ]]; then flake=1   # FM-2: a loader flake after a crash retry
@@ -103,6 +107,7 @@ if [[ ${UPG_RETRY_CRASH:-0} -gt 0 ]]; then
   done
   again=0; [[ $firstload == 1 && $flake == 0 && $rc != 0 ]] && ! grep -q 'The app contains:' $o $e && grep -Eq 'Object reference not set|Collection was of a fixed size' $o $e && again=1
   cat $o; cat $e >&2; rm -f $o $e
+  [[ $idsub == 1 ]] && print -u2 "mxrun.sh: \"Expected '\$ID' as the first property\" (rc $rc) is a model unit whose \$ID is not BSON binary subtype 0, not a .NET race: not retried. List and fix them with bin/repair/idsubtype.py <app> (then --apply), mx check, and rerun"
   [[ $again == 1 ]] && print -u2 "mxrun.sh: mx check died in the model loader again on the rerun (rc $rc), no check result: if a clean rerun a minute later shows the same exception, the model is broken (steps/repair.md row 29)"
   if [[ $crashed == 1 ]]; then
     print -u2 "mxrun.sh: tool crash (rc $rc) on all $((i + 1)) tries: the tool itself crashed, most likely not a model error"

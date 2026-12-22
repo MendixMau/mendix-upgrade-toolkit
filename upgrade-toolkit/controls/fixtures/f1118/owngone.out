@@ -1,0 +1,10 @@
+crosscalls: 0 planned module(s) capped, 0 noted, 8 not called by a kept module
+crosscalls: own modules 1; scanned 107 of their documents
+OWN WorkflowCommons 3.12.0 -> 4.13.0: 5 target(s) own modules use are gone from the 4.13.0 package
+  GONE association WorkflowCommons.WorkflowComment_WorkflowView (used by own Shop.Comments_TaskInbox)
+  GONE microflow WorkflowCommons.SUB_WorkflowView_FindOrCreate (used by own Shop.DS_GetWorkflowView_FromUserTask)
+  GONE microflow WorkflowCommons.SUB_WorkflowView_FindOrCreate (used by own Shop.SubmitCommentRequester)
+  GONE parameter WorkflowCommons.ACT_WorkflowCommentHelper_SaveNew.WorkflowView (used by own Shop.Comments_TaskInbox)
+  GONE parameter WorkflowCommons.ACT_WorkflowCommentHelper_SaveNew.WorkflowView (used by own Shop.SubmitCommentRequester)
+crosscalls: 5 target(s) used by own modules are gone in the plan versions
+  each one is CE1613 after the update: copy the old document into an own module and point the users at it, or keep the module (steps/repair.md row 28)

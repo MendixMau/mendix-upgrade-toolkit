@@ -18,7 +18,10 @@ the generalization chain, the attributes and associations, and every string of t
   APP            the app folder (the .mpr, mprcontents/ and javasource/ side by side) or the .mpr itself
   --target       the connector version the plan updates to; --plan-file reads it from stepupdate's plan.txt
                  ("<content id> <version> <Module>", repeatable, a later file wins)
-  --cache        the package cache (default UPG_CACHE or ~/.cache/upgrade-toolkit/mpk): <content id>-<version>.mpk, never downloaded
+  --cache        the package cache (default UPG_CACHE or ~/.cache/upgrade-toolkit/mpk): <content id>-<version>.mpk; a target
+                 package that is not cached is downloaded with `mxcli marketplace download` as planbuild.py and localedits.py do
+                 (UPG_MXCLI, else the mxcli on PATH), unless --no-download. Field run TCX: it was never downloaded and the NOT
+                 COMPARED line did not say how to get it; when the download is off or fails, the line now names the command
   --notes        the connector's release notes (default brain/baseline/versions/modules/teamcenter-connector.md): a removed
                  element with a documented replacement is reported RENAMED, one the notes only mention gets the note
 
@@ -138,6 +141,7 @@ def main():
     ap.add_argument("--target")
     ap.add_argument("--plan-file", action="append")
     ap.add_argument("--cache", default=os.environ.get("UPG_CACHE") or os.path.expanduser("~/.cache/upgrade-toolkit/mpk"))
+    ap.add_argument("--no-download", action="store_true", help="never download a target package that is not cached")
     ap.add_argument("--notes", default=DEFAULT_NOTES)
     ap.add_argument("--javasource")
     ap.add_argument("--json")
@@ -253,9 +257,22 @@ def main():
         print(f"tcconnector: target {target} is the installed version: nothing changes")
         return 0
     else:
-        pkg = crosscalls.package_model(a.cache, model.modules[C].get("package_id"), target)
+        cid = model.modules[C].get("package_id")
+        fetched = ""
+        if cid and not os.path.isfile(os.path.join(a.cache, f"{cid}-{target}.mpk")) and not os.path.isfile(os.path.join(a.cache, f"{cid}-{target}", "project.mpr")):
+            if a.no_download:
+                fetched = "--no-download"
+            else:
+                from planbuild import package as fetch_package  # the same download planbuild.py and localedits.py do
+                _mpk, fetched = fetch_package(cid, target, a.cache, True)
+                if not fetched:
+                    print(f"tcconnector: downloaded {cid}-{target}.mpk into {a.cache}", file=sys.stderr)
+        pkg = crosscalls.package_model(a.cache, cid, target)
         if pkg is None or C not in pkg.modules:
-            why = f"the package {model.modules[C].get('package_id')}-{target}.mpk is not in the cache {a.cache} (or has no module {C})"
+            why = f"the package {cid}-{target}.mpk is not in the cache {a.cache} (or has no module {C})"
+            if fetched or pkg is None:
+                why += (f" ({fetched})" if fetched else "") + (f"; get it with: mxcli marketplace download {cid} --version {target} -o "
+                                                               f"{os.path.join(a.cache, f'{cid}-{target}.mpk')}, then rerun" if cid else "")
         else:
             new, compared = conn_model(pkg, C), True
     notes = notes_index(a.notes, inst, target) if compared else None

@@ -638,7 +638,9 @@ def norm_request(r):
 def norm_error(msg):
     """The part of a runtime log error that does not depend on the runtime version: the first line of the message of the
     stopped activity (the log prefix, the exception class, the 'Caused by' chain and how much of a multi-line expression is
-    printed differ per version) and the first microflow activity it stopped in."""
+    printed differ per version). Not the stack frames: which microflow the runtime prints first differs per version, and the
+    wrapper's own name (ApiDirectTest.T_nnnn) per build (field report CR1: the same 500 on both sides read as a regression
+    because the old app named the sub-microflow and the new one its caller)."""
     parts = [x.strip() for x in norm_text(str(msg)).split(" | ")]
     head = re.split(r"handling the request\.?:?\s*", parts[0], maxsplit=1)
     text = head[1] if len(head) > 1 else parts[0]
@@ -647,8 +649,7 @@ def norm_error(msg):
         parts = parts[1:]
     text = re.sub(r"^(?:[\w.$]+Exception):\s*", "", text).strip()
     text = re.sub(r"^(?:[\w.$]+Exception):\s*", "", text).strip()
-    frame = next((x for x in parts[1:] if x.startswith("at ")), "")
-    return (text + (" @ " + frame if frame else ""))[:300]
+    return text[:300]
 
 
 def label_objects(body):

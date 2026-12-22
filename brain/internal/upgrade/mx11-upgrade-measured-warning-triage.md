@@ -10,7 +10,8 @@ layer: field
 sources:
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: unverifiable
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "field source only", why: "One app's measured warning list (10.24.13 to 11.12.0); no public source to check against."}
 ---
 One app's run (10.24.13 → 10.24.22 → 11.12.0):
 

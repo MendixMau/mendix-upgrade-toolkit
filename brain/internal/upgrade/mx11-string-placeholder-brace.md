@@ -12,7 +12,8 @@ sources:
   - {title: "Studio Pro 11.7 release notes", url: "https://docs.mendix.com/releasenotes/studio-pro/11.7/", date: "2026-09-15"}
   - {title: "Mendix field experience (internal sources not published)"}
 confidentiality: public
-status: draft-unreviewed
+status: reviewed
+review: {by: "Claude Opus 5.5 agent, for MendixMau", kind: "agent", date: "2026-12-11", checked_against: "sp-changes 11.6.1: 'Curly braces in placeholder text (e.g., {Name}) must now be escaped with extra opening brace (e.g., {{Name})'; 11.7.0 same", why: ""}
 
 ---
 **What changes:** Curly braces in placeholder text must be escaped with an extra opening brace. Category: behaviour change. Severity in the catalog: medium.

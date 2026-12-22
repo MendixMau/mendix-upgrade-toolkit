@@ -1,0 +1,5 @@
+{"from": "uf-base.json", "ops": [
+  ["set", "modules/0/docs/1/data/AllowedModuleRoles", [3, "Shop.User"]],
+  ["set", "modules/0/docs/2/data/ObjectCollection", {"$Type": "Microflows$MicroflowObjectCollection", "Objects": [3,
+    {"$Type": "Microflows$ActionActivity", "Action": {"$Type": "Microflows$MicroflowCallAction",
+     "MicroflowCall": {"$Type": "Microflows$MicroflowCall", "Microflow": "Shop.ACT_Open"}}}]}]]}

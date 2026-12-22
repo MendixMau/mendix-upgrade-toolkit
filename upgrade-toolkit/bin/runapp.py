@@ -3,6 +3,8 @@ r"""runapp.py: start a built Mendix app (.mda) on Postgres in Docker through the
 
   runapp.py start <name> <mda> <runtime-version> <db> [--login-override auto|off|<file>] [--harness-file auto|off|<list>]
                                                           unpack, start runtime container, run DDL, start; exit 0 = started
+                                                          (TCL-9: a failed start saves the log and removes its container,
+                                                          so the database is free again; UPG_KEEP_FAILED=1 keeps it)
   runapp.py quick <name> <mda> <runtime-version> <db> [--login-override ...] [--harness-file ...]
                                                           start, save the log, stop: the mandatory quick start of the new app
   runapp.py logs  <name>                                  save the container log to logs/runtime-<name>.log (an earlier
@@ -12,6 +14,9 @@ r"""runapp.py: start a built Mendix app (.mda) on Postgres in Docker through the
                                                           one stable file; the numbered copies moved with every save)
   runapp.py ports <name>                                  GF-14: exit 3 (an INFRA line naming the port) when the app port 8080+PORT_OFF or the admin
                                                           port 8090+PORT_OFF is held by anything but <prefix>-<name>; exit 0 when both are free
+  runapp.py pg                                            start (or create) the Postgres container and wait until it answers; exit 3
+                                                          (an INFRA line) when it does not. The baseline calls it before its
+                                                          first database command: on a fresh host nothing had started it (T2)
   runapp.py stop  <name>                                  save the log, remove the runtime container, prune run/<name>/ (BT-9: the
                                                           unpacked app and the runtime's files, 200 to 400 MB per start; the
                                                           small evidence files and data/files stay; UPG_KEEP_RUN=1 keeps all)
@@ -451,13 +456,33 @@ def start(name, mda, rtv, db, port_off=0, login_override=None, harness=None):
        "-p", f"{aport}:8090", "-p", f"{rport}:8080", "-e", "M2EE_ADMIN_PORT=8090", "-e", "M2EE_ADMIN_LISTEN_ADDRESSES=*",
        "-e", f"M2EE_ADMIN_PASS={PASS}", "-e", "MX_INSTALL_PATH=/rt",
        img, "java", "-Dfile.encoding=UTF-8", f"-Xmx{XMX}", "-jar", "/rt/runtime/launcher/runtimelauncher.jar", f"/w/run/{name}")
+    try:
+        return boot(name, db, aport, rport, consts)
+    except BaseException:  # an admin call that throws (a dead container, ^C) must not leave the database held either
+        print(f"runapp: start broke off; {discard(name, db)}")
+        raise
+
+
+def discard(name, db):
+    """TCL-9: a start that failed saved its log and left the runtime container running, holding its database open: the next
+    --from baseline could not drop and recreate the database and silently reused the old one. Save the log, then remove the
+    container (UPG_KEEP_FAILED=1 keeps it to look inside). Returns the text for the failure line."""
+    log = save_log(name)
+    if os.environ.get("UPG_KEEP_FAILED"):
+        return f"{log}; container {PREFIX}-{name} kept (UPG_KEEP_FAILED=1), it holds database {db} open until: docker rm -f {PREFIX}-{name}"
+    sh("docker", "rm", "-f", f"{PREFIX}-{name}", check=False)
+    return f"{log}; container {PREFIX}-{name} removed, database {db} is free (UPG_KEEP_FAILED=1 keeps it)"
+
+
+def boot(name, db, aport, rport, consts):
+    """Wait for the admin API, configure and start the runtime in the running container; 0 = started, 1 = not."""
     for _ in range(180):
         try:
             admin(aport, "echo", {"echo": "ping"}); break
         except Exception:
             time.sleep(2)
     else:
-        print(f"runapp: admin API did not come up; {save_log(name)}"); return 1
+        print(f"runapp: admin API did not come up; {discard(name, db)}"); return 1
     admin(aport, "create_log_subscriber", {"type": "console", "name": "stdout", "autosubscribe": "INFO"})  # 10.24+ logs nothing without one
     admin(aport, "start_logging")
     admin(aport, "update_appcontainer_configuration", {"runtime_port": 8080, "runtime_listen_addresses": "*", "runtime_jetty_options": {}})
@@ -487,7 +512,7 @@ def start(name, mda, rtv, db, port_off=0, login_override=None, harness=None):
     if r.get("result") == 0:
         admin(aport, "create_admin_user", {"password": "Local-only-1!"})
         return 0
-    print(f"runapp: NOT started; {save_log(name)}")
+    print(f"runapp: NOT started; {discard(name, db)}")
     return 1
 
 
@@ -544,6 +569,10 @@ def stop(name, guard=True):
                   f"named like it exist: {', '.join(others)}. Source the run's env.sh (or set UPG_NAME=<prefix>) and repeat; "
                   "UPG_ALLOW_DEFAULT_PREFIX=1 stops the default one anyway.", file=sys.stderr)
             sys.exit(2)
+    if f"{PREFIX}-{name}" not in sh("docker", "ps", "-a", "--format", "{{.Names}}", check=False).split():
+        print(f"runapp: stopped {PREFIX}-{name}: no container left (a failed start removed it); its log stays as it is")  # TCL-9: never overwrite it
+        prune_run(name)
+        return
     print(f"runapp: stopping container {PREFIX}-{name}")
     p = save_log(name)
     sh("docker", "rm", "-f", f"{PREFIX}-{name}", check=False)
@@ -551,7 +580,26 @@ def stop(name, guard=True):
     prune_run(name)
 
 
+def pg_up():
+    """0 when Postgres takes connections, else 3 with an INFRA line. Asked over TCP: while a new container initialises, its
+    temporary server answers on the socket only and then restarts, so a socket probe says ready too early."""
+    try:
+        ensure_pg()
+    except (OSError, subprocess.CalledProcessError) as e:
+        why = (getattr(e, "stderr", "") or str(e)).strip().splitlines()
+        print(f"runapp: INFRA cannot start the Postgres container {PG}: {why[-1] if why else e}")
+        return 3
+    for _ in range(60):
+        if subprocess.run(["docker", "exec", PG, "pg_isready", "-h", "127.0.0.1", "-U", "mendix"], capture_output=True).returncode == 0:
+            return 0
+        time.sleep(1)
+    print(f"runapp: INFRA the Postgres container {PG} does not answer after 60 s (docker logs {PG})")
+    return 3
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["pg"]:
+        sys.exit(pg_up())
     if len(sys.argv) < 3 or sys.argv[1] not in ("start", "quick", "logs", "stop", "ports"):
         sys.exit(__doc__)
     cmd, off = sys.argv[1], int(os.environ.get("PORT_OFF", 0))

@@ -7,7 +7,11 @@ Values are synthetic ("s<short>x<seq>", unique per entity even across specializa
 column such as System.User.Name; 1000+seq, fixed dates). Hashed-string columns stay NULL (valid "empty").
 
 Enumerations (T6R-13): valid enum values are not in the database, they are in the model. With --mpr <App.mpr> an enum
-column gets the enumeration's FIRST value (read with mprmodel.py); without it, or for an enum attribute the model does not
+column gets the enumeration's values in turn, row k the k-th (read with mprmodel.py). An enum attribute with a unique
+validation rule (a master table with one row per value) takes each value once across the entity and its specializations, and
+never a value a row already holds (read from the database first),
+so such an entity gets at most as many rows as the enumeration has values, listed on stderr (TCL-6: every row got the
+FIRST value, "duplicate key value violates unique constraint", and the baseline seed stopped). Without --mpr, or for an enum attribute the model does not
 name, the column stays NULL and the summary says how many and which, so an empty enum is never silent (a NULL status
 emptied the T6R DepartmentManager dashboard; batch 1 and T6R both needed a hand-written enumfill.py).
 FileDocuments (T6R-13): a seeded FileDocument row has no file in the runtime's file store; a page that shows it throws
@@ -26,7 +30,7 @@ on stderr. Autonumber and other Long columns keep their unique values. Singleton
 Run it with the app STOPPED (the runtime caches id sequences), then start the app again.
 
   seed_pg.py --psql "docker exec -i mig-pg psql -U mendix -d mydb" [--mpr app/App.mpr] [--per-entity 3] [--skip-module M]
-             [--per-entity-override Module.Entity=N] [--seed-singletons] [--seed-system] [--with-filedocuments] [--dry-run]
+             [--seed-module M] [--per-entity-override Module.Entity=N] [--seed-singletons] [--seed-system] [--with-filedocuments] [--dry-run]
 
 Never seeded unless asked (N3-7, T7-9, T7R-3, T6-3: junk rows broke the baseline start or the old app's admin login):
  - System module objects and associations (Language, UserRole, Session, ChangeHash, TaskQueueToken ...: the runtime
@@ -35,6 +39,10 @@ Never seeded unless asked (N3-7, T7-9, T7R-3, T6-3: junk rows broke the baseline
    as a configuration object read with "retrieve first"; seeding more made the admin login fail with "multiple
    instances". Listed on stderr as "singleton: ...". Specializations of System entities (Account, images) are never
    singletons: a fresh app holds exactly one admin Account. --seed-singletons lifts it.
+ - SSO configuration modules (CONFIG_MODULES: SAML20, OIDC): their after-startup flows read and migrate their own config
+   rows, and a synthetic row with a NULL boolean stopped the old app's start (TCL-7: SAML20 3.6.5
+   MigrateIDPEncrptionSetting, "No connecting flow found ... gateway value: null"). Listed on stderr; --seed-module M
+   (repeatable) seeds one anyway.
  --per-entity-override Module.Entity=N (repeatable) sets the count for one entity and wins over both rules.
 
 Mendix object id = (short_id << 48) | sequence; object_sequence is the NEXT id the runtime hands out (inclusive: BT-5, TOUR 9.4: ids 2..6 seeded and object_sequence 6 made the first create collide on id 6), so it is set one past the last seeded id.
@@ -59,21 +67,27 @@ def lit(v):
     return "NULL" if v is None else "'" + str(v).replace("'", "''") + "'"
 
 
-def enum_firsts(mpr):
-    """{(Module.Entity, Attribute): first enumeration value} from the model (T6R-13)."""
+def enum_values(mpr):
+    """({(Module.Entity, Attribute): [enumeration values]}, {(Module.Entity, Attribute) with a unique rule}) from the model.
+    Row k of an entity gets the k-th value, cycling (T6R-13 gave every row the first value: an enum column with a unique
+    validation, one row per enum value as in a master table, then failed on "duplicate key value violates unique constraint")."""
     import mprmodel
     m = mprmodel.Model.load(mpr)
     dicts = lambda x: [v for v in (x or []) if isinstance(v, dict)]
-    first = {d.qn: next((v.get("Name") for v in dicts(d.data.get("Values")) if v.get("Name")), None)
-             for d in m.of_type("Enumerations$Enumeration")}
-    out = {}
+    values = {d.qn: [v.get("Name") for v in dicts(d.data.get("Values")) if v.get("Name")] or None
+              for d in m.of_type("Enumerations$Enumeration")}
+    out, unique = {}, set()
     for d in [x for x in m.docs.values() if x.type == "DomainModels$DomainModel"]:
         for e in dicts(d.data.get("Entities")):
+            qn = f"{d.module}.{e.get('Name')}"
             for at in dicts(e.get("Attributes")):
                 t = at.get("NewType") or at.get("Type") or {}
                 if isinstance(t, dict) and t.get("$Type", "").endswith("EnumerationAttributeType"):
-                    out[(f"{d.module}.{e.get('Name')}", at.get("Name"))] = first.get(t.get("Enumeration"))
-    return out
+                    out[(qn, at.get("Name"))] = values.get(t.get("Enumeration"))
+            for r in dicts(e.get("ValidationRules")):   # the rule sits on the entity and names its attribute Module.Entity.Attr
+                if str((r.get("RuleInfo") or {}).get("$Type", "")).endswith("UniqueRuleInfo"):
+                    unique.add((qn, str(r.get("Attribute") or "").rsplit(".", 1)[-1]))
+    return out, {k for k in unique if out.get(k)}
 
 
 # (name substring, low, high): first match wins, so the longer names come first (issue #251)
@@ -94,6 +108,10 @@ def parsed_attrs(mpr):
     return {mt.group(1) for d in m.all_docs for t in mprmodel.strings(d.data) if "parse" in t for mt in PARSED.finditer(t)}
 
 
+# TCL-7: Marketplace configuration modules whose after-startup flows read their own rows; synthetic ones stop the start
+CONFIG_MODULES = {"SAML20", "OIDC"}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--psql", required=True)
@@ -102,12 +120,14 @@ def main():
     ap.add_argument("--per-entity-override", action="append", default=[], metavar="Module.Entity=N", help="objects for one entity (wins over the skip rules)")
     ap.add_argument("--seed-singletons", action="store_true", help="also seed entities that hold exactly 1 row")
     ap.add_argument("--seed-system", action="store_true", help="also seed System module objects and associations")
+    ap.add_argument("--seed-module", action="append", default=[], help=f"seed this configuration module anyway (default skipped: {', '.join(sorted(CONFIG_MODULES))})")
     ap.add_argument("--keep-system-user", action="store_true", default=True)
-    ap.add_argument("--mpr", help="the app's .mpr: enum columns get the enumeration's first value (else NULL, reported)")
+    ap.add_argument("--mpr", help="the app's .mpr: enum columns get the enumeration's values in turn (else NULL, reported)")
     ap.add_argument("--with-filedocuments", action="store_true", help="also seed FileDocument specializations (rows without files)")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
-    skip = set(a.skip_module) | (set() if a.seed_system else {"System"})
+    cfg_skip = CONFIG_MODULES - set(a.seed_module)
+    skip = set(a.skip_module) | cfg_skip | (set() if a.seed_system else {"System"})
     psql, n = a.psql, a.per_entity
     override = {}
     for o in a.per_entity_override:
@@ -130,10 +150,10 @@ def main():
             out.append(eid); eid = ents[eid]["super"]
         return out
 
-    enums, parsed = {}, set()
+    enums, uenums, parsed = {}, set(), set()
     if a.mpr:
         if not os.path.isfile(a.mpr): sys.exit(f"seed_pg: --mpr {a.mpr}: no such file")
-        enums = enum_firsts(a.mpr)
+        enums, uenums = enum_values(a.mpr)
         parsed = parsed_attrs(a.mpr)
     enum_null, enum_set, hinted, numstr = set(), set(), set(), set()
     fd_root = next((k for k, e in ents.items() if e["name"] == "System.FileDocument"), None)
@@ -175,12 +195,30 @@ def main():
             return s[-length:] if length and len(s) > length else s
         return None                                           # 40 enum: set from --mpr in the row loop; 50 binary: NULL
 
+    # a unique enum column takes each value once, across every specialization that shares its table, and never a value a row
+    # already holds (the app's first start may have made some): the values left cap the entity (3 values seed 3 rows, not 5)
+    ufree, ucapped, utab = {}, [], {}
+    for eid, e in ents.items():
+        for name, col, typ, _ in attrs.get(eid, []):
+            if typ == 40 and (e["name"], name) in uenums and col in cols.get(e["table"], ()): utab[(e["name"], name)] = (e["table"], col)
+    if utab:
+        sql = "-- enumvalues\n" + "\nunion all\n".join(f'select {lit(k[0])}, {lit(k[1])}, "{c}" from "{t}" where "{c}" is not null'
+                                                        for k, (t, c) in sorted(utab.items())) + ";"
+        held = {}
+        for r in q(psql, sql): held.setdefault((r[0], r[1]), set()).add(r[2])
+        ufree = {k: [v for v in enums[k] if v not in held.get(k, ())] for k in utab}
     stmts, created, seq_by_leaf = [], {}, {}
     for eid, e in ents.items():
         cnt = count_for(eid) if e["name"] in override or eid not in single else 0
         if not cnt or eid not in ident: continue
         if fd_root and fd_root in chain(eid) and not a.with_filedocuments:
             fd_skipped.append(e["name"]); continue
+        ucols = [(ents[lv]["name"], name) for lv in chain(eid) for name, _, _, _ in attrs.get(lv, []) if (ents[lv]["name"], name) in ufree]
+        if ucols:
+            left = min(len(ufree[c]) for c in ucols)
+            if left < cnt:
+                ucapped.append(f'{e["name"]} {left} of {cnt} ({", ".join(".".join(c) for c in ucols)})'); cnt = left
+            if not cnt: continue
         short, seq0 = ident[eid]
         ids = []
         for k in range(cnt):
@@ -198,13 +236,16 @@ def main():
                         if typ in (3, 4) and int_hint(name): hinted.add(f'{ents[lv]["name"]}.{name}')
                         if typ == 30 and name in parsed and v is not None: numstr.add(f'{ents[lv]["name"]}.{name}')
                         if typ == 40:
-                            v = enums.get((ents[lv]["name"], name))
+                            key = (ents[lv]["name"], name); v = enums.get(key)
+                            if v and key in ufree: v = ufree[key][k]               # the next free value of a unique column
+                            elif v: v = v[k % len(v)]                               # row k gets the k-th value, cycling
                             (enum_null if v is None else enum_set).add(f'{ents[lv]["name"]}.{name}')
                         if v is not None: row[col] = v
                 if t == "system$filedocument":
                     row.update({k2: v2 for k2, v2 in {"hascontents": "false", "size": -1, "deleteafterdownload": "false"}.items() if k2 in cols.get(t, ())})
                 stmts.append(f'INSERT INTO "{t}" ({", ".join(chr(34) + c + chr(34) for c in row)}) VALUES ({", ".join(lit(v) for v in row.values())});')
         created[eid] = ids
+        for c in ucols: ufree[c] = ufree[c][cnt:]
         stmts.append(f'UPDATE "mendixsystem$entityidentifier" SET object_sequence = {seq0 + cnt + 1} WHERE id = {lit(eid)};')
 
     # objects usable on each side of an association: own objects plus objects of any specialization
@@ -234,8 +275,12 @@ def main():
     print(f"entities seeded: {len(created)}, objects: {sum(map(len, created.values()))}, association pairs: {npairs}, statements: {len(stmts)}", file=sys.stderr)
     print(f"enum columns with a value from the model: {len(enum_set)}" + (f"; LEFT NULL: {len(enum_null)} ({', '.join(sorted(enum_null))})"
           + ("" if a.mpr else ": pass --mpr <App.mpr>") if enum_null else ""), file=sys.stderr)
+    if ucapped: print(f"unique enum columns, one row per enumeration value (fewer than --per-entity): {'; '.join(ucapped)}", file=sys.stderr)
     if hinted: print(f"integer columns in a range their name implies: {len(hinted)} ({', '.join(sorted(hinted))})", file=sys.stderr)
     if numstr: print(f"string columns the model parses as numbers, given digits: {len(numstr)} ({', '.join(sorted(numstr))})", file=sys.stderr)
+    cfg_seen = sorted({e["name"].split(".")[0] for e in ents.values() if e["name"].split(".")[0] in cfg_skip and e["name"] not in override})
+    if cfg_seen:
+        print(f"configuration modules NOT seeded (their after-startup reads their own rows; --seed-module M to seed one): {', '.join(cfg_seen)}", file=sys.stderr)
     if fd_skipped:
         print(f"FileDocument entities NOT seeded (no file in the file store; --with-filedocuments to seed rows anyway): "
               f"{len(fd_skipped)} ({', '.join(sorted(fd_skipped))}); file storage not exercised by this data", file=sys.stderr)
