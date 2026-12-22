@@ -32,7 +32,10 @@ own module (Marketplace modules are updated by the plan, crosscalls.py covers th
   RENAMED       as REMOVED, and the release notes name the replacement (a same-type attribute that is new in the target is
                 listed as "possible rename", a guess)
   CHANGED TYPE  attribute type or string length, association Reference <-> ReferenceSet, document kind, entity generalization
-  CLASH         an own specialization declares an attribute the target connector entity now ships (duplicate name)
+  CLASH         an own specialization has a member the target connector entity (or its connector ancestor) now has under the same name:
+                CE0069 "Duplicate member name" after the update. A member is an attribute, or an association the entity OWNS: the
+                parent end, and with owner Both the child end too (rule read off mx check 11.18.0 over the real 2512.1.4, 2606.0.1
+                and 2606.1.1 packages, issue #384)
   BO MAPPING    a mapping string whose entity is not in the app, or whose entity does not chain to a connector entity
 Then, never verifiable offline, printed as a list for the owner: "CHECK AGAINST THE TEAMCENTER SERVER": the Teamcenter property
 names that sit in own attribute names of connector specializations (names with `__` listed first: the connector suffixes an
@@ -43,11 +46,12 @@ line, 2 = input error, 3 = NOT COMPARED and nothing else found (no target versio
 printed, never read as clean; BO mapping lines need no package and still give exit 1.
 Limits (stated in the output too): attributes read inside XPath or expression paths without a module qualifier (`$Item/item_id`)
 are not resolved; a document moved to the connector's private folder is not seen; constants' default values are not compared;
-the module is read from the package's project.mpr as the other bin/ scripts do.
+the module is read from the package's project.mpr as the other bin/ scripts do; a document the target still ships but EXCLUDES (the 25
+deprecated ones of 2606: CE1613 at every caller) counts as present.
 A BO mapping string is read bare (a constant default) and as each quoted literal inside an expression ('Item=Plm.X;...', either
 quote style, a doubled quote as the escape, also inside $x + '...'); one assembled at run time from pieces ('Item=' + $name) is not seen.
-Evidence: proven on synthetic fixtures only (golden input NOT captured: no TcConnector 3.5.0 or 2512.x package was available);
-BACKLOG 176 holds the capture from a real connector.
+Evidence: CLASH is proven on captures cut from the real 3.7.0, 2512.1.4 and 2606.1.1 packages, against what mx check reports; the other
+lines on synthetic fixtures (BACKLOG 176 holds the 3.5.0 model, which the Marketplace no longer serves).
 Producer: triage step 12 writes $W/tcconnector.md and $W/tcconnector.json; proposal.py reads the json.
 """
 import argparse, json, os, re, sys
@@ -73,9 +77,53 @@ def vkey(v):
     return tuple(int(x) for x in re.findall(r"\d+", v or "")[:4])
 
 
+def owned_ends(model, module):
+    """[(association name, entity that has it as a member)] of one module. Mendix makes an association a member of the entity that owns
+    it: the parent end, and with owner Both the child end too. An end outside the module is its qualified name."""
+    dm = model.docs.get(f"{module}.$DomainModel")
+    if not dm:
+        return []
+    byid = {bytes(e["$ID"]): f"{module}.{e.get('Name')}" for e in dm.data.get("Entities") or [] if isinstance(e, dict) and e.get("$ID") is not None}
+    out = []
+    for k in ("Associations", "CrossAssociations"):
+        for a in dm.data.get(k) or []:
+            if not isinstance(a, dict) or not a.get("Name"):
+                continue
+            ends = [byid.get(bytes(a["ParentPointer"])) if a.get("ParentPointer") is not None else None]
+            if a.get("Owner") == "Both":
+                ends.append(a["Child"] if isinstance(a.get("Child"), str) else
+                            byid.get(bytes(a["ChildPointer"])) if a.get("ChildPointer") is not None else None)
+            out += [(a["Name"], e) for e in dict.fromkeys(ends) if e]
+    return out
+
+
+def members(cm, c, ent, below=False):
+    """{member name: (attribute | association, the connector entity that has it)} of a connector entity and its connector ancestors;
+    below: and of every connector entity that specializes it (a member added to an entity is inherited by those)."""
+    out, seen = {}, set()
+    for e in sorted(cm["ents"]) if below else ():
+        cur, chain = e, []
+        while cur and cur != ent and cur in cm["ents"] and cur not in chain:
+            chain.append(cur)
+            g = cm["ents"][cur]["gen"]
+            cur = g.split(".", 1)[1] if g.startswith(c + ".") else None
+        if cur == ent:
+            for n, v in members(cm, c, e).items():
+                out.setdefault(n, v)
+    while ent and ent in cm["ents"] and ent not in seen:
+        seen.add(ent)
+        for n in cm["ents"][ent]["attrs"]:
+            out.setdefault(n, ("attribute", ent))
+        for n in cm["owned"].get(ent, ()):
+            out.setdefault(n, ("association", ent))
+        g = cm["ents"][ent]["gen"]
+        ent = g.split(".", 1)[1] if g.startswith(c + ".") else None
+    return out
+
+
 def conn_model(model, c):
     """What one module of a model holds: entities {name: {gen, attrs {name: (type, length)}}}, associations {name: type},
-    enumerations {name: {values}}, documents {name: type}, roles {names}."""
+    enumerations {name: {values}}, documents {name: type}, roles {names}, owned {entity name: {association names it has as members}}."""
     ents, assocs, enums, docs, roles = {}, {}, {}, {}, set()
     for d in model.all_docs:
         if d.module != c or d.type.startswith("DomainModels$"):
@@ -92,7 +140,7 @@ def conn_model(model, c):
             attrs = {}
             for a in e.get("Attributes") or []:
                 if isinstance(a, dict) and a.get("Name"):
-                    t = a.get("Type") or {}
+                    t = a.get("NewType") or a.get("Type") or {}   # a real model holds the type in NewType (seen in 3.7.0 to 2606.1.1)
                     attrs[a["Name"]] = (str(t.get("$Type", "")).split("$")[-1].replace("AttributeType", ""), t.get("Length"))
             ents[e["Name"]] = {"gen": g.get("Generalization") or "", "attrs": attrs}
         for k in ("Associations", "CrossAssociations"):
@@ -102,7 +150,10 @@ def conn_model(model, c):
     ms = model.docs.get(f"{c}.$ModuleSecurity")
     if ms:
         roles = {r.get("Name") for r in ms.data.get("ModuleRoles") or [] if isinstance(r, dict)}
-    return {"ents": ents, "assocs": assocs, "enums": enums, "docs": docs, "roles": roles}
+    owned = {}
+    for n, e in owned_ends(model, c):
+        owned.setdefault(e.split(".", 1)[1], set()).add(n)
+    return {"ents": ents, "assocs": assocs, "enums": enums, "docs": docs, "roles": roles, "owned": owned}
 
 
 def notes_index(path, lo, hi):
@@ -257,7 +308,9 @@ def main():
         print(f"tcconnector: target {target} is the installed version: nothing changes")
         return 0
     else:
-        cid = model.modules[C].get("package_id")
+        # a model converted to Mendix 11 keeps the id as a string (AppStorePackageIdString), which mprmodel does not read
+        cid = model.modules[C].get("package_id") or next((d["AppStorePackageIdString"] for _, _, d in model.units.values()
+                                                          if d.get("Name") == C and d.get("AppStorePackageIdString")), 0)
         fetched = ""
         if cid and not os.path.isfile(os.path.join(a.cache, f"{cid}-{target}.mpk")) and not os.path.isfile(os.path.join(a.cache, f"{cid}-{target}", "project.mpr")):
             if a.no_download:
@@ -332,22 +385,30 @@ def main():
             elif kind == "role":
                 if n1 not in new["roles"]:
                     add("RENAMED" if renamed(n1) and "replaced by" in renamed(n1) else "REMOVED", "module role", f"{C}.{n1}", where, renamed(n1))
-        for qn, r in sorted(specs.items()):   # CLASH: an own attribute the target's entity (or its connector ancestors) now ships
-            chain, cur, seen = set(), r, set()
-            while cur and cur in new["ents"] and cur not in seen:
-                seen.add(cur)
-                chain |= set(new["ents"][cur]["attrs"])
-                g = new["ents"][cur]["gen"]
-                cur = g.split(".", 1)[1] if g.startswith(C + ".") else None
-            oldchain, cur, seen = set(), r, set()
-            while cur and cur in old["ents"] and cur not in seen:
-                seen.add(cur)
-                oldchain |= set(old["ents"][cur]["attrs"])
-                g = old["ents"][cur]["gen"]
-                cur = g.split(".", 1)[1] if g.startswith(C + ".") else None
-            for an in ownent[qn][1].get("Attributes") or []:
-                if isinstance(an, dict) and an.get("Name") in chain and an["Name"] not in oldchain:
-                    add("CLASH", "attribute", f"{qn}.{an['Name']}", [qn], f"{C}.{r} now ships {an['Name']}: duplicate attribute name after the update")
+        # CLASH: a member of an own specialization (or an own owner-Both association into a connector entity) whose name the target's
+        # entity or its connector ancestors now has, and the installed connector's did not
+        mine = [("attribute", qn, r, an["Name"]) for qn, r in sorted(specs.items()) for an in ownent[qn][1].get("Attributes") or []
+                if isinstance(an, dict) and an.get("Name")]
+        for n in sorted(own):
+            for name, end in owned_ends(model, n):
+                r = specs.get(end) or (end.split(".", 1)[1] if end.startswith(C + ".") else None)
+                if r:
+                    mine.append(("association", end, r, f"{n}.{name}"))
+        cache = {}
+        for kind, qn, r, name in mine:
+            short = name.split(".")[-1]
+            below = qn not in specs   # an own owner-Both association into the connector entity itself
+            if (r, below) not in cache:
+                cache[r, below] = members(old, C, r, below), members(new, C, r, below)
+            was, now = cache[r, below]
+            if short not in now or short in was:
+                continue
+            ckind, cent = now[short]
+            if kind == ckind == "attribute":
+                add("CLASH", kind, f"{qn}.{name}", [qn], f"{C}.{r} now ships {name}: duplicate attribute name after the update")
+            else:
+                add("CLASH", kind, f"{qn}.{name}" if kind == "attribute" else name, [qn],
+                    f"{C}.{cent} now has the {ckind} {short}: duplicate member name (CE0069) after the update")
     for label, pairs in maps:
         for typ, mod, ent in pairs:
             q = f"{mod}.{ent}"

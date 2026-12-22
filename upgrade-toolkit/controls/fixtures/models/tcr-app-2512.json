@@ -1,0 +1,49 @@
+{
+"version": "11.18.0",
+"modules": [
+{"name": "TcConnector", "appstore": [111627, "2512.1.4"], "appstore_id_string": true, "new_type": true,
+ "entities": [
+  {"name": "ModelObject", "attributes": [{"name": "ClassName", "type": "String", "length": 200}, {"name": "UID", "type": "String", "length": 1000}, {"name": "_Type", "type": "String", "length": 200}]},
+  {"name": "WorkspaceObject", "generalization": "TcConnector.POM_application_object", "attributes": [{"name": "checked_out", "type": "String", "length": 200}, {"name": "checked_out_date", "type": "DateTime"}, {"name": "date_released", "type": "DateTime"}, {"name": "object_desc", "type": "String", "length": 240}, {"name": "object_name", "type": "String", "length": 128}]},
+  {"name": "ItemRevision", "generalization": "TcConnector.WorkspaceObject", "attributes": [{"name": "item_id", "type": "String", "length": 128}, {"name": "item_revision_id", "type": "String", "length": 32}]},
+  {"name": "ReleaseStatus", "generalization": "TcConnector.ModelObject", "attributes": [{"name": "date_released", "type": "DateTime"}, {"name": "effectivity_text", "type": "String", "length": 1000}, {"name": "name", "type": "String", "length": 32}]},
+  {"name": "EPMTask", "generalization": "TcConnector.WorkspaceObject", "attributes": [{"name": "comments", "type": "String", "length": 4000}, {"name": "due_date", "type": "DateTime"}, {"name": "fnd0EndDate", "type": "DateTime"}, {"name": "fnd0StartDate", "type": "DateTime"}, {"name": "job_name", "type": "String", "length": 200}, {"name": "priority", "type": "Integer"}, {"name": "task_duration", "type": "Integer"}, {"name": "task_name", "type": "String", "length": 32}]},
+  {"name": "BOMLine", "generalization": "TcConnector.ModelObject", "attributes": [{"name": "bl_has_children", "type": "Boolean"}, {"name": "bl_item_item_revision", "type": "String", "length": 400}, {"name": "bl_plmxml_abs_xform", "type": "String", "length": 1000}, {"name": "bl_quantity", "type": "String", "length": 200}, {"name": "bl_rev_object_name", "type": "String", "length": 200}, {"name": "bl_variant_state", "type": "String", "length": 200}, {"name": "object_string", "type": "String", "length": 4000}]},
+  {"name": "BOMWindow", "generalization": "TcConnector.ModelObject", "attributes": []},
+  {"name": "PerformActionInput", "attributes": [{"name": "action", "type": "String", "length": 200}, {"name": "comments", "type": "String", "length": 200}, {"name": "password", "type": "String", "length": 200}, {"name": "supportingValue", "type": "String", "length": 200}]},
+  {"name": "POM_application_object", "generalization": "TcConnector.ModelObject", "attributes": [{"name": "creation_date", "type": "DateTime"}, {"name": "last_mod_date", "type": "DateTime"}, {"name": "object_string", "type": "String", "length": 4000}]}],
+ "associations": [
+  {"name": "bl_revision", "parent": "BOMLine", "child": "ItemRevision", "type": "Reference", "owner": "Both"},
+  {"name": "release_status_list", "parent": "ReleaseStatus", "child": "WorkspaceObject", "type": "ReferenceSet", "owner": "Both"},
+  {"name": "root_target_attachments", "parent": "EPMTask", "child": "WorkspaceObject", "type": "ReferenceSet", "owner": "Default"},
+  {"name": "supportingObject", "parent": "ModelObject", "child": "PerformActionInput", "type": "Reference", "owner": "Both"},
+  {"name": "task", "parent": "EPMTask", "child": "PerformActionInput", "type": "Reference", "owner": "Both"},
+  {"name": "top_line", "parent": "BOMWindow", "child": "BOMLine", "type": "Reference", "owner": "Both"}]},
+{"name": "Plm",
+ "entities": [
+  {"name": "Other", "attributes": [{"name": "Name", "type": "String", "length": 50}]},
+  {"name": "A1rev", "generalization": "TcConnector.ItemRevision", "attributes": [{"name": "release_status_list", "type": "String", "length": 50}]},
+  {"name": "A2task", "generalization": "TcConnector.EPMTask", "attributes": [{"name": "fnd0Status", "type": "String", "length": 50}]},
+  {"name": "A3line", "generalization": "TcConnector.BOMLine", "attributes": [{"name": "Name3", "type": "String", "length": 50}]},
+  {"name": "A4status", "generalization": "TcConnector.ReleaseStatus", "attributes": [{"name": "release_status_list", "type": "String", "length": 50}]},
+  {"name": "A6model", "generalization": "TcConnector.ModelObject", "attributes": [{"name": "actionableObject", "type": "String", "length": 50}]},
+  {"name": "A7input", "generalization": "TcConnector.PerformActionInput", "attributes": [{"name": "actionableObject", "type": "String", "length": 50}]},
+  {"name": "A8task", "generalization": "TcConnector.EPMTask", "attributes": [{"name": "Name8", "type": "String", "length": 50}]},
+  {"name": "A9rev", "generalization": "TcConnector.ItemRevision", "attributes": [{"name": "Name9", "type": "String", "length": 50}]}],
+ "associations": [
+  {"name": "BOMLine_BOMLine_Parent", "parent": "A3line", "child": "A3line", "type": "Reference", "owner": "Default"},
+  {"name": "BOMLine_BOMLine_Children", "parent": "A3line", "child": "A3line", "type": "ReferenceSet", "owner": "Default"},
+  {"name": "release_status_list", "parent": "Other", "child": "Other", "type": "Reference", "owner": "Default"},
+  {"name": "fnd0Status", "parent": "A8task", "child": "Other", "type": "Reference", "owner": "Default"},
+  {"name": "structure_revisions", "parent": "A9rev", "child": "Other", "type": "Reference", "owner": "Default"},
+  {"name": "bl_revision", "parent": "Other", "child": "A3line", "type": "Reference", "owner": "Default"},
+  {"name": "top_line", "parent": "Other", "child": "A3line", "type": "Reference", "owner": "Both"}],
+ "docs": [
+  {"type": "Microflows$Microflow", "name": "ACT_Quantity", "data": {"Expression": "$line/TcConnector.BOMLine.bl_quantity"}}]},
+{"name": "Plm2",
+ "entities": [
+  {"name": "Other", "attributes": [{"name": "Name", "type": "String", "length": 50}]}],
+ "cross": [
+  {"name": "fnd0Status", "parent": "Other", "child": "TcConnector.WorkspaceObject", "type": "Reference", "owner": "Both"},
+  {"name": "actionableObject", "parent": "Other", "child": "TcConnector.PerformActionInput", "type": "Reference", "owner": "Default"}]}
+]}

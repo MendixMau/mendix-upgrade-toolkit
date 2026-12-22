@@ -274,6 +274,8 @@ def build(spec, out):
         mod = {"$ID": mid, "$Type": "Projects$ModuleImpl", "Name": mn, "FromAppStore": bool(m.get("appstore"))}
         if m.get("appstore"):
             mod["AppStorePackageId"], mod["AppStoreVersion"] = m["appstore"][0], m["appstore"][1]
+            if m.get("appstore_id_string"):   # the convert to Mendix 11 renames the id: AppStorePackageIdString (a string)
+                mod["AppStorePackageIdString"] = str(mod.pop("AppStorePackageId"))
         units.append((mid, root, mod))
         if m.get("module_roles"):   # APPD-26: "module_roles": ["User", "Administrator"] = Security$ModuleSecurity of the module
             msid = gid(f"modsec:{mn}")
@@ -295,7 +297,7 @@ def build(spec, out):
                    {"$ID": gid("gen:" + qn), "$Type": "DomainModels$NoGeneralization", "Persistable": e.get("persistent", True)})
             attrs = [{"$ID": gid("id:" + qn + "." + a["name"]), "$Type": "DomainModels$Attribute", "Name": a["name"],
                       "GUID": gid(qn + "." + a["name"], a.get("guid")),
-                      "Type": {"$ID": gid("t:" + qn + a["name"]), "$Type": f"DomainModels${a.get('type', 'String')}AttributeType",
+                      "NewType" if m.get("new_type") else "Type": {"$ID": gid("t:" + qn + a["name"]), "$Type": f"DomainModels${a.get('type', 'String')}AttributeType",
                                **({"Enumeration": a["enum"]} if a.get("enum") else {}),
                                **({"Length": a["length"]} if a.get("length") else {})},
                       "Value": {"$ID": gid("v:" + qn + a["name"]),
