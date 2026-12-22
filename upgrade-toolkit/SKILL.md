@@ -92,7 +92,7 @@ rung whether the app can be judged, what the customer must supply, and the best 
   2026-12-18), at its newest patch that has release notes, recorded as a full version (`mxversion.py`). The previous LTS,
   11.12 at its newest patch, is a valid alternative final rung. The target is one question at triage (`targetpick.py`,
   steps/triage.md item 2) with a recommendation from evidence: 11.12 when the app uses client-certificate authentication
-  (11.16.0 to 11.18.0 do not send the certificate, "do not upgrade until a fixed version", `patch-windows.tsv` PW8), when a
+  (11.17.0 to 11.18.0 do not send the certificate, "do not upgrade until a fixed version", `patch-windows.tsv` PW8), when a
   module the app needs is not ready for 11.18, or when customer policy says so; 11.18 otherwise. Attended: asked as a
   decision (decide.md), recorded in DECISIONS.md. Interview mode auto: the recommendation, recorded ASSUMED. A reasoned
   11.12 pick is valid, never INVALID. This text names no patch on purpose: a patch number written here goes stale within
