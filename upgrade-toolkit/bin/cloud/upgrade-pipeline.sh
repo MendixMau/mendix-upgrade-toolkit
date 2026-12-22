@@ -1454,6 +1454,8 @@ The plan is \`$WORK/plan.txt\`: one line per module, \`<content id> <version> <M
   charts11_check
   kept_vendor_check triage
   kept_style_check triage
+  plan_loss_report
+  answers_ahead
   nj_flush
 }
 
@@ -1902,6 +1904,49 @@ own_gone_report() {
   esac
 }
 
+# 11.18 field run: planned updates that need each other (design properties of the packages) and the stored data they drop, one owner
+# question before the first update. Kept while the plan is the same: after an update the app no longer shows what it needed.
+plan_loss_report() {
+  local pf=() rc=0 f
+  [ ! -f "$WORK/plan-pre.txt" ] || pf+=(--plan-file "$WORK/plan-pre.txt")   # pre-convert plan first: the last version of a module wins
+  pf+=(--plan-file "$WORK/plan.txt")
+  [ "$DRY" != 1 ] || { say "+ planloss.py report --work $WORK --original $WORK/original.mpr --app $APP ${pf[*]}"; return 0; }
+  [ -f "$WORK/plan.txt" ] && [ -e "$WORK/original.mpr" ] || return 0
+  if [ -s "$WORK/planloss.json" ]; then
+    for f in "$WORK/plan.txt" "$WORK/plan-pre.txt" "$WORK/original.mpr" "$B/planloss.py"; do [ ! "$f" -nt "$WORK/planloss.json" ] || rc=1; done
+    [ "$rc" = 1 ] || ! python3 "$B/planloss.py" fresh --work "$WORK" || return 0   # not fresh: a package that was missing is there now, or the file was changed
+  fi
+  rm -f "$WORK/planloss.json"; rc=0
+  xo "$WORK/planloss.out" python3 "$B/planloss.py" report --work "$WORK" --original "$WORK/original.mpr" --app "$APP" "${pf[@]}" || rc=$?
+  if [ "$rc" = 1 ] && grep -q '^GROUP ' "$WORK/planloss.out"; then note "planloss: $(grep -c '^GROUP ' "$WORK/planloss.out") group(s) of module updates that need each other are one question in section 3 of the proposal, see $WORK/planloss.out"
+  elif [ "$rc" != 0 ]; then note "planloss.py exit $rc: linked updates and the data they drop NOT CHECKED before the update, see $WORK/planloss.out"; fi
+}
+# A person's answer on that question, into approved.txt / step-keep.txt; an unattended line approves nothing (planloss.py apply).
+plan_loss_apply() {
+  if [ "$DRY" = 1 ]; then x python3 "$B/planloss.py" apply --work "$WORK"; return 0; fi
+  local rc=0   # also without a planloss.json: the lines of an answer that can no longer be checked are taken back
+  xo "$WORK/planloss-apply.out" python3 "$B/planloss.py" apply --work "$WORK" || rc=$?
+  [ ! -s "$WORK/planloss-apply.out" ] || note "planloss: $(head -3 "$WORK/planloss-apply.out" | tr '\n' ';')"
+  [ "$rc" -le 1 ] || note "planloss.py apply exit $rc: the answer on linked updates was not read, see $WORK/planloss-apply.out"
+}
+# 11.18 field run: an unattended run learned after the whole baseline that the convert waits for a person (old file documents). Said at the
+# end of triage instead; the hold itself stays as it is, and only a person's answer on the P-n item ends it.
+answers_ahead() {
+  [ "$DRY" != 1 ] || { say "+ proposal.py --ahead --work $WORK (answers the convert will wait for)"; return 0; }
+  local rc=0 n
+  rm -f "$WORK/answers-needed.txt"
+  proposal_args
+  python3 "$B/proposal.py" "${PA[@]}" --ahead > "$WORK/answers-needed.tmp" 2>&1 || rc=$?
+  n=$(grep -cE '^[a-z]+: ' "$WORK/answers-needed.tmp" || true)
+  if [ "$rc" = 1 ] && [ "$n" -gt 0 ]; then
+    mv "$WORK/answers-needed.tmp" "$WORK/answers-needed.txt"
+    say "ANSWER NEEDED FROM A PERSON before the convert, also in an unattended run: $n item(s), see $WORK/answers-needed.txt"
+    grep -E '^[a-z]+: ' "$WORK/answers-needed.txt" | while IFS= read -r l; do say "  $l"; done
+    note "$n item(s) will hold the convert until a person answers them; ask now, the answer is recorded on the P-n item once the proposal exists: $(grep -E '^[a-z]+: ' "$WORK/answers-needed.txt" | tr '\n' ';')"
+  elif [ "$rc" != 0 ]; then note "proposal.py --ahead exit $rc: answers the convert will wait for not listed early, see $WORK/answers-needed.tmp"
+  else rm -f "$WORK/answers-needed.tmp"; fi
+}
+
 # TCU-2: the app's own use of the Teamcenter connector against the plan's target package (static, no Teamcenter system). Findings go to the
 # proposal; a package not in the cache is exit 3 = NOT COMPARED, never clean. Fresh each time, like owngone.out.
 tc_connector_report() {
@@ -1925,6 +1970,7 @@ step_propose() {
   local rc=0
   absent_modules_report
   own_gone_report
+  plan_loss_report
   tc_connector_report
   # a run whose triage predates the report
   [ -s "$WORK/dojo-react.md" ] || dojo_report
@@ -1985,7 +2031,7 @@ step_convert() {
       nj_add 13 "Convert held: the hand-off check failed" "proposal.py --handoffs exited $hrc, so it is unknown whether an item is handed to a named person. The convert has not run and the app is unchanged. Run python3 $B/proposal.py --handoffs --work $WORK to see the error, fix it, then rerun: $(rerun_cmd)"
       nj_flush
     elif [ "$hrc" = 1 ]; then
-      nj_meta person "$(printf '%s\n' "$ho" | grep -c '') item(s) are handed to a named person and wait for their answer. Has that person answered?" "none:only the named person can decide this" "answer|The named person picks another option for each item|Record the choice on the P-n item with decisions.py add --item P-n --choice KEY --by NAME (or tell the agent in chat); an item still on hand to a named person keeps the convert held."
+      nj_meta person "$(printf '%s\n' "$ho" | grep -c '^P-') item(s) are handed to a named person and wait for their answer. Has that person answered?" "none:only the named person can decide this" "answer|The named person picks another option for each item|Record the choice on the P-n item with decisions.py add --item P-n --choice KEY --by NAME (or tell the agent in chat); an item still on hand to a named person keeps the convert held."
       nj_add 13 "Convert held: an item is handed to a named person and is not answered" "$ho
 
 The convert has not run and the app is unchanged. Answering means the named person picks one of the other options of the item (not hand to a named person) and it is recorded as theirs, with their name, as a decision on the P-n item (decisions.py add --item P-n --choice KEY --by NAME, or in chat so the agent records it); the sign-off and an unattended run do not answer it. Then rerun: $(rerun_cmd)"
@@ -2042,6 +2088,7 @@ run_stepupdate() { # run_stepupdate PLAN label
     fi
   fi
   [ -f "$WORK/approved.txt" ] || { [ "$DRY" = 1 ] || printf '# accepted step-idcheck findings: <pattern> # reason\n' > "$WORK/approved.txt"; }
+  plan_loss_apply
   # an MPR name with a space broke the unquoted {mpr} in T1, T4, T8: quote it
   if [ -n "$cmd" ] && [[ "$cmd" != *"'{mpr}'"* ]] && [[ "$cmd" != *'"{mpr}"'* ]]; then cmd=${cmd//\{mpr\}/\'\{mpr\}\'}; fi
   local envs=("UPG_ROOT=$RUN" "UPG_JARS_BY_REPAIR=1")   # AGO1: step_build runs sync-java-dependencies and jardedupe (repair rows 2 and 3)
