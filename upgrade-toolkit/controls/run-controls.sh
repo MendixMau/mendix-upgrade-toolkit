@@ -1668,7 +1668,7 @@ edcjava() { local d=$1/javasource/externaldatabaseconnector; mkdir -p $d/utils $
   echo '        CertificateUtil.getClientCertificateInfo(properties.getProperty(IMxDataSource.CLIENT_CERTIFICATE_IDENTIFIER));' > $d/database/impl/dbsource/factory/MxSSLFactory.java; }
 cp -R $(model clientcert-none) $PWC/edc; edcjava $PWC/edc; cp -R $(model clientcert-call) $PWC/edccall; edcjava $PWC/edccall
 ctl pipeline-patch-window-clientcert-java-only-warns-catch 0 '^upgrade-pipeline\.sh: client-certificate use of the app: possible: only javasource names it \(.*IMxDataSource\.java, .*MxSSLFactory\.java, .*CertificateUtil\.java\)$' '^WARN 11\.18\.0 ' '^fetch +running' '!REFUSE' '!not seen' '![Nn]ot used' -- pwcert --app-dir $PWC/edc 10.24.28.1 11.18.0
-ctl pipeline-patch-window-clientcert-java-and-model-refused-catch 2 "identifier 'PartnerCert'" 'CertificateUtil\.java names ClientCertificate' '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' 'record that answer: targetpick\.py .*--client-cert no' -- pwcert --app-dir $PWC/edccall 10.24.28.1 11.18.0
+ctl pipeline-patch-window-clientcert-java-and-model-refused-catch 2 "identifier 'PartnerCert'" 'CertificateUtil\.java names ClientCertificate' '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' '^  python3 .*/targetpick\.py .*--client-cert no --answer 11\.18 --by' -- pwcert --app-dir $PWC/edccall 10.24.28.1 11.18.0
 # a CONFIRMED owner answer is followed (decisions.json), an ASSUMED one never; an old "no" does not cover evidence found later
 tpans() { local w=$1 s=$2 app=$3; shift 3; python3 $B/targetpick.py --source $s --app $app --work $w "$@" > /dev/null; }
 pwown() { bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir $PWC/$2 --source 10.24.28.1 --target 11.18.0 --work $1 --only fetch --dry-run; }
@@ -1680,8 +1680,24 @@ ctl pipeline-patch-window-owner-no-confirmed-followed-catch 0 "client-certificat
 mkdir -p $PWC/ono/rung2
 ctl pipeline-patch-window-owner-no-rung2-followed-catch 0 "^CLIENT-CERT no: the owner's CONFIRMED answer" -- python3 $B/targetpick.py --detect --app $PWC/app --work $PWC/ono/rung2
 ctl pipeline-patch-window-owner-no-assumed-refused-pass 2 '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' -- pwown $PWC/oass app
-ctl pipeline-patch-window-owner-no-new-evidence-refused-catch 2 'owner: Owner answered no when the model showed nothing \(then: possible\).*ask again' '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' -- pwown $PWC/oold app
+ctl pipeline-patch-window-owner-no-new-evidence-refused-catch 2 'owner: Owner answered no, but newer evidence was not shown then \(identifier PartnerCert\): ask again' '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' -- pwown $PWC/oold app
 ctl pipeline-patch-window-owner-yes-refused-catch 2 'owner: Owner answered yes \(CONFIRMED\)' '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' -- pwown $PWC/oyes edc
+# review of #375 at c4904fce: the "no" covers exactly the evidence it was given on, a newer row of the target question ends it, and
+# only a person's row counts, however it was written
+sed 's/PartnerCert/OtherCert/g' $FX/models/clientcert-call.json > $PWC/other.json; mkdir -p $PWC/other $PWC/setting; python3 $here/lib/mkmodel.py $PWC/other.json $PWC/other > /dev/null; cp $(model clientcert-setting)/App.mpr $PWC/setting/
+ctl pipeline-patch-window-owner-no-other-identifier-refused-catch 2 'newer evidence was not shown then \(identifier OtherCert\): ask again' '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' -- pwown $PWC/ono other
+ctl pipeline-patch-window-owner-no-other-setting-refused-catch 2 'newer evidence was not shown then \(setting ClientCertificateUsages\): ask again' '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' -- pwown $PWC/ono setting
+cp -R $PWC/ono $PWC/olater; python3 $B/targetpick.py --source 10.24.28.1 --app $PWC/app --work $PWC/olater --mode attended --answer 11.12 --by Owner > /dev/null
+ctl pipeline-patch-window-owner-no-superseded-refused-catch 2 '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' -- pwown $PWC/olater app
+cp -R $PWC/ono $PWC/orej; python3 $B/decisions.py add --work $PWC/orej --item S-1 --choice reject --by Owner --source chat > /dev/null
+ctl pipeline-patch-window-owner-no-rejected-later-refused-pass 2 '^upgrade-pipeline\.sh: REFUSE 11\.18\.0: ' -- pwown $PWC/orej app
+ctl targetpick-answer-by-no-person-refused-catch 0 '^refused: 10 of 10$' '^ledger: none$' -- bash -c 'n=0; for b in agent Agent "agent " toolkit unattended auto Assumed Claude "agent (lab run)" "<name>"; do python3 $0/targetpick.py --source 10.24.28.1 --app $1/app --work $1/nop --mode attended --client-cert no --answer 11.18 --by "$b" > /dev/null 2>&1; [ $? != 2 ] || n=$((n+1)); done; echo "refused: $n of 10"; [ -e $1/nop/decisions.json ] && echo "ledger: rows" || echo "ledger: none"' $B $PWC
+ctl pipeline-patch-window-owner-no-by-agent-row-refused-catch 0 '^refused: 3 of 3$' -- bash -c "$(declare -f pwown); B=$B PWC=$PWC; n=0; for b in Agent unattended Claude; do rm -rf \$PWC/oag; cp -R \$PWC/ono \$PWC/oag; r=\$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[-1][\"reason\"])' \$PWC/oag/decisions.json); python3 \$B/decisions.py add --work \$PWC/oag --item S-1 --choice approve --by \$b --source chat --reason \"\$r\" > /dev/null; pwown \$PWC/oag app > /dev/null 2>&1; [ \$? != 2 ] || n=\$((n+1)); done; echo refused: \$n of 3"
+# the printed command is run as it stands (only <name> filled in), from a rung-2 stop in a path with a space
+RP="$PWC/with space"; mkdir -p "$RP/rung2"; cp -R $PWC/app "$RP/app"
+rpown() { bash ${PIPE:-$B/cloud/upgrade-pipeline.sh} --app-dir "$RP/app" --source 10.24.28.1 --target 11.18.0 --work "$RP/rung2" --only fetch --dry-run; }
+ctl pipeline-patch-window-printed-remedy-works-rung2-catch 0 '^before: 2$' '^after: 0$' "found: yes" -- bash -c "$(declare -f rpown); B=$B PIPE='${PIPE:-}' RP='$RP'; o=\$(rpown 2>&1); echo before: \$?; c=\$(grep -oE 'python3 .*targetpick\.py --source .*|targetpick\.py --source .*' <<< \"\$o\" | head -n 1); c=\${c//<name>/Owner}; PATH=$B:\$PATH bash -c \"\$c\" > /dev/null; o=\$(rpown 2>&1); echo after: \$?; grep 'found: yes' <<< \"\$o\""
+ctl triage-target-paragraph-not-split-catch 0 '^ok$' -- bash -c "grep -A1 '10\.24 to 11\$' $TK/steps/triage.md | tail -n 1 | grep -q '^   \[10-to-11\]' && echo ok"
 ctl targetpick-owner-no-recorded-truthfully-catch 0 "client certificates: the owner said no; found: yes \\(model: 1 call action\\(s\\) use client certificate identifier 'PartnerCert'\\) \\| Owner \\| CONFIRMED" '!no client certificates seen' -- cat $PWC/ono/DECISIONS.md
 ctl targetpick-java-only-1118-possible-catch 0 '^CLIENT-CERT possible: only javasource names it' '^RECOMMEND 11\.18: .*POSSIBLE \(only javasource names it: .*ask the owner' '!--uses client-certificate' -- python3 $B/targetpick.py --source 10.24.28.1 --app $PWC/edc
 ctl targetpick-java-only-1115-not-stay-catch 0 '^RECOMMEND 11\.18: .*POSSIBLE .*ask the owner' -- python3 $B/targetpick.py --source 11.15.0 --app $PWC/edc

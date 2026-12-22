@@ -177,12 +177,22 @@ cert_use() {
   echo "upgrade-pipeline.sh: client-certificate use of the app: $CERT_USE"
   sed -n 's/^  /  /p' <<< "$o"
 }
+# cert_hint TARGET: how to record the owner's "no", as a command that works when pasted: the run's own work folder (rung 2 reads the
+# answer there too), everything quoted
+cert_hint() {
+  local w=$WORK ans="'<11.18, 11.12 or stay>'"
+  [ "$(basename "$w")" != rung2 ] || w=$(dirname "$w")
+  case "$1" in 11.18.*) ans=11.18 ;; esac
+  printf '\nWhen the owner says the app uses no client certificates, record that answer (--answer is the line the owner picked: 11.18, 11.12 or stay, no other):\n  python3 %q --source %q --app %q --work %q --mode attended --client-cert no --answer %s --by '"'<name>'" \
+    "$(cd "$(dirname "$SELF")/.." && pwd)/targetpick.py" "$SOURCE" "${APP_ZIP:-$APP_DIR_ARG}" "$w" "$ans"
+}
 for v in "$TARGET" ${TARGET2:+"$TARGET2"}; do
+  cert_ref=0
   if pw=$(pw_check "$v"); then pw_rc=0; else pw_rc=$?; fi
   if [ "$pw_rc" -le 1 ] && grep -q '(applies if: client-certificate)' <<< "$pw"; then
     cert_use
     case "$CERT_USE" in
-      yes) if pw=$(pw_check "$v" --uses client-certificate); then pw_rc=0; else pw_rc=$?; fi ;;
+      yes) cert_ref=1; if pw=$(pw_check "$v" --uses client-certificate); then pw_rc=0; else pw_rc=$?; fi ;;
       *) CERT_NOTE="target $v is in a client-certificate patch window (patch-windows.tsv); client-certificate use of the app: $CERT_USE" ;;
     esac
   fi
@@ -193,7 +203,7 @@ for v in "$TARGET" ${TARGET2:+"$TARGET2"}; do
     if [ "${UPG_ALLOW_BAD_PATCH:-}" = 1 ]; then echo "upgrade-pipeline.sh: warning: $v is in a patch window, going on (UPG_ALLOW_BAD_PATCH=1): $pw" >&2
       BAD_PATCH_NOTE="${BAD_PATCH_NOTE:+$BAD_PATCH_NOTE | }target $v is in a patch window and was taken by override (UPG_ALLOW_BAD_PATCH=1): $pw"
     else usage_die "$pw
-To take it on purpose (the owner's decision, recorded in the run's notes): UPG_ALLOW_BAD_PATCH=1$([ "$CERT_USE" != yes ] || printf '\n%s' "When the owner says the app uses no client certificates, record that answer: targetpick.py --source $SOURCE --app <app> --work $WORK --mode attended --client-cert no --answer <target line> --by <name>")"; fi
+To take it on purpose (the owner's decision, recorded in the run's notes): UPG_ALLOW_BAD_PATCH=1$([ "$cert_ref" = 0 ] || cert_hint "$v")"; fi
   fi
 done
 # the source is never refused: an app already on a bad patch must be able to leave it. It is only said, because the old app

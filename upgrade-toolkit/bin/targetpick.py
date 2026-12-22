@@ -28,8 +28,8 @@ ClientCertificateUsages in its own runtime settings, so the question says so):
     Marketplace External Database Connector names it in its stock Java (for JDBC) in every app that holds it. It recommends
     11.18 with an "ask the owner" caveat, and does not refuse a target.
 --client-cert yes|no overrides what the model says (the owner knows the environments). The record names both: what was found
-and what the owner said. --detect --work W honours that answer only when it is CONFIRMED (decisions.json); a "no" does not
-cover model evidence that was not known when it was given.
+and what the owner said. --detect --work W honours that answer only when it is CONFIRMED by a person in the newest ledger row of
+the target question, and a "no" only while every certificate identifier and setting now in the model was shown to the owner then.
 
 Records (decide.md): a step (steps.py, topic target:mendix-version) plus one DECISIONS.md line
 `S-n | target: Mendix version | version | <choice> | <reason> | <who> | ASSUMED|CONFIRMED | closes by: triage item 2`.
@@ -105,7 +105,7 @@ def model_cert(app):
     mpr = find_mpr(app)
     if not mpr or not os.path.exists(mpr):
         return [], [], "no single model file in the app folder"
-    ev, java, calls, names = [], [], {}, {}
+    ev, java, calls, names = {}, [], {}, {}   # ev: key -> evidence line
     try:
         rows = unit_rows(mpr)
     except Exception as e:   # an unreadable model is said, never read as "no client certificate"
@@ -125,9 +125,9 @@ def model_cert(app):
                 if blob[m.start() - 4:m.start()] == len(raw).to_bytes(4, "little"):   # a string value, not a key
                     names[nm] = names.get(nm, 0) + 1
     for val, n in sorted(calls.items()):
-        ev.append(f"model: {n} call action(s) use client certificate identifier '{val}'")
+        ev["identifier " + " ".join(val.split())] = (f"model: {n} call action(s) use client certificate identifier '{val}'")
     for nm, n in sorted(names.items()):
-        ev.append(f"model: runtime setting {nm} in {n} place(s)")
+        ev[f"setting {nm}"] = f"model: runtime setting {nm} in {n} place(s)"
     js = os.path.join(os.path.dirname(os.path.abspath(mpr)), "javasource")
     if os.path.isdir(js):
         for f in sorted(glob.glob(os.path.join(js, "**", "*.java"), recursive=True)):
@@ -145,7 +145,7 @@ def model_cert(app):
 
 def cert_state(ev, java, problem):
     """(the CLIENT-CERT text, cert for recommend(), the evidence lines)."""
-    lines = ev + [f"javasource: {f} names ClientCertificate" for f in java]
+    lines = list(dict(ev).values()) + [f"javasource: {f} names ClientCertificate" for f in java]
     if ev:
         return "yes", True, lines
     if problem:
@@ -156,27 +156,28 @@ def cert_state(ev, java, problem):
     return NOT_SEEN, False, lines
 
 
-SAID = re.compile(r"^target .*client certificates: the owner said (yes|no); found: (yes|possible|not seen|unknown)")
+SAID = re.compile(r"^target \S+; client certificates: the owner said (yes|no); .*; certs: (\[.*\])$")
 
 
 def owner_answer(work):
-    """(yes|no, what was found then, name) of the newest CONFIRMED answer that names client certificates, or None. Only
-    decisions.json is read: record() writes it for a person's answer, never for an ASSUMED one."""
+    """(yes|no, the certificate keys shown to the owner, name) from the newest ledger row of the target question, or None. Fails
+    closed: a newest row that is no approval, not a person's (signer.py) or says nothing on client certificates is no answer,
+    whatever an older row says. Only decisions.json is read: record() writes it for a person's answer, never for an ASSUMED one."""
+    import steps
+    from signer import is_person
     if os.path.basename(os.path.abspath(work)) == "rung2":   # the pipeline's second rung: the answer is in the run's own folder
         work = os.path.dirname(os.path.abspath(work))
     try:
-        rows = json.load(open(os.path.join(work, "decisions.json"), encoding="utf-8"))
-    except (OSError, ValueError):
+        with open(os.path.join(work, "decisions.json"), encoding="utf-8") as f:
+            rows = json.load(f)
+        ids = {i for r in steps.fold(steps.events(work)) if r["topic"] == TOPIC for i in (r["id"], r.get("alias")) if i}
+        r = [x for x in rows if x.get("item") in ids][-1]
+        m = SAID.match(str(r.get("reason", "")))
+        if not m or r.get("choice") != "approve" or not is_person(r.get("by"), r.get("source")):
+            return None
+        return m.group(1), set(json.loads(m.group(2))), r["by"]
+    except (OSError, ValueError, IndexError, AttributeError, TypeError, KeyError, SystemExit):
         return None
-    rows = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
-    said = [(r, SAID.match(str(r.get("reason", "")))) for r in rows]
-    said = [(r, m) for r, m in said if m and r.get("choice") == "approve" and r.get("by")]
-    if not said:
-        return None
-    r, m = said[-1]
-    if [x for x in rows if x.get("item") == r.get("item")][-1].get("choice") != "approve":   # rejected since
-        return None
-    return m.group(1), m.group(2), r["by"]
 
 
 def recommend(src, cert, hold, said=""):
@@ -230,7 +231,7 @@ def say_of(choice, src):
     return f"Stay on Mendix {src} for now." if choice == "stay" else f"Upgrade to Mendix {choice} at its newest patch."
 
 
-def record(work, src, rec, reason, opts, choice, by, state, said=""):
+def record(work, src, rec, reason, opts, choice, by, state, said="", certs=()):
     import steps
     sid = steps.find_topic(work, TOPIC) if os.path.exists(os.path.join(work, "steps.jsonl")) else None
     keys = [k for k, _ in opts]
@@ -249,7 +250,7 @@ def record(work, src, rec, reason, opts, choice, by, state, said=""):
         run([os.path.join(BIN, "steps.py"), "propose", "--work", work, "--id", sid, "--say", say_of(choice, src)])
     if state == "CONFIRMED":
         run([os.path.join(BIN, "decisions.py"), "add", "--work", work, "--item", sid, "--choice", "approve", "--by", by,
-             "--source", "chat", "--reason", f"target {choice}" + (f"; {said}" if said else "")])
+             "--source", "chat", "--reason", f"target {choice}" + (f"; {said}; certs: {json.dumps(sorted(certs))}" if said else "")])
     why = reason if choice == rec else f"the person chose it over the recommendation ({reason})"
     cell = lambda t: str(t).replace("|", "/")   # a free-text --hold or name must not split the pipe row
     line = f"{sid} | target: Mendix version | version | {cell(choice)} | {cell(why)} | {cell(by)} | {state} | closes by: triage item 2\n"
@@ -274,12 +275,13 @@ def main():
     if a.detect:
         if not a.app:
             ap.error("--detect needs --app")
-        text, cert, lines = cert_state(*client_cert(a.app))
+        found = client_cert(a.app)
+        text, cert, lines = cert_state(*found)
         owner = owner_answer(a.work) if a.work else None
         if owner and owner[0] == "yes":
             text, lines = "yes", lines + [f"owner: {owner[2]} answered yes (CONFIRMED)"]
-        elif owner and cert is True and owner[1] != "yes":
-            lines.append(f"owner: {owner[2]} answered no when the model showed nothing (then: {owner[1]}); this evidence is newer: ask again")
+        elif owner and set(found[0]) - owner[1]:
+            lines.append(f"owner: {owner[2]} answered no, but newer evidence was not shown then ({', '.join(sorted(set(found[0]) - owner[1]))}): ask again")
         elif owner:
             text = f"no: the owner's CONFIRMED answer ({owner[2]}); found: {text}"
         print(f"CLIENT-CERT {text}")
@@ -292,7 +294,8 @@ def main():
     if not s or s[0] not in (9, 10, 11):
         print(f"targetpick: --source {a.source!r} is not a 9.x, 10.x or 11.x version", file=sys.stderr); return 2
     print(f"SOURCE {a.source}")
-    text, cert, lines = cert_state(*(client_cert(a.app) if a.app else ([], [], "no app folder given")))
+    seen = client_cert(a.app) if a.app else ({}, [], "no app folder given")
+    text, cert, lines = cert_state(*seen)
     said = ""
     if a.client_cert:
         found = f"yes ({'; '.join(lines)})" if cert is True else text
@@ -330,9 +333,10 @@ def main():
         return 13
     if a.answer not in [k for k, _ in opts]:
         print(f"targetpick: --answer {a.answer!r} is not an option: {', '.join(k for k, _ in opts)}", file=sys.stderr); return 2
-    if a.by == "agent":
-        print("targetpick: --answer needs --by NAME (the person who answered)", file=sys.stderr); return 2
-    record(a.work, a.source, rec, reason, opts, a.answer, a.by, "CONFIRMED", said)
+    from signer import is_person
+    if not is_person(a.by, "chat") or a.by.lstrip().startswith("<"):   # "<name>": the printed command pasted as it is
+        print(f"targetpick: --answer needs --by NAME, the person who answered, not {a.by!r}", file=sys.stderr); return 2
+    record(a.work, a.source, rec, reason, opts, a.answer, a.by, "CONFIRMED", said, seen[0])
     print(f"TARGET {a.answer} CONFIRMED by {a.by}")
     return 0
 
