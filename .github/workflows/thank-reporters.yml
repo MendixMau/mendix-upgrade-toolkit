@@ -1,14 +1,14 @@
 name: thank-reporters
 
 # Keeps the CONTRIBUTING "Maintainer promise": when a merged PR closes an issue (Fixes/Closes/Resolves #N),
-# thank the reporter. A schedule every 30 minutes reads the PRs merged into main in the last HOURS (default 48):
+# thank the reporter. Each push to main (a merge is one) reads the PRs merged into main in the last HOURS (default 48):
 # GitHub blocks pull_request_target on public repos by default, and a fork PR's own event only gets a read-only
-# token. The marker comment keeps the overlapping windows from posting twice. Run it by hand with a larger window
-# to catch up. Nothing from a PR is checked out or run, and PR bodies and titles are read only inside github-script,
+# token. The window, not only the pushed commit, so a run that failed is made up for by the next merge; the marker
+# comment keeps the overlapping windows from posting twice. Run it by hand with a larger window to catch up. Nothing from a PR is checked out or run, and PR bodies and titles are read only inside github-script,
 # never in a shell line.
 on:
-  schedule:
-    - cron: '15,45 * * * *'
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       hours:
@@ -18,6 +18,12 @@ on:
 permissions:
   issues: write
   pull-requests: read
+
+# one run at a time: two runs that both look before either posts would thank twice. A waiting run replaced by a newer one
+# loses nothing, the newer one reads the same window.
+concurrency:
+  group: thank-reporters
+  cancel-in-progress: false
 
 jobs:
   thank:
@@ -80,6 +86,6 @@ jobs:
                 }
               }
             }
-            // a scheduled run warns only: the same locked issue would otherwise fail every run for the whole window
+            // a push run warns only: the same locked issue would otherwise put a red mark on every commit for the whole window
             const msg = `could not thank: ${failed.map(n => '#' + n).join(', ')}`;
-            if (failed.length) context.eventName === 'schedule' ? core.warning(msg) : core.setFailed(msg);
+            if (failed.length) context.eventName === 'push' ? core.warning(msg) : core.setFailed(msg);

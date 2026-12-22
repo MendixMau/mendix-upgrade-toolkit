@@ -1,0 +1,8 @@
+[error] [CE1613] "The selected parameter 'WorkflowCommons.ACT_WorkflowCommentHelper_SaveNew.WorkflowView' no longer exists." at Action button 'actionButton1'
+[error] [CE1613] "The selected association 'WorkflowCommons.WorkflowComment_WorkflowView' no longer exists." at List view 'listView2'
+[error] [CE1613] "The selected parameter 'WorkflowCommons.ACT_WorkflowCommentHelper_SaveNew.WorkflowView' no longer exists." at Call microflow activity 'ACT_WorkflowCommentHelper_SaveNew'
+[error] [CE1613] "The selected microflow 'WorkflowCommons.SUB_WorkflowView_FindOrCreate' no longer exists." at Call microflow activity 'SUB_WorkflowView_FindOrCreate'
+[error] [CE1613] "The selected parameter 'WorkflowCommons.SUB_WorkflowView_FindOrCreate.Workflow' no longer exists." at Call microflow activity 'SUB_WorkflowView_FindOrCreate'
+[error] [CE1613] "The selected microflow 'WorkflowCommons.SUB_WorkflowView_FindOrCreate' no longer exists." at Call microflow activity 'SUB_WorkflowView_FindOrCreate'
+[error] [CE1613] "The selected parameter 'WorkflowCommons.SUB_WorkflowView_FindOrCreate.Workflow' no longer exists." at Call microflow activity 'SUB_WorkflowView_FindOrCreate'
+The app contains: 7 errors.

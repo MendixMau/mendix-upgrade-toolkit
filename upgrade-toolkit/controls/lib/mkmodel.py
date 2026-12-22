@@ -36,7 +36,7 @@ Spec (all keys optional except modules):
                             {"role": "Planner", "microflow": "M.NAV_Home"}],
                   "menu": [{"caption": "Home", "page": "M.Home"}, {"caption": "Sign out", "signout": true}], "login_page": "",
                   "profiles": [{"name": "Phone_web", "kind": "Phone"}, {"type": "Navigation$NativeNavigationProfile"}]},
-   "configurations": [{"name": "Default", "constants": {"Module.Constant": "value"}}],
+   "configurations": [{"name": "Default", "constants": {"Module.Constant": "value"}, "custom": {"ClientCertificateUsages": "..."}}],
    "widget_packages": {"Markdown.mpk": ["com.mendix.widget.web.markdown.Markdown"],
                        "Broken.mpk": {"ids": ["x.Y"], "defect": "crc" | "descriptor"},
                        "Old.mpk": {"ids": ["Old.widget.Old"], "dojo": true, "version": "1.2.0"}},
@@ -274,6 +274,8 @@ def build(spec, out):
         mod = {"$ID": mid, "$Type": "Projects$ModuleImpl", "Name": mn, "FromAppStore": bool(m.get("appstore"))}
         if m.get("appstore"):
             mod["AppStorePackageId"], mod["AppStoreVersion"] = m["appstore"][0], m["appstore"][1]
+            if m.get("appstore_id_string"):   # the convert to Mendix 11 renames the id: AppStorePackageIdString (a string)
+                mod["AppStorePackageIdString"] = str(mod.pop("AppStorePackageId"))
         units.append((mid, root, mod))
         if m.get("module_roles"):   # APPD-26: "module_roles": ["User", "Administrator"] = Security$ModuleSecurity of the module
             msid = gid(f"modsec:{mn}")
@@ -295,7 +297,7 @@ def build(spec, out):
                    {"$ID": gid("gen:" + qn), "$Type": "DomainModels$NoGeneralization", "Persistable": e.get("persistent", True)})
             attrs = [{"$ID": gid("id:" + qn + "." + a["name"]), "$Type": "DomainModels$Attribute", "Name": a["name"],
                       "GUID": gid(qn + "." + a["name"], a.get("guid")),
-                      "Type": {"$ID": gid("t:" + qn + a["name"]), "$Type": f"DomainModels${a.get('type', 'String')}AttributeType",
+                      "NewType" if m.get("new_type") else "Type": {"$ID": gid("t:" + qn + a["name"]), "$Type": f"DomainModels${a.get('type', 'String')}AttributeType",
                                **({"Enumeration": a["enum"]} if a.get("enum") else {}),
                                **({"Length": a["length"]} if a.get("length") else {})},
                       "Value": {"$ID": gid("v:" + qn + a["name"]),
@@ -375,7 +377,11 @@ def build(spec, out):
         cfgs = [{"$ID": gid("cfg:" + c["name"]), "$Type": "Settings$ServerConfiguration", "Name": c["name"],
                  "ConstantValues": lst([{"$ID": gid(f"cv:{c['name']}.{k}"), "$Type": "Settings$ConstantValue", "Constant": k,
                                          "SharedOrPrivateValue": {"$ID": gid(f"sv:{c['name']}.{k}"), "$Type": "Settings$SharedValue", "Value": v}}
-                                        for k, v in c.get("constants", {}).items()])} for c in spec.get("configurations", [])]
+                                        for k, v in c.get("constants", {}).items()]),
+                 # "custom": {"Name": "value"}: runtime custom settings (Settings$CustomSetting, shape per the model SDK, not captured)
+                 **({"CustomSettings": lst([{"$ID": gid(f"cu:{c['name']}.{k}"), "$Type": "Settings$CustomSetting", "Name": k, "Value": v}
+                                            for k, v in c["custom"].items()])} if c.get("custom") else {})}
+                for c in spec.get("configurations", [])]
         parts = [{"$ID": gid("cs"), "$Type": "Settings$ConfigurationSettings", "Configurations": lst(cfgs)}]
         if spec.get("languages"):  # "languages": ["en_US", ...], the shape of a real Settings$LanguageSettings (B1-RI / N1-9)
             parts.append({"$ID": gid("ls"), "$Type": "Settings$LanguageSettings", "DefaultLanguageCode": spec["languages"][0],

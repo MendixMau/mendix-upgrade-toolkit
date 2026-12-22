@@ -13,8 +13,11 @@ A file opened from disk cannot see that it changed; this tiny server can. It bin
   /stamp     the page's change stamp (mtime in ns); the page polls it every few seconds and reloads when it moves.
              Every /stamp request also touches D/.cockpit-seen: the pipeline reads that heartbeat to know a tab is open,
              and opens the page again at the next step when no tab has asked for a while (cockpit_live in upgrade-pipeline.sh).
+  /who       {"name", "ask"}: the machine's Git name, and whether the page has to ask for a name because that one is no person
+             (signer.is_name; in a cloud session it is the agent's own).
   POST /decide  one answer from a question dialog: {"item", "choice", "by"?, "reason"?}, or {"item": "signoff"}. Without "by"
-             the answer carries the machine's Git name (git config user.name): the dev work is tracked in Git anyway.
+             the answer carries the machine's Git name (git config user.name): the dev work is tracked in Git anyway. A name that is
+             no person is refused (422, "ask": true).
              It goes through decisions.py import (source page; a sign-off carries the current plan hash) and apply, into the
              same decisions.json the pipeline reads, then the page is written again and D/.cockpit-decided is touched, so
              the session that drives the run sees the answer within seconds. JSON only (a cross-site form cannot send it).
@@ -25,9 +28,13 @@ import argparse, http.server, json, os, subprocess, sys, tempfile, threading, ti
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cockpitpage  # noqa: E402
+import signer  # noqa: E402
 
 VIEW = "COCKPIT-view.html"
 BIN = os.path.dirname(os.path.abspath(__file__))
+
+
+NAME_ASK = f": {signer.HOWTO}. Or answer in chat."
 
 
 def git_name():
@@ -38,8 +45,10 @@ def git_name():
 def decide(d, work, body):
     """One answer from the page into the run's decision ledger; returns (http status, message)."""
     item, by = str(body.get("item") or ""), " ".join(str(body.get("by") or git_name()).split())[:80]
-    if not item or not by:
-        return 400, "an answer needs the item and a name (no git config user.name on this machine)"
+    if not item:
+        return 400, "an answer needs the item"
+    if not signer.is_name(by):
+        return 422, (f"'{by}' is not a person's name" if by else "this machine has no Git name") + NAME_ASK
     if item == "signoff":
         data = {"signoffs": [{"by": by, "plan": cockpitpage.build_model(work)["planHash"], "source": "page"}]}
     else:
@@ -95,6 +104,10 @@ def main():
                 run = cockpitpage.running(work) if work else None
                 body = json.dumps(run or {"state": "idle", "reason": "no-step-running" if work else "no-work-dir"}).encode()
                 ctype = "application/json"
+            elif path == "/who":
+                name = git_name()
+                body = json.dumps({"name": name, "ask": not signer.is_name(name)}).encode()
+                ctype = "application/json"
             elif path in ("/", "/" + VIEW) and os.path.exists(view):
                 with open(view, "rb") as f:
                     body = f.read()
@@ -120,7 +133,7 @@ def main():
                 body = None
             work = (cockpitpage.rd(os.path.join(d, ".cockpit-work")) or "").strip() or d
             code, msg = (400, "not JSON") if not isinstance(body, dict) else decide(d, work, body)
-            out = json.dumps({"ok": code == 200, "said": msg}).encode()
+            out = json.dumps(dict({"ok": code == 200, "said": msg}, **({"ask": True} if msg.endswith(NAME_ASK) else {}))).encode()
             self.send_response(code)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(out)))

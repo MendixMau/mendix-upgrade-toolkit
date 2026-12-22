@@ -6,8 +6,8 @@ name: triage
 #          bug | learning | feature   from the title prefix, as for issues
 # Issues are labelled when opened. PRs are labelled by a schedule every 30 minutes (open PRs created in the last
 # HOURS, default 24): GitHub blocks pull_request_target on public repos by default, and a fork PR's own event only
-# gets a read-only token. Adding a label that is already there is a no-op, so the overlap is safe; a label the
-# maintainer removes comes back until the PR is older than the window. Run it by hand with a larger window to catch up.
+# gets a read-only token. Adding a label that is already there is a no-op, so the overlap is safe; a label that was
+# removed from the PR by hand is not added again. Run it by hand with a larger window to catch up.
 # Only the built-in workflow token, no third-party action and no checkout: the job calls the gh CLI that the runner
 # already has, and never runs code from a pull request. Titles and labels arrive through env vars or the gh JSON,
 # never pasted into the script.
@@ -27,6 +27,12 @@ permissions:
   issues: write
   pull-requests: write
   contents: read
+
+# one PR run at a time (a schedule and a run by hand must not overlap); an issue has a group of its own, because a newer run
+# replaces the one waiting in the same group and an issue is labelled only once, when it is opened
+concurrency:
+  group: triage-${{ github.event.issue.number || 'prs' }}
+  cancel-in-progress: false
 
 jobs:
   label:
@@ -55,7 +61,7 @@ jobs:
           while IFS=$'\037' read -r -u 3 KIND NUMBER LABELS TITLE; do
           # --- triage begin
           set -u
-          want=""
+          want=""; gone=""
           t=$(printf '%s' "$TITLE" | tr 'A-Z' 'a-z')
           for k in bug learning feature; do
             case ",$(printf '%s' "$LABELS" | tr 'A-Z' 'a-z')," in *",$k,"*) want="$want $k"; continue;; esac
@@ -65,6 +71,8 @@ jobs:
             if gh api --paginate "repos/$GH_REPO/pulls/$NUMBER/files" --jq '.[].filename' | grep -q '^upgrade-toolkit/contrib/inbox/'; then
               want="$want contrib-inbox"
             fi
+            # labels somebody took off this PR: the schedule sees the PR again, and must not put them back
+            [ -z "$want" ] || gone=$(gh api --paginate "repos/$GH_REPO/issues/$NUMBER/events" --jq '.[] | select(.event == "unlabeled") | .label.name')
             cmd=pr
           else
             # an issue form already typed it (field-report, missing-step, wrong-verdict)
@@ -73,6 +81,7 @@ jobs:
             cmd=issue
           fi
           for l in $want; do
+            if printf '%s\n' "$gone" | grep -qxF -- "$l"; then echo "#$NUMBER: $l was removed by hand, not added again"; continue; fi
             gh label create "$l" --color ededed 2> /dev/null || true
             gh "$cmd" edit "$NUMBER" --add-label "$l"
           done

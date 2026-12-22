@@ -15,9 +15,10 @@ The brain's practice and pitfall notes are shown for you: every stop in `$W/NEED
    Write them into `$W/versions.txt`. mxcli and the container wrappers refuse a near match.
    Then `python3 $B/appshape.py app/` (BT-2): exit 1 means a module-only template (no navigation home page, no theme): there is no
    old app to freeze, the pipeline stops here with exit 13 and "needs a host app" (`UPG_ALLOW_MODULE_ONLY=1` goes on anyway).
-2. Target = latest released LTS, newest patch (SKILL rule LTS-1; 11.12 as of 2026-11, read the LTS/MTS page to confirm). Grep the chosen patch's release notes for "do not upgrade to this version" and take the patch it names instead (NR2-1: the 11.12.5 notes named a later patch to take instead). Pick the target patch with `python3 $B/mxversion.py --pick <major.minor> --available <patches that have notes>`, then `--check` it (add `--uses client-certificate` when the app uses client certificates, `--uses offline-client` when it has an offline PWA or native profile whose installed clients cannot all be rebuilt first; tags comma-separated), and copy any WARN lines into `$W/versions.txt`. Then mark the run start so convertmade.sh does not take the 2014 Team Server root as the start (NR2-13): `git -C app commit --allow-empty -m "original: run start"` before any step.
-   A source already on a newer non-LTS 11.x is parked. Read that patch's breaking changes and known issues into `$W/versions.txt`. Version path (SKILL rules) and the playbook: 9.x to 10.x [9-to-10](../playbooks/9-to-10.md), 10.24 to 11
+2. Target: one question (SKILL rule LTS-1, recommended target): `python3 $B/targetpick.py --source <app version> --app app/` reads the model for client-certificate use (a call action with a client certificate identifier, a `ClientCertificate*` runtime setting, `ClientCertificate` in javasource; `--client-cert yes|no` when the owner knows) and recommends 11.18 (latest LTS, read the LTS/MTS page to confirm) or 11.12 at its newest patch: 11.12 with client certificates (PW8: 11.17.0 to 11.18.0 do not send them) or with `--hold "<reason>"` (a module the app needs is not ready for 11.18, customer policy); a source on 11.13 to 11.17 goes to 11.18, never down. Attended: ask it (decide.md Asking), end the turn, then `--work $W --mode attended --answer <11.18|11.12|stay> --by <name>` records it CONFIRMED (step, decisions.py, DECISIONS.md). Interview mode auto: `--work $W --mode auto` records the recommendation ASSUMED; when the check could not run (no single .mpr, an unreadable model) it records nothing and exits 2 until `--client-cert yes|no` or a readable `--app` is given. A client certificate set only in an environment's runtime settings is invisible to the check: attended, ask the owner; auto, the ASSUMED line names it as the residual risk. "Stay on the current version" means no convert: the run ends with a report of why (the triage findings and the open known issue). A reasoned 11.12 is valid. Grep the chosen patch's release notes for "do not upgrade to this version" and take the patch it names instead (NR2-1: the 11.12.5 notes named a later patch to take instead). Pick the target patch with `python3 $B/mxversion.py --pick <major.minor> --available <patches that have notes>`, then `--check` it (add `--uses client-certificate` when the app uses client certificates, `--uses offline-client` when it has an offline PWA or native profile whose installed clients cannot all be rebuilt first; tags comma-separated), and copy any WARN lines into `$W/versions.txt`. Then mark the run start so convertmade.sh does not take the 2014 Team Server root as the start (NR2-13): `git -C app commit --allow-empty -m "original: run start"` before any step.
+   A source on 11.13 to 11.17 (formerly parked) goes one rung to 11.18; with client certificates it stays where it is until a fixed 11.18 patch. Read that patch's breaking changes and known issues into `$W/versions.txt`. Version path (SKILL rules) and the playbook: 9.x to 10.x [9-to-10](../playbooks/9-to-10.md), 10.24 to 11
    [10-to-11](../playbooks/10-to-11.md), 11.x to a newer 11.y [11-to-11](../playbooks/11-to-11.md). Edited Marketplace modules: [edited-modules](../playbooks/edited-modules.md).
+   `CLIENT-CERT possible` means only javasource names `ClientCertificate` (the External Database Connector does, in every app that holds it): the recommendation stays 11.18, and the owner is asked. The owner's answer is recorded with `--client-cert yes|no --answer <target> --by <name>`; the pipeline's patch-window check follows that CONFIRMED answer, never an ASSUMED one, and only while the model shows no certificate the owner was not told of.
 3. Modules: `mxcli -p app.mpr -c "REFRESH CATALOG FULL"`, then the module list with content id and installed version
    (localedits.py prints both). Then `python3 $B/renamed_modules.py $W/localedits.json` (BT-6; the pipeline writes `$W/renamed.md`): a module the Marketplace renamed or republished (DataGrid to DataWidgets, ApprontoLicenser to Emixa Licenser; data in `playbooks/module-renames.tsv`, matched by content id) is NOT a version update: leave it out of plan.txt; the proposal makes it a decision item. For each module: target version per rung from `$BR/baseline/versions/modules-index.md`
    and `modules/<module>.md`; the index has no per-target selection, so take the newest version whose min Mendix is
@@ -82,6 +83,16 @@ The brain's practice and pitfall notes are shown for you: every stop in `$W/NEED
    `python3 $B/planorder.py app/ $W/plan.txt` lists each pair in the wrong order and `--write` reorders the plan.
    So LAST holds for a target with no planned owner; with a planned owner the target goes before that owner and the two rules agree (`modplan.py --app` applies only the pair rule; use `--last` for the rest).
    Own callers of dropped targets (GF-39): the pipeline also runs `crosscalls.py app/ --kept '' --own --plan-file $W/plan.txt` at propose (`$W/owngone.out`); `proposal.py` makes each planned module with GONE rows a section-3 item before the sign-off.
+   Linked updates and data they drop (11.18 field run): at triage and propose the pipeline runs `planloss.py report` (`$W/planloss.json`). Planned
+   modules whose new versions need each other (a package's pages use design properties only another planned package brings) are one section-3
+   item when one of them loses stored data or holds local edits. It names every element whose data goes, under a list id, also those of the
+   app's own modules that build on them, and what no answer covers (an attribute that changes type or becomes calculated, an own entity
+   whose parent entity is gone, a module whose package was not read). With a loss the convert waits for a named person; only their answer
+   for that list id is written to approved.txt (or, for keep, step-keep.txt) by `planloss.py apply` before the updates. Its lines carry
+   `[planloss]` and follow the answer: changed, withdrawn, or given for a list that is no longer the current one, they go, and the item is
+   open again. Never edit planloss.json: a list that does not give its own id is refused. A loss in a module linked to no other is one line
+   above the items and is still asked at its own update step. No planloss.json = a `not measured` line in section 5.
+   Answers the convert will wait for are printed at the end of triage (`proposal.py --ahead`, `$W/answers-needed.txt`), before the baseline: ask for them then.
    Callers of the OLD API (T5-15, T5F-4): a module that stays kept (stranded, edited, refused) keeps calling the API it
    was built against. Once the plan and the kept/stranded list exist: `python3 $B/crosscalls.py app/ --kept <A,B> --planned <C,D>`
    (or `--kept-file .stepupdate/kept.txt --plan-file $W/plan.txt`; `--kept ''` when nothing stays). A `CAP <P> at <newest
@@ -344,11 +355,13 @@ The brain's practice and pitfall notes are shown for you: every stop in `$W/NEED
    and expect the step idcheck REVIEW line.
 12. Connector apps (TC-5, TC-3, TC-2; apps that call an external system through a connector module such as TcConnector
    or TeamcenterToolkit). Write `$W/connectors.md`, one block per connector:
-   - On a 9 to 10 jump with TcConnector, also record the Teamcenter server release per environment and read
+   - On a 9 to 10 or 10 to 11 jump with TcConnector, also record the Teamcenter server release per environment and read
      [playbooks/teamcenter-connector.md](../playbooks/teamcenter-connector.md) (version matrix, symptom to fix rows).
      Ask its connector jump question (playbook section 3 item 2: today's and the target connector version, the
      floors the jump crosses, whether the server moves in the same release, a test system to call); a jump across a
      floor goes to `$W/AGENT-NOTES.md` and is asked as a decision (the toolkit adds no proposal item for it).
+     When the target is connector 2606, also make the lists of its section 3 item 3: own operation mapping files (2606
+     reads another folder and nothing in the model shows it) and own login flows (`Login` throws, `LastError` is gone).
    - Version and shape (TC-5): the connector module and its installed version. They differ per app (TcConnector 3.5,
      3.6.1, 2412, 2512, TeamcenterToolkit), and so do the config entity, the credentials page and the step that sets the
      default config. Record which, so baseline seeds the right entity and journeys open the right page.
@@ -373,11 +386,13 @@ The brain's practice and pitfall notes are shown for you: every stop in `$W/NEED
      (the cloud pipeline runs it at the propose step). It lists what the app uses of the connector (own entities that
      specialize its entities, attributes, microflows, pages, enumeration values, roles, the `Type=Module.Entity;...`
      BO mapping strings) and compares each use with the target package: REMOVED, RENAMED (only when the release notes
-     say so; otherwise "possible rename ... a guess"), CHANGED TYPE, CLASH, and BO MAPPING entries that no longer
-     resolve. The property names the app reads by name are listed under "CHECK AGAINST THE TEAMCENTER SERVER": only the
+     say so; otherwise "possible rename ... a guess"), CHANGED TYPE, CLASH (an own attribute or association whose name
+     the target connector now has too: CE0069), and BO MAPPING entries that no longer resolve. The property names the app reads by name are listed under "CHECK AGAINST THE TEAMCENTER SERVER": only the
      server can confirm them. Exit 0 compared and clean, 1 findings, 2 input error, 3 NOT COMPARED (no target package
      in the cache): 3 is not clean. The findings go into section 3 of the proposal for the owner to decide; this check
-     decides nothing. Proven on synthetic fixtures only (backlog 176), so read its output next to the playbook rows.
+     decides nothing. It does not flag the documents 2606 ships excluded (CE1613 at every caller) or a changed return
+     value, and only CLASH and attribute lengths are proven on real packages (backlog 176): read it next to the playbook
+     rows.
 13. Test readiness (RD-1), last, before any upgrade work and before the baseline: `python3 $B/readiness.py $W --app app/`
    (add `--test-systems FILE` with lines `<System> <url>` when the customer has test systems, `--data FILE` for a demo
    data snapshot). It reads what triage wrote (test inventory, connectors.md, processes.md, the apimock inventory of

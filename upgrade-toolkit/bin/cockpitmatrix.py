@@ -153,7 +153,7 @@ def late_cells(work, terms):
     tf, pf = seen_in(work, terms, TRIAGE_FILES), seen_in(work, terms, PLAN_FILES)
     ts = [x for x in (_norm(s) for s in terms) if len(x) >= 4]
     ad = next((d for d in ad_rows(work) if any(x in _norm(" ".join(d[1:4])) for x in ts)), None)
-    led = [l for l in (cp.rj(os.path.join(work, "decisions.json")) or []) if isinstance(l, dict) and any(x in _norm(l.get("item", "")) for x in ts)]
+    led = [l for l in (cp.rj(os.path.join(work, "decisions.json")) or []) if isinstance(l, dict) and not l.get("refused") and any(x in _norm(l.get("item", "")) for x in ts)]
     tc = (cell("ok", "Seen in triage", ["Triage listed this item before the test."], [tf]) if tf
           else cell("none", "Not flagged", ["No triage file mentions this item."], late=True))
     if pf:
@@ -267,7 +267,7 @@ def derive(work, model):
     inv = (cp.rj(os.path.join(work, "apimock-inventory.json")) or {})
     finds = (cp.rj(os.path.join(work, "findings.json")) or {}).get("findings", [])
     ledit = cp.rj(os.path.join(work, "localedits.json"))
-    ledger = cp.rj(os.path.join(work, "decisions.json")) or []
+    ledger = [l for l in cp.rj(os.path.join(work, "decisions.json")) or [] if not (isinstance(l, dict) and l.get("refused"))]
     done = {s: bool(cp.rd(os.path.join(work, "state", s + ".done"))) for s in cp.STEP_ORDER}
     commits = cp.app_commits(work)
     per = cp.run_minutes(work)
@@ -1119,7 +1119,7 @@ def found_detail(rec, work):
     return {}
 
 
-def step_cells(rec):
+def step_cells(rec, converted=False):
     """The four cells and the drawer action of one step record. Every sentence is a template or the record's own plain text."""
     ap, pr, fd, gaps = rec.get("approval"), rec["proposed"], rec["found"], rec["gaps"]
     commits, results = rec["done"]["commits"], rec["tested"]["results"]
@@ -1140,10 +1140,14 @@ def step_cells(rec):
     # GH-294: an assumed step with source "unattended" is listed for review and asks nobody (step_row: no card, no buttons), so its
     # cell must not read as a stop that waits for a person: the stand-ins step stayed "Needs your OK" after the plan was signed
     nobody = state == "assumed" and (ap or {}).get("source") == "unattended"
-    if nobody:
+    if nobody and stp.waits_for_person(rec) and not converted:   # 11.18 field run, S-29: the linked updates said "nobody was asked, the run does not wait"
+        nobody, lines = False, [x for x in (pr.get("say"), "Only a named person can answer this. Nothing was chosen for them, and the conversion waits for the answer.") if x]
+    elif nobody and converted and stp.waits_for_person(rec):
+        lines = ["Handed to a named person. Nothing was chosen for them."]
+    elif nobody:
         lines = [x for x in (pr.get("say"), "Taken at the recommendation by the agent; nobody was asked. It is listed for review, and the run does not wait for it.") if x]
     plan = {"approved": lambda: cell("ok", "Approved", lines),
-            "assumed": lambda: cell("wait", "Assumed, not asked", lines) if nobody else cell("you", "Needs your OK", lines),
+            "assumed": lambda: cell("wait", "Assumed, not asked", lines) if nobody else cell("you", "Needs an answer" if stp.waits_for_person(rec) and not converted else "Needs your OK", lines),
             "rejected": lambda: cell("bad", "Rejected", lines)}.get(state, lambda: cell("wait" if pr.get("say") else "none", "Not approved yet" if pr.get("say") else "Not proposed", lines or [gaps.get("proposed") or "Nothing was proposed for this step."]))()
     if (rec.get("topic") or "").startswith("person:"):   # cold test WM1: these showed as open approvals after the plan was approved
         plan = cell("none", "For a person", [pr.get("say") or "A person does this; the toolkit lists it so it is not forgotten."])
@@ -1213,7 +1217,8 @@ def step_cells(rec):
 
 def step_row(rec, work=None):
     """One overview row for one step record."""
-    cells, act = step_cells(rec)
+    converted = bool(work) and os.path.exists(os.path.join(work, "state", "convert.done"))   # nothing waits for the hand-off any more
+    cells, act = step_cells(rec, converted)
     fd = found_detail(rec, work) if work else {}
     act["stages"]["triage"].update(means=fd.get("means") or [], items=fd.get("items") or [])
     r = row(rec["id"], rec["title"] or rec["id"], f"{rec['id']} · {rec['topic']}", STEP_GROUP[0], cells, rec["found"].get("evidence") or [])
@@ -1227,7 +1232,7 @@ def step_row(rec, work=None):
     # slice 8: only a step that is still assumed (or has no approval) gets the buttons; an answered step shows who answered
     r["ask"] = ap.get("state") in (None, "assumed") and not (rec.get("topic") or "").startswith("person:")
     if r["ask"] and ap.get("source") == "unattended":   # an unattended run asked nobody: the choice is listed for review, no card (issue 11 item 4)
-        r["ask"], r["unattended"] = False, True
+        r["ask"], r["unattended"] = False, converted or not stp.waits_for_person(rec)   # that one is asked by its plan item's own card
     if ap.get("state") in ("approved", "rejected"):
         r["ans"] = {"state": ap["state"], "by": ap.get("by") or "", "day": _answered(ap), "reason": ap.get("reason") or ""}
     states = [c["s"] for c in cells.values() if c["s"] not in ("ok", "none")]
@@ -1625,6 +1630,8 @@ def clip_ask(t, n=120, head=False):
 
 def ask_line(i, n=120):
     """The line for a question card in the brief: plan choices, sign-off and confirmations are already worded for a person."""
+    if i.get("asked"):   # a question the run waits on is read whole, on a phone too
+        n = max(n, 280)
     return clip_ask(question_of(i), n, head=i["kind"] not in ("plan-choice", "signoff", "confirm") and not i.get("asked"))
 
 
@@ -1750,6 +1757,8 @@ def brief(work, model, rows, g, tl):
         now = f"Paused, waiting for {nask} {'answer' if nask == 1 else 'answers'} from you." + (f" {stuck}" if stuck else "")
     elif stopped and sinfo.get("handoff"):
         now = "Paused: the agent cannot get past this alone." + (f" {stuck}" if stuck else "")
+    elif stopped and sinfo.get("unsure"):   # never "nothing for you" when the recorded facts do not say who has to act (T7, T12)
+        now = "Paused: the agent looks at the errors first. It is not known yet whether you have to answer something."
     elif stopped:
         now = "Paused: the agent has to do something and rerun. Nothing for you to answer."
     elif running:
@@ -1842,6 +1851,7 @@ def brief(work, model, rows, g, tl):
             rl = plain(next((o["label"] for o in i["options"] if o["key"] == i.get("rec")), ""))
             if len(i["options"]) > 1:   # the choices are said in the card: behind the button they were invisible (SNOW review 03: "Nothing you can answer here" for a keep-or-rewind question)
                 act["opts"] = [plainwords(plain(o["label"])).rstrip(".") for o in i["options"]]
+            act["list"] = i.get("list") or []
             if i.get("asked") and i["id"].startswith("stop:"):   # a stop section written for a person: say the run waits and that nobody else can answer
                 act["time"] = "The run is paused until you answer. " + act["time"]
             act["rec"] = ("We recommend: " + plainwords(rl)) if rl and len(i["options"]) > 1 else "No recommendation: this one is your call." + (f" {i['norec_why']}" if i.get("norec_why") else "")
@@ -1853,8 +1863,11 @@ def brief(work, model, rows, g, tl):
         owned = stopped.get("agent_titles") or []
         what = clip_ask(owned[0], 100, head=True) if owned else clip_ask(agent_task[0]["title"], 100, head=True) if agent_task else ""
         what = unfile(re.sub(r"\s*\((?:exit|code)\b[^)]*\)", "", what).strip())   # "(exit 1, 7 ERROR at lines)" is the script's words, not the reader's
+        again = re.search(r"--from ([\w-]+)\s*$", sinfo.get("rerun") or "")   # the stop's own command: it may resume at an earlier step
         act = {"kind": "agent", "text": "Nothing you can answer here. The agent has to " + (f"finish this ({what}) and " if what else "") + "rerun.", "rec": "", "q": "",
-               "time": f"It reruns from {stopped['step']}. If your agent is not running, ask it to carry on." if stopped.get("step") else ""}
+               "time": f"It reruns from {again.group(1) if again else stopped['step']}. If your agent is not running, ask it to carry on." if stopped.get("step") else ""}
+        if sinfo.get("unsure"):
+            act.update(kind="agent", text=f"The agent looks at this first; you may get a question. {sinfo['unsure'].rstrip('.')}.")
         if sinfo.get("handoff"):   # an agent-owned stop with no route the agent can take is a hand-off, not "the agent will finish this" (lane B, PMNT, LDMS, PSOP)
             why, needs = sinfo["handoff"]
             act = {"kind": "handoff", "text": f"The agent cannot get past this alone: {why}.", "rec": f"It needs: {needs}.", "q": "",
@@ -1897,11 +1910,24 @@ def brief(work, model, rows, g, tl):
             "chosen": {"n": nchosen, "top": top, "routine": routine}}
 
 
-def h_brief(b, qlist):
+def h_list(items):
+    """What one answer covers, every line of it (cockpitpage.stop_list)."""
+    return f'<ul class="covers">{"".join(f"<li>{E(x)}</li>" for x in items)}</ul>' if items else ""
+
+
+COPY_SAYS = "This page is a copy, it cannot save an answer. Answer in chat: name your choice."
+BY_FIELD = ('<label class="by">Your name (saved with your answer)<input type="text" class="byname" maxlength="80" autocomplete="name"></label>')
+
+
+def h_brief(b, qlist, live=False):
     a = b["act"]
-    btn = f'<button type="button" class="resolve big" data-q="{a["q"]}">Resolve →</button>' if a["q"] else ""
+    opens = "Resolve" if live else "Read the question"
+    btn = f'<button type="button" class="resolve big" data-q="{a["q"]}">{opens} →</button>' if a["q"] else ""
     rec = f'<p class="arec">{E(a["rec"])}</p>' if a["rec"] else ""
-    tm = f'<p class="atime">{E(a["time"])}</p>' if a["time"] else ""
+    says = a["time"] if live or a["kind"] != "ask" else a["time"].replace("One click", "Answer in chat")   # a copy saves nothing
+    tm = f'<p class="atime">{E(says)}</p>' if says else ""
+    if a.get("list"):
+        rec = h_list(a["list"]) + rec
     if a.get("opts"):
         o = a["opts"]
         rec += f'<p class="aopts">Your choices: {", ".join(E(x) for x in o[:-1])} or {E(o[-1])}.</p>'
@@ -2165,7 +2191,10 @@ details.ctx>summary{cursor:pointer;font-weight:600;color:var(--muted);margin-bot
 .qopts{display:grid;gap:8px;margin-top:12px}
 .qopts button{font:inherit;font-size:14px;text-align:left;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg);cursor:pointer}
 .qopts button.rec{border:2px solid var(--accent);background:var(--accentbg)}.qopts button em{margin-left:8px;font-size:12px;font-style:normal;color:var(--accent);font-weight:600}
-.qopts button small{display:block;margin-top:3px;font-size:13px;color:var(--muted)}.qopts button:disabled{cursor:default;opacity:.7}
+.qopts.copy{list-style:none;padding:0}.qopts li{font-size:14px;padding:8px 0;border-top:1px solid var(--line)}.qopts li em{margin-left:8px;font-size:12px;font-style:normal;color:var(--accent);font-weight:600}
+.by{display:none;gap:4px;margin-top:12px;font-size:13px;color:var(--muted)}.askname .by{display:grid}.by input{font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);width:100%;box-sizing:border-box}
+.chatonly{margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--waitbg);border:1px solid var(--wait);font-size:14px;font-weight:600}
+.qopts li small,.qopts button small{display:block;margin-top:3px;font-size:13px;color:var(--muted)}.qopts button:disabled{cursor:default;opacity:.7}
 .qmsg{margin-top:8px;font-size:13px;font-weight:600}.qhint{font-size:12px!important;color:var(--muted)}
 .qclose{font:inherit;font-size:13px;margin-top:6px;padding:6px 12px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--fg);cursor:pointer}
 .legend .gbreak{flex-basis:100%;height:0}.legend .gl b{color:var(--fg);font-weight:600}
@@ -2227,6 +2256,7 @@ details.more[open]>summary{margin-bottom:10px}
 .brief .bk.wait{background:var(--waitbg)} .brief .bk.wait b{color:var(--wait)} .brief .bk.wait span{font-weight:650}
 .brief .act.handoff{border-color:var(--wait);background:var(--waitbg)} .brief .act.handoff .at{color:var(--wait)}
 .brief .act{padding:14px 16px;border-radius:12px;border:2px solid var(--line);display:grid;gap:8px}
+.covers{margin:4px 0;padding-left:18px;font-size:13.5px;overflow-wrap:anywhere}
 .brief .act.ask{border-color:var(--you);background:var(--youbg)}
 .brief .at{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
 .brief .act.ask .at{color:var(--you)}
@@ -2333,7 +2363,7 @@ function stagePanel(k){
 }
 function decBox(di){
   if(!di)return "";
-  return `<div class="box youbox dec"><div><b>${esc(di.title)}</b></div><div>${esc(di.problem||"")}</div>${di.kind==="confirmgroup"||!di.rec_text?"":`<div><b>Recommended:</b> ${esc(di.rec_text)}</div>`}<div id="c-${esc(di.id)}"></div></div>`;
+  return `<div class="box youbox dec"><div><b>${esc(di.title)}</b></div><div>${esc(di.problem||"")}</div>${(di.list||[]).length?`<ul class="covers">${di.list.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}${di.kind==="confirmgroup"||!di.rec_text?"":`<div><b>Recommended:</b> ${esc(di.rec_text)}</div>`}<div id="c-${esc(di.id)}"></div></div>`;
 }
 const TSAY={triage:"What we found",plan:"What we proposed",upgrade:"What changed in the app",test:"How we checked it"};
 const TCOL={done:"var(--ok)",kept:"var(--accent)",open:"var(--wait)"};
@@ -2464,6 +2494,8 @@ document.addEventListener("click",e=>{
 });
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("#drawer").hidden)close();});
 
+const byField=()=>window.UPG_LIVE?`<label class="by">Your name (saved with your answer)<input type="text" class="byname" maxlength="80" autocomplete="name" value="${esc(window.upgName())}"></label>`:"";
+const noSave=()=>window.UPG_LIVE?"Answer with the buttons under Blocked on you, or in chat.":db?"Sign in to this page, or answer in chat.":"This page is a copy: answer in chat.";
 // ---- decisions: the owner's answers go to the artifact db; the pipeline reads them at its next step ----
 let db=null,user=null,me=null;
 const decided={},signed={};   // item -> {choice,by,at,source}; user id -> {plan,at,source}
@@ -2479,7 +2511,7 @@ function kids(it){
     if(d)act=`<span class="done-note">${d.choice==="reject"?"Rejected":"Accepted"} by ${esc(who(d.by))}, waiting for the pipeline.</span>`;
     else if(can)act=`<button class="btn sm" data-kid="${esc(cid)}" data-choice="accept">Accept</button><button class="btn sm alt" data-kid="${esc(cid)}" data-choice="reject">Reject</button><span class="m" data-msg></span>`;
     return `<div class="kid"><div class="k"><b>${esc(ch.title)}</b>${act}</div>${t}</div>`}).join("")
-    +(can?"":`<div>Sign in to this page to accept or reject.</div>`);
+    +(can?"":`<div>${noSave()}</div>`);
 }
 function ctrl(it){
   const el=$("#c-"+CSS.escape(it.id));if(!el)return;
@@ -2488,7 +2520,7 @@ function ctrl(it){
   const sg=it.kind==="signoff"?Object.values(signed).find(s=>s.plan===D.planHash)||(D.signed?{by:D.signed[0]}:null):null;
   if(sg){const nm=sg.by||(sg._id&&sg._id===me?"you":"");el.innerHTML=`<div class="done-note">Signed${nm?" by "+esc(nm):""}, waiting for the pipeline.</div>`;return}
   if(d&&it.kind!=="signoff"){el.innerHTML=`<div class="done-note">Decided by ${esc(who(d.by))} (${esc((it.options.find(o=>o.key===d.choice)||{label:d.choice}).label)}), waiting for the pipeline.</div>`;return}
-  if(!db||!user||!me){el.innerHTML=`<div>${it.options.filter(o=>o.key!==it.rec).map(o=>`<div>Or: ${esc(o.label)}</div>`).join("")}</div><div>Sign in to this page to decide.</div>`;return}
+  if(!db||!user||!me){el.innerHTML=`<div>${it.options.filter(o=>o.key!==it.rec).map(o=>`<div>Or: ${esc(o.label)}</div>`).join("")}</div><div>${noSave()}</div>`;return}
   const name="o-"+it.id;
   el.innerHTML=(it.kind==="signoff"?"":it.options.map(o=>`<label class="opt"><input type="radio" name="${esc(name)}" value="${esc(o.key)}"${o.key===it.rec?" checked":""}><span>${esc(o.label)}${o.key===it.rec?" (recommended)":""}${o.causes?`<small>${esc(o.causes)}</small>`:""}</span></label>`).join(""))
     +`<button class="btn" data-id="${esc(it.id)}">${it.kind==="signoff"?"Read and sign":"Confirm"}</button><span class="m" data-msg></span>`;
@@ -2498,16 +2530,20 @@ function stepCtl(it){
   const d=decided[it.id];
   if(d&&(d.choice==="approve"||d.choice==="reject")){el.innerHTML=`<div class="done-note">${d.choice==="reject"?"Rejected":"Approved"} by ${esc(who(d.by))}${d.at?" on "+esc(d.at.slice(0,10)):""}${d.reason?". Reason: "+esc(d.reason):""}. Waiting for the pipeline.</div>`;return}
   const can=!!(window.UPG_LIVE||(db&&user&&me));   // the live cockpit saves through its own server (cockpitserve.py /decide)
-  el.innerHTML=`<label class="why">Reason (optional)<input type="text" class="reason" maxlength="200" placeholder="Why you decided this"${can?"":" disabled"}></label><div class="acts"><button class="btn sm" type="button" data-sid="${esc(it.id)}" data-choice="approve"${can?"":" disabled"}>Approve</button><button class="btn sm alt" type="button" data-sid="${esc(it.id)}" data-choice="reject"${can?"":" disabled"}>Reject</button><span class="m" data-msg>${can?"":"Sign in to this page to answer."}</span></div>`;
+  if(!can){el.innerHTML=`<div>To approve or reject this: ${noSave()}</div>`;return}
+  el.innerHTML=`<label class="why">Reason (optional)<input type="text" class="reason" maxlength="200" placeholder="Why you decided this"></label>${byField()}<div class="acts"><button class="btn sm" type="button" data-sid="${esc(it.id)}" data-choice="approve">Approve</button><button class="btn sm alt" type="button" data-sid="${esc(it.id)}" data-choice="reject">Reject</button><span class="m" data-msg></span></div>`;
 }
 async function decideStep(btn){
-  const box=btn.closest(".stepask");const msg=box.querySelector("[data-msg]");box.querySelectorAll("button").forEach(b=>b.disabled=true);
+  const box=btn.closest(".stepask");const msg=box.querySelector("[data-msg]");
+  const by=window.UPG_LIVE?window.upgBy(box):{};if(!by){msg.textContent="Type your name first; the answer is saved with it.";return}
+  box.querySelectorAll("button").forEach(b=>b.disabled=true);
   try{
     const why=box.querySelector(".reason").value.trim();
     if(window.UPG_LIVE){   // cold test WM1: the step buttons only knew the hosted page's database and stayed grey in the live cockpit
-      const r=await fetch("decide",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(Object.assign({item:btn.dataset.sid,choice:btn.dataset.choice},why?{reason:why}:{}))});
-      const t=await r.text();if(!r.ok)throw new Error(t||r.status);
-      msg.textContent=t+" The agent picks it up within 15 seconds.";
+      const r=await fetch("decide",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(Object.assign({item:btn.dataset.sid,choice:btn.dataset.choice},why?{reason:why}:{},by))}).catch(()=>null);
+      const t=r&&await r.json();
+      if(!t||!t.ok){box.querySelectorAll("button").forEach(b=>b.disabled=false);msg.textContent=t?window.upgSaid(t,box):window.upgGone;return;}
+      msg.textContent=t.said+". The agent picks it up within 15 seconds.";
       setTimeout(()=>location.reload(),1200);return;}   // the server rerendered the page before it answered; the item leaves Blocked on you
     const row={item:btn.dataset.sid,choice:btn.dataset.choice,by:await user.id(),at:new Date().toISOString(),source:"page"};
     if(why)row.reason=why;
@@ -2535,7 +2571,8 @@ async function decide(it,btn){
   }catch(e){btn.disabled=false;if(msg)msg.textContent="Could not save: "+(e&&e.message?e.message:e)}
 }
 // the Resolve buttons open their question on a copy of the page too (the live page wires the same click; an open dialog is left alone)
-document.querySelectorAll(".resolve[data-q]").forEach(b=>b.addEventListener("click",()=>{const d=document.getElementById(b.dataset.q);if(d&&d.showModal&&!d.open)d.showModal()}));
+document.querySelectorAll(".resolve[data-q]").forEach(b=>b.addEventListener("click",()=>{const d=document.getElementById(b.dataset.q);if(d&&d.showModal&&!d.open){d.showModal();d.scrollTop=0}}));
+document.querySelectorAll(".qclose").forEach(c=>c.addEventListener("click",()=>c.closest("dialog").close()));
 const nr=document.getElementById("nowrun");if(nr)nr.addEventListener("click",()=>nr.classList.toggle("open"));
 (async()=>{
   try{ if(window.claude&&claude.use){db=await claude.use("db");user=await claude.use("user")} }catch(_){db=null;user=null}
@@ -2722,7 +2759,9 @@ def h_stopped(s):
 def open_questions(model):
     """The items a person still has to answer, one question card each: plan choices and judgments first, the sign-off last."""
     qs = [i for i in model["items"] if i.get("options") and not i.get("decided") and i["kind"] != "confirmgroup" and not i.get("unattended")]
-    return sorted(qs, key=lambda i: i["kind"] == "signoff")
+    # a stop that only waits for plan items goes after their own cards: those are what the person answers
+    held = any(i.get("waits") for i in qs)
+    return sorted(qs, key=lambda i: 2 if i["kind"] == "signoff" else int(held and "handed to a named person" in i["title"]))
 
 
 def own_asks(asks, qs):
@@ -2739,6 +2778,8 @@ def question_of(i):
     if i["title"].endswith("(check)"):   # a triage check that did not run (proposal.py, release notes)
         return f"The {i['title'][:-8].strip().lower()} check did not run. How do we go on?"
     t = re.sub(r"\s*\((module|widget|jar|java)\)$", "", i["title"])
+    if i.get("ask"):
+        return i["ask"]
     return {"plan-choice": f"What should the upgrade do with {t}?", "signoff": "Approve the plan and start the upgrade?",
             "confirm": f"Accept this change: {t}?"}.get(i["kind"], t)
 
@@ -2922,22 +2963,22 @@ def h_case(c):
             + (f'<details class="cdet"><summary>The evidence</summary><ul>{dt}</ul></details>' if dt else ""))
 
 
-def h_questions(model, matrix=None, cases_=None):
+def h_questions(model, matrix=None, cases_=None, live=False):
     """The open questions: a "Blocked on you" list in the sidebar, each with a Resolve button that opens one question in a dialog
     with its context, one button per option and what each option does. The buttons post to the local server (cockpitserve.py
-    /decide, live page only); on a static copy they stay off and the answer goes through chat."""
+    /decide, live page only); a copy has no server behind it, so it lists the options as text and says to answer in chat."""
     qs = open_questions(model)
     # a choice the agent made on its own (a step with an assumed approval) blocks too; Resolve opens its plan cell, where its buttons are
     ok_ = {id(r) for r in own_asks([r for r in (matrix or {}).get("rows", []) if r.get("fromSteps") and r.get("ask") and r["cells"]["plan"]["s"] == "you"], qs)}
     asks = [(n, r) for n, r in enumerate((matrix or {}).get("rows", [])) if id(r) in ok_]
     if not qs and not asks:
         return "", "", ""
-    rows, dlgs = [], []
+    rows, dlgs, opens = [], [], "Resolve" if live else "Read"
     for n, r in asks:
         rows.append(f'<li><span>The agent chose this on its own: {E(r["name"])}. OK?</span>'
-                    f'<button type="button" class="resolve" data-i="{n}" data-s="plan">Resolve →</button></li>')
+                    f'<button type="button" class="resolve" data-i="{n}" data-s="plan">{opens} →</button></li>')
     for n, i in enumerate(qs, 1):
-        rows.append(f'<li><span>{E(ask_line(i, 140))}</span><button type="button" class="resolve" data-q="q{n}">Resolve →</button></li>')
+        rows.append(f'<li><span>{E(ask_line(i, 140))}</span><button type="button" class="resolve" data-q="q{n}">{opens} →</button></li>')
         btns = []
         cs = (cases_ or {}).get(case_id(i["id"])) or {}
         for o in i["options"]:
@@ -2950,10 +2991,11 @@ def h_questions(model, matrix=None, cases_=None):
             if i["kind"] == "signoff":
                 lab = "Approve and continue"
             rec = o["key"] == i.get("rec") and len(i["options"]) > 1
-            btns.append(f'<button type="button" disabled data-choice="{E(o["key"])}" class="{"rec" if rec else ""}"><b>{E(lab)}</b>'
+            tag = "button" if live else "li"
+            btns.append(f'<{tag}{" type=" + chr(34) + "button" + chr(34) + " disabled" if live else ""} data-choice="{E(o["key"])}" class="{"rec" if rec else ""}"><b>{E(lab)}</b>'
                         f'{"<em>Recommended</em>" if rec else ""}{"<small>" + E(say[:320]) + "</small>" if say else ""}'
-                        f'{"<small class=" + chr(34) + "catch" + chr(34) + ">The catch: " + E(co["catch"]) + "</small>" if co.get("catch") else ""}</button>')
-        ctx = "".join(f"<p>{E(t)}</p>" for t in context_of(i) if t)
+                        f'{"<small class=" + chr(34) + "catch" + chr(34) + ">The catch: " + E(co["catch"]) + "</small>" if co.get("catch") else ""}</{tag}>')
+        ctx = "".join(f"<p>{E(t)}</p>" for t in context_of(i) if t) + h_list(i.get("list"))
         ar = i.get("assumed_rows") or []   # the rows the "n choices were assumed" count is made of (same list, DV-13)
         if ar:
             ctx += ('<div class="qev" id="assumed-list"><b>' + E(f"{len(ar)} {'choice' if len(ar) == 1 else 'choices'} assumed by the agent") + '</b><ul>'
@@ -2976,22 +3018,24 @@ def h_questions(model, matrix=None, cases_=None):
         if cs:   # a case written by the agent replaces the generic context: the case says what is wrong, shows it, and why
             ctx = h_case(cs)
         dlgs.append(f'<dialog class="qdlg{" wide" if cs else ""}" id="q{n}"><div class="qcard" data-item="{E(i["id"])}"><div class="qk">Question {n} of {len(qs)} · '
-                    f'blocks step {E(i.get("step") or "")}</div><h3>{E(question_of(i))}</h3>{ctx}{rec}<div class="qopts">{btns and "".join(btns)}</div>'
-                    '<div class="qmsg" data-qmsg aria-live="polite"></div><p class="qhint">The buttons work in the live cockpit. On a copy, answer in chat.</p>'
+                    f'blocks step {E(i.get("step") or "")}</div><h3>{E(question_of(i))}</h3>{ctx}{rec}'
+                    + (f'{BY_FIELD}<div class="qopts">{"".join(btns)}</div>' if live else
+                       f'<p class="chatonly">{COPY_SAYS}</p><ul class="qopts copy">{"".join(btns)}</ul>') +
+                    '<div class="qmsg" data-qmsg aria-live="polite"></div>' + ('<p class="qhint">The buttons work once the page has reached its server.</p>' if live else "") +
                     '<button type="button" class="qclose">Close</button></div></dialog>')
     lst = "<ol>" + "".join(rows) + "</ol>"
     side = (f'<section class="blocked" aria-label="Blocked on you"><h2>Blocked on you: {len(qs) + len(asks)}</h2>'
-            '<p>The run waits for these answers. Click Resolve for the full question.</p>' + lst + "</section>")
+            '<p>The run waits for these answers. ' + ("Click Resolve for the full question." if live else "This page is a copy: answer in chat.") + "</p>" + lst + "</section>")
     return side, "".join(dlgs), lst
 
 
-def render(model, matrix):
+def render(model, matrix, live=False):
     data = json.dumps(dict({k: model[k] for k in ("title", "sub", "state", "planHash", "signed", "phases", "items")}, matrix=matrix), ensure_ascii=False)
     data = data.replace("</", "<\\/").replace("<!--", "<\\!--")
     e = html.escape
     head_, tiles_ = h_tiles(matrix)
     cases_ = matrix.pop("cases", None) or {}   # kept out of the page data: the screenshots are embedded once, in the dialog
-    qside, qdlgs, qlist = h_questions(model, matrix, cases_)
+    qside, qdlgs, qlist = h_questions(model, matrix, cases_, live)
     sub_ = re.sub(r"\btriage\b", "triage (reading the app)", re.sub(r"stopped at (\w+)", lambda m_: "stopped at " + plainwords(STEP_PLAIN.get(m_.group(1), m_.group(1))), plainwords(model['sub'])))   # out of the f-string: backslashes and reused quotes there need Python 3.12
     return (f"<title>{e(model['title'])}</title>\n"
             '<meta charset="utf-8">\n'   # the fragment is written to disk by the pipeline: opened from the folder, the arrows and dots are mojibake without it
@@ -3002,7 +3046,7 @@ def render(model, matrix):
             f"      <h1>{e(model['title'])}</h1>\n      <div class=\"ver\">{e(sub_)}</div>\n"
             "    </div>\n"
             f"    {h_ladder(matrix.get('ladder'))}\n  </header>\n"
-            f"  {h_brief(matrix['brief'], qlist)}\n"
+            f"  {h_brief(matrix['brief'], qlist, live)}\n"
             f"  {h_stopped(model.get('stopped'))}{h_running(model.get('running'))}\n"
             '  <details class="card fold" id="fold" open><summary><b>Matrix and proof</b> <span>every item by stage (Triage, Plan, Upgrade, Test), the readiness checks, test results and history. Open by default; tap to fold it away.</span></summary>\n'
             '  <div class="layout">\n  <div class="main">\n'

@@ -132,7 +132,7 @@ outside_plan() {
     elif [ $prc = 124 ]; then [ $PLAN = 0 ] || dk_hung_msg; echo "  - dockerd: did not answer in ${UPG_DOCKER_TIMEOUT} s (hung?); a real run stops here until it is restarted"
     else echo "  - dockerd: will be started (nohup dockerd; its log goes to the run folder)"; fi
   fi
-  want images && echo "  - docker images in the docker store: eclipse-temurin:11-jdk, eclipse-temurin:21-jdk, postgres:16, mig-mx10, e5-mx9 (and e5-mx9-mono for Mendix 9 below 9.20)"
+  want images && echo "  - docker images in the docker store: eclipse-temurin:11-jdk, eclipse-temurin:21-jdk, postgres:16, mig-mx10, e5-mx9 (and e5-mx9-mono for Mendix 9 below 9.20, eclipse-temurin:25-jdk and mig-mx10-j25 when the first version is Mendix 11.14 or newer)"
   want antlr && [ ! -x "$R/tools/mxcli-linux" ] && echo "  - Maven cache: $ANTLR_JAR"
   if want mxcli && { [ ! -x "$R/tools/mxcli-linux" ] || [ "$(readlink -f "$R/tools/mxcli-linux")" = "$(readlink -f "$R/tools/mxcli-bin/mxcli" 2>/dev/null || echo -)" ]; }; then
     echo "  - mxcli source build folder: $MXCLI_SRC (git checkout of mendixlabs/mxcli; the binary itself lands in the run folder)"
@@ -251,7 +251,10 @@ if want docker; then
 fi
 
 # 4 images: Docker Hub answers 429 from a shared egress IP, so pull from a mirror and retag
-want images && for img in eclipse-temurin:11-jdk eclipse-temurin:21-jdk postgres:16; do
+# LV-3: a source (the first version) of 11.14 or newer can be on Java 25: mx10.sh builds it in mig-mx10-j25, runapp.py starts it on
+# eclipse-temurin:25-jdk. A converted app keeps Java 21.
+j25=""; if [ "${1%%.*}" = 11 ] && [ "$(echo "$1" | cut -d. -f2)" -ge 14 ]; then j25=eclipse-temurin:25-jdk; fi
+want images && for img in eclipse-temurin:11-jdk eclipse-temurin:21-jdk postgres:16 $j25; do
   have_image $img && continue
   docker pull --platform linux/amd64 -q $img >/dev/null 2>&1 && continue   # S2: mxrun.sh runs linux/amd64; an arm64 pull (Apple Silicon) would not match
   for m in mirror.gcr.io/library public.ecr.aws/docker/library; do
@@ -263,7 +266,8 @@ done
 want images && { have_image mig-mx10 || docker build --platform linux/amd64 -q --network host -t mig-mx10 -f "$TK/bin/docker/Dockerfile.mx10" "$TK/bin/docker"
 have_image e5-mx9 || docker build --platform linux/amd64 -q --network host -t e5-mx9  -f "$TK/bin/docker/Dockerfile.mx9"  "$TK/bin/docker"
 # BT-1: Mendix 9 before 9.20 has a Mono-era mxbuild: the same image plus Mono
-for v in "$@"; do [ "${v%%.*}" = 9 ] && [ "$(echo "$v" | cut -d. -f2)" -lt 20 ] && { have_image e5-mx9-mono || docker build --platform linux/amd64 -q --network host -t e5-mx9-mono -f "$TK/bin/docker/Dockerfile.mx9-mono" "$TK/bin/docker"; break; }; done; }
+for v in "$@"; do [ "${v%%.*}" = 9 ] && [ "$(echo "$v" | cut -d. -f2)" -lt 20 ] && { have_image e5-mx9-mono || docker build --platform linux/amd64 -q --network host -t e5-mx9-mono -f "$TK/bin/docker/Dockerfile.mx9-mono" "$TK/bin/docker"; break; }; done;
+if [ -n "$j25" ]; then have_image mig-mx10-j25 || docker build --platform linux/amd64 -q --network host --build-arg JDK=25 -t mig-mx10-j25 -f "$TK/bin/docker/Dockerfile.mx10" "$TK/bin/docker"; fi; }
 
 # rsync before the first thing that needs it: mxcli's Makefile calls it (step 5), design_props_guard.sh does (step 7). A fresh
 # container has none: "make: rsync: No such file or directory", exit 2, at the mxcli build. Idempotent; step 11 still refuses a run without it.
@@ -408,8 +412,18 @@ fi
 
 # 8 Playwright module for smokewalk.js and the journeys (browsers: /opt/pw-browsers in the cloud image)
 if want playwright && [ ! -d "$PW_DIR"/node_modules/playwright ]; then
-  mkdir -p "$PW_DIR" && (cd "$PW_DIR" && npm init -y >/dev/null && \
-    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=${PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD:-1} npm install -q playwright@1.56.1 >/dev/null 2>&1)
+  npm_out=$(mkdir -p "$PW_DIR" && cd "$PW_DIR" && npm init -y 2>&1 >/dev/null && \
+    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=${PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD:-1} npm install -q playwright@1.56.1 2>&1) && [ -d "$PW_DIR"/node_modules/playwright ] || {
+    echo "setup: NOT READY: npm install playwright@1.56.1 failed in $PW_DIR: $(grep -m1 -i 'err' <<< "$npm_out" || tail -n 1 <<< "$npm_out")" >&2; exit 1; }
+fi
+# T3 (11.18 field run): the cloud image's Chromium need not be the pinned build (1243 against 1194), so prove that one launches
+#   and keep it in env.sh as PW_EXECUTABLE, outside the setup block; nothing launches = NOT READY
+if want playwright && [ -d "${UPG_PW_OPT:-/opt/pw-browsers}" ]; then
+  if pwx=$(bash "$TK/bin/pwfind.sh" --env "$R/env.sh" "$PW_DIR"); then
+    if [ "$pwx" = default ]; then log "Chromium launches (the build playwright@$PW_VER pins)"; else log "Chromium launches: PW_EXECUTABLE=$pwx (kept in $R/env.sh)"; fi
+  else
+    echo "setup: NOT READY: no installed Chromium launches (above): cd $PW_DIR && npx --yes playwright@$PW_VER install chromium, or export PW_EXECUTABLE=<a Chromium>, then rerun with UPG_SETUP_STEPS=playwright" >&2; exit 1
+  fi
 fi
 # S3: no /opt/pw-browsers (not the cloud image) = no Chromium: fetch it, unless the caller set PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD
 # GH-247: no download when the pinned revision is already in Playwright's own cache folder; pinned only in another standard folder

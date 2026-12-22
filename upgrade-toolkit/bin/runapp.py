@@ -7,13 +7,15 @@ r"""runapp.py: start a built Mendix app (.mda) on Postgres in Docker through the
                                                           so the database is free again; UPG_KEEP_FAILED=1 keeps it)
   runapp.py quick <name> <mda> <runtime-version> <db> [--login-override ...] [--harness-file ...]
                                                           start, save the log, stop: the mandatory quick start of the new app
-  runapp.py logs  <name>                                  save the container log to logs/runtime-<name>.log (an earlier
-                                                          log of that name is kept as runtime-<name>-<n>.log) AND to
-                                                          logs/runtime-<name>.<db>.log, named by the start's database
-                                                          (B4N1-16: gate.sh OLD_LOG=logs/runtime-old.<baseline db>.log is
-                                                          one stable file; the numbered copies moved with every save)
+  runapp.py logs  <name>                                  save an immutable logs/runtime-<name>@<n>.log snapshot and
+                                                          point logs/runtime-<name>.log at the latest snapshot. Also
+                                                          refresh logs/runtime-<name>.<db>.log for the start's database
+                                                          (B4N1-16: gate.sh OLD_LOG can name that database's own log).
   runapp.py ports <name>                                  GF-14: exit 3 (an INFRA line naming the port) when the app port 8080+PORT_OFF or the admin
                                                           port 8090+PORT_OFF is held by anything but <prefix>-<name>; exit 0 when both are free
+  runapp.py pg                                            start (or create) the Postgres container and wait until it answers; exit 3
+                                                          (an INFRA line) when it does not. The baseline calls it before its
+                                                          first database command: on a fresh host nothing had started it (T2)
   runapp.py stop  <name>                                  save the log, remove the runtime container, prune run/<name>/ (BT-9: the
                                                           unpacked app and the runtime's files, 200 to 400 MB per start; the
                                                           small evidence files and data/files stay; UPG_KEEP_RUN=1 keeps all)
@@ -81,7 +83,7 @@ Docker Desktop restart no longer deletes every database (E1 8). Restore after a 
 `docker exec -i mig-pg psql -U mendix -c 'create database <db>'` and `docker exec -i mig-pg pg_restore -U mendix -d <db>
 < <db>.dump` (take dumps with `docker exec mig-pg pg_dump -U mendix -Fc <db> > <db>.dump`).
 """
-import base64, gzip, json, os, re, shutil, subprocess, sys, time, urllib.request, zipfile
+import base64, gzip, json, os, re, shutil, subprocess, sys, tempfile, time, urllib.request, zipfile
 from pathlib import Path
 
 WORK = Path(os.environ.get("WORKDIR", ".")).resolve()
@@ -141,20 +143,41 @@ def admin(port, action, params=None):
 
 
 def save_log(name):
-    (WORK / "logs").mkdir(parents=True, exist_ok=True)
+    logs = WORK / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
     p = subprocess.run(["docker", "logs", f"{PREFIX}-{name}"], capture_output=True, text=True)
+    contents = p.stdout + p.stderr
     dbf = WORK / "run" / name / "runapp-db.txt"
-    if dbf.is_file():  # B4N1-16: one file per start, named by its database (the container log is cumulative: the last save wins)
-        (WORK / "logs" / f"runtime-{name}.{dbf.read_text().strip()}.log").write_text(p.stdout + p.stderr)
-    out = WORK / "logs" / f"runtime-{name}.log"
-    if out.exists():
-        # keep the earlier log: a quick start, a false-build start and the final stop of one name each write it (E7-13)
-        n = 1
-        while (WORK / "logs" / f"runtime-{name}-{n}.log").exists():
+    if dbf.is_file():  # B4N1-16: the last save for each database still wins
+        (logs / f"runtime-{name}.{dbf.read_text().strip()}.log").write_text(contents)
+
+    # @ cannot occur in a Docker container name, so snapshots do not overlap other apps' latest logs.
+    stem = f"runtime-{name}"
+    out = logs / f"{stem}.log"
+    n = 1
+
+    def snapshot_log(data):
+        nonlocal n
+        while True:
+            snapshot = logs / f"{stem}@{n}.log"
             n += 1
-        out.rename(WORK / "logs" / f"runtime-{name}-{n}.log")
-        print(f"runapp: kept the earlier log as runtime-{name}-{n}.log")
-    out.write_text(p.stdout + p.stderr)
+            try:
+                with snapshot.open("xb") as f:
+                    f.write(data)
+                return snapshot
+            except FileExistsError:
+                continue
+
+    if out.is_file() and not out.is_symlink():
+        # Upgrade an existing plain log without losing it; leave numbered legacy archives alone.
+        snapshot_log(out.read_bytes())
+    snapshot = snapshot_log(contents.encode())
+
+    # Replace the latest alias only after the complete snapshot exists.
+    with tempfile.TemporaryDirectory(dir=logs) as tmp:
+        link = Path(tmp) / out.name
+        link.symlink_to(snapshot.name)
+        link.replace(out)
     return out
 
 
@@ -577,7 +600,26 @@ def stop(name, guard=True):
     prune_run(name)
 
 
+def pg_up():
+    """0 when Postgres takes connections, else 3 with an INFRA line. Asked over TCP: while a new container initialises, its
+    temporary server answers on the socket only and then restarts, so a socket probe says ready too early."""
+    try:
+        ensure_pg()
+    except (OSError, subprocess.CalledProcessError) as e:
+        why = (getattr(e, "stderr", "") or str(e)).strip().splitlines()
+        print(f"runapp: INFRA cannot start the Postgres container {PG}: {why[-1] if why else e}")
+        return 3
+    for _ in range(60):
+        if subprocess.run(["docker", "exec", PG, "pg_isready", "-h", "127.0.0.1", "-U", "mendix"], capture_output=True).returncode == 0:
+            return 0
+        time.sleep(1)
+    print(f"runapp: INFRA the Postgres container {PG} does not answer after 60 s (docker logs {PG})")
+    return 3
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["pg"]:
+        sys.exit(pg_up())
     if len(sys.argv) < 3 or sys.argv[1] not in ("start", "quick", "logs", "stop", "ports"):
         sys.exit(__doc__)
     cmd, off = sys.argv[1], int(os.environ.get("PORT_OFF", 0))

@@ -25,6 +25,11 @@ Goal: reach the target version with every step proven not to change a runtime id
    `step-keep.txt`, the next run skips it), carry on and repair the errors in step 4 (writes `stepcheck-accepted.txt`, `<Module>
    <CODES>`), or look first. `--unattended` does not keep the module on its own for this. A check that does not finish is
    `STEPCHECK NOT RUN` (exit 1, in the summary): the step was committed on the data check alone, never "0 errors".
+   Two kinds of new error do not stop a step in the pipeline (11.18 field run): `BUILD`, the codes the build's own repair rows 5 and 6
+   clear (CE0463, CE6087), and `KNOWN`, a CE1613 on a target the plan had already named as dropped by this version
+   (`owngone.out`), in a document it named with it, when that plan item was answered with one of its update options ("keep", "not
+   yet" or other free text still stops). Both are printed, `KNOWN` with a `FLOOR` line (more can show once they are repaired); any
+   other new error still stops.
    Cost: one full `mx check` per committed step, run under the heavy lock, so a long plan waits once per step; not yet measured on a
    field run (no number is claimed here). Off switch: `UPG_NO_STEPCHECK=1` in the environment of the pipeline run; the steps then
    commit on the data check alone and the build is where model errors first show.
@@ -56,11 +61,13 @@ Goal: reach the target version with every step proven not to change a runtime id
    - Installed version not usable as the local-edit baseline (unpublished, HTTP 500, or a package made before 9.18):
      stepupdate retries once with `--no-baseline` and logs it in `.stepupdate/no-baseline.txt` with a WARNING: local
      edits in that module are unproven, so localedits must have said its domain and logic layers are unchanged
-     (E5b-27, E5b-26). `--no-fallback` turns the retry off. The no-baseline route saves NOTHING: for a `--force-ui`
-     module it prints "UNSAVED: <Module> updated through --no-baseline and saved 0 files" and stops (unattended: keeps
-     the module), because its UI edits would be lost silently (E7-1: three layouts replayed by hand). After you have
-     the edits listed for a hand replay (localedits report of the previous commit), rerun with
-     `--accept-unsaved <Module>`: the step commits and the summary lists it under "UNSAVED (replay by hand)". When the TARGET package itself was made before 9.18 it
+     (E5b-27, E5b-26). `--no-fallback` turns the retry off. The no-baseline route saves NOTHING: for every
+     module whose localedits report lists UI edits, or cannot tell (`uiedits.py`: no entry, package not readable, `mxcli diff`
+     failed), it prints "UNSAVED: <Module> updated through --no-baseline and saved 0 files" and stops (unattended: keeps
+     the module), because its UI edits would be lost silently (E7-1: three layouts replayed by hand; #381). On a 9.x source `mxcli diff` cannot run: those modules are updated, and one summary line names them:
+     only which widgets a page has and what they point at was compared; texts, styling, data filters, attribute bindings and visibility were not. List the
+     edits for a hand replay (localedits report of the previous commit) and get the owner's yes to that list first (decide.md, changes the
+     update cannot save); only then rerun with `--accept-unsaved <Module>`: the step commits and the summary lists it under "UNSAVED (replay by hand)". When the TARGET package itself was made before 9.18 it
      cannot be imported on 10.x: stepupdate prints "SKIP", reverts, and records the module in `.stepupdate/kept.txt`
      (E4-16). Take the post-convert version instead.
    - Files outside the model (T5-17: brand colours in Atlas_Core `_variables.scss` were lost with no signal): before every
@@ -70,7 +77,7 @@ Goal: reach the target version with every step proven not to change a runtime id
      update every replaced file prints `FILES-OVERWRITTEN <path> (saved: ...)`, the changed `$var: value;` lines are appended
      to `theme/web/custom-variables.scss` when that file exists (`REPLAYED-VARS`; otherwise replay from the saved copy), and the
      summary lists the module. If the installed package cannot be compared (`FILES-UNKNOWN`) and the update replaced
-     files, the step STOPS until you have compared the saved copies (`--accept-unsaved <Module>`). Never take the
+     files, the step STOPS until you have compared the saved copies (`--accept-files <Module>`). Never take the
      `--no-baseline` route without reading these lines; re-run the screens rung after a theme module update.
      The plan line's content id goes to localedits as `--cid <Module>=<id>` (B4N1-4: an 11.x .mpr records none, so every
      module with files was `FILES-UNKNOWN`). JavaScript action files compare only what Studio Pro keeps when it
@@ -89,6 +96,9 @@ Goal: reach the target version with every step proven not to change a runtime id
      uses, XASSOC other modules' associations replayed with their ids, HOLD), writes `force-ui.txt`, `accept-unsaved.txt`,
      `approved.txt`, `approved-step.txt` and `route-plan.txt`, runs a second stepupdate pass on `route-plan.txt`, and
      `editroute.py collect` builds `replay/<Module>.mdl` (and `.guids`) from the saved edits. Only HOLD modules stay kept.
+     A module only `plan-pre.txt` updates, kept before the convert, gets its line from that file.
+     Then `editroute.py assocs` puts back an association a module KEPT at its
+     version owns into a module that was updated: planorder updates the target first and leaves the restore to the owner's own import.
    - Tool and network errors are never a verdict on a module (batch 1: every worker lost a whole pass to "14 steps
      done, 14 kept" that was really a broken command). A TOOL ERROR (mxcli "accepts 1 arg(s)", x509 / certificate,
      "no credential for profile", proxy unreachable, docker exit 125 to 127) STOPS at once, also unattended: exit 3,

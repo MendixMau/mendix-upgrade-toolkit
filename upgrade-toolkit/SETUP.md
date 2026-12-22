@@ -13,7 +13,7 @@ opening the finished app afterward to look at it.
 |---|---|---|
 | this repo, cloned anywhere | every path in SKILL.md starts at `TK`, the folder that holds SKILL.md | `git clone`; no fixed location (setup-container.sh still makes an old-style link `~/Mendix/mendix-upgrade-toolkit` for run folders from before, and warns when that path is another checkout; it never touches the folder of the separate build toolkit's own clone under `~/Mendix`; `setup-container.sh --plan` lists it) |
 | `MENDIX_PAT` (a Mendix personal access token, Marketplace scope) | module updates and template downloads | Mendix Portal, user settings. Keep it in the environment, never in a file or a command line in a log. mxcli prefers it over `~/.mxcli/auth.json`, so a stale one gives 401 "credential for profile default was rejected" even with a valid auth.json: unset it (`bin/doctor.sh` WARNs `login` when both are there) |
-| Docker, or Podman with a working `docker` command (podman-docker shim or alias) | mxbuild, mx check, app start, Postgres run in containers (Apple Silicon: amd64 must run through Rosetta, see below; Windows: WSL2, see "Windows (WSL2)") | images: eclipse-temurin 11/21, postgres:16 (pulled), mig-mx10/e5-mx9 (built from `bin/docker/`; e5-mx9-mono for Mendix 9 below 9.20, see below). The pipeline scripts call `docker`, so under Podman install `podman-docker` or alias docker to podman; `bin/doctor.sh` FAILs until `docker info` answers. `UPG_CONTAINER_RUNTIME=podman` makes only the doctor probe podman first; the pipeline does not read it |
+| Docker, or Podman with a working `docker` command (podman-docker shim or alias) | mxbuild, mx check, app start, Postgres run in containers (Apple Silicon: amd64 must run through Rosetta, see below; Windows: WSL2, see "Windows (WSL2)") | images: eclipse-temurin 11/21, postgres:16 (pulled), mig-mx10/e5-mx9 (built from `bin/docker/`; e5-mx9-mono for Mendix 9 below 9.20, see below; for a source of 11.14 or newer also eclipse-temurin 25 and mig-mx10-j25, for an app set to Java 25). The pipeline scripts call `docker`, so under Podman install `podman-docker` or alias docker to podman; `bin/doctor.sh` FAILs until `docker info` answers. `UPG_CONTAINER_RUNTIME=podman` makes only the doctor probe podman first; the pipeline does not read it |
 | mxcli | Marketplace updates, model reads, diffs | public repo `mendixlabs/mxcli`, built from source at `MXCLI_REF` (default the commit `78bdfa5`; see "The mxcli version" below), or a release binary at `tools/mxcli-linux` |
 | mxbuild + runtime per Mendix version on the path | build and run old and new app | `cdn.mendix.com/runtime/` (public) |
 | python3 with pymongo, bcrypt; node with Playwright; zsh; bash 4.4 or newer | the scripts (macOS ships bash 3.2: setup stops at step 2 until a newer bash is first on PATH; `--plan` says so up front) | pip / npm / apt; macOS: `brew install bash coreutils gnu-sed` with Homebrew first on PATH |
@@ -42,6 +42,9 @@ already complete in the folder Playwright looks in (`PLAYWRIGHT_BROWSERS_PATH`, 
 installed (a newer `chromium-<rev>` in the Playwright cache), `export PW_EXECUTABLE=<its executable>` in `<run>/env.sh`, outside the setup
 block: the walks, the journeys and the doctor's probe then launch that one. Playwright only guarantees its pinned build (one field run, AGO1,
 launched 1.56.1 on a newer build); setup never picks a newer cached build by itself (issue #247).
+A cloud image is different: it brings its own Chromium in `/opt/pw-browsers`, not always the pinned build, and the download hosts can be
+blocked. There both setup scripts launch what is installed (`bin/pwfind.sh`: your own `PW_EXECUTABLE` first, then the pinned build, then the
+newest that launches), keep the answer in `<run>/env.sh` as `PW_EXECUTABLE`, and fail when nothing launches.
 
 **macOS notes (field report CR1).** Node 26 breaks Playwright 1.56.1 (it removed the recursive `rmdir` Playwright calls): put Node 22
 first on PATH (`brew install node@22`). Homebrew Python refuses `pip install` (an externally managed environment, PEP 668): setup sees that and
@@ -160,7 +163,7 @@ The CDN mxbuild for Mendix 9.0 to 9.19 is a .NET Framework build: `modeler/mxbui
 `e5-mx9` image cannot run it (INCL 9.3, TOUR 9.4, COLLAB 9.18 stopped at the baseline with `mx9.sh: no .../modeler/mxbuild`). 9.20 and later
 are not affected. The recipe, all committed, no binary:
 
-1. Image: `docker build --network host -t e5-mx9-mono -f bin/docker/Dockerfile.mx9-mono bin/docker` (the same as `e5-mx9` plus `mono-runtime
+1. Image: `docker build --platform linux/amd64 --network host -t e5-mx9-mono -f bin/docker/Dockerfile.mx9-mono bin/docker` (the same as `e5-mx9` plus `mono-runtime
    mono-devel`, about 300 MB more). `bin/setup-container.sh` and `bin/cloud/setup.sh` build it when the source version is 9.x below 9.20.
 2. Shims: `bash bin/mono-shim.sh tools/mxbuild-<full ver>` writes the two-line `modeler/mxbuild` and `modeler/mx` (`exec mono
    "$(dirname "$0")/<tool>.exe" "$@"`). The setup runs it after the unpack; `bin/mx9.sh` runs it itself when it finds only the `.exe`.
