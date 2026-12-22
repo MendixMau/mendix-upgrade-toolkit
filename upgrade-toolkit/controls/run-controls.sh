@@ -10373,7 +10373,7 @@ ctl pipeline-commit-app-trailers-catch 0 '^convert 11\.12\.6$' '^Changed-By: too
 # The work folders are built by the REAL triage tools over fixture models (localedits.py, replacement_check.py,
 # dojo_report.py, release_impact.py), so the parsers in bin/proposal.py read real output; plan.txt, kept.txt and stranded.md
 # are written by hand because a person or the triage skill writes them. Each must-catch has a must-pass next to it.
-if [ -z "$only" ] || printf '%s\n' proposal-x gh397-proposal-x gf39-x planloss-x proposal-planloss-x proposal-ahead-x pipeline-planloss-x pipeline-answers-ahead-x pipeline-propose-x gate-proposal-x gm12-proposal-x gm21-proposal-x gh217-x mc11-proposal-x gf-proposal-x gf23-x gf24-x gf25-x gf27-x gf30-x gf32-x tcu2-x extdocs-x | grep -Eq "$only"; then
+if [ -z "$only" ] || printf '%s\n' proposal-x gh397-proposal-x gf39-x planloss-x decisions-import-older-click-keeps-answer-catch decisions-import-click-without-time-keeps-answer-catch decisions-import-newer-click-replaces-answer-pass proposal-planloss-x proposal-ahead-x pipeline-planloss-x pipeline-answers-ahead-x pipeline-propose-x gate-proposal-x gm12-proposal-x gm21-proposal-x gh217-x mc11-proposal-x gf-proposal-x gf23-x gf24-x gf25-x gf27-x gf30-x gf32-x tcu2-x extdocs-x | grep -Eq "$only"; then
 PR=$T/proposal; rm -rf $PR; mkdir -p $PR
 for m in dojo-react replace-wc3 local-edit pkg-administration replace-snippet replace-oidc2 replace-java-m2ee-old; do model $m > /dev/null; done
 # mkw NAME [kept]: work folder $PR/NAME with the triage outputs; with "kept" DataWidgets is on kept.txt
@@ -10478,6 +10478,7 @@ ctl planloss-package-not-cached-said-catch 1 '^NOTE WorkflowCommons 4\.13\.0: NO
 ctl planloss-unreadable-original-invalid 2 'NOT CHECKED' -- python3 $B/planloss.py report --work $PL/w4 --original $PL/none.mpr --app $PL/app3 --plan-file $PL/plan.txt --cache $PL/cache
 # the plan item: every element named, a person must answer (the convert waits), and no catalogue entry replaces its options (RA-14 did)
 cp -R "$PR/plain" "$PR/pl0"; for f in DECISIONS.md PROPOSAL.md; do : > "$PR/pl0/$f"; done
+[ -f "$PL/w/planloss.json" ] || bash "$PL/report.sh" "$PL" w app3 cache > /dev/null 2>&1 || true   # made by a control that --only can skip
 cp "$PL/w/planloss.json" "$PR/pl0/" 2> /dev/null; cp -R "$PR/pl0" "$PR/pl1"; bash $PR/prop.sh $PR/pl1 --unattended > /dev/null
 ctl proposal-planloss-one-question-catch 0 '^- \[P-[0-9]+\] data: linked module updates: Atlas_Core, Atlas_Web_Content, WorkflowCommons$' 'entity Atlas_Web_Content\.LoginContext \(no longer stored\); attribute WorkflowCommons\.Configuration\.ShowKeyMigration \(removed\)' \
   'options: update all 3 together and approve the loss of list [0-9a-f]{8} \(2 elements\) \| keep all 3' '!MendixSSO\.AuthRequest' -- sh -c "bash $PR/sec.sh $PR/pl1 3 | sed -n '/linked module updates/,/answer:/p'"
@@ -13310,9 +13311,11 @@ ctl cockpit-flag-regenerates-only-pass 0 'COCKPIT\.html written' -- $CK cockpit-
 ctl decisions-add-last-wins-pass 0 'P-1 = o2 by Ana via chat' 'P-1 = rec by Ben via chat' '"by": "Ana"' '"by": "Ben"' -- $CK add
 # a person's answer always beats an agent's, whatever the time; what the run already did on the agent's answer is said (review of #398)
 ctl decisions-import-older-person-beats-agent-pass 0 "^decisions: Ana Jansen's answer 'rec' for P-1: replaces the agent's answer 'o2' by agent \(auto\) via chat \(.*\)$" '^P-1 .* by Ana Jansen via page' '!ATTENTION' -- $CK agent-then-person
-ctl decisions-import-person-after-update-made-says-so-catch 0 'ATTENTION: the update was already made \(Gridmod 3\.0\.0\); this answer alone does not change the app' '^P-1 .* by Ana Jansen via page' -- $CK agent-then-made
+ctl decisions-import-person-after-update-made-says-so-catch 0 'ATTENTION: the update was already made \(Gridmod 3\.0\.0\); this answer alone does not change the app\. .*tag a backup first .*before the update step and rerun --from update$' '^P-1 .* by Ana Jansen via page' -- $CK agent-then-made
 ctl decisions-import-person-after-update-step-says-so-catch 0 "ATTENTION: the update step already ran with the agent's answer; this answer alone does not change the app" -- $CK agent-then-ran
 ctl decisions-import-person-same-as-agent-pass 0 "the update step already ran with the agent's answer, and this answer is the same" '^P-1 .* by Ana Jansen via page' '!ATTENTION' -- $CK agent-then-same
+ctl decisions-step-older-person-beats-agent-catch 0 '^S-1: rejected by Ana Jansen via page$' '^S-2: approved by Ana Jansen via page$' -- $CK step-person-older
+ctl decisions-step-older-person-keeps-sign-off-pass 0 '^S-3: approved by Ben de Wit via sign-off$' -- $CK step-person-older
 ctl decisions-agent-never-replaces-person-catch 0 "^decisions: not saved: P-1: a person answered, 'o2' by Ana Jansen" '^rc=2$' "^decisions: skipped 'rec' by agent \(auto\) .*an agent never replaces that" '^P-1 .* by Ana Jansen via chat' -- $CK person-then-agent
 ctl decisions-import-same-second-chat-stands-catch 0 "^decisions: skipped 'rec' by Ana Jansen \(\S+\.900Z\) for 'P-1': given in the same second as the answer in chat, 'o2' by Ben de Wit via chat .*the chat answer stands" '^P-1 .* by Ben de Wit via chat' -- $CK same-second
 ctl decisions-add-unknown-item-catch 2 'unknown item' -- $CK add-bad

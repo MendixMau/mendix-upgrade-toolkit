@@ -194,6 +194,10 @@ PY
             echo '{"u_1":"Cleo"}' > "$T/n.json"; dec import --json "$T/e.json" --names "$T/n.json"; echo "S-1: $(stapp S-1)"; echo "S-3: $(stapp S-3)"
             cp "$W/steps.jsonl" "$T/before"; dec import --json "$T/e.json" --names "$T/n.json"; cmp "$T/before" "$W/steps.jsonl" && echo "steps file unchanged by the second import"
             echo "ledger rows: $(grep -c '"item"' "$W/decisions.json")"; echo "S-2: $(stapp S-2)" ;;
+  step-person-older) mkst   # an agent approves the step, then a person's older reject comes in with the page's export; the same through the P-n alias, and against a person's sign-off
+            for i in S-1 P-2; do dec add --item $i --choice $([ $i = S-1 ] && echo approve || echo rec) --by "agent (auto)" --source chat > /dev/null; done; st approve --id S-3 --state approved --by "Ben de Wit" --source sign-off > /dev/null
+            echo '{"decisions":[{"item":"S-1","choice":"reject","by":"Ana Jansen","at":"2026-01-02T00:00:00Z"},{"item":"P-2","choice":"rec","by":"Ana Jansen","at":"2026-01-02T00:00:00Z"},{"item":"S-3","choice":"reject","by":"Ana Jansen","at":"2026-01-02T00:00:00Z"}]}' > "$T/e.json"
+            dec import --json "$T/e.json"; for i in S-1 S-2 S-3; do echo "$i: $(stapp $i)"; done ;;
   step-assumed-yields) mkst; st approve --id S-3 --state assumed --by agent --source unattended >/dev/null; dec add --item S-3 --choice approve --by Ana --source page; echo "S-3: $(stapp S-3)" ;;
   step-unknown) mkst; dec add --item S-9 --choice approve --by Ana --source chat; echo "rc=$?"; test ! -f "$W/decisions.json" && echo "ledger untouched" ;;
   step-bad-choice) mkst; dec add --item S-3 --choice o1 --by Ana --source chat; echo "rc=$?"; echo "S-3: $(stapp S-3)" ;;

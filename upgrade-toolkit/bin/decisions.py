@@ -167,20 +167,26 @@ def replaced_agent(w, rows, item, it, choice, by, source, keep=None):
     p = answered_before(rows, item)
     if not p or p.get("refused") or person_row(p) or not signer.is_person(by, source):
         return ""
-    since, done = when(p.get("at")) or 0, ""
+    since, done, step = when(p.get("at")) or 0, "", ""
     if p.get("consumed"):
+        step = (item.split(":") + [""])[1] if item.startswith("stop:") else ""
         done = "the run already went on with the agent's answer"
     elif (it or {}).get("kind") == "plan-choice":
         names = {n.strip() for o in it["options"] for wr in o.get("writes") or [] if "decisions_md" in wr
                  for n in wr["decisions_md"]["name"].rpartition(": ")[2].split(",")}
-        made = [s for t, s in cockpitpage.app_commits(w, "%ct") if int(t) > since and re.match(r"step: (\S+) ", s) and s.split()[1] in names]
-        mark = next((s for s in ("update", "convert") if os.path.exists(os.path.join(w, "state", s + ".done")) and os.path.getmtime(os.path.join(w, "state", s + ".done")) >= since + 1), "")   # an answer is stored in whole seconds
-        if made:
+        log = cockpitpage.app_commits(w, "%ct")
+        made = [s for t, s in log if int(t) > since and re.match(r"step: (\S+) ", s) and s.split()[1] in names]
+        mark = next((s for s in ("convert", "update") if os.path.exists(os.path.join(w, "state", s + ".done")) and os.path.getmtime(os.path.join(w, "state", s + ".done")) >= since + 1), "")   # an answer is stored in whole seconds
+        if made:   # an update made before the conversion belongs to the convert step
+            subj = [s for _, s in log]
+            step = "convert" if any(s.startswith("convert ") for s in subj[subj.index(made[0]):]) else "update"
             done = "the update was already made (" + ", ".join(" ".join(s.split()[1:3]) for s in made) + ")"
         elif mark:
+            step = mark
             done = f"the {mark} step already ran with the agent's answer"
     return f"{item}: replaces the agent's answer {quote(p)}" + ("" if not done else f"; {done}, and this answer is the same" if (choice, keep) == (p.get("choice"), p.get("keep")) else
-        f". ATTENTION: {done}; this answer alone does not change the app, rewind to before that step and run it again if the app must follow it")
+        f". ATTENTION: {done}; this answer alone does not change the app. If the app must follow it, tag a backup first "
+        f"(git tag backup/<name>), then rewind the app to before the {step or 'same'} step and rerun{' --from ' + step if step else ' that step'}")
 
 
 def fix_beats_older_accept(w, rows, items):
@@ -306,8 +312,9 @@ def sync_steps(w, rows):
         cur = steps.approval_of(w, sid)
         if cur and cur.get("ledger_at") == r["at"] and cur["state"] == state:
             continue
-        if cur and cur["state"] != "assumed" and r["at"] < (cur.get("ledger_at") or cur["at"]):
-            continue   # a newer answer from another route stays; an assumption never does
+        # by name alone: a person's approval can stand there from the sign-off or DECISIONS.md, not only from chat or page
+        if cur and cur["state"] != "assumed" and (signer.is_name(cur.get("by")) or not person_row(r)) and r["at"] < (cur.get("ledger_at") or cur["at"]):
+            continue   # a newer answer from another route stays; an assumption never does, nor an agent's against a person's
         steps.set_approval(w, sid, state, r["by"], r["source"], ledger_at=r["at"], item=item, **({"reason": r["reason"]} if r.get("reason") else {}))
         n += 1
     return n
