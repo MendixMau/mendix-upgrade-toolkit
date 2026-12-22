@@ -116,7 +116,7 @@ Goal: reach the target version with every step proven not to change a runtime id
      (E6-7): accept it in approved.txt with a reason, or keep it. With rows in that table, keep it unattended.
    - Kept-module guard (T5-15, T5F-4; a procedure, not scripted in stepupdate.sh): while the kept list
      (`.stepupdate/kept.txt` plus `stranded.md`) is non-empty, `crosscalls.py app/ --kept-file .stepupdate/kept.txt
-     --plan-file $W/plan.txt` must have exited 0 (or every CAP line is already held back in the plan) before the batch
+     --plan-file $W/plan.txt` must have exited 0 (or every CAP line is already held back in the plan; exit 3 = a planned package was not read, not clean) before the batch
      starts. After each module step, run `mx check` (the toolset of the step) and compare its error list with the previous
      step's: a NEW error whose document sits in a kept module (CE0117 in Administration after MendixSSO moved) STOPS
      the batch, the same as an idcheck finding. Revert that step, hold the planned module at its previous major, rerun

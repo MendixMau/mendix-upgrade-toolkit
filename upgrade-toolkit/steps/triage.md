@@ -105,7 +105,7 @@ The brain's practice and pitfall notes are shown for you: every stop in `$W/NEED
    was built against. Once the plan and the kept/stranded list exist: `python3 $B/crosscalls.py app/ --kept <A,B> --planned <C,D>`
    (or `--kept-file .stepupdate/kept.txt --plan-file $W/plan.txt`; `--kept ''` when nothing stays). A `CAP <P> at <newest
    version of current major>` line (exit 1) means hold P at that version, or update the caller too; Bedrock 3.0.0 on
-   AWSAuthentication 4.x broke at javac, Administration on MendixSSO at mx check (CE0117). Rerun it whenever the plan changes.
+   AWSAuthentication 4.x broke at javac, Administration on MendixSSO at mx check (CE0117). Exit 3 means a planned package could not be read (the NOTE says why): not checked, not clean. Rerun it whenever the plan changes.
    crosscalls judges kept callers against the plan; the reverse (an updated module that needs what a kept one lacks, T6R-7)
    is checked after the steps by `keptdeps.py` (steps/upgrade.md, step 1).
    Caps while another module is installed (GM-14): `python3 $B/atlascap.py $W/localedits.json $W/plan.txt --app app/` reads
