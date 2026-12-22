@@ -9942,6 +9942,32 @@ ctl planloss-apply-other-list-stale-catch 1 '^STALE linked module updates.* answ
 ctl planloss-apply-agent-signer-approves-nothing-catch 0 '!^approved\.txt' -- $PLA pl4 "$PLI" "$PLY" agent DECIDED
 ctl planloss-apply-assumed-named-approves-nothing-catch 0 '!^approved\.txt' -- $PLA pl5 "$PLI" "$PLY" Owner ASSUMED
 ctl planloss-apply-keep-catch 0 '^step-keep\.txt: Atlas_Core # kept by Owner' '^step-keep\.txt: WorkflowCommons # ' '!^approved\.txt' -- $PLA pl6 "$PLI" "keep all 3 at their installed versions" Owner DECIDED
+# review of #379: who counts as a person is bin/signer.py, for a line in DECISIONS.md, for the hold and for the ledger (add, import, a row written around them)
+cat > "$PL/names.sh" <<'SH'
+#!/bin/bash
+# names.sh PR ITEM OPTION HOW NAME...: the approval of the whole list given by each NAME; per name the approvals written and whether the convert waits
+PR=$1; I=$2; O=$3; HOW=$4; shift 4
+for who in "$@"; do
+  W=$PR/nm; rm -f "$W/approved.txt" "$W/step-keep.txt" "$W/decisions.json"; mkdir -p "$W"; cp -R "$PR/pl1/." "$W/"; grep -v 'linked module updates' "$PR/pl1/DECISIONS.md" > "$W/DECISIONS.md"
+  key=$(python3 "$B/decisions.py" pending --work "$W" | sed -n "/^$I  /,/^\$/p" | sed -n 's/^    \(o[0-9][^ :]*\): update all .*/\1/p')
+  case "$HOW" in
+    line) echo "$I | linked module updates: Atlas_Core, Atlas_Web_Content, WorkflowCommons | data | $O | by $who via chat | $who | DECIDED | closes by: x" >> "$W/DECISIONS.md" ;;
+    reason) echo "$I | linked module updates: Atlas_Core, Atlas_Web_Content, WorkflowCommons | data | $O | by $who via chat | Jan de Vries | DECIDED | closes by: x" >> "$W/DECISIONS.md" ;;
+    add) python3 "$B/decisions.py" add --work "$W" --item "$I" --choice "$key" --by "$who" --source chat > /dev/null 2>&1; echo "add '$who': exit $?" ;;
+    import) printf '{"decisions": [{"item": "%s", "choice": "%s", "by": "%s", "at": "2026-12-01T10:00:00Z"}]}' "$I" "$key" "$who" > "$W/in.json"; python3 "$B/decisions.py" import --work "$W" --json "$W/in.json" 2> /dev/null ;;
+    ledger) printf '[{"item": "%s", "choice": "%s", "by": "%s", "at": "2026-12-01T10:00:00Z", "source": "chat"}]' "$I" "$key" "$who" > "$W/decisions.json" ;;
+  esac
+  case "$HOW" in line|reason) ;; *) python3 "$B/decisions.py" apply --work "$W" > /dev/null 2>&1 ;; esac
+  python3 "$B/planloss.py" apply --work "$W" > /dev/null
+  n=$(grep -c . "$W/approved.txt" 2> /dev/null); h=$(python3 "$B/proposal.py" --handoffs --work "$W" | grep -c 'linked module updates'); echo "$HOW '$who': approvals ${n:-0}, waits $h"
+done
+SH
+NOBODIES=("the agent" auto unattended assumed claude "Claude Code" AI orchestrator); PEOPLE=("Jan de Vries" "Claude Monet" "Ai Weiwei" Owner "José Núñez" "Louis Botha")
+for h in line reason add import ledger; do
+  ctl planloss-signer-$h-no-person-catch 0 "!approvals [1-9]" "!waits 0" "^$h 'the agent': approvals 0, waits 1$" "^$h 'orchestrator': approvals 0, waits 1$" "!exit 0" -- bash "$PL/names.sh" "$PR" "$PLI" "$PLY" $h "${NOBODIES[@]}"
+  ctl planloss-signer-$h-person-pass 0 "!approvals 0" "!waits 1" "^$h 'Claude Monet': approvals 2, waits 0$" "^$h 'Owner': approvals 2, waits 0$" "!exit [1-9]" -- bash "$PL/names.sh" "$PR" "$PLI" "$PLY" $h "${PEOPLE[@]}"
+done
+ctl planloss-signer-refused-row-pending-catch 0 "^$PLI  linked module updates" -- sh -c "bash $PL/names.sh $PR $PLI '$PLY' ledger 'Claude Code' > /dev/null; python3 $B/decisions.py pending --work $PR/nm"
 # only local edits, no data loss: still one question, but its recommendation is the update and nothing waits for a person
 cp -R "$PR/pl0" "$PR/pl7"
 python3 - "$PR/pl7/planloss.json" <<'PY'

@@ -16,7 +16,7 @@ versions drop (LoginContext no longer stored, 6 stored elements of WorkflowCommo
         NOTE M V: NOT CHECKED ...               no package in the cache: never read as "no loss"
       Exit 0 = no group, 1 = at least one group, 2 = the original model could not be read.
   planloss.py apply --work W
-      turns a PERSON's answer on a group's plan item (DECISIONS.md: a named signer, DECIDED/CONFIRMED/APPROVED) into the files the
+      turns a PERSON's answer on a group's plan item (DECISIONS.md: signed by a person, signer.py; DECIDED/CONFIRMED/APPROVED) into the files the
       update step reads: "update ... approve list <id>" writes one approved.txt line per LOSS row of that list, "keep" writes the
       modules to step-keep.txt. Each run writes its own lines (tagged [planloss]) anew: a changed, withdrawn or outdated answer takes
       its earlier lines away, every other line stays. An unattended ASSUMED line, a hand-off, an answer for another list (STALE) or a
@@ -35,6 +35,7 @@ import argparse, collections, hashlib, json, os, re, subprocess, sys, zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import crosscalls  # noqa: E402  (package_model: the plan version's model from the cache)
+import signer  # noqa: E402  who counts as a person
 import idcheck  # noqa: E402
 import localedits  # noqa: E402  (CACHE)
 
@@ -342,9 +343,11 @@ def outdated(work, name, option):
 
 
 def answered(row):
-    """The DECISIONS.md fields are a person's answer (the rule of proposal.py)."""
+    """The DECISIONS.md fields are a person's answer: proposal.py's rule, and a stated "by NAME via SOURCE" is a person's in chat or on the
+    page (signer.is_person), because this answer approves the loss of stored data."""
     import proposal
-    return proposal.answers_handoff(row)
+    said = proposal.said_by(row)
+    return proposal.answers_handoff(row) and (not said or signer.is_person(*said))
 
 
 def reopened(work, name, row):

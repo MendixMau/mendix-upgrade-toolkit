@@ -57,6 +57,7 @@ UPDATE_CARRY = "update to the latest version and carry the edits over (diagram-o
 HERE = os.path.dirname(os.path.abspath(__file__))
 TK = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
+import signer  # noqa: E402  who counts as a person
 import steps  # noqa: E402  step records (STEP-RECORDS-PLAN.md): the proposal opens one step per item
 
 SIGNED = re.compile(r"^Signed-off:[ \t]+(\S.*?)[ \t]+(\d{4}-\d{2}-\d{2})[ \t]*$")
@@ -1079,13 +1080,19 @@ def deciding_line(lines):
 HANDOFF = re.compile(r"hand to a named person", re.I)
 
 
+def said_by(d):
+    """(NAME, SOURCE) of a line whose reason starts "by NAME via SOURCE" (decisions.py apply), else None: a line written by hand may say something else."""
+    m = re.match(r"by (.+?) via (\S+?)(?=:|\s|$)", d[3].strip()) if d and len(d) > 3 else None
+    return m.groups() if m else None
+
+
 def answers_handoff(d):
-    """A line that releases a hand-off hold: it picks an option that is not a hand-off, names a signer (not empty, `-`, `agent`,
-    `toolkit`) and its status is CONFIRMED, APPROVED or DECIDED (what decisions.py add writes). An agent's or unattended ASSUMED
-    line never releases it."""
+    """A line that releases a hand-off hold: it picks an option that is not a hand-off, its status is CONFIRMED, APPROVED or DECIDED
+    (what decisions.py add writes) and a person signed it: the signer, and the NAME and SOURCE its reason gives, pass signer.is_name.
+    An agent's or unattended line never releases it, under whatever name."""
     return bool(d) and len(d) > 5 and not HANDOFF.search(d[2]) \
         and d[5].strip().upper() in ("CONFIRMED", "APPROVED", "DECIDED") \
-        and d[4].strip().lower() not in ("", "-", "agent", "toolkit")
+        and all(signer.is_name(x) for x in (d[4], *(said_by(d) or ())))
 
 
 def open_handoffs(work):
@@ -1104,8 +1111,9 @@ def open_handoffs(work):
         rec = re.search(r"^  - recommendation: (.*)$", body, re.M)
         d = deciding_line(allq.get(iid, []))
         standing = [rec.group(1) if rec else "", d[2] if d and len(d) > 2 else ""]
-        again = planloss.reopened(work, head.partition(": ")[2], d) if d else ""
-        if any(HANDOFF.search(o) for o in standing) and not answers_handoff(d):
+        name = head.partition(": ")[2]
+        again = planloss.reopened(work, name, d) if d else ""
+        if any(HANDOFF.search(o) for o in standing) and not (planloss.answered(d) if name.startswith(planloss.NAME) else answers_handoff(d)):
             out.append(f"{iid} {head}")
         elif again:
             out.append(f"{iid} {head} ({again})")

@@ -686,6 +686,7 @@ def build_model(work):
     finds = (rj(os.path.join(work, "findings.json")) or {}).get("findings", [])
     ledger = rj(os.path.join(work, "decisions.json")) or []
     last = {}
+    ledger = [r for r in ledger if not r.get("refused")]   # decisions.py apply: not a person's answer, so none
     for r in ledger:
         if r.get("consumed"):
             last.pop(r.get("item"), None)
@@ -871,7 +872,7 @@ def build_model(work):
                     "the Java rewrite. ")
         elif lopen:
             need = f"Needs your answer again: {lopen}. "
-        items.append({"id": pid, "kind": "plan-choice", "hidden": not (jopen or lopen), "reopened": bool(lopen), "dot": "warn", "title": f"{it['name']} ({it['kind']})", "step": "propose",
+        items.append({"id": pid, "kind": "plan-choice", "hidden": not (jopen or lopen), "reopened": bool(lopen), "signer": "person" if it["name"].startswith(planloss.NAME) else "", "dot": "warn", "title": f"{it['name']} ({it['kind']})", "step": "propose",
                       "meta": "Plan choice" + (": needs your explicit answer" if jopen else ": needs your answer again" if lopen else ""), "problem": need + short(it["sub"].get("evidence", ""), 260),
                       "rec": "rec", "rec_text": need + short(rec_txt, 320),
                       "options": opts, "decided": last.get(pid), "assumed": is_assumed,
