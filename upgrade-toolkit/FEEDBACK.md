@@ -974,6 +974,7 @@ Add new items at the end with status open; the next triage round gives each one 
 | LV-10 | `mxcli_pin.sh` checks another binary than the container runs. For a Linux binary that can't run on the host the pipeline sets `MXC_MXCLI` and unsets `UPG_MXCLI`; `mxcli-container.sh` reads `MXC_MXCLI`, the pin does not and falls back to `$UPG_TOOLS/mxcli-linux`. It also names a binary that can't run on the host by `sha256:`, which never equals the version label triage recorded from a host binary, so the same release is REFUSED (exit 3) and the advice is `--from triage`, which redoes the run | open (field run on a Mac; both replayed on main with stub binaries) | Workaround: point `$UPG_TOOLS/mxcli-linux` at the binary the container runs, and record the pin again with a reason in the run's log. Fix to make: read `MXC_MXCLI` in the pin, and ask a Linux binary for its version in the container | - |
 | LV-11 | `changeledger.py` lists changes mx convert makes itself as removals by the run, so the build step asks a person about them: a `MessageDefinitionCollection` that becomes one `MessageDefinition2` document per message definition, and a widget in the footer of a data view whose footer is hidden (`ShowFooter` false), which the convert drops | open (seen in a field run on 11.18.0-rc.5; repeated with mx convert 11.18.0 on the public Purchase Request app at 10.24: 2 collections and 1 button) | Workaround: name each one in the decision log with this reason (playbooks/10-to-11.md "Target 11.18"). Fix to make: class both as made by the convert when the original model shows a collection or a hidden footer | - |
 | GH-392 | Accepting a journey regression in the cockpit changed nothing: the line went to regression-decisions.txt, which nothing read (field run: 32 accepted, 32 still regressions), and the stop asked the same question under a new number (`stop:diff:1.23`, `1.24`) | unproved | bin/regaccept.py, bin/run_journeys.py --accept, bin/heal.py writes, bin/cockpitpage.py; no field rerun yet | accept-regression-*, accept-stop-* |
+| LV-7 | Apps with Agent Editor agents showed unknown-type errors in Studio Pro (3 on one app) while mx check and mxbuild said 0 errors: the agents are documents a Studio Pro extension made (`CustomBlobDocuments$CustomBlobDocument`, `CreatedByExtension` "extension/agent-editor"), and the add-on that ships the extension (`modules/AgentEditor.mxmodule`, package.xml `<extensions><extension name="agent-editor"/>`) had never been committed, so a clean clone lacked it. Seen on two local apps on 11.15.0 and reported as an error "upgrading 11.15 to 11.16"; no headless tool sees it. Second cause on the same apps (mxcli issue 1867): agents written by mxcli had microflow tools and the context entity without a document id and a model without `selectedModel`; Studio Pro said "Document state could not be determined" and AE018, the cause only in Studio Pro's own log | fixed (detection) | bin/extdocs.py (UNPROVIDED / NOT COMMITTED / PROVIDED per extension, BROKEN per agent whose JSON lacks a document id or model version, a NOTE that a person opens the converted copy once in the target Studio Pro), bin/mxversion.py `addon_extensions`, bin/test_inventory.py row "Studio Pro extension documents", steps/triage.md. The pipeline runs it at triage (`ext_docs_report`) and `bin/proposal.py` makes each finding an item in section 3 of the proposal, so a person reads it before the convert. Real apps: the copy without the add-on and the commit before it read UNPROVIDED (9 and 5 documents), the same tree with the add-on untracked NOT COMMITTED, four committed apps PROVIDED. The app at the commit before its agent repair: BROKEN for exactly the three agents Studio Pro had flagged; converted to 11.16.1 the clean app still gives mx check 0. An error that only the target Studio Pro shows after a convert (trust, permissions, a newer document format) stays a human check | extdocs-unprovided-catch, extdocs-addon-without-extension-catch, extdocs-not-committed-catch, extdocs-agent-broken-refs-catch, extdocs-provided-pass, extdocs-local-extension-folder-pass, extdocs-none-pass, extdocs-unreadable-catch, mxversion-addon-extensions-pass, test-inventory-extension-docs-catch, test-inventory-extension-docs-unknown-pass, extdocs-triage-*, extdocs-unreadable-addon-named-catch |
 
 Recounted from the table on 14 Oct after the APPE and V3D rows (563 rows: the 542 of the night merge, which the earlier count had one closed row short, plus APPE-1 to APPE-10 and V3D-1 to V3D-10, plus HG-1 to HG-3 from the run history PR, 566 in all; counted by the first word of the status column).
 
@@ -1950,24 +1951,11 @@ GH-390 added after that (the package id of a Mendix 11 model: fixed). Counted by
 
 GH-397a to GH-397c added after that (own layouts copied from Atlas 3: fixed; the hero photo's size: doc; its title and crop: unproved). Counted by adding them to the block above: 894 rows, 470 fixed, 109 doc, 16 closed, 7 won't fix, 49 unproved, 193 backlog, 45 open, 4 partly, 1 new.
 
-| status | count |
-|---|---|
-| fixed | 470 |
-| doc (closed by guidance) | 109 |
-| closed | 16 |
-| won't fix | 7 |
-| unproved | 49 |
-| backlog | 193 |
-| open | 45 |
-| partly | 4 |
-| new | 1 |
-| total | 894 |
-
-NR1-11 moved from backlog to fixed after that (#383: every module's screen edits; its logic half stays backlog #36). Counted by moving it in the block above: 894 rows, 471 fixed, 109 doc, 16 closed, 7 won't fix, 49 unproved, 192 backlog, 45 open, 4 partly, 1 new.
+LV-7 added after that (documents a Studio Pro extension made, against the add-ons that provide them; fixed). Counted from the table rows, not added to the block above, which had two rows too few: 897 rows, 474 fixed, 109 doc, 16 closed, 7 won't fix, 49 unproved, 192 backlog, 45 open, 4 partly, 1 new.
 
 | status | count |
 |---|---|
-| fixed | 471 |
+| fixed | 474 |
 | doc (closed by guidance) | 109 |
 | closed | 16 |
 | won't fix | 7 |
@@ -1976,13 +1964,13 @@ NR1-11 moved from backlog to fixed after that (#383: every module's screen edits
 | open | 45 |
 | partly | 4 |
 | new | 1 |
-| total | 894 |
+| total | 897 |
 
-GH-392 added after that (accepting a regression counts; unproved, no field rerun yet). CR1-1 stays unproved: its fix no longer waits for PR #309. Counted by adding it to the block above: 895 rows, 471 fixed, 109 doc, 16 closed, 7 won't fix, 50 unproved, 192 backlog, 45 open, 4 partly, 1 new.
+GH-392 added after that (accepting a regression counts; unproved, no field rerun yet). CR1-1 stays unproved: its fix no longer waits for PR #309. Counted by adding it to the block above: 898 rows, 474 fixed, 109 doc, 16 closed, 7 won't fix, 50 unproved, 192 backlog, 45 open, 4 partly, 1 new.
 
 | status | count |
 |---|---|
-| fixed | 471 |
+| fixed | 474 |
 | doc (closed by guidance) | 109 |
 | closed | 16 |
 | won't fix | 7 |
@@ -1991,4 +1979,4 @@ GH-392 added after that (accepting a regression counts; unproved, no field rerun
 | open | 45 |
 | partly | 4 |
 | new | 1 |
-| total | 895 |
+| total | 898 |

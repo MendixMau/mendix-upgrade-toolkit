@@ -2516,6 +2516,62 @@ PYEOF
 ctl test-inventory-addons-report-catch 0 '^\| Add-on modules \(\.mxmodule\) \| 2: MFN_Authentication\.mxmodule built with 9\.24\.4\.58223; NewVendor\.mxmodule built with 10\.24\.26\.123458; BLOCKS MENDIX 11 \(built before 10\.21\): MFN_Authentication\.mxmodule \|' -- python3 $B/test_inventory.py $TI
 rm $TI/modules/MFN_Authentication.mxmodule
 ctl test-inventory-addons-report-pass 0 '^\| Add-on modules \(\.mxmodule\) \| 1: NewVendor\.mxmodule built with 10\.24\.26' '!BLOCKS MENDIX 11' -- python3 $B/test_inventory.py $TI
+# LV-7: documents a Studio Pro extension made (Agent Editor agents) need the add-on that ships the extension; mx check says 0
+mkextapp() { python3 - "$1" "$2" <<'PYEOF'
+import os, sqlite3, struct, sys, uuid
+out, kind = sys.argv[1:3]
+def doc(fields):   # a minimal BSON document of string and sub-document fields (no bson module needed)
+    b = b""
+    for k, v in fields:
+        if isinstance(v, list):
+            sub = doc(v); b += b"\x03" + k.encode() + b"\x00" + sub
+        else:
+            e = v.encode() + b"\x00"; b += b"\x02" + k.encode() + b"\x00" + struct.pack("<i", len(e)) + e
+    return struct.pack("<i", len(b) + 5) + b + b"\x00"
+import json
+good = {"systemPrompt": "x", "tools": [{"name": "t1", "toolType": "Microflow", "document": {"qualifiedName": "M.t1", "documentId": "d1"}}],
+        "entity": {"qualifiedName": "M.In", "documentId": "e1"}, "model": {"qualifiedName": "M.Model"}, "selectedModel": {"id": "m"}}
+bad = {"systemPrompt": "x", "tools": [{"name": "t1", "toolType": "Microflow"}, {"name": "t2", "toolType": "Microflow", "document": {"qualifiedName": "M.t2", "documentId": ""}}],
+       "entity": {"qualifiedName": "M.In", "documentId": ""}, "model": {"qualifiedName": "M.Model"}}
+agent = doc([("$ID", "a1"), ("$Type", "CustomBlobDocuments$CustomBlobDocument"), ("Contents", json.dumps(bad if kind == "broken" else good)),
+             ("CustomDocumentType", "agenteditor.agent"),
+             ("Metadata", [("$Type", "CustomBlobDocuments$CustomBlobDocumentMetadata"), ("CreatedByExtension", "extension/agent-editor"),
+                           ("ReadableTypeName", "Agent")]), ("Name", "SummarizationAgent")])
+if kind == "excluded":
+    agent = agent[4:-1] + b"\x08Excluded\x00\x01"; agent = struct.pack("<i", len(agent) + 5) + agent + b"\x00"
+# a microflow whose text mentions the document type deep inside is no extension document
+mf = doc([("$ID", "m1"), ("$Type", "Microflows$Microflow"), ("Documentation", "x" * 500 + " CustomBlobDocuments$CustomBlobDocument"), ("Name", "ACT_Agent")])
+os.makedirs(out, exist_ok=True)
+c = sqlite3.connect(os.path.join(out, "App.mpr"))
+c.execute("create table Unit (UnitID blob primary key, ContainerID blob, ContainmentName text, Contents blob)")
+c.execute("create table _MetaData (_ProductVersion text, _BuildVersion text, _SchemaHash text)")
+c.execute("insert into _MetaData values ('11.15.0', '11.15.0', '')")
+for u in ([agent, mf] if kind in ("agent", "broken", "excluded") else [mf]):
+    c.execute("insert into Unit values (?, NULL, 'Documents', ?)", (uuid.uuid4().bytes, u))
+c.commit(); c.close()
+PYEOF
+}
+mkextaddon() { python3 -c "import zipfile, json, sys; z=zipfile.ZipFile(sys.argv[1],'w'); z.writestr('package.xml', '<package><modelerProject><module name=\"AgentEditor\" />' + ('<extensions><extension name=\"agent-editor\" /></extensions>' if sys.argv[2] == 'ext' else '') + '</modelerProject></package>'); z.writestr('project.mpr', b'\x08\x01not sqlite'); z.writestr('manifest.json', json.dumps({'model-version': '11.12.5'})); z.close()" "$1" "$2"; }
+XU=$T/ext-unprovided; mkextapp $XU agent
+ctl extdocs-unprovided-catch 1 '^UNPROVIDED extension agent-editor: 1 document\(s\) \(agenteditor\.agent\): no add-on' '^NOTE mx check and mxbuild do not load' -- python3 $B/extdocs.py $XU
+XW=$T/ext-wrong-addon; mkextapp $XW agent; mkdir -p $XW/modules; mkextaddon $XW/modules/AgentEditor.mxmodule noext
+ctl extdocs-addon-without-extension-catch 1 '^UNPROVIDED extension agent-editor' -- python3 $B/extdocs.py $XW
+XN=$T/ext-uncommitted; mkextapp $XN agent; mkdir -p $XN/modules; mkextaddon $XN/modules/AgentEditor.mxmodule ext
+git -C $XN init -q && git -C $XN add App.mpr && git -C $XN -c user.name=c -c user.email=c@c commit -qm base
+ctl extdocs-not-committed-catch 1 '^NOT COMMITTED extension agent-editor: 1 .*modules/AgentEditor\.mxmodule built with 11\.12\.5, NOT tracked by git' -- python3 $B/extdocs.py $XN
+git -C $XN add modules && git -C $XN -c user.name=c -c user.email=c@c commit -qm addon
+ctl extdocs-provided-pass 0 '^PROVIDED extension agent-editor: 1 .*provided by modules/AgentEditor\.mxmodule built with 11\.12\.5$' '^NOTE ' '!UNPROVIDED|NOT COMMITTED|BROKEN' -- python3 $B/extdocs.py $XN
+XB=$T/ext-broken; mkextapp $XB broken; mkdir -p $XB/extensions/agent-editor
+ctl extdocs-agent-broken-refs-catch 1 '^PROVIDED extension agent-editor' '^BROKEN agent-editor document SummarizationAgent: tool t1 has no document id; tool t2 has no document id; context entity M\.In has no document id; model set but no model version' -- python3 $B/extdocs.py $XB
+XL=$T/ext-local; mkextapp $XL agent; mkdir -p $XL/extensions/agent-editor
+ctl extdocs-local-extension-folder-pass 0 '^PROVIDED extension agent-editor: .*extensions/agent-editor/, git unknown' -- python3 $B/extdocs.py $XL
+XM=$T/ext-none; mkextapp $XM none
+ctl extdocs-none-pass 0 '^no extension documents$' '!NOTE|UNPROVIDED' -- python3 $B/extdocs.py $XM
+ctl extdocs-unreadable-catch 2 'expected exactly one \.mpr' -- python3 $B/extdocs.py $T/addon-app
+ctl mxversion-addon-extensions-pass 0 "^\['agent-editor'\] \[\] None$" -- python3 -c "import sys; sys.path.insert(0,'$B'); import mxversion as m; print(m.addon_extensions('$XN/modules/AgentEditor.mxmodule'), m.addon_extensions('$XW/modules/AgentEditor.mxmodule'), m.addon_extensions('$AD/modules/Broken.mxmodule'))"
+cp -R $TI/.mxcli $XU/
+ctl test-inventory-extension-docs-catch 0 '^\| Studio Pro extension documents \| 1; UNPROVIDED agent-editor: 1 \(agenteditor\.agent\) \|' -- python3 $B/test_inventory.py $XU
+ctl test-inventory-extension-docs-unknown-pass 0 '^\| Studio Pro extension documents \| UNKNOWN \(' -- python3 $B/test_inventory.py $TI
 # missing_deps: a module only an add-on provides is ADD-ON, not MISSING; the other missing module stays MISSING
 MD=$T/addon-missing; cp -R $M/missing-deps $MD; mkdir -p $MD/modules; mkaddon $MD/modules/UserCommons.mxmodule 9.24.4.58223
 AO=$T/addon-other; cp -R $M/missing-deps $AO; mkdir -p $AO/modules; mkaddon $AO/modules/Unrelated.mxmodule 10.24.26.123458
@@ -10277,7 +10333,7 @@ ctl pipeline-commit-app-trailers-catch 0 '^convert 11\.12\.6$' '^Changed-By: too
 # The work folders are built by the REAL triage tools over fixture models (localedits.py, replacement_check.py,
 # dojo_report.py, release_impact.py), so the parsers in bin/proposal.py read real output; plan.txt, kept.txt and stranded.md
 # are written by hand because a person or the triage skill writes them. Each must-catch has a must-pass next to it.
-if [ -z "$only" ] || printf '%s\n' proposal-x gh397-proposal-x gf39-x planloss-x proposal-planloss-x proposal-ahead-x pipeline-planloss-x pipeline-answers-ahead-x pipeline-propose-x gate-proposal-x gm12-proposal-x gm21-proposal-x gh217-x mc11-proposal-x gf-proposal-x gf23-x gf24-x gf25-x gf27-x gf30-x gf32-x tcu2-x | grep -Eq "$only"; then
+if [ -z "$only" ] || printf '%s\n' proposal-x gh397-proposal-x gf39-x planloss-x proposal-planloss-x proposal-ahead-x pipeline-planloss-x pipeline-answers-ahead-x pipeline-propose-x gate-proposal-x gm12-proposal-x gm21-proposal-x gh217-x mc11-proposal-x gf-proposal-x gf23-x gf24-x gf25-x gf27-x gf30-x gf32-x tcu2-x extdocs-x | grep -Eq "$only"; then
 PR=$T/proposal; rm -rf $PR; mkdir -p $PR
 for m in dojo-react replace-wc3 local-edit pkg-administration replace-snippet replace-oidc2 replace-java-m2ee-old; do model $m > /dev/null; done
 # mkw NAME [kept]: work folder $PR/NAME with the triage outputs; with "kept" DataWidgets is on kept.txt
@@ -10876,6 +10932,57 @@ python3 $B/tcconnector.py $M/tc-quoted-map --plan-file $T/tc-plan.txt --cache $T
 ctl tcu2-proposal-same-findings-stays-signed-pass 0 '^proposal: signed by Tester on 2026-10-15' '!awaits sign-off' -- bash $PR/prop.sh $PR/tcu2-sg-same
 ctl tcu2-proposal-changed-findings-clears-signoff-catch 14 '^proposal awaits sign-off' '!proposal: signed by' -- bash $PR/prop.sh $PR/tcu2-sg-new
 ctl gf39-pipeline-dry-both-plan-files-catch 0 'plan-pre\.txt --plan-file .*/plan\.txt >' -- bash -c "B=$B WORK=$GG/w DRY=1 bash $GG/fn.sh"
+# LV-7: the pipeline runs extdocs.py at triage (the real function over the extdocs-* fixtures) and each UNPROVIDED, NOT COMMITTED and
+# BROKEN is one section-3 item a person reads; provided = no item; a check that failed is "not measured", an older run has no item.
+XG=$T/ext-ignored; mkextapp $XG agent; mkdir -p $XG/modules; mkextaddon $XG/modules/AgentEditor.mxmodule ext; echo '*.mxmodule' > $XG/.gitignore
+git -C $XG init -q && git -C $XG add -A && git -C $XG -c user.name=c -c user.email=c@c commit -qm base   # a clean tree, as fetch wants: only an ignored add-on gets here
+mkdir -p $T/ext-bad/modules; cp $XU/App.mpr $T/ext-bad/; echo 'not a zip' > $T/ext-bad/modules/AgentEditor.mxmodule
+{ sed -n '/^ext_docs_report() {/,/^}/p' ${PIPE:-$B/cloud/upgrade-pipeline.sh}
+  printf '%s\n' 'say() { echo "SAY: $*"; }' 'xo() { local o=$1; shift; "$@" > "$o" 2>&1; }' 'note() { echo "NOTE: $*"; }' 'ext_docs_report'; } > $PR/extfn.sh
+extrun() { mkw $1; (B=$B WORK=$PR/$1 APP=$2 DRY=0 bash $PR/extfn.sh) > $PR/$1/fn.txt 2>&1 || true; bash $PR/prop.sh $PR/$1 > /dev/null 2>&1 || true; }
+extshow() { cat $PR/$1/fn.txt; bash $PR/sec.sh $PR/$1 3; sed -n '/^## 5\./,/^## 6\./p' $PR/$1/PROPOSAL.md; }
+extrun lv7-un $XU; extrun lv7-nc $XG; extrun lv7-br $XB; extrun lv7-ok $XN; extrun lv7-none $XM; extrun lv7-err $T/addon-app; extrun lv7-bad $T/ext-bad
+ctl extdocs-triage-unprovided-item-catch 0 '^SAY:   UNPROVIDED extension agent-editor' '^- \[P-[0-9]+\] extension: the add-on for the agent-editor documents is not in the app$' '^  - .*recommend.*: install the add-on that ships the extension' -- extshow lv7-un
+ctl extdocs-triage-not-committed-item-catch 0 '^SAY:   NOT COMMITTED extension agent-editor' '^- \[P-[0-9]+\] extension: the add-on for the agent-editor documents is not committed$' 'modules/AgentEditor\.mxmodule, which git does not track' -- extshow lv7-nc
+ctl extdocs-triage-broken-item-catch 0 '^SAY:   BROKEN agent-editor document SummarizationAgent' '^- \[P-[0-9]+\] extension: agent-editor documents miss a reference$' 'SummarizationAgent: tool t1 has no document id' '!not in the app' -- extshow lv7-br
+ctl extdocs-triage-provided-no-item-pass 0 '!^SAY|^NOTE' '!\] extension:' '!extdocs\.py' '^## 5' -- extshow lv7-ok
+ctl extdocs-triage-none-no-item-pass 0 '!^SAY|^NOTE' '!\] extension:' '!extdocs\.py' '^## 5' -- extshow lv7-none
+ctl extdocs-triage-failed-not-measured-catch 0 '^NOTE: extdocs\.py exit 2: .*NOT CHECKED' '!\] extension:' 'extdocs\.py.*no readable extdocs\.json' -- extshow lv7-err
+ctl extdocs-unreadable-addon-named-catch 1 '^UNPROVIDED extension agent-editor.*\(modules/AgentEditor\.mxmodule could not be read\)' -- python3 $B/extdocs.py $T/ext-bad
+ctl extdocs-triage-older-run-no-item-pass 0 '!extdocs' '!\] extension:' '^## 5' -- cat $PR/plain/PROPOSAL.md
+# review of #399: -f names one file, never a folder; git that did not look is unknown; odd JSON or an encrypted add-on stops nothing
+XF=$T/ext-folder; mkextapp $XF agent; mkdir -p $XF/extensions/agent-editor; echo x > $XF/extensions/agent-editor/.env; echo 'extensions/' > $XF/.gitignore
+git -C $XF init -q && git -C $XF add -A && git -C $XF -c user.name=c -c user.email=c@c commit -qm base
+extrun lv7-folder $XF
+ctl extdocs-triage-add-file-exact-catch 0 'git add -f modules/AgentEditor\.mxmodule' '!when \.gitignore hides it' -- extshow lv7-nc
+ctl extdocs-triage-add-folder-no-force-catch 0 'git add extensions/agent-editor/, and a person looks at what \.gitignore keeps out' '!add -f' -- extshow lv7-folder
+mkdir -p $T/ext-git; printf '#!/bin/sh\necho "fatal: eigenaar van de map klopt niet" >&2\nexit 128\n' > $T/ext-git/git; chmod +x $T/ext-git/git
+ctl extdocs-git-refuses-unknown-catch 0 '^PROVIDED extension agent-editor: .*, git unknown$' '!NOT COMMITTED' -- env PATH=$T/ext-git:$PATH python3 $B/extdocs.py $XG
+ctl extdocs-odd-json-catch 0 '^ok$' -- python3 -c "import sys, json; sys.path.insert(0,'$B'); import extdocs as x; g=[x.agent_gaps(json.dumps(j)) for j in ({'tools': 5}, {'tools': ['a']}, {'tools': [{'name': 't', 'toolType': 'Microflow', 'document': 'M.t'}]}, {'entity': 'M.In'}, [1])]; print('ok' if g[0] and g[1] and g[2] == ['tool t has no document id'] and g[3] and g[4] else g)"
+XE=$T/ext-encrypted; mkextapp $XE agent; mkdir -p $XE/modules; mkextaddon $XE/modules/AgentEditor.mxmodule ext; mkextaddon $XE/modules/Locked.mxmodule ext
+python3 -c "import sys; p=sys.argv[1]; b=bytearray(open(p,'rb').read())
+for sig, off in ((b'PK\x03\x04', 6), (b'PK\x01\x02', 8)):
+    i = b.find(sig)
+    while i >= 0: b[i + off] |= 1; i = b.find(sig, i + 4)
+open(p,'wb').write(b)" $XE/modules/Locked.mxmodule   # the encrypted flag of every entry
+ctl extdocs-encrypted-addon-named-catch 0 '^PROVIDED extension agent-editor' '^UNREADABLE modules/Locked\.mxmodule' '!Traceback' -- python3 $B/extdocs.py $XE
+XX=$T/ext-excluded; mkextapp $XX excluded; extrun lv7-excluded $XX
+ctl extdocs-all-excluded-said-catch 0 '^SAY:   UNPROVIDED .*, all excluded from the project' '1 document\(s\), all excluded from the project, made by' -- extshow lv7-excluded
+ctl extdocs-propose-wired-catch 0 '^  ext_docs_report' -- sh -c "sed -n '/^step_propose() {/,/^}/p' ${PIPE:-$B/cloud/upgrade-pipeline.sh}"
+extrun lv7-gone $XG; git -C $XG add -f modules/AgentEditor.mxmodule; git -C $XG -c user.name=c -c user.email=c@c commit -qm addon; extrun lv7-gone $XG
+# a re-check that gives no result keeps the finding and a person's hold: the check fails (a second .mpr), or git cannot be asked
+exthold() { # exthold NAME APP: the finding of the first check and a person's hold on it
+  extrun $1 $2; local p; p=$(grep -oE '^- \[P-[0-9]+\] extension: the add-on' $PR/$1/PROPOSAL.md | grep -oE 'P-[0-9]+' | head -n 1)
+  echo "$p | extension: the add-on | extension | hand to a named person | the team commits it | Tester | CONFIRMED | closes by: x" >> $PR/$1/DECISIONS.md
+  bash $PR/prop.sh $PR/$1 > /dev/null 2>&1 || true; }
+XH=$T/ext-hold; cp -r $XF $XH; exthold lv7-hold-err $XH; cp $XH/App.mpr $XH/Second.mpr; extrun lv7-hold-err $XH
+ctl extdocs-recheck-failed-keeps-hold-catch 1 '^NOTE: extdocs\.py exit 2: the re-check .*FAILED' '^- \[P-[0-9]+\] extension: .* is not committed$' 'extdocs\.py.*the last re-check failed' '^P-[0-9]+ extension: the add-on' -- bash -c "sed -n p $PR/lv7-hold-err/fn.txt $PR/lv7-hold-err/PROPOSAL.md; python3 $B/proposal.py --handoffs --work $PR/lv7-hold-err"
+exthold lv7-hold-git $XF; (export PATH=$T/ext-git:$PATH; extrun lv7-hold-git $XF)
+ctl extdocs-recheck-git-unknown-keeps-hold-catch 1 '^SAY:   NOT COMMITTED .*git could not be asked this time' '^- \[P-[0-9]+\] extension: .* is not committed$' 'extdocs\.py.*git could not be asked in the last check' '^P-[0-9]+ extension: the add-on' -- bash -c "sed -n p $PR/lv7-hold-git/fn.txt $PR/lv7-hold-git/PROPOSAL.md; python3 $B/proposal.py --handoffs --work $PR/lv7-hold-git"
+ctl extdocs-commit-then-sign-said-catch 0 'Commit first, rerun, then sign' -- extshow lv7-nc
+ctl extdocs-item-gone-after-commit-pass 0 '!^SAY' '!\] extension:' '^## 5' -- extshow lv7-gone
+ctl extdocs-triage-dry-catch 0 '^SAY: \+ extdocs\.py /a/app --json /w/extdocs\.json$' -- env B=$B WORK=/w APP=/a/app DRY=1 bash $PR/extfn.sh
+ctl extdocs-triage-wired-catch 0 '^  ext_docs_report$' -- sh -c "sed -n '/^step_triage() {/,/^}/p' ${PIPE:-$B/cloud/upgrade-pipeline.sh}"
 # GM-15: keptvendor.json (bin/keptvendor.py --json, real output over the keptvendor fixture) makes one section-3 item per planned
 # package with MISSING uses (options: fix the kept SCSS, or hold the package); a package it could not read is listed under "not
 # measured"; no file, no item. The items are left out of the plan hash (the file appears after the update step, like kept.txt):
