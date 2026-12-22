@@ -5579,7 +5579,7 @@ if [ -f ${TOOLKIT_E2E:-$B/../vendor/e2e}/journey-runner.js ]; then
   # behaviour, in a real browser: an anonymous home that is a login PAGE (local HTTP server, no Mendix needed)
   PWNP=${PLAYWRIGHT_NODE_PATH:-$HOME/mendix-playwright/node_modules}
   NODE_PATH=$PWNP node -e "require('playwright')" 2> /dev/null || PWNP=$(npm root -g 2> /dev/null)
-  if NODE_PATH=$PWNP node -e "process.exit(require('fs').existsSync(require('playwright').chromium.executablePath()) ? 0 : 1)" 2> /dev/null; then
+  if NODE_PATH=$PWNP node -e "process.exit(require('fs').existsSync(process.env.PW_EXECUTABLE || require('playwright').chromium.executablePath()) ? 0 : 1)" 2> /dev/null; then
     mkdir -p $T/engine-plain; cp ${TOOLKIT_E2E:-$B/../vendor/e2e}/*.js $T/engine-plain/
     ctl journeys-engine-login-page-home-catch 0 '^ok +unpatched engine on / reports a false login PASS' '^ok +patched engine on / gives no false PASS' '^ok +patched engine on /login.html signs in' '^ok +patched engine already in, READY union with a hidden first match recognises the app' '!^FAIL' -- env NODE_PATH=$PWNP node $here/login_page_home_control.js $T/engine-login $T/engine-plain
     # T8R B2-2: the landing guard waits, and a 0-height data view with drawn content counts; hidden or empty does not
@@ -5588,10 +5588,18 @@ if [ -f ${TOOLKIT_E2E:-$B/../vendor/e2e}/journey-runner.js ]; then
     # SITS: a login page that folds the local form under "Show alternative login": bin/loginreveal.js (walks) and the engine patch (journeys) click it
     ctl journeys-login-reveal-catch 0 '^ok +loginreveal on the folded page shows the form' '^ok +unpatched engine on the folded page: login refused' '^ok +patched engine on the folded page signs in and reaches the app shell' '!^FAIL' -- env NODE_PATH=$PWNP node $here/login_reveal_control.js $T/engine-login $T/engine-plain
     ctl journeys-login-reveal-pass 0 '^ok +loginreveal on the unfolded page returns false' '^ok +loginreveal on a page with no form returns false' '^ok +loginreveal never clicks a "Hide' '^ok +patched engine on the unfolded page still signs in' '!^FAIL' -- env NODE_PATH=$PWNP node $here/login_reveal_control.js $T/engine-login $T/engine-plain
+    # PT1: the generated sign-out journey on a page whose delete button has the sign-out's name; what a click really hits
+    model signout-clash > /dev/null; cp $FX/journeys/impact-signout-clash.json $T/impact-signout-clash.json
+    python3 $B/gen_journeys.py $T/impact-signout-clash.json --out-dir $T/sclash-web --roles-with-users Popup > /dev/null 2>&1
+    SOW=(env NODE_PATH=$PWNP node $here/signout_click_control.js $T/sclash-web/journeys/Popup/sign-out.journey.json $B/journey-verbs.js)
+    ctl signout-click-namesake-catch 0 '^generated, menu item and page button share the name: clicked Sign out$' '^generated, the menu lost its sign-out: clicked nothing \| stopped: sign-out: nothing clicked' '^hand-written, menu step then a plain click: clicked Sign out$' '^only the namesake on screen: clicked nothing' '!clicked Delete' -- "${SOW[@]}"
+    ctl signout-click-ambiguous-catch 0 '^two sign-outs on screen: clicked nothing .*2 match' '^icon expected, a button with text on screen: clicked nothing' '^icon expected, two on screen: clicked nothing' '^page redrawn before the click: clicked nothing' -- "${SOW[@]}"
+    ctl signout-click-icon-tooltip-catch 0 '^icon with another tooltip: clicked nothing' '^icon with another aria-label: clicked nothing' '^icon with a sign-out tooltip: clicked icon$' -- "${SOW[@]}"
+    ctl signout-click-pass 0 '^other language, icon glyph and capitals: clicked Afmelden$' '^icon sign-out alone: clicked icon$' -- "${SOW[@]}"
     # SITS: a footer link shares the page button's widget name; the page body wins, a sole footer match is kept
     ctl journeys-pagewidget-footer-catch 0 '^ok +old pick, body \+ footer share the name: the footer link' '^ok +topmost: body \+ footer share the name: the page body button' '^ok +topmost: body \+ \[role=contentinfo\] share it: the page body button' '!^FAIL' -- env NODE_PATH=$PWNP node $here/pagewidget_footer_control.js
     ctl journeys-pagewidget-footer-pass 0 '^ok +topmost: only a footer match: the footer match is kept' '^ok +topmost: body match hidden, footer shown: the footer match' '^ok +topmost: two body matches, deeper placeholder: the deeper one' '^ok +topmost: page widget in a footer inside the placeholder beats a layout topbar widget at depth 0 \(R38\)' '!^FAIL' -- env NODE_PATH=$PWNP node $here/pagewidget_footer_control.js
-  else skip journeys-pagewidget-footer-catch "no playwright with a browser"; skip journeys-pagewidget-footer-pass "no playwright with a browser"; skip journeys-login-reveal-catch "no playwright with a browser"; skip journeys-login-reveal-pass "no playwright with a browser"; skip journeys-engine-login-page-home-catch "no playwright with a browser"; skip journeys-landing-guard-catch "no playwright with a browser"; skip journeys-landing-guard-pass "no playwright with a browser"; fi
+  else for c in signout-click-namesake-catch signout-click-ambiguous-catch signout-click-icon-tooltip-catch signout-click-pass; do skip $c "no playwright with a browser"; done; skip journeys-pagewidget-footer-catch "no playwright with a browser"; skip journeys-pagewidget-footer-pass "no playwright with a browser"; skip journeys-login-reveal-catch "no playwright with a browser"; skip journeys-login-reveal-pass "no playwright with a browser"; skip journeys-engine-login-page-home-catch "no playwright with a browser"; skip journeys-landing-guard-catch "no playwright with a browser"; skip journeys-landing-guard-pass "no playwright with a browser"; fi
 else skip journeys-engine-patch-pass "no shared journey engine"; skip journeys-engine-syntax-pass "no shared journey engine"; skip journeys-engine-ready-any-match-pass "no shared journey engine"; skip journeys-engine-patch-drift-catch "no shared journey engine"
   skip journeys-engine-login-page-home-patch-pass "no shared journey engine"; skip journeys-engine-login-page-home-catch "no shared journey engine"; fi
 # E2E-R1: the rendered verb (bin/widgetrender.js) on fixtures/widgetrender in a real browser: a collapsed or display:none part fails,
@@ -5640,7 +5648,7 @@ if command -v node > /dev/null; then
   # B4T2-16 in a real browser: Data grid 2 markup (display: contents rows, role gridcell / cell, late rows, empty placeholder)
   VBNP=${PLAYWRIGHT_NODE_PATH:-$HOME/mendix-playwright/node_modules}
   NODE_PATH=$VBNP node -e "require('playwright')" 2> /dev/null || VBNP=$(npm root -g 2> /dev/null)
-  if NODE_PATH=$VBNP node -e "process.exit(require('fs').existsSync(require('playwright').chromium.executablePath()) ? 0 : 1)" 2> /dev/null; then
+  if NODE_PATH=$VBNP node -e "process.exit(require('fs').existsSync(process.env.PW_EXECUTABLE || require('playwright').chromium.executablePath()) ? 0 : 1)" 2> /dev/null; then
     # the script runs every case in one go (a browser launch, minutes on a loaded host), and 30 controls each ran it again:
     # it runs once, on first use, and each control reads its output and exit code
     vb_once() {
@@ -6670,6 +6678,43 @@ ctl gen-journeys-guard-generic-name-catch 0 '"ready": ".mx-name-label12"' '!time
 ctl gen-journeys-guard-visible-widget-pass 0 '"ready": ".mx-name-label9"' -- cat $GI/journeys/Inspector/login-Inspector.journey.json
 ctl gen-journeys-layout-signout-icon-catch 0 '^click menuBar2-1 None$' '^click menuBar2-1-1 Sign out$' '^from layout of Shop.Dashboard, menu widget menuBar2$' '!nav' -- python3 -c "import json; j=json.load(open('$G2/journeys/Desk/sign-out.journey.json')); [print(a['do'], a.get('widget'), a.get('label')) for a in j['steps'][0]['actions']]; print('from', j['_sign_out_from'])"
 ctl gen-journeys-layout-signout-icon-pass 0 "^\{'path': \['Account', 'Sign out'\], 'widget': 'menuBar2', 'clicks': \['menuBar2-0', 'menuBar2-0-1'\], 'by': 'action', 'detail': 'Forms\\\$SignOutClientAction'\}$" -- python3 -c "import sys; sys.path.insert(0,'$B'); import impact_map as I, mprmodel; m=mprmodel.Model.load('$M/guard'); print(I.layout_sign_out(m, 'Shop.Inbox'))"
+# PT1: the sign-out step clicked a page button that deletes, because it had the name of the layout menu's sign-out button. One role per
+# case (models/signout-clash.json); the browser control beside journeys-pagewidget-footer-* clicks the Popup role's journey
+sclash() { # sclash ROLE: the sign-out journey's steps, or the todo
+  python3 $B/gen_journeys.py $T/impact-signout-clash.json --out-dir $T/sclash/$1 --roles-with-users $1 > $T/sclash-$1.out 2>&1
+  python3 - $T/sclash/$1 $1 << 'SCLASH'
+import json, os, sys
+d, r = sys.argv[1:]
+p = f"{d}/journeys/{r}/sign-out.journey.json"
+for a in json.load(open(p))["steps"][0]["actions"] if os.path.exists(p) else []:
+    print(a["do"], a.get("widget") or a.get("item"), json.dumps(a.get("signOut")))
+for t in json.load(open(d + "/plan.json"))["todo"]:
+    if t["id"] == "sign-out":
+        print("todo", t["why"])
+SCLASH
+}
+model signout-clash > /dev/null; cp $FX/journeys/impact-signout-clash.json $T/impact-signout-clash.json; mkdir -p $T/sclash
+ctl signout-clash-popup-menu-catch 0 '^menu pop_upMenu1 ' '^click actionButton2 \{"texts": \["Afmelden", "Sign out"\]\}$' '!^todo' -- sclash Popup
+ctl signout-clash-icon-catch 0 '^todo a sign-out was found, but a click could hit another element.*Shop\.Layout_Icon\.actionButton2: no caption, and Shop\.Home_Icon has a widget of the same name' '!^click' -- sclash Icon
+ctl signout-clash-menubar-catch 0 '^todo a sign-out was found, .*Shop\.Home_Bar has a widget of the same name' '!^click' -- sclash Bar
+ctl signout-clash-same-caption-catch 0 '^click menuBar2-0 ' '^click menuBar2-0-0 ' '!^nav' -- sclash Dup
+ctl signout-clash-menu-drawn-twice-pass 0 '^nav Leave ' '!^todo' -- sclash Twice
+ctl signout-clash-dialogoffer-catch 0 '^todo no tested role has a sign-out item' '!^click' -- sclash Offer
+ctl signout-clash-closes-account-catch 0 '^todo no tested role has a sign-out item' '!^click' -- sclash Close
+# the review of #389: a flow named with a sign-out word is no sign-out by itself; the caption decides, or a plain name called directly
+ctl signout-clash-logout-all-beside-real-catch 0 '^nav Log out ' '!all users' '!^todo' -- sclash AllUsers
+ctl signout-clash-logout-all-alone-catch 0 '^todo no tested role has a sign-out item' '!^(click|nav)' -- sclash AllOnly
+ctl signout-clash-approve-catch 0 '^todo no tested role has a sign-out item' '!^(click|nav)' -- sclash Approve
+ctl signout-clash-reset-password-catch 0 '^todo no tested role has a sign-out item' '!^(click|nav)' -- sclash Reset
+ctl signout-clash-blank-logout-all-catch 0 '^todo no tested role has a sign-out item' '!^(click|nav)' -- sclash BlankAll
+ctl signout-clash-page-body-menu-catch 0 '^click menuBar2-0 ' '!^nav' -- sclash Body
+ctl signout-clash-ssologout-catch 0 '^nav Leave ' '!^todo' -- sclash Sso
+ctl signout-clash-ssologout-icon-catch 0 '^click menuBar2-0 ' '!^todo' -- sclash BlankSso
+ctl signout-plain-names-pass 0 '^plain: ACT_Logout OIDC_Logout SignOut LogOutUser IVK_User_LogOff ssologout LOGOUT ExecuteLogout$' '^other: ACT_LogoutAllUsers All_Logout DialogOut CatalogOut LogOutput ACT_SignOff ACT_ForceLogout LogoutUsers$' -- python3 -c "import sys; sys.path.insert(0,'$B'); import impact_map as I; n='ACT_Logout OIDC_Logout SignOut LogOutUser IVK_User_LogOff ssologout LOGOUT ExecuteLogout ACT_LogoutAllUsers All_Logout DialogOut CatalogOut LogOutput ACT_SignOff ACT_ForceLogout LogoutUsers'.split(); f=lambda x: bool(I.SIGN_OUT_PLAIN.search(x)); print('plain:', *[x for x in n if f(x)]); print('other:', *[x for x in n if not f(x)])"
+if command -v node > /dev/null; then
+  ctl signout-says-lists-equal-pass 0 '^equal$' -- python3 -c "import subprocess, sys; sys.path.insert(0,'$B'); import impact_map as I; j=subprocess.run(['node','-e','process.stdout.write(require(process.argv[1]).SIGN_OUT_SAYS)','$B/journey-verbs.js'],capture_output=True,text=True,encoding='utf-8').stdout; print('equal' if j==I.SIGN_OUT_SAYS.pattern else 'differ: '+j)"
+else skip signout-says-lists-equal-pass "no node"; fi
+ctl signout-clash-plain-pass 0 '^click actionButton9 ' '!^todo' '!^menu' -- sclash Plain
 # cold rfq: every role-menu item icon-only, caption " " (blank, not empty). The sign-out journey navigated to item " " and
 # checked textAbsent " ", so it FAILed on the healthy OLD app. Now: no caption path, the layout navigation tree's item
 # is clicked by index; blank captions are no menu text. Also from an impact file the old impact_map wrote.
@@ -6762,10 +6807,11 @@ sed 's/"button": "loginButton"/"button": null/' $T/impact-guard5.json > $T/impac
 (cd / && python3 $B/gen_journeys.py $T/impact-guard5-nobtn.json --out-dir $G5/nobtn --roles-with-users Caption > $G5-nobtn.out 2>&1)
 ctl gen-journeys-signout-folded-login-ready-catch 0 '^ready #loginButton,.mx-name-loginButton,input\[type=password\],a\.alt-login$' -- sh -c "python3 -c \"import json; print('ready', json.load(open('$G5/nobtn/journeys/Caption/sign-out.journey.json'))['steps'][0]['ui']['ready'])\""
 ctl gen-journeys-signout-caption-catch 0 "^nav None Log out$" "^by inferred from the caption: caption 'Log out'" -- SO5 Caption
-ctl gen-journeys-signout-deep-catch 0 '^nav Account Leave$' '^by inferred from the flow: MicroflowAction reaches Shop.JS_SignOut' -- SO5 Deep
+# "Leave" says no sign-out and calls ACT_Leave, which only reaches a sign-out two calls down: a todo (review of #389); behind a sign-out caption it counts
+ctl gen-journeys-signout-deep-catch 0 '^None$' '^..flow., .MicroflowAction reaches Shop\.JS_SignOut..$' -- python3 -c "import sys; sys.path.insert(0,'$B'); import impact_map as I, mprmodel; m=mprmodel.Model.load('$M/guard5'); a={'\$Type':'Forms\$MicroflowAction','M':'Shop.ACT_Leave'}; print(I._sign_out_kind(m,'Leave',a,click=['Leave'])); print(I._sign_out_kind(m,'Log out',a,click=['Log out']))"
 ctl gen-journeys-signout-action-wins-pass 0 '^by None$' '^nav None Sign out$' '!Log out' -- SO5 Both
 ctl gen-journeys-signout-why-catch 0 'Shop.Layout_D.menuBar2 \(menu MFN_Addon.User_Menu\): menu document not in the model' "Shop.Layout_E.menuBar2 \(menu Shop.User_Menu_None\): 3 items, none signs out: 'Help' FormAction" '!^sign-out\.journey\.json$' -- sh -c "ls $G5/Addon,None/journeys/*/ ; python3 -c \"import json; [print(t['id'], t['why']) for t in json.load(open('$G5/Addon,None/plan.json'))['todo'] if t['id']=='sign-out']\""
-ctl gen-journeys-signout-probe-pass 0 "^Shop.Home_A flow \['menuBar2-0', 'menuBar2-0-1'\]$" '^Shop.Home_B caption ' '^Shop.Home_C flow ' '^Shop.Home_D None$' '^Shop.Home_E None$' '^Shop.Home_F action ' -- python3 -c "import sys; sys.path.insert(0,'$B'); import impact_map as I, mprmodel; m=mprmodel.Model.load('$M/guard5'); [print(q, *((r['by'], r.get('clicks')) if (r:=I.layout_sign_out(m, q)) else (None,))) for q in ['Shop.Home_'+c for c in 'ABCDEF']]"
+ctl gen-journeys-signout-probe-pass 0 "^Shop.Home_A flow \['menuBar2-0', 'menuBar2-0-1'\]$" '^Shop.Home_B caption ' '^Shop.Home_C None$' '^Shop.Home_D None$' '^Shop.Home_E None$' '^Shop.Home_F action ' -- python3 -c "import sys; sys.path.insert(0,'$B'); import impact_map as I, mprmodel; m=mprmodel.Model.load('$M/guard5'); [print(q, *((r['by'], r.get('clicks')) if (r:=I.layout_sign_out(m, q)) else (None,))) for q in ['Shop.Home_'+c for c in 'ABCDEF']]"
 # TC2-10: a layout menu item that OPENS a page is no sign-out, even when a button on that page calls a logout flow (a
 # connector's ExecuteLogout). The old flow walk followed the page's refs: an app with no sign-out item got a sign-out
 # journey to a settings item, labelled "Sign out", that FAILed on the old app. Now: a todo; a real logout item still wins.
@@ -9373,6 +9419,44 @@ json.dump({'journeys': js, 'roles': {}}, open(sys.argv[1] + '/summary.json', 'w'
     '^  PASS +anonymous-Guest +anonymous process P10 PASS' '!^verdict: INVALID' -- $PRJ $T/anon-gen --label after --work $T/anon/ok --rejudge "${NOACT[@]}"
   ctl journeys-anonymous-bar-pass 0 '^bar: key processes · 2/2 pass · 2 confirmed · 0 regression · not blocking: 0 other journeys INVALID' '!^verdict: INVALID' \
     -- $PRJ $T/anon-gen --label after --work $T/anon/ok --rejudge "${NOACT[@]}" --bar processes
+  # PT1: 14 basewalk stops on the guest row, the way out (hand-processes.json) in no text. The run says what to write; the row still
+  # closes only on a process that PASSes as the guest role: a FAIL, another role's journey, a journey not walked or one that checks nothing do not
+  mkdir -p $T/guest/gen/journeys/Guest $T/guest/bare/journeys/Guest
+  cp $T/anon-gen/plan.json $T/guest/gen/; cp $T/anon-gen/plan.json $T/guest/bare/; python3 - $T/guest "$here/../steps/journeys.md" << 'GUEST'
+import json, re, sys
+d, md = sys.argv[1:]
+j = json.loads(re.search(r"```json\n(\s+\{\"id\": \"guest-visit\".*?)```", open(md).read(), re.S).group(1))   # the step file's own example
+json.dump(j, open(d + "/gen/journeys/Guest/guest-visit.journey.json", "w"))
+j["steps"][0]["ui"] = {"ready": ".mx-page", "textAbsent": ["An error occurred"]}
+json.dump(j, open(d + "/bare/journeys/Guest/guest-visit.journey.json", "w"))
+GUEST
+  gvis() { # gvis NAME JOURNEYS [HAND-PROCESSES]: one work folder, a walked set and the hand processes beside it
+    asum $T/guest/$1/e2e/after "proc-p10-01=Administrator:PASS,proc-p11-01=Administrator:PASS,proc-p11-02=User:PASS$2"
+    [ -z "${3:-}" ] || printf '%s' "$3" > $T/guest/$1/hand-processes.json; }
+  gvrun() { local g=gen; [ -z "${2:-}" ] || g=$2; $PRJ $T/guest/$g --label after --work $T/guest/$1/e2e --rejudge "${NOACT[@]}"; }
+  gvis none ''; gvis alone ',guest-visit=Guest:PASS'; gvis fail ',guest-visit=Guest:FAIL' '{"guest-visit": ["guest-visit"]}'
+  gvis ok ',guest-visit=Guest:PASS' '{"guest-visit": ["guest-visit"]}'; gvis role ',guest-visit=User:PASS' '{"guest-visit": ["guest-visit"]}'
+  gvis gone '' '{"guest-visit": ["guest-visit"]}'; gvis shape ',guest-visit=Guest:PASS' '{"guest-visit": "guest-visit"}'
+  gvis taken ',guest-visit=Guest:PASS' '{"P10": ["guest-visit"]}'
+  ctl guest-stop-says-what-to-write-catch 3 '^  INVALID +anonymous-Guest' "^guest role Guest, what to do: write what a visitor does without signing in to $T/guest/none/hand-journeys/Guest/guest-visit\.journey\.json, and .*\"guest-visit\".* to $T/guest/none/hand-processes\.json\$" -- gvrun none
+  ctl guest-stop-names-passing-journey-catch 3 '^  INVALID +anonymous-Guest' '^guest role Guest, what to do: journey guest-visit PASSes as Guest but no process names it: write .* to .*/guest/alone/hand-processes\.json$' -- gvrun alone
+  ctl guest-hand-process-closes-pass 0 '^  PASS +anonymous-Guest +anonymous process guest-visit PASS' '!what to do' -- gvrun ok
+  ctl guest-failing-visit-stays-catch 1 '^  FAIL +guest-visit' '^  INVALID +anonymous-Guest' 'what to do: process guest-visit is FAIL: .*not to be accepted' -- gvrun fail
+  ctl guest-other-role-stays-catch 3 '^  INVALID +anonymous-Guest' 'what to do: write what a visitor does' -- gvrun role
+  ctl guest-journey-not-walked-stays-catch 3 '^  INVALID +anonymous-Guest' -- gvrun gone
+  ctl guest-visit-checks-nothing-catch 3 '^  INVALID +anonymous-Guest' 'what to do: journey guest-visit checks nothing of its page' -- gvrun ok bare
+  # one journey that checks nothing does not spoil a process whose other visitor journey does check its page
+  cp -R $T/guest/gen $T/guest/mixed; sed 's/"id": "guest-visit"/"id": "guest-empty"/' $T/guest/bare/journeys/Guest/guest-visit.journey.json > $T/guest/mixed/journeys/Guest/guest-empty.journey.json
+  gvis mixed ',guest-visit=Guest:PASS,guest-empty=Guest:PASS' '{"guest-visit": ["guest-visit", "guest-empty"]}'
+  ctl guest-one-empty-journey-pass 0 '^  PASS +anonymous-Guest +anonymous process guest-visit PASS' '!what to do' -- gvrun mixed mixed
+  # the stop text of the pipeline (the real lines of step_basewalk) carries that line; no guest line, no item
+  { echo 'nj_meta() { :; }; nj_add() { printf "ITEM %s | %s\n%s\n" "$@"; }; rerun_cmd() { echo RERUN; }; f() {'
+    sed -n '/^    local guest; guest=/,/There is no switch that accepts this row/p' ${PIPE:-$B/cloud/upgrade-pipeline.sh}; echo '}; f'; } > $T/guest/stop.sh
+  mkdir -p $T/guest/wstop $T/guest/wnone; gvrun none > $T/guest/wstop/journeys-base.out 2>&1 || true; echo 'FAIL x' > $T/guest/wnone/journeys-base.out
+  ctl guest-pipeline-stop-text-catch 0 "^ITEM 11 \| Guest access is on: a visitor's journey is owed$" '^Guest role Guest, what to do: write what a visitor does without signing in to ' 'steps/journeys\.md, Guest access\. Then RERUN\.' -- env WORK=$T/guest/wstop bash $T/guest/stop.sh
+  ctl guest-pipeline-stop-none-pass 0 '!ITEM' -- env WORK=$T/guest/wnone bash $T/guest/stop.sh
+  ctl guest-hand-processes-shape-catch 2 '^INVALID: .*/hand-processes\.json must be ' '!Traceback' -- gvrun shape
+  ctl guest-hand-processes-taken-id-catch 2 '^INVALID: .*/hand-processes\.json: P10 is a process of processes\.md already' '!Traceback' -- gvrun taken
   asum $T/alw/after 'proc-p10-01=Administrator:PASS,proc-p11-01=Administrator:PASS,proc-p11-02=User:PASS,login-User=User:INVALID'
   ctl journeys-always-on-bar-catch 3 '^verdict: INVALID only \(exit 3\) under the key-process bar: always-on journeys INVALID: login-User$' \
     '^bar: key processes · 2/2 pass · 2 confirmed · 0 regression · not blocking: 0 other journeys INVALID' \
@@ -9389,7 +9473,7 @@ else
     unresolvable-plan-catch role-order-pass role-order-default-catch line-pass line-regression-catch line-leg-missing-catch leg-missing-verdict-catch \
     line-invalid-catch line-none-confirmed-catch bar-pass bar-default-all-catch bar-regression-catch bar-leg-missing-catch \
     bar-none-confirmed-catch bar-compile-invalid-catch; do skip process-$c "no python bson"; done
-  for c in journeys-anonymous-catch journeys-anonymous-bar-catch journeys-anonymous-pass journeys-anonymous-bar-pass journeys-always-on-bar-catch journeys-api-only-bar-pass; do skip $c "no python bson"; done
+  for c in journeys-anonymous-catch journeys-anonymous-bar-catch journeys-anonymous-pass journeys-anonymous-bar-pass guest-stop-says-what-to-write-catch guest-stop-names-passing-journey-catch guest-hand-process-closes-pass guest-failing-visit-stays-catch guest-other-role-stays-catch guest-journey-not-walked-stays-catch guest-visit-checks-nothing-catch guest-one-empty-journey-pass guest-pipeline-stop-text-catch guest-pipeline-stop-none-pass guest-hand-processes-shape-catch guest-hand-processes-taken-id-catch journeys-always-on-bar-catch journeys-api-only-bar-pass; do skip $c "no python bson"; done
 fi
 # E2E-16 field: the customer model, the customer functional specification (public, in the repo) as the manual, and the
 # EXAMPLE interview fixture; the three interview drafts confirmed as a key user would (sed), then compiled
@@ -13844,6 +13928,9 @@ ctl gf14-toolcheck-host-ports-free-pass 0 '!is in use on this machine' 'host OK'
 # journeys_cap_control.sh drives the real run_journeys.py against a stand-in runner (a `node` on PATH) and a local HTTP probe target
 GC=$T/gf50cap; mkdir -p $GC
 ctl gf50-checkpoint-catch 0 '^summary 4 journeys, 4 PASS, 0 deferred, partial True$' '^resume: 3 journeys not run last time' '^summary 7 journeys, 7 PASS, 0 deferred, partial False$' -- bash $here/journeys_cap_control.sh $B $GC checkpoint
+# the probe target takes 3 seconds to listen, as on a busy CI machine: the control waits for it (python3 on PATH delays http.server only)
+mkdir -p $GC/slow; printf '#!/bin/sh\ncase "$*" in *http.server*) sleep 3 ;; esac\nexec %s "$@"\n' "$(command -v python3)" > $GC/slow/python3; chmod +x $GC/slow/python3
+ctl gf50-slow-probe-target-catch 0 '^rc 0$' '^summary 7 journeys, 7 PASS, 0 deferred, partial False$' -- env PATH="$GC/slow:$PATH" bash $here/journeys_cap_control.sh $B $GC nocap
 ctl gf50-cap-catch 0 '^cap: running 4 of 7 journeys \(impact-picked 2, always-on 2, rest 0\); 3 deferred, NOT run' '^deferred: 3 journeys NOT run' '^summary 7 journeys, 4 PASS, 3 deferred' '^ran: a1-login-Admin a2-sign-out b1-menu b2-menu $' -- bash $here/journeys_cap_control.sh $B $GC cap
 ctl gf50-budget-catch 0 '^cap: running 1 of 7 journeys' '^deferred: 6 journeys NOT run' '^summary 7 journeys, 1 PASS, 6 deferred' -- bash $here/journeys_cap_control.sh $B $GC budget
 ctl gf50-nocap-pass 0 '^rc 0$' '^summary 7 journeys, 7 PASS, 0 deferred, partial False$' '!^cap:' '!^deferred:' -- bash $here/journeys_cap_control.sh $B $GC nocap

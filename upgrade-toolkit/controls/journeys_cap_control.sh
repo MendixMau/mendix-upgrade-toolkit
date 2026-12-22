@@ -39,10 +39,18 @@ for f in files:
 json.dump({"results": res, "walks": walks}, open("artifacts/journey-findings.json", "w"))
 NODE
 chmod +x "$T/bin/node"
-PORT=$((20000 + $$ % 20000))
-( cd "$T" && exec python3 -m http.server "$PORT" --bind 127.0.0.1 >/dev/null 2>&1 ) & SRV=$!
+# port 0: the system hands out a free one; the server names it in its first line, which it prints once it listens. A fixed port could be
+# taken, and 1 second was too short on a busy machine: the runner then read "app went down" (rc 75).
+rm -f "$T/srv.out"; : > "$T/srv.out"
+( cd "$T" && exec python3 -u -m http.server 0 --bind 127.0.0.1 > "$T/srv.out" 2> /dev/null ) & SRV=$!
 trap 'kill $SRV 2>/dev/null' EXIT
-sleep 1
+PORT=""
+for _ in $(seq 1 300); do
+  PORT=$(sed -n 's/^Serving HTTP on .* port \([0-9][0-9]*\).*/\1/p' "$T/srv.out" | head -1)
+  [ -z "$PORT" ] && kill -0 "$SRV" 2> /dev/null || break
+  sleep 0.1
+done
+[ -n "$PORT" ] || { echo "the probe target did not start"; exit 1; }
 export FAKE_COUNT=$T/count FAKE_LOG=$T/fake.log
 rm -f "$FAKE_COUNT" "$FAKE_LOG"
 run() { PATH="$T/bin:$PATH" python3 "$B/run_journeys.py" "$G" --label t --work "$W" --port "$PORT" --admin-port 1 --admin-pass x --users "$T/users.json" --no-actions fixture "$@"; }
