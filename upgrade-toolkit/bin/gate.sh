@@ -17,7 +17,7 @@
 #   rest       REST_BEFORE REST_AFTER                  folders of saved documents (restcontract.py); optional rung
 #   logdiff    OLD_LOG NEW_LOG [LOG_ALLOW]   OLD_LOG = the OLD app's start log of the baseline: runapp.py saves every
 #              start also as logs/runtime-<name>.<db>.log, so OLD_LOG=logs/runtime-old.<baseline db>.log needs no hand
-#              copy (B4N1-16: the numbered runtime-old-<n>.log moved with every later save of that name)
+#              copy (B4N1-16; runtime-old.log is the latest save of that name, runtime-old@<n>.log each save, GH-319)
 #   smoke      SMOKE_URL SMOKE_BEFORE SMOKE_PLAN|SMOKE_APP_DIR  SMOKE_USER=Role=user:pass (repeat) [SMOKE_REPEAT=N] [SMOKE_LOGIN_PATH=/login-without-sso.html] [LOG_ALLOW]
 #              SMOKE_REPEAT: smokewalk --repeat N, every role walked N times; a step not PASS in every walk is listed (T6R-9)
 #              (T7R-12, T8R-8); walk SMOKE_BEFORE with the same N

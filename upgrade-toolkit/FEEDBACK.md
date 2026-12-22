@@ -233,7 +233,7 @@ Add new items at the end with status open; the next triage round gives each one 
 | E7-10 | toolsets incomplete; mxversion.py does not read the CDN runtime layout | fixed (row E6-2) | bin/mxversion.py, bin/toolcheck.sh | mxversion-cdn-runtime-pass, mxversion-cdn-several-catch |
 | E7-11 | the convert step is ambiguous for a 9.x source | doc | playbooks/9-to-10.md (convert with the TARGET toolset) | |
 | E7-12 | the positive control exits 1 while its pass condition holds | fixed | bin/run_journeys.py control_verdict (ui-landing rows judge, UNPROVEN is INFO) | control-unproven-info-pass, control-landing-miss-catch, control-no-landing-catch, field-e7-control-unproven-pass, field-e7-control-landing-miss-catch |
-| E7-13 | runapp.py stop overwrites runtime-<name>.log | fixed | bin/runapp.py keeps the earlier log as runtime-<name>-<n>.log | runapp-log-kept-pass, runapp-log-single-pass |
+| E7-13 | runapp.py stop overwrites runtime-<name>.log | fixed | bin/runapp.py keeps every save as runtime-<name>@<n>.log, a name that never changes; runtime-<name>.log points at the latest (GH-319) | runapp-log-stable-catch, runapp-log-single-pass, runapp-log-legacy-pass |
 | E7-14 | shotdiff flags the 10.x Data grid paging text on every grid page | doc | playbooks/9-to-10.md (shot-accept line with the reason, after looking) | |
 | E7-15 | journey screens compare databases with different run histories | doc | steps/journeys.md (before-picked on a fresh X_frozen copy) | |
 | E7-16 | test_inventory endpoint base path | backlog #21 (row E5b-3) | | |
@@ -310,7 +310,7 @@ Add new items at the end with status open; the next triage round gives each one 
 | T2R3-12 | FileDocument.Size -1 after seed shows as a data change | backlog #22 | bin/seed_pg.py or diff.py | — |
 | T2R3-16b | no users.json for the journeys (T2R3-16b, N1R2 HW5) | fixed | bin/cloud/upgrade-pipeline.sh write_users (one smoke user per role) before the baseline and picked walks | pipeline-users-json-pass (removing `--users` from a journey run is caught) |
 | T2R3-14 | no mx check wrapper with error counts by code (repair row 15 documents `mx check -j`) | backlog #23 | new bin/mxcheck.sh | — |
-| N1R2-12 | saved runtime logs are numbered, so "the old start log" is a guess | fixed | bin/runapp.py logs: logs/runtime-<name>.<db>.log (B4N1-16) | runapp-log-db-named-pass, runapp-log-db-latest-pass |
+| N1R2-12 | saved runtime logs are numbered, so "the old start log" is a guess | fixed | bin/runapp.py logs: logs/runtime-<name>.<db>.log (B4N1-16) | runapp-log-db-latest-pass |
 | T2R3-5 | add-on needs a Windows-path file at runtime | fixed | bin/runapp.py --harness-file (B4T2-13) | runapp-harness-auto-catch, runapp-harness-list-missing-catch, runapp-harness-auto-file-pass |
 | T8R-3 | convert accepts only the full version, not the short one | backlog #23 | convert step / mx wrapper | — |
 | T8R-4 | Gradle sync-java-dependencies fails behind the proxy | backlog #18 | bin/mx10.sh proxy settings | — |
