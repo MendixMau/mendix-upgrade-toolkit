@@ -3950,6 +3950,13 @@ rm -rf $S/cnt; mkdir -p $S/cnt/theme-cache/web $S/cnt/themesource/atlas_core/web
 ctl convertnoise-theme-generated-pass 0 '4 changed paths: 1 model, 0 noise, 3 regenerated, 0 WIDGET, 0 FOREIGN' 'verdict: PASS' -- python3 $B/convertnoise.py $S/cnt
 (cd $S/cnt && echo c > themesource/atlas_core/web/_custom.scss && git add -A && git -c user.email=c@c -c user.name=ctl commit -qm "convert 2")
 ctl convertnoise-theme-own-scss-catch 1 'FOREIGN themesource/ \(1 path\)' 'verdict: REVIEW' -- python3 $B/convertnoise.py $S/cnt
+# LV-5: mx convert 11.18.0 writes deployment/sass/main.scss (the lines are those of a real convert of a blank 10.24.0 app); any other deployment/ file stays FOREIGN
+CNS=$T/cn-sass; mkdir -p $CNS; (cd $CNS && git init -q && echo v1 > App.mpr && git add App.mpr && git -c user.email=c@c -c user.name=ctl commit -qm "original 10.24.0" && echo v2 > App.mpr && mkdir -p deployment/sass
+  printf '@use "../../theme/web/custom-variables.scss" as module0;\n@use "../../themesource/administration/web/main.scss" as module1;\n' > deployment/sass/main.scss
+  git add App.mpr deployment && git -c user.email=c@c -c user.name=ctl commit -qm "convert to 11.18.0")
+ctl convertnoise-deployment-sass-catch 0 '2 changed paths: 1 model, 0 noise, 1 regenerated, 0 WIDGET, 0 FOREIGN' 'verdict: PASS' -- python3 $B/convertnoise.py $CNS
+(cd $CNS && echo v3 > App.mpr && echo x > deployment/build.gradle && git add App.mpr deployment && git -c user.email=c@c -c user.name=ctl commit -qm "convert 2")
+ctl convertnoise-deployment-other-pass 1 'FOREIGN deployment/ \(1 path\)' 'verdict: REVIEW' -- python3 $B/convertnoise.py $CNS
 ctl convertnoise-root-commit-catch 2 'no parent' -- python3 $B/convertnoise.py $S/cnok --rev HEAD~1
 newapp logic '1 1.0 LogicEdit\n'
 ctl stepupdate-logic-edits-catch 2 'local LOGIC edits \(MICROFLOW RULE' '!rerun with --force-ui' -- bash $B/stepupdate.sh $S/logic $S/logic.plan
