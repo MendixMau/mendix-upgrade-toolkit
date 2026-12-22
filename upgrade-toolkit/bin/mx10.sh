@@ -50,7 +50,8 @@ if [[ $tool == mxbuild && -z ${UPG_IMAGE10:-} && $img == mig-mx10 ]]; then  # LV
     if [[ $jv == <-> && $jv -gt 21 ]]; then
       img=mig-mx10-j$jv; echo "mx10.sh: the project sets Java $jv: mxbuild image $img" >&2
       if [[ -z ${UPG_DRYRUN:-} ]] && ! docker image inspect $img > /dev/null 2>&1; then
-        echo "mx10.sh: the project sets Java $jv and needs the image $img: docker build --network host --build-arg JDK=$jv -t $img -f ${0:A:h}/docker/Dockerfile.mx10 ${0:A:h}/docker" >&2; exit 3
+        dk=${0:A:h}/docker  # "ERROR" is what the pipeline's stop lists from the log
+        echo "mx10.sh: ERROR: the project sets Java $jv and needs the image $img: docker build --platform linux/amd64 --network host --build-arg JDK=$jv -t $img -f ${(qq)dk}/Dockerfile.mx10 ${(qq)dk}" >&2; exit 3
       fi
     fi
     break

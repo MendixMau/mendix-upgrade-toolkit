@@ -132,7 +132,7 @@ outside_plan() {
     elif [ $prc = 124 ]; then [ $PLAN = 0 ] || dk_hung_msg; echo "  - dockerd: did not answer in ${UPG_DOCKER_TIMEOUT} s (hung?); a real run stops here until it is restarted"
     else echo "  - dockerd: will be started (nohup dockerd; its log goes to the run folder)"; fi
   fi
-  want images && echo "  - docker images in the docker store: eclipse-temurin:11-jdk, eclipse-temurin:21-jdk, postgres:16, mig-mx10, e5-mx9 (and e5-mx9-mono for Mendix 9 below 9.20, mig-mx10-j25 when the first version is Mendix 11.14 or newer)"
+  want images && echo "  - docker images in the docker store: eclipse-temurin:11-jdk, eclipse-temurin:21-jdk, postgres:16, mig-mx10, e5-mx9 (and e5-mx9-mono for Mendix 9 below 9.20, eclipse-temurin:25-jdk and mig-mx10-j25 when the first version is Mendix 11.14 or newer)"
   want antlr && [ ! -x "$R/tools/mxcli-linux" ] && echo "  - Maven cache: $ANTLR_JAR"
   if want mxcli && { [ ! -x "$R/tools/mxcli-linux" ] || [ "$(readlink -f "$R/tools/mxcli-linux")" = "$(readlink -f "$R/tools/mxcli-bin/mxcli" 2>/dev/null || echo -)" ]; }; then
     echo "  - mxcli source build folder: $MXCLI_SRC (git checkout of mendixlabs/mxcli; the binary itself lands in the run folder)"
@@ -251,7 +251,10 @@ if want docker; then
 fi
 
 # 4 images: Docker Hub answers 429 from a shared egress IP, so pull from a mirror and retag
-want images && for img in eclipse-temurin:11-jdk eclipse-temurin:21-jdk postgres:16; do
+# LV-3: a source (the first version) of 11.14 or newer can be on Java 25: mx10.sh builds it in mig-mx10-j25, runapp.py starts it on
+# eclipse-temurin:25-jdk. A converted app keeps Java 21.
+j25=""; if [ "${1%%.*}" = 11 ] && [ "$(echo "$1" | cut -d. -f2)" -ge 14 ]; then j25=eclipse-temurin:25-jdk; fi
+want images && for img in eclipse-temurin:11-jdk eclipse-temurin:21-jdk postgres:16 $j25; do
   have_image $img && continue
   docker pull --platform linux/amd64 -q $img >/dev/null 2>&1 && continue   # S2: mxrun.sh runs linux/amd64; an arm64 pull (Apple Silicon) would not match
   for m in mirror.gcr.io/library public.ecr.aws/docker/library; do
@@ -264,8 +267,7 @@ want images && { have_image mig-mx10 || docker build --platform linux/amd64 -q -
 have_image e5-mx9 || docker build --platform linux/amd64 -q --network host -t e5-mx9  -f "$TK/bin/docker/Dockerfile.mx9"  "$TK/bin/docker"
 # BT-1: Mendix 9 before 9.20 has a Mono-era mxbuild: the same image plus Mono
 for v in "$@"; do [ "${v%%.*}" = 9 ] && [ "$(echo "$v" | cut -d. -f2)" -lt 20 ] && { have_image e5-mx9-mono || docker build --platform linux/amd64 -q --network host -t e5-mx9-mono -f "$TK/bin/docker/Dockerfile.mx9-mono" "$TK/bin/docker"; break; }; done;
-# LV-3: a source (the first version) of 11.14 or newer can be on Java 25: mx10.sh builds it in mig-mx10-j25. A converted app keeps Java 21.
-if [ "${1%%.*}" = 11 ] && [ "$(echo "$1" | cut -d. -f2)" -ge 14 ]; then have_image mig-mx10-j25 || docker build --platform linux/amd64 -q --network host --build-arg JDK=25 -t mig-mx10-j25 -f "$TK/bin/docker/Dockerfile.mx10" "$TK/bin/docker"; fi; }
+if [ -n "$j25" ]; then have_image mig-mx10-j25 || docker build --platform linux/amd64 -q --network host --build-arg JDK=25 -t mig-mx10-j25 -f "$TK/bin/docker/Dockerfile.mx10" "$TK/bin/docker"; fi; }
 
 # rsync before the first thing that needs it: mxcli's Makefile calls it (step 5), design_props_guard.sh does (step 7). A fresh
 # container has none: "make: rsync: No such file or directory", exit 2, at the mxcli build. Idempotent; step 11 still refuses a run without it.
