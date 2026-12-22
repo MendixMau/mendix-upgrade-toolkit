@@ -28,6 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import evidence  # noqa: E402  (what exactly sits behind a plan item)
 import planloss  # noqa: E402  (which answer on linked module updates still counts)
 import javaapi  # noqa: E402  (owner decision: the Java rewrite needs an explicit answer)
+import signer  # noqa: E402  (who counts as a person)
 import runlog  # noqa: E402  (machine time and person wait, one reader of state/timing.tsv)
 
 PHASES = [("find", "Find", ("fetch", "triage")), ("plan", "Plan", ("propose",)),
@@ -629,12 +630,6 @@ LINKED_SAYS = {"update all": "The rows and values of everything on the list are 
                "keep all": "All of them stay as they are now, with their data. They miss the Marketplace fixes and may not run on the new Mendix version."}
 
 
-def proposal_answered(row, name):
-    """A DECISIONS.md line that releases the hold before the convert (proposal.py open_handoffs)."""
-    import proposal
-    return planloss.answered(row) if name.startswith(planloss.NAME) else proposal.answers_handoff(row)
-
-
 LIST_MAX = 40   # more lines than this are read in the file, not on a card
 
 
@@ -858,6 +853,10 @@ def build_model(work):
                       "rec": "", "rec_text": "Review them one by one.", "options": [], "children": ckids, "decided": None, "open": nopen})
     # P-n choices: pending in chat; on the page they belong to the sign-off row
     assumed = []
+    import proposal
+    # the items the convert is held for, from the hold's own rule, so the card and the hold never disagree; after the convert nothing is held
+    held = set() if os.path.exists(os.path.join(work, "state", "convert.done")) else {h.split(" ")[0] for h, _ in proposal.open_handoffs(work)}
+    given = [r for r in rj(os.path.join(work, "decisions.json")) or [] if isinstance(r, dict)]   # with the rows apply refused: the card says whose
     java_open = set()   # owner decision: Java items the sign-off accepted at the rewrite recommendation, still an open card
     for it in P["sec3"]:
         pid = it.get("id")
@@ -870,7 +869,17 @@ def build_model(work):
         for n, o in enumerate(opts_txt, 1):
             if short(o, 110) != opts[0]["label"]:   # the recommended option is already the first one (WM1: "keep old version" twice)
                 opts.append({"key": f"o{n}", "label": short(o, 110), "causes": ""})
-        lopen, its, ask = "", [], ""
+        lopen, its, ask, bad = "", [], "", ""
+        if pid in held or proposal.HANDOFF.search(rec_txt):   # only a person's answer counts: an agent's row never closes the question
+            mine = [r for r in given if r.get("item") == pid]
+            good = [r for r in mine if signer.is_person(r.get("by"), r.get("source")) and not r.get("refused")]
+            last.pop(pid, None)
+            if good:
+                last[pid] = good[-1]
+            elif mine:
+                bad = mine[-1].get("by")
+            elif pid in held and row and len(row) > 5 and row[5] in ("CONFIRMED", "APPROVED", "DECIDED") and not proposal.HANDOFF.search(row[2]) and not proposal.answers_handoff(row):
+                bad = row[4] if not signer.is_name(row[4]) else " via ".join(proposal.said_by(row) or [row[4]])
         if it["name"].startswith(planloss.NAME):
             # the ledger keeps only the key of an answer: the key names the list, so an answer to an earlier list never becomes one to this list
             its = planloss.covers(work, it["name"])   # every element the answer gives up, whole: pending, the page and brief.py show it
@@ -887,6 +896,12 @@ def build_model(work):
                 lopen = planloss.reopened(work, it["name"], row) if row else ""
                 if old and not (row and planloss.answered(row)):
                     lopen = f"the answer of {old.get('by')} is for an earlier list"
+        pick = next((o["label"] for o in opts if o["key"] == (last.get(pid) or {}).get("choice")), "")
+        if pid in held and proposal.HANDOFF.search(pick):   # handed on is no answer: the convert still waits
+            lopen = f"{last.pop(pid).get('by')} handed it to a named person, who has not answered yet"
+        elif bad and pid in held:
+            lopen = f"the answer of {bad} is not a person's"
+        waits = pid in held and not last.get(pid)
         for o in opts:
             o["writes"] = [{"decisions_md": {"id": pid, "name": it["name"], "kind": it["kind"], "option": o["label"]}}]
         is_assumed = bool(row and "ASSUMED" in (row[5] if len(row) > 5 else "")) or not row
@@ -897,9 +912,9 @@ def build_model(work):
                  and row[2].lower().startswith(javaapi.REWRITE_OPTION) and row[3].lower().startswith(javaapi.SIGNOFF_REASON))
         # an item the sign-off accepted at its recommendation is answered (cold test WM1: seven module cards stayed in
         # Blocked on you while DECISIONS.md held them CONFIRMED with the sign-off)
-        if not jopen and not lopen and not last.get(pid) and signed and row and len(row) > 5 and row[5] in ("CONFIRMED", "DECIDED"):
+        if not jopen and not lopen and not waits and not last.get(pid) and signed and row and len(row) > 5 and row[5] in ("CONFIRMED", "DECIDED"):
             last[pid] = {"item": pid, "choice": row[2], "by": row[4], "via": "sign-off"}
-        if is_assumed and not last.get(pid) and not re.search(r"hand to a named person", opts[0]["label"], re.I):
+        if is_assumed and not last.get(pid) and not waits:
             assumed.append(pid)
         need = ""
         if jopen:
@@ -908,10 +923,10 @@ def build_model(work):
                     "the Java rewrite. ")
         elif lopen:
             need = f"Needs your answer again: {lopen}. "
-        said = last.get(pid) or row and proposal_answered(row, it["name"])
-        waits = bool(re.search(r"hand to a named person", opts[0]["label"], re.I)) and not said   # proposal.py open_handoffs: the convert waits, also unattended
-        items.append({"id": pid, "kind": "plan-choice", "list": its, "ask": ask, "waits": waits, "hidden": not (jopen or lopen or waits), "reopened": bool(lopen), "signer": "person" if it["name"].startswith(planloss.NAME) else "", "dot": "warn", "title": f"{it['name']} ({it['kind']})", "step": "propose",
-                      "meta": "Plan choice" + (": needs your explicit answer" if jopen else ": needs your answer again" if lopen else ": the conversion waits for a person's answer" if waits else ""),
+        if waits:
+            java_open.add(pid)
+        items.append({"id": pid, "kind": "plan-choice", "list": its, "ask": ask, "waits": waits, "hidden": not (jopen or lopen or waits), "reopened": bool(lopen), "signer": "person" if pid in held or proposal.HANDOFF.search(rec_txt) or it["name"].startswith(planloss.NAME) else "", "dot": "warn", "title": f"{it['name']} ({it['kind']})", "step": "propose",
+                      "meta": "Plan choice" + (": needs your explicit answer" if jopen else f": needs your answer again: {lopen}" if lopen else ": the conversion waits for a person's answer" if waits else ""),
                       "problem": need + (LINKED_WHY if its else short(it["sub"].get("evidence", ""), 260)),
                       "rec": "rec", "rec_text": need + short(rec_txt, 320),
                       "options": opts, "decided": last.get(pid), "assumed": is_assumed,

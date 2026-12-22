@@ -10014,6 +10014,39 @@ r = next(r for r in steps.load(sys.argv[1])[0] if 'inked module updates' in (r.g
 c = cm.step_cells(r); p = (c[0] if isinstance(c, tuple) else c)['plan']; print('cell:', p)\" $PR/pl1; echo \"line: \$(grep 'linked module updates' $PR/pl1/DECISIONS.md)\""
 ctl planloss-other-item-still-nobody-asked-pass 0 'recommendation taken, nobody asked' -- sh -c "grep '^P-' $PR/pl1/DECISIONS.md | grep -v 'hand to a named person'"
 ctl planloss-page-opens-at-top-catch 0 'd\.showModal\(\);d\.scrollTop=0' -- cat $PR/pl45.html
+# re-review of #379: every other item handed to a named person (here the file documents) follows the same rule, and its card is open exactly while the convert is held
+cp -R "$PR/fd" "$PR/hd-auto"; cp -R "$PR/fd" "$PR/hd-signed"; bash $PR/prop.sh $PR/hd-auto --original $M/fd-files/App.mpr --unattended > /dev/null
+sedi 's/^Status: open$/Signed-off: Jan de Vries 2026-10-15/' $PR/hd-signed/PROPOSAL.md; bash $PR/prop.sh $PR/hd-signed --original $M/fd-files/App.mpr > /dev/null
+HDI=$(sed -n 's/^- \[\(P-[0-9]*\)\] data: BLOCKER: pre-5.*/\1/p' "$PR/hd-auto/PROPOSAL.md" | head -1)
+cat > "$PL/hand.sh" <<'SH'
+#!/bin/bash
+# hand.sh PR FROM CASE ITEM HOW [CHOICE NAME]: a copy of FROM where NAME gives CHOICE (HOW add, import, ledger = a row an older version saved,
+# applied = the DECISIONS.md line an older version wrote for it, none); then what pending, the page and the hold say of ITEM
+PR=$1; W=$1/hd-$3; I=$4; cp -R "$PR/$2" "$W"
+case "$5" in
+  add) python3 "$B/decisions.py" add --work "$W" --item "$I" --choice "$6" --by "$7" --source chat 2>&1; echo "add: exit $?" ;;
+  import) printf '{"decisions": [{"item": "%s", "choice": "%s", "by": "%s", "at": "2026-12-01T10:00:00Z"}]}' "$I" "$6" "$7" > "$W/in.json"; python3 "$B/decisions.py" import --work "$W" --json "$W/in.json" 2>&1 ;;
+  ledger) printf '[{"item": "%s", "choice": "%s", "by": "%s", "at": "2026-12-01T10:00:00Z", "source": "chat"}]' "$I" "$6" "$7" > "$W/decisions.json" ;;
+  applied) grep -v "^$I |" "$W/DECISIONS.md" > "$W/d.txt"; echo "$I | BLOCKER: pre-5.12 file documents in each environment's database | data | $6 | by $7 via chat: x | $7 | DECIDED | closes by: x" | cat "$W/d.txt" - > "$W/DECISIONS.md" ;;
+esac
+look() {
+  python3 "$B/decisions.py" pending --work "$W" | sed -n "/^$I  /,/^\$/p" > "$W/p.txt"; echo "$1 pending: $([ -s "$W/p.txt" ] && echo open || echo closed) $(sed -n 2p "$W/p.txt")"
+  python3 "$B/cockpitpage.py" --work "$W" --out "$W/c.html" --standalone > /dev/null; grep -q "data-item=\"$I\"" "$W/c.html" && echo "$1 card: open, $(grep -c 'none holds pre-5.12' "$W/c.html") line(s) with a real option" || echo "$1 card: closed"
+  python3 "$B/proposal.py" --handoffs --work "$W" | grep -q "^$I " && echo "$1 convert: held" || echo "$1 convert: free"
+}
+look before; python3 "$B/decisions.py" apply --work "$W" > /dev/null 2>&1; look after
+SH
+HD="bash $PL/hand.sh $PR"
+ctl planloss-handoff-other-item-agent-add-catch 0 '^add: exit 2$' "not saved: $HDI needs a person's own answer" '^after pending: open' '^after card: open' '^after convert: held$' -- $HD hd-auto a1 $HDI add o1 Claude
+ctl planloss-handoff-other-item-agent-import-catch 0 "skipped row for '$HDI': it needs a person" 'imported 0 row' '^after pending: open' '^after card: open' '^after convert: held$' -- $HD hd-auto a2 $HDI import o1 Claude
+ctl planloss-handoff-other-item-old-agent-row-catch 0 "^before pending: open .*the answer of Claude is not a person's" '^before card: open' "^after pending: open .*the answer of Claude is not a person's" '^after card: open' '^after convert: held$' -- $HD hd-auto a3 $HDI ledger o1 Claude
+ctl planloss-handoff-other-item-old-agent-line-catch 0 "^before pending: open .*the answer of Claude is not a person's" '^after card: open' '^after convert: held$' -- $HD hd-auto a4 $HDI applied 'I checked each database' Claude
+ctl planloss-handoff-other-item-person-answers-pass 0 '^add: exit 0$' '^after pending: closed' '^after card: closed$' '^after convert: free$' -- $HD hd-auto p1 $HDI add o2 'Jan de Vries'
+ctl planloss-handoff-other-item-handed-on-stays-open-catch 0 '^add: exit 0$' '^after pending: open .*Jan de Vries handed it to a named person' '^after card: open' '^after convert: held$' -- $HD hd-auto p2 $HDI add rec 'Jan de Vries'
+ctl planloss-handoff-other-item-signed-plan-catch 0 '^before pending: open .*waits for a person' '^before card: open, [1-9]' '^before convert: held$' -- $HD hd-signed s1 $HDI none
+ctl planloss-handoff-other-item-signed-plan-person-pass 0 '^after pending: closed' '^after card: closed$' '^after convert: free$' -- $HD hd-signed s2 $HDI add o2 'Jan de Vries'
+ctl planloss-handoff-after-convert-says-no-wait-catch 0 '^unattended: nobody chose for a person$' '^Handed to a named person\. Nothing was chosen for them\.$' '!conversion waits' -- sh -c "cp -R $PR/fd $PR/hd-conv; mkdir -p $PR/hd-conv/state; echo x > $PR/hd-conv/state/convert.done; bash $PR/prop.sh $PR/hd-conv --original $M/fd-files/App.mpr --unattended > /dev/null
+  grep '^$HDI |' $PR/hd-conv/DECISIONS.md | cut -d'|' -f5 | sed 's/^ //;s/ \$//'; python3 $B/cockpitpage.py --work $PR/hd-conv --out $PR/hd-conv.html --standalone > /dev/null; grep -o 'Handed to a named person\. Nothing was chosen for them\.' $PR/hd-conv.html | head -1; grep -o 'the conversion waits[^<\"]*' $PR/hd-conv.html || true"
 # only local edits, no data loss: still one question, but its recommendation is the update and nothing waits for a person
 cp -R "$PR/pl0" "$PR/pl7"
 python3 - "$PR/pl7/planloss.json" <<'PY'
@@ -10247,8 +10280,9 @@ for r in cm.derive(sys.argv[2], m)[0]:
         print(f"plan summary cell: {r['cells']['plan']['s']} {r['cells']['plan']['l']}")
 PY
 ctl proposal-javaapi-cockpit-signed-only-open-card-catch 0 '^R18: hidden=False decided=no card=yes \| Needs your explicit answer: the plan was signed without answering this item, and signing alone does not approve the Java rewrite' \
-  '^R18 plan cell: you$' '^plan summary cell: wait [0-9]+ choices, 1 needs your answer$' '^R30: hidden=True decided=yes card=no' '!^R30 plan cell: you$' -- python3 $PR/jcard.py $B $PR/ja-signed
-cp -R $PR/ja-signed $PR/ja-page
+  '^R18 plan cell: you$' '^plan summary cell: wait [0-9]+ choices, 2 needs your answer$' '^R30: hidden=True decided=yes card=no' '!^R30 plan cell: you$' -- python3 $PR/jcard.py $B $PR/ja-signed
+cp -R $PR/ja-signed $PR/ja-page   # PDFReader is handed to a named person: signing does not answer it either (the convert is held), so it counts above and a person answers it here
+sedi 's/^\(P-[0-9]* | PDFReader | module | \).*/\1keep old version | a person read it | Jan Jansen | CONFIRMED | closes by: x/' $PR/ja-page/DECISIONS.md
 ctl proposal-javaapi-cockpit-page-answer-decides-pass 0 '^R18: hidden=True decided=yes card=no' '!^R18 plan cell: you$' '^plan summary cell: ok ' '^approved: P-[0-9]+ \(R18 .*\(Jan Jansen, DECIDED\)$' -- bash -c "p=\$(sed -n 's/^\(P-[0-9]*\) | R18 .*/\1/p' $PR/ja-page/DECISIONS.md); printf '{\"decisions\":[{\"item\":\"%s\",\"choice\":\"rec\",\"by\":\"u_1\",\"at\":\"2026-10-16T00:00:00Z\",\"source\":\"page\"}],\"signoffs\":[]}' \$p > $PR/ja-page/e.json; echo '{\"u_1\":\"Jan Jansen\"}' > $PR/ja-page/n.json; python3 $B/decisions.py import --work $PR/ja-page --json $PR/ja-page/e.json --names $PR/ja-page/n.json > /dev/null && python3 $B/decisions.py apply --work $PR/ja-page > /dev/null; python3 $PR/jcard.py $B $PR/ja-page; python3 $B/javaapi.py --approved $PR/ja-page/DECISIONS.md"
 mkw ra-none kept
 ctl proposal-ra-missing-file-pass 0 'widget: Stuck\.mpk' 'widget: com\.mendix\.widget\.custom\.mxtreetable|widget: Stuck' '!\[RA-' -- sh -c "bash $PR/prop.sh $PR/ra-none --ra-file /nonexistent > /dev/null; sed -n '/^## 3\\./,/^## 4\\./p' $PR/ra-none/PROPOSAL.md"

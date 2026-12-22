@@ -1652,7 +1652,8 @@ def main():
     os.replace(tmp, out_path)
     if a.unattended:
         rows = [("P-0", "proposal", "proposal", "continue without a sign-off", "Interview mode: unattended signs nothing; the run goes on at the recommendations")]
-        rows += [(it["id"], it["name"], it["kind"], it["rec"], "unattended: nobody chose for a person, the convert waits for their answer" if HANDOFF.search(it["rec"]) else
+        waits = "" if os.path.exists(os.path.join(a.work, "state", "convert.done")) else ", the convert waits for their answer"
+        rows += [(it["id"], it["name"], it["kind"], it["rec"], f"unattended: nobody chose for a person{waits}" if HANDOFF.search(it["rec"]) else
                   "unattended: recommendation taken, nobody asked") for it in F.items3]
         write_decisions(F, rows, "-", "ASSUMED (unattended)", "a person signs PROPOSAL.md section 6")
         # routine work with a known result (section 2) goes ahead in auto mode; only a real decision waits for a person (the owner, 2026-11-17)

@@ -1119,7 +1119,7 @@ def found_detail(rec, work):
     return {}
 
 
-def step_cells(rec):
+def step_cells(rec, converted=False):
     """The four cells and the drawer action of one step record. Every sentence is a template or the record's own plain text."""
     ap, pr, fd, gaps = rec.get("approval"), rec["proposed"], rec["found"], rec["gaps"]
     commits, results = rec["done"]["commits"], rec["tested"]["results"]
@@ -1140,12 +1140,14 @@ def step_cells(rec):
     # GH-294: an assumed step with source "unattended" is listed for review and asks nobody (step_row: no card, no buttons), so its
     # cell must not read as a stop that waits for a person: the stand-ins step stayed "Needs your OK" after the plan was signed
     nobody = state == "assumed" and (ap or {}).get("source") == "unattended"
-    if nobody and stp.waits_for_person(rec):   # 11.18 field run, S-29: the linked updates said "nobody was asked, the run does not wait"
+    if nobody and stp.waits_for_person(rec) and not converted:   # 11.18 field run, S-29: the linked updates said "nobody was asked, the run does not wait"
         nobody, lines = False, [x for x in (pr.get("say"), "Only a named person can answer this. Nothing was chosen for them, and the conversion waits for the answer.") if x]
+    elif nobody and converted and stp.waits_for_person(rec):
+        lines = ["Handed to a named person. Nothing was chosen for them."]
     elif nobody:
         lines = [x for x in (pr.get("say"), "Taken at the recommendation by the agent; nobody was asked. It is listed for review, and the run does not wait for it.") if x]
     plan = {"approved": lambda: cell("ok", "Approved", lines),
-            "assumed": lambda: cell("wait", "Assumed, not asked", lines) if nobody else cell("you", "Needs an answer" if stp.waits_for_person(rec) else "Needs your OK", lines),
+            "assumed": lambda: cell("wait", "Assumed, not asked", lines) if nobody else cell("you", "Needs an answer" if stp.waits_for_person(rec) and not converted else "Needs your OK", lines),
             "rejected": lambda: cell("bad", "Rejected", lines)}.get(state, lambda: cell("wait" if pr.get("say") else "none", "Not approved yet" if pr.get("say") else "Not proposed", lines or [gaps.get("proposed") or "Nothing was proposed for this step."]))()
     if (rec.get("topic") or "").startswith("person:"):   # cold test WM1: these showed as open approvals after the plan was approved
         plan = cell("none", "For a person", [pr.get("say") or "A person does this; the toolkit lists it so it is not forgotten."])
@@ -1215,7 +1217,8 @@ def step_cells(rec):
 
 def step_row(rec, work=None):
     """One overview row for one step record."""
-    cells, act = step_cells(rec)
+    converted = bool(work) and os.path.exists(os.path.join(work, "state", "convert.done"))   # nothing waits for the hand-off any more
+    cells, act = step_cells(rec, converted)
     fd = found_detail(rec, work) if work else {}
     act["stages"]["triage"].update(means=fd.get("means") or [], items=fd.get("items") or [])
     r = row(rec["id"], rec["title"] or rec["id"], f"{rec['id']} · {rec['topic']}", STEP_GROUP[0], cells, rec["found"].get("evidence") or [])
@@ -1229,7 +1232,7 @@ def step_row(rec, work=None):
     # slice 8: only a step that is still assumed (or has no approval) gets the buttons; an answered step shows who answered
     r["ask"] = ap.get("state") in (None, "assumed") and not (rec.get("topic") or "").startswith("person:")
     if r["ask"] and ap.get("source") == "unattended":   # an unattended run asked nobody: the choice is listed for review, no card (issue 11 item 4)
-        r["ask"], r["unattended"] = False, not stp.waits_for_person(rec)   # that one is asked by its plan item's own card
+        r["ask"], r["unattended"] = False, converted or not stp.waits_for_person(rec)   # that one is asked by its plan item's own card
     if ap.get("state") in ("approved", "rejected"):
         r["ans"] = {"state": ap["state"], "by": ap.get("by") or "", "day": _answered(ap), "reason": ap.get("reason") or ""}
     states = [c["s"] for c in cells.values() if c["s"] not in ("ok", "none")]
