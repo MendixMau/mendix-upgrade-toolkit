@@ -200,28 +200,39 @@ def nav_sources(m, page_qn):
     return out
 
 
-def _menu_items(x, path=(), idx=()):
+def _menu_items(x, path=(), idx=(), texts=None):
     """(caption path, action $Type, index path, action dict) of every menu item under x (a menu document or an item
     collection). The index path counts menu items in model order per level (int list markers skipped): Mendix renders
     item i of a menu bar as `.mx-name-<menuBar>-<i>`, its sub item j as `.mx-name-<menuBar>-<i>-<j>` (T2R3-4: the hand
-    journey clicked menuBar2-0 then menuBar2-0-1 "Sign out" and PASSed on the App A app)."""
+    journey clicked menuBar2-0 then menuBar2-0-1 "Sign out" and PASSed on the App A app).
+    texts: a dict that gets each item's caption in every language, by index path."""
     if isinstance(x, dict):
         if x.get("$Type", "").endswith("MenuItem"):
             p = path + (text_of(x.get("Caption")),)
             a = x.get("Action") if isinstance(x.get("Action"), dict) else {}
+            if texts is not None:
+                texts[idx] = _all_texts(x.get("Caption"))
             yield p, (a.get("$Type") or ""), idx, a
-            yield from _menu_items(x.get("Items") or [], p, idx)
+            yield from _menu_items(x.get("Items") or [], p, idx, texts)
             return
         for v in x.values():
-            yield from _menu_items(v, path, idx)
+            yield from _menu_items(v, path, idx, texts)
     elif isinstance(x, list):
         i = 0
         for v in x:
             if isinstance(v, dict) and v.get("$Type", "").endswith("MenuItem"):
-                yield from _menu_items(v, path, idx + (i,))
+                yield from _menu_items(v, path, idx + (i,), texts)
                 i += 1
             elif isinstance(v, (dict, list)):
-                yield from _menu_items(v, path, idx)
+                yield from _menu_items(v, path, idx, texts)
+
+
+def _all_texts(x):
+    """The text of a caption in every language, blank ones left out."""
+    if isinstance(x, dict):
+        own = [x["Text"].strip()] if x.get("$Type") == "Texts$Translation" and isinstance(x.get("Text"), str) else []
+        return [t for t in own if t] + [t for v in x.values() for t in _all_texts(v)]
+    return [t for v in x for t in _all_texts(v)] if isinstance(x, list) else []
 
 
 def _clicks(widget, idx):
@@ -231,6 +242,9 @@ def _clicks(widget, idx):
 
 SIGN_OUT_TEXT = re.compile(r"^\s*(sign|log)\s*-?\s*(out|off)\s*$", re.I)
 SIGN_OUT_NAME = re.compile(r"(sign|log)_?(out|off)", re.I)
+# the same as whole words of the name, for an element a journey CLICKS: "ACT_DialogOffer_Delete" and "LogOutput" match the wide
+# pattern above. any_sign_out keeps the wide one: its hits only refuse a NO-SIGNOUT line.
+SIGN_OUT_WORD = re.compile(r"(?:(?<![A-Za-z])[sl]|[SL])(?:ign|og)_?(?:[Oo]ut|[Oo]ff)(?![a-z])|(?<![A-Za-z])(?:SIGN|LOG)_?(?:OUT|OFF)(?![A-Z])")
 
 
 def _qns(x):
@@ -244,7 +258,7 @@ def _qns(x):
     return []
 
 
-def _sign_out_flow(m, action, depth=3):
+def _sign_out_flow(m, action, depth=3, name=SIGN_OUT_NAME):
     """The flow (or JavaScript/Java action) named like sign-out / log-out that the action calls, directly or through
     up to depth levels of called flows, else None. B4T2-4: a sign-out item that calls a logout flow (an add-on OIDC
     logout, NanoflowCommons.SignOut) instead of the platform SignOut action was invisible to the action-type test.
@@ -254,7 +268,7 @@ def _sign_out_flow(m, action, depth=3):
     frontier, seen = _qns(action), set()
     for _ in range(depth + 1):
         for q in frontier:
-            if SIGN_OUT_NAME.search(q.rsplit(".", 1)[-1]):
+            if name.search(q.rsplit(".", 1)[-1]):
                 return q
         seen |= set(frontier)
         frontier = [r for q in frontier if q in m.docs and m.docs[q].type in FLOW_TYPES for r in sorted(m.refs(q))
@@ -262,15 +276,40 @@ def _sign_out_flow(m, action, depth=3):
     return None
 
 
-def _sign_out_kind(m, caption, action):
+def _deletes(m, action, depth=3):
+    """True when a flow the action calls, up to depth levels of called flows, deletes objects."""
+    frontier, seen = [q for q in _qns(action) if q in m.docs and m.docs[q].type in FLOW_TYPES], set()
+    for _ in range(depth + 1):
+        if any("DeleteAction" in str(x) for q in frontier for x in _types(m.docs[q].data)):
+            return True
+        seen |= set(frontier)
+        frontier = [r for q in frontier for r in sorted(m.refs(q)) if r not in seen and m.docs.get(r) and m.docs[r].type in FLOW_TYPES]
+    return False
+
+
+def _types(x):
+    if isinstance(x, dict):
+        yield x.get("$Type", "")
+        for v in x.values():
+            yield from _types(v)
+    elif isinstance(x, list):
+        for v in x:
+            yield from _types(v)
+
+
+def _sign_out_kind(m, caption, action, click=False):
     """(by, detail) when a menu item or button signs out, else None. by: "action" (the platform SignOut action),
     "flow" (it calls a flow named like sign-out, B4T2-4), "caption" (its caption reads Sign out / Log out / Logout,
     B4T2-4). flow and caption are inferred: the journey's own check (login page shown, role menu gone) FAILs loudly
-    when the inference is wrong, it is never a PASS by itself."""
+    when the inference is wrong, it is never a PASS by itself.
+    click: for an element a journey will click. The flow's name must hold sign-out as a word, and a flow that deletes
+    objects counts only behind a sign-out caption: "Close my account" that deletes and then logs out is no sign-out."""
     t = (action or {}).get("$Type") or ""
     if "SignOut" in t:
         return "action", t
-    f = _sign_out_flow(m, action) if action else None
+    f = _sign_out_flow(m, action, name=SIGN_OUT_WORD if click else SIGN_OUT_NAME) if action else None
+    if f and click and not (caption and SIGN_OUT_TEXT.match(caption)) and _deletes(m, action):
+        f = None
     if f:
         return "flow", f"{t.split('$')[-1] or 'action'} reaches {f}"
     if caption and SIGN_OUT_TEXT.match(caption):
@@ -309,21 +348,75 @@ def layout_sign_out(m, page_qn):
     index chain of the rendered item names; the journey uses it when a caption on the path is empty.
     B4T2-4: the platform SignOut action wins; else an item or button that calls a flow named like sign-out, else one
     captioned Sign out / Log out (by: action, flow, caption). sign_out_why says why nothing was found."""
-    best = None
-    rank = {"action": 0, "flow": 1, "caption": 2}
+    hits = layout_sign_outs(m, page_qn)
+    return {k: v for k, v in hits[0].items() if k not in ("doc", "texts")} if hits else None
+
+
+def layout_sign_outs(m, page_qn):
+    """Every sign-out layout_sign_out can answer with, the surest first. Each also says where it is ("doc") and "texts": its caption
+    in every language, [] for an icon, None for a caption with a parameter (what it shows is not known)."""
+    hits, rank = [], {"action": 0, "flow": 1, "caption": 2}
+    usable = lambda ts: None if any("{" in t for t in ts) else sorted(set(ts))
     for q, w, items, what in _layout_menus(m, page_qn):
-        for p, kind, idx, a in (_menu_items(items) if items else []):
-            k = _sign_out_kind(m, p[-1] if p else "", a)
-            if k and (best is None or rank[k[0]] < rank[best["by"]]):
-                best = {"path": list(p), "widget": w["Name"], "clicks": _clicks(w["Name"], idx), "by": k[0], "detail": k[1]}
+        texts = {}
+        for p, kind, idx, a in (_menu_items(items, texts=texts) if items else []):
+            k = _sign_out_kind(m, p[-1] if p else "", a, click=True)
+            if k:
+                hits.append({"path": list(p), "widget": w["Name"], "clicks": _clicks(w["Name"], idx), "by": k[0], "detail": k[1],
+                             "doc": q, "texts": usable(texts[idx])})
     for q in layout_closure(m, page_qn):
         for w in m.widgets(q):
             if NAV_TYPES.search(w.get("$Type", "")) or not isinstance(w.get("Action"), dict):
                 continue
-            k = _sign_out_kind(m, text_of(w.get("Caption")) if w.get("Caption") else "", w["Action"])
-            if k and (best is None or rank[k[0]] < rank[best["by"]]):
-                best = {"button": w["Name"], "by": k[0], "detail": k[1]}
-    return best
+            k = _sign_out_kind(m, text_of(w.get("Caption")) if w.get("Caption") else "", w["Action"], click=True)
+            if k:
+                hits.append({"button": w["Name"], "by": k[0], "detail": k[1], "doc": q, "texts": usable(_button_texts(w))})
+    return sorted(hits, key=lambda h: rank[h["by"]])
+
+
+def _button_texts(w):
+    return _all_texts(w.get("CaptionTemplate")) or _all_texts(w.get("Caption"))
+
+
+def _on_screen(m, page_qn, depth=6):
+    """The documents drawn with a page: itself, the snippets it uses, its layouts and their snippets."""
+    out, frontier = [page_qn], [page_qn]
+    for _ in range(depth):
+        frontier = [r for q in frontier for r in sorted(m.refs(q)) if m.docs.get(r) and m.docs[r].type == "Forms$Snippet" and r not in out]
+        out += list(dict.fromkeys(frontier))
+    return out + [q for q in layout_closure(m, page_qn) if q not in out]
+
+
+def caption_twice(m, page_qn, path):
+    """The caption of a menu path that another item of the page's menus has too with another action, else
+    None (one menu drawn twice, sidebar and top bar, is no doubt). Mendix draws no document name, and the
+    engine clicks the first item with the caption: "Leave" can sign out in one menu and file a leave request in another."""
+    seen = {}
+    for q, w, items, what in _layout_menus(m, page_qn):
+        for p, kind, idx, a in (_menu_items(items) if items else []):
+            seen.setdefault(p[-1].strip() if p else "", set()).add((kind, tuple(sorted(set(_qns(a))))))
+    return next((c for c in path if len(seen.get(c.strip(), ())) > 1), None)
+
+
+def sign_out_doubt(m, page_qn, hit):
+    """Why a click on this sign-out could hit something else on the page, or None. Widget names are unique per document, not per
+    screen: a page button that deletes can carry the name of the layout's sign-out button (PT1). A caption tells two buttons apart
+    (the journey checks it before the click); an icon or a menu bar with a namesake cannot be told apart."""
+    name = hit.get("button") or hit["widget"]
+    same = [(q, w) for q in _on_screen(m, page_qn) for w in m.widgets(q) if w["Name"] == name and not w.get("$Type", "").endswith("$SnippetParameter")]
+    others = [(q, w) for q, w in same if q != hit["doc"]] or same[1:]
+    where = f"{hit['doc']}.{name}"
+    if hit["texts"] is None:
+        return f"{where}: its caption has a parameter, so what it shows is not known"
+    if not others:
+        return None
+    if hit.get("widget"):
+        return f"{where}: {others[0][0]} has a widget of the same name, so its menu items share their names too"
+    if not hit["texts"]:
+        return f"{where}: no caption, and {others[0][0]} has a widget of the same name"
+    low = {t.lower() for t in hit["texts"]}
+    twin = next((q for q, w in others if low & {t.lower() for t in _button_texts(w)}), None)
+    return f"{where}: {twin} has a widget of the same name and caption" if twin else None
 
 
 def any_sign_out(m, limit=5):

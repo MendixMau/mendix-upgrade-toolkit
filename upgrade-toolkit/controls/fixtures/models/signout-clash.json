@@ -1,0 +1,723 @@
+{
+ "version": "10.24.16.96987",
+ "_why": "PT1: a sign-out step may click only the sign-out. Popup: the sign-out button sits in a Pop-up menu of a layout snippet and a page button that deletes has the same name. Icon: the sign-out button has no caption and a page button has its name. Bar: an icon-only menu bar item, and the page has a menu bar of the same name. Dup: two menu items are called Leave, one signs out. Twice: one menu is drawn by two menu bars, no doubt. Offer: the layout button calls ACT_DialogOffer_Delete (no sign-out). Close: a button deletes the account and then logs out. Plain: a captioned layout button with no namesake. Shapes: CaptionTemplate and CustomWidget as a 10.x model writes them.",
+ "security": {
+  "user_roles": {
+   "Popup": [
+    "Shop.Popup"
+   ],
+   "Icon": [
+    "Shop.Icon"
+   ],
+   "Bar": [
+    "Shop.Bar"
+   ],
+   "Dup": [
+    "Shop.Dup"
+   ],
+   "Offer": [
+    "Shop.Offer"
+   ],
+   "Close": [
+    "Shop.Close"
+   ],
+   "Plain": [
+    "Shop.Plain"
+   ],
+   "Twice": [
+    "Shop.Twice"
+   ]
+  }
+ },
+ "navigation": {
+  "homes": [
+   {
+    "role": "*",
+    "page": "Shop.Home_Plain"
+   }
+  ],
+  "menu": [
+   {
+    "caption": "Home",
+    "page": "Shop.Home_Plain"
+   }
+  ],
+  "login_page": "Shop.Login"
+ },
+ "modules": [
+  {
+   "name": "Shop",
+   "layouts": [
+    {
+     "name": "Layout_Login",
+     "named": []
+    },
+    {
+     "name": "Layout_Popup",
+     "named": [
+      {
+       "custom": {
+        "raw": {
+         "$ID": "so1",
+         "$Type": "Forms$SnippetCallWidget",
+         "Name": "snippetCall1",
+         "FormCall": {
+          "$ID": "so2",
+          "$Type": "Forms$SnippetCall",
+          "Form": "Shop.SNIP_menu"
+         }
+        }
+       }
+      }
+     ]
+    },
+    {
+     "name": "Layout_Icon",
+     "named": [
+      {
+       "custom": {
+        "raw": {
+         "$ID": "so4",
+         "$Type": "Forms$ActionButton",
+         "Name": "actionButton2",
+         "Action": {
+          "$ID": "so3",
+          "$Type": "Forms$SignOutClientAction"
+         },
+         "CaptionTemplate": {
+          "$ID": "so5",
+          "$Type": "Forms$ClientTemplate",
+          "Template": {
+           "$ID": "so6",
+           "$Type": "Texts$Text",
+           "Items": [
+            3
+           ]
+          },
+          "Parameters": [
+           2
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    {
+     "name": "Layout_Bar",
+     "named": [
+      {
+       "type": "MenuBar",
+       "name": "menuBar2",
+       "source": {
+        "menu": "Shop.Icon_Menu"
+       }
+      }
+     ]
+    },
+    {
+     "name": "Layout_Dup",
+     "named": [
+      {
+       "type": "MenuBar",
+       "name": "menuBar2",
+       "source": {
+        "menu": "Shop.User_Menu"
+       }
+      },
+      {
+       "type": "MenuBar",
+       "name": "menuBar3",
+       "source": {
+        "menu": "Shop.Request_Menu"
+       }
+      }
+     ]
+    },
+    {
+     "name": "Layout_Offer",
+     "named": [
+      {
+       "custom": {
+        "raw": {
+         "$ID": "so9",
+         "$Type": "Forms$ActionButton",
+         "Name": "actionButton2",
+         "Action": {
+          "$ID": "so7",
+          "$Type": "Forms$MicroflowAction",
+          "MicroflowSettings": {
+           "$ID": "so8",
+           "$Type": "Forms$MicroflowSettings",
+           "Microflow": "Shop.ACT_DialogOffer_Delete"
+          }
+         },
+         "CaptionTemplate": {
+          "$ID": "so10",
+          "$Type": "Forms$ClientTemplate",
+          "Template": {
+           "$ID": "so11",
+           "$Type": "Texts$Text",
+           "Items": [
+            3,
+            {
+             "$ID": "so12",
+             "$Type": "Texts$Translation",
+             "LanguageCode": "en_US",
+             "Text": "Offers"
+            }
+           ]
+          },
+          "Parameters": [
+           2
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    {
+     "name": "Layout_Close",
+     "named": [
+      {
+       "custom": {
+        "raw": {
+         "$ID": "so15",
+         "$Type": "Forms$ActionButton",
+         "Name": "actionButton2",
+         "Action": {
+          "$ID": "so13",
+          "$Type": "Forms$MicroflowAction",
+          "MicroflowSettings": {
+           "$ID": "so14",
+           "$Type": "Forms$MicroflowSettings",
+           "Microflow": "Shop.ACT_Account_Close"
+          }
+         },
+         "CaptionTemplate": {
+          "$ID": "so16",
+          "$Type": "Forms$ClientTemplate",
+          "Template": {
+           "$ID": "so17",
+           "$Type": "Texts$Text",
+           "Items": [
+            3,
+            {
+             "$ID": "so18",
+             "$Type": "Texts$Translation",
+             "LanguageCode": "en_US",
+             "Text": "Close my account"
+            }
+           ]
+          },
+          "Parameters": [
+           2
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    {
+     "name": "Layout_Plain",
+     "named": [
+      {
+       "custom": {
+        "raw": {
+         "$ID": "so20",
+         "$Type": "Forms$ActionButton",
+         "Name": "actionButton9",
+         "Action": {
+          "$ID": "so19",
+          "$Type": "Forms$SignOutClientAction"
+         },
+         "CaptionTemplate": {
+          "$ID": "so21",
+          "$Type": "Forms$ClientTemplate",
+          "Template": {
+           "$ID": "so22",
+           "$Type": "Texts$Text",
+           "Items": [
+            3,
+            {
+             "$ID": "so23",
+             "$Type": "Texts$Translation",
+             "LanguageCode": "en_US",
+             "Text": "Sign out"
+            },
+            {
+             "$ID": "so24",
+             "$Type": "Texts$Translation",
+             "LanguageCode": "nl_NL",
+             "Text": "Afmelden"
+            }
+           ]
+          },
+          "Parameters": [
+           2
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    {
+     "name": "Layout_Twice",
+     "named": [
+      {
+       "type": "MenuBar",
+       "name": "menuBar2",
+       "source": {
+        "menu": "Shop.User_Menu"
+       }
+      },
+      {
+       "type": "MenuBar",
+       "name": "menuBar3",
+       "source": {
+        "menu": "Shop.User_Menu"
+       }
+      }
+     ]
+    }
+   ],
+   "menus": [
+    {
+     "name": "Icon_Menu",
+     "items": [
+      {
+       "caption": " ",
+       "signout": true
+      }
+     ]
+    },
+    {
+     "name": "Page_Menu",
+     "items": [
+      {
+       "caption": " ",
+       "microflow": "Shop.ACT_Order_DeleteAll"
+      }
+     ]
+    },
+    {
+     "name": "User_Menu",
+     "items": [
+      {
+       "caption": "Account",
+       "items": [
+        {
+         "caption": "Leave",
+         "signout": true
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Request_Menu",
+     "items": [
+      {
+       "caption": "Leave",
+       "microflow": "Shop.ACT_Order_DeleteAll"
+      }
+     ]
+    }
+   ],
+   "pages": [
+    {
+     "name": "Login",
+     "layout": "Shop.Layout_Login",
+     "named": [
+      [
+       "TextBox",
+       "usernameInput"
+      ],
+      [
+       "TextBox",
+       "passwordInput"
+      ],
+      [
+       "ActionButton",
+       "loginButton"
+      ]
+     ]
+    },
+    {
+     "name": "Home_Popup",
+     "layout": "Shop.Layout_Popup",
+     "allowed": [
+      "Shop.Popup"
+     ],
+     "named": [
+      [
+       "Title",
+       "pageTitle1"
+      ],
+      {
+       "custom": {
+        "raw": {
+         "$ID": "so27",
+         "$Type": "Forms$ActionButton",
+         "Name": "actionButton2",
+         "Action": {
+          "$ID": "so25",
+          "$Type": "Forms$MicroflowAction",
+          "MicroflowSettings": {
+           "$ID": "so26",
+           "$Type": "Forms$MicroflowSettings",
+           "Microflow": "Shop.ACT_Order_DeleteAll"
+          }
+         },
+         "CaptionTemplate": {
+          "$ID": "so28",
+          "$Type": "Forms$ClientTemplate",
+          "Template": {
+           "$ID": "so29",
+           "$Type": "Texts$Text",
+           "Items": [
+            3,
+            {
+             "$ID": "so30",
+             "$Type": "Texts$Translation",
+             "LanguageCode": "en_US",
+             "Text": "Delete all orders"
+            }
+           ]
+          },
+          "Parameters": [
+           2
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    {
+     "name": "Home_Icon",
+     "layout": "Shop.Layout_Icon",
+     "allowed": [
+      "Shop.Icon"
+     ],
+     "named": [
+      [
+       "Title",
+       "pageTitle1"
+      ],
+      {
+       "custom": {
+        "raw": {
+         "$ID": "so33",
+         "$Type": "Forms$ActionButton",
+         "Name": "actionButton2",
+         "Action": {
+          "$ID": "so31",
+          "$Type": "Forms$MicroflowAction",
+          "MicroflowSettings": {
+           "$ID": "so32",
+           "$Type": "Forms$MicroflowSettings",
+           "Microflow": "Shop.ACT_Order_DeleteAll"
+          }
+         },
+         "CaptionTemplate": {
+          "$ID": "so34",
+          "$Type": "Forms$ClientTemplate",
+          "Template": {
+           "$ID": "so35",
+           "$Type": "Texts$Text",
+           "Items": [
+            3,
+            {
+             "$ID": "so36",
+             "$Type": "Texts$Translation",
+             "LanguageCode": "en_US",
+             "Text": "Delete all orders"
+            }
+           ]
+          },
+          "Parameters": [
+           2
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    {
+     "name": "Home_Bar",
+     "layout": "Shop.Layout_Bar",
+     "allowed": [
+      "Shop.Bar"
+     ],
+     "named": [
+      [
+       "Title",
+       "pageTitle1"
+      ],
+      {
+       "type": "MenuBar",
+       "name": "menuBar2",
+       "source": {
+        "menu": "Shop.Page_Menu"
+       }
+      }
+     ]
+    },
+    {
+     "name": "Home_Dup",
+     "layout": "Shop.Layout_Dup",
+     "allowed": [
+      "Shop.Dup"
+     ],
+     "named": [
+      [
+       "Title",
+       "pageTitle1"
+      ]
+     ]
+    },
+    {
+     "name": "Home_Offer",
+     "layout": "Shop.Layout_Offer",
+     "allowed": [
+      "Shop.Offer"
+     ],
+     "named": [
+      [
+       "Title",
+       "pageTitle1"
+      ]
+     ]
+    },
+    {
+     "name": "Home_Close",
+     "layout": "Shop.Layout_Close",
+     "allowed": [
+      "Shop.Close"
+     ],
+     "named": [
+      [
+       "Title",
+       "pageTitle1"
+      ]
+     ]
+    },
+    {
+     "name": "Home_Plain",
+     "layout": "Shop.Layout_Plain",
+     "allowed": [
+      "Shop.Plain"
+     ],
+     "named": [
+      [
+       "Title",
+       "pageTitle1"
+      ]
+     ]
+    },
+    {
+     "name": "Home_Twice",
+     "layout": "Shop.Layout_Twice",
+     "allowed": [
+      "Shop.Twice"
+     ],
+     "named": [
+      [
+       "Title",
+       "pageTitle1"
+      ]
+     ]
+    }
+   ],
+   "docs": [
+    {
+     "type": "Forms$Snippet",
+     "name": "SNIP_menu",
+     "named": [
+      {
+       "custom": {
+        "raw": {
+         "$ID": "so47",
+         "$Type": "CustomWidgets$CustomWidget",
+         "Name": "pop_upMenu1",
+         "Type": {
+          "$ID": "so43",
+          "$Type": "CustomWidgets$CustomWidgetType",
+          "WidgetId": "com.mendix.widget.web.popupmenu.PopupMenu",
+          "ObjectType": {
+           "$ID": "so44",
+           "$Type": "CustomWidgets$WidgetObjectType",
+           "PropertyTypes": [
+            2,
+            {
+             "$ID": "so45",
+             "$Type": "CustomWidgets$WidgetPropertyType",
+             "PropertyKey": "menuTrigger"
+            },
+            {
+             "$ID": "so46",
+             "$Type": "CustomWidgets$WidgetPropertyType",
+             "PropertyKey": "content"
+            }
+           ]
+          }
+         },
+         "Object": {
+          "$ID": "so48",
+          "$Type": "CustomWidgets$WidgetObject",
+          "TypePointer": "so44",
+          "Properties": [
+           2,
+           {
+            "$ID": "so49",
+            "$Type": "CustomWidgets$WidgetProperty",
+            "TypePointer": "so45",
+            "Value": {
+             "$ID": "so50",
+             "$Type": "CustomWidgets$WidgetValue",
+             "PrimitiveValue": "",
+             "Widgets": [
+              2
+             ]
+            }
+           },
+           {
+            "$ID": "so51",
+            "$Type": "CustomWidgets$WidgetProperty",
+            "TypePointer": "so46",
+            "Value": {
+             "$ID": "so52",
+             "$Type": "CustomWidgets$WidgetValue",
+             "PrimitiveValue": "",
+             "Widgets": [
+              2,
+              {
+               "$ID": "so38",
+               "$Type": "Forms$ActionButton",
+               "Name": "actionButton2",
+               "Action": {
+                "$ID": "so37",
+                "$Type": "Forms$SignOutClientAction"
+               },
+               "CaptionTemplate": {
+                "$ID": "so39",
+                "$Type": "Forms$ClientTemplate",
+                "Template": {
+                 "$ID": "so40",
+                 "$Type": "Texts$Text",
+                 "Items": [
+                  3,
+                  {
+                   "$ID": "so41",
+                   "$Type": "Texts$Translation",
+                   "LanguageCode": "en_US",
+                   "Text": "Sign out"
+                  },
+                  {
+                   "$ID": "so42",
+                   "$Type": "Texts$Translation",
+                   "LanguageCode": "nl_NL",
+                   "Text": "Afmelden"
+                  }
+                 ]
+                },
+                "Parameters": [
+                 2
+                ]
+               }
+              }
+             ]
+            }
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    {
+     "type": "Microflows$Microflow",
+     "name": "ACT_Order_DeleteAll",
+     "data": {
+      "ObjectCollection": {
+       "$ID": "so53",
+       "$Type": "Microflows$MicroflowObjectCollection",
+       "Objects": [
+        3,
+        {
+         "$ID": "so54",
+         "$Type": "Microflows$ActionActivity",
+         "Action": {
+          "$ID": "so55",
+          "$Type": "Microflows$DeleteAction",
+          "DeleteVariableName": "Order"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "type": "Microflows$Microflow",
+     "name": "ACT_DialogOffer_Delete",
+     "data": {
+      "ObjectCollection": {
+       "$ID": "so56",
+       "$Type": "Microflows$MicroflowObjectCollection",
+       "Objects": [
+        3,
+        {
+         "$ID": "so57",
+         "$Type": "Microflows$ActionActivity",
+         "Action": {
+          "$ID": "so58",
+          "$Type": "Microflows$DeleteAction",
+          "DeleteVariableName": "Order"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "type": "Microflows$Microflow",
+     "name": "ACT_Account_Close",
+     "data": {
+      "ObjectCollection": {
+       "$ID": "so59",
+       "$Type": "Microflows$MicroflowObjectCollection",
+       "Objects": [
+        3,
+        {
+         "$ID": "so60",
+         "$Type": "Microflows$ActionActivity",
+         "Action": {
+          "$ID": "so61",
+          "$Type": "Microflows$DeleteAction",
+          "DeleteVariableName": "Order"
+         }
+        }
+       ]
+      }
+     },
+     "refs": {
+      "Microflow": "Shop.ACT_Logout"
+     }
+    },
+    {
+     "type": "Microflows$Microflow",
+     "name": "ACT_Logout",
+     "refs": {
+      "Page": "Shop.Login"
+     }
+    }
+   ]
+  }
+ ]
+}

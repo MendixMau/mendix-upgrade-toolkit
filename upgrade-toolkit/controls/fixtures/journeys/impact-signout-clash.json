@@ -1,0 +1,147 @@
+{
+ "old": "m/signout-clash/App.mpr",
+ "new": "m/signout-clash/App.mpr",
+ "_why": "PT1: one role per case of models/signout-clash.json",
+ "user_roles": {
+  "admin": null,
+  "guest": null,
+  "all": [
+   "Popup",
+   "Icon",
+   "Bar",
+   "Dup",
+   "Offer",
+   "Close",
+   "Plain",
+   "Twice"
+  ]
+ },
+ "roles": {
+  "Popup": {
+   "home_page": "Shop.Home_Popup",
+   "home_microflow": "",
+   "landing": {
+    "widget": "pageTitle1",
+    "type": "Forms$Title",
+    "generic_name": true
+   },
+   "menu_visible": [],
+   "menu_hidden": [],
+   "sign_out_item": null,
+   "is_admin": false,
+   "is_guest": false
+  },
+  "Icon": {
+   "home_page": "Shop.Home_Icon",
+   "home_microflow": "",
+   "landing": {
+    "widget": "pageTitle1",
+    "type": "Forms$Title",
+    "generic_name": true
+   },
+   "menu_visible": [],
+   "menu_hidden": [],
+   "sign_out_item": null,
+   "is_admin": false,
+   "is_guest": false
+  },
+  "Bar": {
+   "home_page": "Shop.Home_Bar",
+   "home_microflow": "",
+   "landing": {
+    "widget": "pageTitle1",
+    "type": "Forms$Title",
+    "generic_name": true
+   },
+   "menu_visible": [],
+   "menu_hidden": [],
+   "sign_out_item": null,
+   "is_admin": false,
+   "is_guest": false
+  },
+  "Dup": {
+   "home_page": "Shop.Home_Dup",
+   "home_microflow": "",
+   "landing": {
+    "widget": "pageTitle1",
+    "type": "Forms$Title",
+    "generic_name": true
+   },
+   "menu_visible": [],
+   "menu_hidden": [],
+   "sign_out_item": null,
+   "is_admin": false,
+   "is_guest": false
+  },
+  "Offer": {
+   "home_page": "Shop.Home_Offer",
+   "home_microflow": "",
+   "landing": {
+    "widget": "pageTitle1",
+    "type": "Forms$Title",
+    "generic_name": true
+   },
+   "menu_visible": [],
+   "menu_hidden": [],
+   "sign_out_item": null,
+   "is_admin": false,
+   "is_guest": false
+  },
+  "Close": {
+   "home_page": "Shop.Home_Close",
+   "home_microflow": "",
+   "landing": {
+    "widget": "pageTitle1",
+    "type": "Forms$Title",
+    "generic_name": true
+   },
+   "menu_visible": [],
+   "menu_hidden": [],
+   "sign_out_item": null,
+   "is_admin": false,
+   "is_guest": false
+  },
+  "Plain": {
+   "home_page": "Shop.Home_Plain",
+   "home_microflow": "",
+   "landing": {
+    "widget": "pageTitle1",
+    "type": "Forms$Title",
+    "generic_name": true
+   },
+   "menu_visible": [],
+   "menu_hidden": [],
+   "sign_out_item": null,
+   "is_admin": false,
+   "is_guest": false
+  },
+  "Twice": {
+   "home_page": "Shop.Home_Twice",
+   "home_microflow": "",
+   "landing": {
+    "widget": "pageTitle1",
+    "type": "Forms$Title",
+    "generic_name": true
+   },
+   "menu_visible": [],
+   "menu_hidden": [],
+   "sign_out_item": null,
+   "is_admin": false,
+   "is_guest": false
+  }
+ },
+ "login": {
+  "login_page": "Shop.Login",
+  "id": "usernameInput",
+  "password": "passwordInput",
+  "button": "loginButton",
+  "other_text_boxes": [],
+  "docs": [
+   "Shop.Login"
+  ]
+ },
+ "auth": {
+  "modules": []
+ },
+ "candidates": []
+}
