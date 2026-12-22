@@ -191,7 +191,8 @@ def recommend(src, cert, hold, said=""):
     if s > prev:   # 11.13 to 11.17: formerly parked; 11.12 would be a downgrade
         opts = [(LATEST, f"{LATEST} (latest LTS)"), ("stay", f"stay on {src} for now (the run ends with a report, no convert)")]
         if cert is True:
-            own = f"; the source {src} itself already has this known issue (11.17.0 to 11.18.0)" if s == (11, 17) else ""
+            own = {(11, 15): "11.16.0 fixes it, 11.17.0 to 11.18.0 have it again", (11, 17): "11.17.0 to 11.18.0"}.get(s)
+            own = f"; the source {src} itself already has this known issue ({own})" if own else ""
             return "stay", (f"the app uses client certificates and {LATEST}.0 does not send them (known issue, no fixed version "
                             f"yet){own}; {PREVIOUS} would be a downgrade from {src}: stay until a fixed {LATEST} patch"), opts
         if hold:
