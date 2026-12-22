@@ -234,7 +234,7 @@ def slugify(name):
 # the report header says which file gave the flags, or none.
 RELEVANT_JSONL = Path("..") / "releasenotes" / "sp-changes.jsonl"
 TOOLKIT_JSONL = Path(__file__).resolve().parents[2] / "releasenotes" / "sp-changes.jsonl"
-# A known issue whose text tells you to wait: printed first, flagged STOP (the 11.16.0 to 11.18.0 client certificate
+# A known issue whose text tells you to wait: printed first, flagged STOP (the 11.17.0 to 11.18.0 client certificate
 # issue: "Do not upgrade until a fixed version is released").
 STOP_ISSUE = re.compile(r"\bdo not upgrade\b|\bdon't upgrade\b|\buntil a fix(?:ed)? (?:version|release)\b", re.I)
 
