@@ -173,5 +173,31 @@
    "unchangedCount": 43
   },
   "elements_error": null
+ },
+ {
+  "name": "Atlas_Core",
+  "cid": 117187,
+  "version": "3.14.4",
+  "compared_with": "3.14.4",
+  "contents_compared": true,
+  "domain": [],
+  "ui": [],
+  "logic": [],
+  "config": [],
+  "jars_verified": true,
+  "files": [],
+  "files_error": null,
+  "elements": {
+   "module": "Atlas_Core",
+   "installedVersion": "3.14.4",
+   "mendixVersion": "10.24.0.73019",
+   "locallyModified": true,
+   "verified": true,
+   "modified": [
+    "LAYOUT Phone_Sidebar"
+   ],
+   "unchangedCount": 23
+  },
+  "elements_error": null
  }
 ]

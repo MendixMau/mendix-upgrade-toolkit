@@ -8,8 +8,8 @@ Why (#381): the --no-baseline route of stepupdate.sh saves no edits, so the repo
               (uicompare.py, "ui_checked" in the report) found different
   UNKNOWN     no report, no entry, the installed package could not be read, mxcli diff failed or could not read an element an app page can
               use, or an element it lists could not be compared with the package
-  NOTCOMPARED the report was made without mxcli diff (a 9.x model has none): the offline comparison of pages, layouts and snippets (which
-              widgets, and what they point at) lists nothing, captions and styling were not compared
+  NOTCOMPARED the report was made without mxcli diff (a 9.x model has none): the offline comparison of pages, layouts and snippets lists
+              nothing; only which widgets a page has and what they point at was compared (SHALLOW)
   NONE        both comparisons ran and list nothing; the line names the rows of mxcli diff that were set aside as equal to the package, and
               what that comparison does not see. Building blocks and page templates mxcli cannot read do not count: Studio Pro copies
               them into new pages, no page refers to them (11.18 field run: 93 in Atlas_Web_Content alone); the line says how many
@@ -20,7 +20,9 @@ import json, sys
 
 TEMPLATES = {"BUILDING_BLOCK", "PAGE_TEMPLATE"}
 UI = {"PAGE", "LAYOUT", "SNIPPET", "IMAGE", "IMAGECOLLECTION", "IMAGE_COLLECTION", "MENU"} | TEMPLATES
-BLIND = "it does not see a widget value set back to its default or a changed design property value"
+BLIND = "it does not see a widget value set back to its default, a widget's default text removed or a changed design property value"
+SHALLOW = ("only which widgets a page has and what they point at was compared; texts, styling, data filters, attribute bindings and "
+           "visibility were not")
 
 
 def names(xs):
@@ -62,7 +64,7 @@ def verdict(report, mod):
     if e.get("ui") is None:
         return "UNKNOWN", "localedits could not read the installed package" + (f" ({'; '.join(map(str, e['domain_error']))[:160]})" if e.get("domain_error") else "")
     if not el and not e.get("elements_error") and not e.get("contents_compared"):
-        return "NOTCOMPARED", "localedits ran without mxcli diff: captions and styling of its pages were not compared, the rest of them shows no edit"
+        return "NOTCOMPARED", f"localedits ran without mxcli diff: {SHALLOW}"
     if not el or e.get("elements_error"):
         return "UNKNOWN", f"mxcli diff failed, so what is inside its pages was not compared ({str(e.get('elements_error') or 'no answer')[:160]})"
     if open_:

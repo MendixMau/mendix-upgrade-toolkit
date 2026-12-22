@@ -57,8 +57,9 @@
 #   (bin/uiedits.py: no report or entry, package not readable, mxcli diff failed), the step is not committed: STOP
 #   (exit 2), or with --unattended the module is kept. No stop when the report shows there are none, when it was made without mxcli
 #   diff and lists nothing (a 9.x model has none: the modules are named in one summary line), or when this run installed the
-#   module itself before the convert (convertmade.sh). --accept-unsaved Mod commits it anyway; the module is then listed in .stepupdate/unsaved.txt and in the summary, and its UI edits must
-#   be replayed by hand from the localedits report of the previous commit.
+#   module itself before the convert (convertmade.sh). --accept-unsaved Mod commits it anyway; the module is then listed
+#   in .stepupdate/unsaved.txt and in the summary, and its UI edits must be replayed by hand from the localedits report of
+#   the previous commit.
 # The closing "no-baseline" lines list only the modules this invocation retried (no-baseline.txt itself keeps the
 #   earlier passes' lines as a record; N1-5: a stale line from a pass that never touched the module was reported).
 # kept.txt and no-baseline.txt hold one line per module (the latest reason); a module a later pass commits is removed
@@ -76,8 +77,8 @@
 #   (REPLAYED-VARS), and the module is listed in the summary. Edited Java user code = logic edit: keep the module. Not
 #   comparable (installed package not cached or unreadable): the update may go ahead only when it replaced no saved file;
 #   otherwise STOP (FILES-UNKNOWN), or --accept-files <Module> after you have compared the saved copies. It accepts only this one:
-#   the UNSAVED check runs first, for every --no-baseline module, so an update that may discard UI edits still stops. Losses take --accept-unsaved <Module>:ui (UNSAVED) or <Module>:settings
-#   (UNSAVED-FORCED); --accept-unsaved <Module> alone accepts all three.
+#   the UNSAVED check runs first, for every --no-baseline module, so an update that may discard UI edits still stops.
+#   Losses take --accept-unsaved <Module>:ui (UNSAVED) or <Module>:settings (UNSAVED-FORCED); --accept-unsaved <Module> alone accepts all three.
 #   The plan line's content id goes along as --cid <Module>=<id> (B4N1-4: an 11.x MPR records none, so every module with
 #   files was FILES-UNKNOWN).
 # Tool and network errors are never a verdict on the module (batch 1: T1-11..13, T3-7, T4-1/2, T6-6, T7-13, T8-10/11/21):
@@ -211,7 +212,7 @@ st="$app/.stepupdate"
 # GF-31: .stepupdate/ran.txt names the modules THIS invocation really ran an update for; editroute.py plan holds a module as
 # "kept again for the same reason" only when it ran (a module the pass never reached keeps its stale kept.txt line)
 [ "$dry" = 0 ] && { mkdir -p "$st"; : > "$st/ran.txt"; : > "$st/widgetvalues.last"; }
-jcids=(); nkept=0; nnet=0; nrun=0; ncommit=0; files_run=""; lastnet=""; lastnetn=0; lastnetmod=""; nobase_run=""; ncmp_run=""; widg_run=""; wval_run=""; wmkt_run=""; wvexit=""; keptexit=""; wvnotrun=""; wvsnap=""; roles_run=""; assoc_run=""
+jcids=(); nkept=0; nnet=0; nrun=0; ncommit=0; files_run=""; lastnet=""; lastnetn=0; lastnetmod=""; nobase_run=""; ncmp_run=""; ncmp_why=""; widg_run=""; wval_run=""; wmkt_run=""; wvexit=""; keptexit=""; wvnotrun=""; wvsnap=""; roles_run=""; assoc_run=""
 # PV-2: a target of a cross-module association updated AFTER the module that owns it loses the association (the owner's
 # import would have restored it); planorder.py says so before anything runs. A warning, not a stop: the cheap fix after
 # the fact is to reimport the owner (steps/upgrade.md item 1).
@@ -586,7 +587,7 @@ PY
       # saving 0 files lost nothing. It was KEPT as UNSAVED, MendixSSO moved on without it and mx check had 2 CE0117
       echo "   $mod: the --no-baseline route saved 0 files; ${uiv#* }: nothing to save"
     elif [ "${uiv%% *}" = NOTCOMPARED ]; then
-      ncmp_run="$ncmp_run $mod"   # one line for all of them in the summary, no stop per module: on a 9.x source that is every module here
+      ncmp_run="$ncmp_run $mod"; ncmp_why=${uiv##*mxcli diff: }   # one line for all of them in the summary, no stop per module: on a 9.x source that is every module here
     else
       [ $fstate = edited ] && echo "   (its theme/JavaScript FILE edits ARE saved: $st/saved/$mod)"
       if [ "${uiv%% *}" = LISTED ]; then
@@ -915,7 +916,7 @@ if [ $nkept -gt 0 ] || [ $nnet -gt 0 ] || [ -n "$nobase_run" ] || [ -s "$st/unsa
   [ -n "$nobase_run" ] && while IFS= read -r l; do
     case "$nobase_run" in *" ${l%% *} "*) echo "   no-baseline (local edits unproven): $l";; esac
   done < "$st/no-baseline.txt"
-  [ -z "$ncmp_run" ] || echo "   captions and styling not compared before these updates replaced them (no mxcli diff on the source model):$ncmp_run"
+  [ -z "$ncmp_run" ] || echo "   screens not fully compared before these updates replaced them (no mxcli diff on the source model; $ncmp_why):$ncmp_run"
   [ -s "$st/unsaved.txt" ] && sed 's/^/   UNSAVED (replay by hand): /' "$st/unsaved.txt"
   [ -n "$files_run" ] && [ -s "$st/overwritten.txt" ] && while IFS= read -r l; do
     case "$files_run" in *" ${l%% *} "*) echo "   FILES-OVERWRITTEN: $l";; esac

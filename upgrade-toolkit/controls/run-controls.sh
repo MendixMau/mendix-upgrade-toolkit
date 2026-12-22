@@ -4353,19 +4353,29 @@ ctl stepupdate-unsaved-not-forced-attended-catch 2 'STOP: NoBaseUi would lose it
 # review of #383: what mxcli diff alone lists is no edit until the package comparison says so. The run's own documents, untouched and
 # with an edit planted in the app's copy (controls/uicompare_control.py)
 UC="python3 $here/uicompare_control.py"
-for uc in wc:WorkflowCommons fb:FeedbackModule 'cap:WorkflowCommons caption' 'cls:WorkflowCommons class Snip_Workflow_MoreActions' 'wid:FeedbackModule widget'; do
+for uc in wc:WorkflowCommons fb:FeedbackModule 'cap:WorkflowCommons caption' 'cls:WorkflowCommons class Snip_Workflow_MoreActions' 'wid:FeedbackModule widget' \
+    ac:Atlas_Core 'siz:Atlas_Core size' 'txt:WorkflowCommons text Snip_WorkflowDashboard_TaskNumbers' 'new:WorkflowCommons newprop Snip_WorkflowDashboard_TaskNumbers'; do
   rm -rf $V/uc-${uc%%:*}; bash -c "$UC $V/uc-${uc%%:*} ${uc#*:}" > $V/uc-${uc%%:*}.txt 2>&1
 done
 newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-diff-noise-snippets-commits-pass 0 'committed [0-9a-f]{7}' '!KEPT' '!UNSAVED' -- nbu --unattended --localedits $V/uc-wc/le.json
 newapp nbu '1 1.0 NoBaseUi\n'
-ctl stepupdate-unsaved-diff-noise-said-catch 0 '8 that mxcli diff lists were set aside, equal to the package .*Snip_TaskDashboard_Numbers.*does not see a widget value set back to its default' -- nbu --unattended --localedits $V/uc-wc/le.json
+ctl stepupdate-unsaved-diff-noise-said-catch 0 '8 that mxcli diff lists were set aside, equal to the package .*Snip_TaskDashboard_Numbers.*does not see a widget value set back to its default, a widget.s default text removed' -- nbu --unattended --localedits $V/uc-wc/le.json
 newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-diff-noise-pages-commits-pass 0 'committed [0-9a-f]{7}' '!KEPT' '!UNSAVED' -- nbu --unattended --localedits $V/uc-fb/le.json
 newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-planted-caption-catch 1 'localedits lists 1: SNIPPET Snip_DashboardContext_Timeline$' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/uc-cap/le.json
 newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-planted-class-catch 1 'localedits lists 1: SNIPPET Snip_Workflow_MoreActions$' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/uc-cls/le.json
+# second review of #383: three edits the comparison set aside as equal
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-planted-region-size-catch 1 'localedits lists 1: LAYOUT Phone_Sidebar$' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/uc-siz/le.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-planted-text-removed-catch 1 'localedits lists 1: SNIPPET Snip_WorkflowDashboard_TaskNumbers$' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/uc-txt/le.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-planted-new-property-catch 1 'localedits lists 1: SNIPPET Snip_WorkflowDashboard_TaskNumbers$' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $V/uc-new/le.json
+newapp nbu '1 1.0 NoBaseUi\n'
+ctl stepupdate-unsaved-diff-noise-layout-commits-pass 0 'committed [0-9a-f]{7}' '!KEPT' '!UNSAVED' -- nbu --unattended --localedits $V/uc-ac/le.json
 ctl localedits-mxdiff-equal-said-catch 0 'mxcli diff: 8 modified.*, 8 of them equal to the package' -- cat $V/uc-wc.txt
 ctl localedits-page-content-catch 0 'ui +CHANGED +page +FeedbackModule\.PopupFailure +content differs from the package; local: .*Own' -- cat $V/uc-wid.txt
 ctl localedits-page-content-pass 0 'UI edits \(pages, layouts\): 0' -- cat $V/uc-fb.txt
@@ -4381,7 +4391,7 @@ ctl stepupdate-unsaved-not-forced-unverified-catch 1 'its answer is not complete
 newapp nbu '1 1.0 NoBaseUi\n2 1.0 NoBaseUiTwo\n'
 ctl stepupdate-unsaved-not-forced-9x-commits-pass 0 'committed [0-9a-f]{7}' '!KEPT' '!UNSAVED' -- nbu --unattended --localedits $V/le-nodiff.json
 newapp nbu '1 1.0 NoBaseUi\n2 1.0 NoBaseUiTwo\n'
-ctl stepupdate-unsaved-9x-one-line-catch 0 '^1:   captions and styling not compared .*: NoBaseUi NoBaseUiTwo$' -- bash -c "$(declare -f nbu); B=$B; S=$S; nbu --unattended --localedits $V/le-nodiff.json | grep 'not compared' | uniq -c | sed 's/^ *//; s/ /:/'"
+ctl stepupdate-unsaved-9x-one-line-catch 0 '^1:   screens not fully compared .*only which widgets a page has and what they point at was compared; texts, styling, data filters, attribute bindings and visibility were not\): NoBaseUi NoBaseUiTwo$' -- bash -c "$(declare -f nbu); B=$B; S=$S; nbu --unattended --localedits $V/le-nodiff.json | grep 'not fully compared' | uniq -c | sed 's/^ *//; s/ /:/'"
 newapp nbu '1 1.0 NoBaseUi\n'
 ctl stepupdate-unsaved-not-forced-no-entry-catch 1 'has no entry for NoBaseUi' 'KEPT: NoBaseUi .*UNSAVED' -- nbu --unattended --localedits $LEC
 newapp nbu '1 1.0 NoBaseUi\n'
