@@ -2988,11 +2988,15 @@ ctl mxversion-window-pick-noavailable-catch 2 '--available' '!Traceback' -- pyth
 ctl mxversion-window-uses-novalue-catch 2 '--uses needs a value' '!Traceback' -- python3 $B/mxversion.py --check 10.24.7 --uses
 ctl mxversion-window-uses-unknown-catch 2 'unknown --uses tag clientcert; known tags: client-certificate, decimal-remote-key' -- python3 $B/mxversion.py --check 11.12.5 --uses clientcert
 ctl mxversion-window-shortrow-catch 0 'line 3 has 3 columns, want 8: row skipped' -- bash -c "printf 'id\tfrom\n#c\nPWX\t1\t2\n' > $T/short.tsv; python3 -c 'import sys; sys.path.insert(0, \"$B\"); import mxversion as m; m.windows(sys.argv[1])' $T/short.tsv"
-ctl mxversion-window-clientcert-11-15-catch 1 '^REFUSE 11\.15\.0: .*No fixed version yet\. \[PW6' '!Fixed in 11\.16\.0' -- python3 $B/mxversion.py --check 11.15.0 --uses client-certificate
-ctl mxversion-window-clientcert-11-15-warn-catch 0 '^WARN 11\.15\.0 \(applies if: client-certificate\).*No fixed version yet' '!Fixed in 11\.16\.0' -- python3 $B/mxversion.py --check 11.15.0
-# PW8 (11.18 move): the 11.16.0, 11.16.1, 11.17.0, 11.17.1 and 11.18.0 notes carry the client certificate known issue again ("do not
+ctl mxversion-window-clientcert-11-15-catch 1 '^REFUSE 11\.15\.0: .*Fixed in 11\.16\.0\. \[PW6: .*11\.16\.0 Fixes' '!No fixed version yet' -- python3 $B/mxversion.py --check 11.15.0 --uses client-certificate
+# the 11.18 target list names the 11.17.0 and 11.18.0 upgrade-relevant items the field run found missing, in both playbooks
+for pb in 10-to-11 11-to-11; do ctl target-1118-items-$pb-catch 0 '^items: 6$' -- bash -c "echo items: \$(tr '\n' ' ' < $TK/playbooks/$pb.md | grep -oE 'deployment/websource|JDBC driver|[Pp]age and snippet variables|XSD imports|[Pp]rimitive variables as widget arguments|System\.TokenInformation' | tr 'A-Z' 'a-z' | sort -u | wc -l | tr -d ' ')"; done
+ctl mxversion-window-clientcert-11-15-warn-catch 0 '^WARN 11\.15\.0 \(applies if: client-certificate\).*Fixed in 11\.16\.0' -- python3 $B/mxversion.py --check 11.15.0
+# PW8: the 11.16.0 notes list the fix (no 11.16 patch lists the issue); the 11.17.0, 11.17.1 and 11.18.0 notes carry it again ("do not
 # upgrade until a fixed version is released", no fixed version named): each is refused with the tag, warned without it
-ctl mxversion-window-clientcert-11-16-catch 1 '^REFUSE 11\.16\.0: .*No fixed version yet' '^REFUSE 11\.16\.1: ' -- bash -c "python3 $B/mxversion.py --check 11.16.0 --uses client-certificate; python3 $B/mxversion.py --check 11.16.1 --uses client-certificate"
+ctl mxversion-window-clientcert-11-16-pass 0 '^OK 11\.16\.0' '^OK 11\.16\.1' -- bash -c "python3 $B/mxversion.py --check 11.16.0 --uses client-certificate; python3 $B/mxversion.py --check 11.16.1 --uses client-certificate"
+# the brain's own records say the same (docs.mendix.com 11.15 and 11.16 pages): the issue in 11.15.0, the fix in 11.16.0, no issue in 11.16.x
+ctl mxversion-window-clientcert-records-catch 0 '^11\.15\.0 known-issue 11\.16\.0,11\.16\.0 fix None,11\.17\.0 known-issue None,11\.17\.1 known-issue None,11\.18\.0 known-issue None$' -- python3 -c "import json, sys; print(','.join(sorted(f\"{d['version']} {d['change_type']} {d['fixed_in']}\" for d in map(json.loads, open(sys.argv[1])) if d['version'][:5] in ('11.15', '11.16', '11.17', '11.18') and 'client certificate authentication' in d['text'])))" $TK/../releasenotes/sp-changes.jsonl
 ctl mxversion-window-clientcert-11-17-catch 1 '^REFUSE 11\.17\.0: ' '^REFUSE 11\.17\.1: ' -- bash -c "python3 $B/mxversion.py --check 11.17.0 --uses client-certificate; python3 $B/mxversion.py --check 11.17.1 --uses client-certificate"
 ctl mxversion-window-clientcert-11-18-catch 1 '^REFUSE 11\.18\.0: .*No fixed version yet\. \[PW8: .*11/11\.18 \(11\.18\.0 Known Issues\)' -- python3 $B/mxversion.py --check 11.18.0 --uses client-certificate
 ctl mxversion-window-clientcert-11-18-warn-catch 0 '^WARN 11\.18\.0 \(applies if: client-certificate\)' -- python3 $B/mxversion.py --check 11.18.0
@@ -3003,7 +3007,7 @@ ctl mxversion-window-clientcert-11-18-later-warn-catch 0 '^WARN 11\.18\.1 .*note
 ctl mxversion-window-clientcert-11-15-pick-catch 2 'no usable 11\.15 patch' -- python3 $B/mxversion.py --pick 11.15 --available 11.15.0 --uses client-certificate
 ctl mxversion-window-clientcert-11-15-pick-pass 0 '^11\.15\.0$' -- python3 $B/mxversion.py --pick 11.15 --available 11.15.0
 ctl mxversion-window-notsv-catch 2 'cannot read' -- env UPG_PATCH_WINDOWS=$FR/no-such.tsv python3 $B/mxversion.py --check 10.24.7
-ctl mxversion-window-clientcert-11-16-pick-catch 2 'no usable 11\.16 patch' -- python3 $B/mxversion.py --pick 11.16 --available 11.16.0,11.16.1 --uses client-certificate
+ctl mxversion-window-clientcert-11-16-pick-pass 0 '^11\.16\.1$' -- python3 $B/mxversion.py --pick 11.16 --available 11.16.0,11.16.1 --uses client-certificate
 # LTS-1 recommended target (11.18 move): targetpick.py recommends 11.12 for an app that uses client certificates (a call
 # action's ClientCertificate identifier, a ClientCertificate* runtime setting), 11.18 otherwise and for a source on 11.13 to
 # 11.17 (formerly parked; 11.12 would be a downgrade); auto mode records the recommendation ASSUMED, attended asks (exit 13)
@@ -3025,7 +3029,8 @@ mkdir -p $TPW/empty-app
 ctl targetpick-auto-unknown-refused-catch 2 'client-certificate use unknown \(no single model file in the app folder\): nothing recorded' '!^DECISION' '^no-ledger$' -- bash -c "$TP --source 10.24.28 --app $TPW/empty-app --work $TPW/unk --mode auto; rc=\$?; [ -e $TPW/unk/DECISIONS.md ] || echo no-ledger; exit \$rc"
 ctl targetpick-unknown-says-not-checked-catch 0 '^CLIENT-CERT unknown: no single model file' 'client-certificate use NOT checked' '!no client certificates seen' -- $TP --source 10.24.28 --app $TPW/empty-app
 ctl targetpick-auto-not-seen-residual-risk-catch 0 '\| 11\.18 \| no client certificates seen .*residual risk: a certificate set only in an environment.s runtime settings .*\| agent \| ASSUMED \|' -- bash -c "$TP --source 10.24.28 --app $(model clientcert-none) --work $TPW/seen --mode auto > /dev/null; cat $TPW/seen/DECISIONS.md"
-ctl targetpick-1116-source-has-issue-catch 0 '^RECOMMEND stay: .*the source 11\.16\.1 itself already has this known issue' -- $TP --source 11.16.1 --app $(model clientcert-setting)
+ctl targetpick-1117-source-has-issue-catch 0 '^RECOMMEND stay: .*the source 11\.17\.1 itself already has this known issue' -- $TP --source 11.17.1 --app $(model clientcert-setting)
+ctl targetpick-1116-source-stays-without-issue-catch 0 '^RECOMMEND stay: the app uses client certificates and 11\.18\.0 does not send them' '!itself already has' '!^  [0-9]\. 11\.12' -- $TP --source 11.16.1 --app $(model clientcert-setting)
 ctl targetpick-hold-pipe-kept-in-cell-catch 0 '^S-1 \| target: Mendix version \| version \| 11\.12 \| policy A / B \| agent \| ASSUMED \| closes by: triage item 2$' -- bash -c "$TP --source 10.24.28 --app $(model clientcert-none) --hold 'policy A | B' --work $TPW/pipe --mode auto > /dev/null; cat $TPW/pipe/DECISIONS.md"
 # the rule text: 11.18 is the recommended target, a reasoned 11.12 pick is valid (not INVALID), 11.13 to 11.17 are no longer parked
 ctl lts1-reasoned-1112-valid-catch 0 'recommended target is the latest released LTS, Mendix 11\.18' 'A reasoned 11\.12 pick is valid, never INVALID' 'or 11\.12 with no recorded reason, is INVALID' '!parked until the next LTS' '^triage: targetpick\.py' -- bash -c "tr '\n' ' ' < $TK/SKILL.md | tr -s ' ' | grep -oE 'recommended target is the latest released LTS, Mendix 11\.18|A reasoned 11\.12 pick is valid, never INVALID|or 11\.12 with no recorded reason, is INVALID|parked until the next LTS'; grep -q 'targetpick\.py --source' $TK/steps/triage.md && echo 'triage: targetpick.py'"
