@@ -2962,6 +2962,9 @@ ctl mxversion-window-uses-novalue-catch 2 '--uses needs a value' '!Traceback' --
 ctl mxversion-window-uses-unknown-catch 2 'unknown --uses tag clientcert; known tags: client-certificate, decimal-remote-key' -- python3 $B/mxversion.py --check 11.12.5 --uses clientcert
 ctl mxversion-window-shortrow-catch 0 'line 3 has 3 columns, want 8: row skipped' -- bash -c "printf 'id\tfrom\n#c\nPWX\t1\t2\n' > $T/short.tsv; python3 -c 'import sys; sys.path.insert(0, \"$B\"); import mxversion as m; m.windows(sys.argv[1])' $T/short.tsv"
 ctl mxversion-window-clientcert-11-15-catch 1 '^REFUSE 11\.15\.0: .*No fixed version yet\. \[PW6' '!Fixed in 11\.16\.0' -- python3 $B/mxversion.py --check 11.15.0 --uses client-certificate
+ctl mxversion-window-pw6-source-row-catch 0 '\[PW6: .*11\.16\.0 Known Issues' '!11\.16\.0 Fixes' -- python3 $B/mxversion.py --check 11.15.0   # the 11.16.0 notes list no fix (11.18 field run)
+# the 11.18 target list names the 11.17.0 and 11.18.0 upgrade-relevant items the field run found missing, in both playbooks
+for pb in 10-to-11 11-to-11; do ctl target-1118-items-$pb-catch 0 '^items: 6$' -- bash -c "echo items: \$(tr '\n' ' ' < $TK/playbooks/$pb.md | grep -oE 'deployment/websource|JDBC driver|[Pp]age and snippet variables|XSD imports|[Pp]rimitive variables as widget arguments|System\.TokenInformation' | tr 'A-Z' 'a-z' | sort -u | wc -l | tr -d ' ')"; done
 ctl mxversion-window-clientcert-11-15-warn-catch 0 '^WARN 11\.15\.0 \(applies if: client-certificate\).*No fixed version yet' '!Fixed in 11\.16\.0' -- python3 $B/mxversion.py --check 11.15.0
 # PW8 (11.18 move): the 11.16.0, 11.16.1, 11.17.0, 11.17.1 and 11.18.0 notes carry the client certificate known issue again ("do not
 # upgrade until a fixed version is released", no fixed version named): each is refused with the tag, warned without it
