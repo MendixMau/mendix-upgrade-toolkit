@@ -1100,7 +1100,7 @@ def open_handoffs(work):
     convert waits for them (GH-97). The item is held when the recommendation in PROPOSAL.md or the option on its deciding line (deciding_line) is a hand-off
     (the sign-off and an unattended run take the recommendation, so ASSUMED and signed-off lines never release it).
     Answered = an answers_handoff line (another option, a named signer, status CONFIRMED, APPROVED or DECIDED). An answer on linked module
-    updates that planloss.py will not act on (another list, a changed file) is not an answer: held, with the reason. Returns ["P-n kind: name", ...]; none when PROPOSAL.md has no item."""
+    updates that planloss.py will not act on (another list, a changed file) is not an answer: held, with the reason. Returns [("P-n kind: name", [each element a linked-updates answer covers])]; none when PROPOSAL.md has no item."""
     import planloss
     text = read(os.path.join(work, "PROPOSAL.md")) or ""
     sec = re.search(r"^## 3\. .*?(?=^## 4\. |\Z)", text, re.M | re.S)
@@ -1114,9 +1114,9 @@ def open_handoffs(work):
         name = head.partition(": ")[2]
         again = planloss.reopened(work, name, d) if d else ""
         if any(HANDOFF.search(o) for o in standing) and not (planloss.answered(d) if name.startswith(planloss.NAME) else answers_handoff(d)):
-            out.append(f"{iid} {head}")
+            out.append((f"{iid} {head}", planloss.covers(work, name)))
         elif again:
-            out.append(f"{iid} {head} ({again})")
+            out.append((f"{iid} {head} ({again})", planloss.covers(work, name)))
     return out
 
 
@@ -1483,8 +1483,8 @@ def main():
     a.work = os.path.abspath(a.work)
     if a.handoffs:
         open_items = open_handoffs(a.work)
-        for it in open_items:
-            print(it)
+        for it, covers in open_items:
+            print("\n".join([it] + [f"- {x}" for x in covers]))
         return 1 if open_items else 0
     out_path = os.path.join(a.work, "PROPOSAL.md")
     old = read(out_path)
@@ -1652,7 +1652,8 @@ def main():
     os.replace(tmp, out_path)
     if a.unattended:
         rows = [("P-0", "proposal", "proposal", "continue without a sign-off", "Interview mode: unattended signs nothing; the run goes on at the recommendations")]
-        rows += [(it["id"], it["name"], it["kind"], it["rec"], "unattended: recommendation taken, nobody asked") for it in F.items3]
+        rows += [(it["id"], it["name"], it["kind"], it["rec"], "unattended: nobody chose for a person, the convert waits for their answer" if HANDOFF.search(it["rec"]) else
+                  "unattended: recommendation taken, nobody asked") for it in F.items3]
         write_decisions(F, rows, "-", "ASSUMED (unattended)", "a person signs PROPOSAL.md section 6")
         # routine work with a known result (section 2) goes ahead in auto mode; only a real decision waits for a person (the owner, 2026-11-17)
         routine = {s: k for s, k in sids.items() if k.startswith("2:")}

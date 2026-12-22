@@ -623,6 +623,18 @@ def stop_meta(body):
     return out
 
 
+LINKED_WHY = ("The new versions of these modules need each other, so they are one choice. Everything listed here is stored in the app's database "
+              "today and has no place in the new versions.")
+LINKED_SAYS = {"update all": "The rows and values of everything on the list are dropped from every environment's database at the first start. This cannot be undone.",
+               "keep all": "All of them stay as they are now, with their data. They miss the Marketplace fixes and may not run on the new Mendix version."}
+
+
+def proposal_answered(row, name):
+    """A DECISIONS.md line that releases the hold before the convert (proposal.py open_handoffs)."""
+    import proposal
+    return planloss.answered(row) if name.startswith(planloss.NAME) else proposal.answers_handoff(row)
+
+
 LIST_MAX = 40   # more lines than this are read in the file, not on a card
 
 
@@ -858,10 +870,16 @@ def build_model(work):
         for n, o in enumerate(opts_txt, 1):
             if short(o, 110) != opts[0]["label"]:   # the recommended option is already the first one (WM1: "keep old version" twice)
                 opts.append({"key": f"o{n}", "label": short(o, 110), "causes": ""})
-        lopen = ""
+        lopen, its, ask = "", [], ""
         if it["name"].startswith(planloss.NAME):
             # the ledger keeps only the key of an answer: the key names the list, so an answer to an earlier list never becomes one to this list
+            its = planloss.covers(work, it["name"])   # every element the answer gives up, whole: pending, the page and brief.py show it
+            n_mod = it["name"].count(",") + 1
+            ask = f"Update these {n_mod} modules together and lose the stored data listed here: {it['name'][len(planloss.NAME):]}?" if its else ""
+            opts = opts[:1] + [o for o in opts[1:] if not o["label"].startswith(opts[0]["label"] + ";")]   # the recommendation, not twice
             for o in opts:
+                if its:
+                    o["causes"] = next((v for k, v in LINKED_SAYS.items() if o["label"].startswith(k)), "")
                 m = re.search(r"approve the loss of list (\w+)", o["label"])
                 o["key"] += f"-{m.group(1)}" if m else ""
             if not last.get(pid) or last[pid].get("choice") not in [o["key"] for o in opts]:
@@ -881,7 +899,7 @@ def build_model(work):
         # Blocked on you while DECISIONS.md held them CONFIRMED with the sign-off)
         if not jopen and not lopen and not last.get(pid) and signed and row and len(row) > 5 and row[5] in ("CONFIRMED", "DECIDED"):
             last[pid] = {"item": pid, "choice": row[2], "by": row[4], "via": "sign-off"}
-        if is_assumed and not last.get(pid):
+        if is_assumed and not last.get(pid) and not re.search(r"hand to a named person", opts[0]["label"], re.I):
             assumed.append(pid)
         need = ""
         if jopen:
@@ -890,11 +908,14 @@ def build_model(work):
                     "the Java rewrite. ")
         elif lopen:
             need = f"Needs your answer again: {lopen}. "
-        items.append({"id": pid, "kind": "plan-choice", "hidden": not (jopen or lopen), "reopened": bool(lopen), "signer": "person" if it["name"].startswith(planloss.NAME) else "", "dot": "warn", "title": f"{it['name']} ({it['kind']})", "step": "propose",
-                      "meta": "Plan choice" + (": needs your explicit answer" if jopen else ": needs your answer again" if lopen else ""), "problem": need + short(it["sub"].get("evidence", ""), 260),
+        said = last.get(pid) or row and proposal_answered(row, it["name"])
+        waits = bool(re.search(r"hand to a named person", opts[0]["label"], re.I)) and not said   # proposal.py open_handoffs: the convert waits, also unattended
+        items.append({"id": pid, "kind": "plan-choice", "list": its, "ask": ask, "waits": waits, "hidden": not (jopen or lopen or waits), "reopened": bool(lopen), "signer": "person" if it["name"].startswith(planloss.NAME) else "", "dot": "warn", "title": f"{it['name']} ({it['kind']})", "step": "propose",
+                      "meta": "Plan choice" + (": needs your explicit answer" if jopen else ": needs your answer again" if lopen else ": the conversion waits for a person's answer" if waits else ""),
+                      "problem": need + (LINKED_WHY if its else short(it["sub"].get("evidence", ""), 260)),
                       "rec": "rec", "rec_text": need + short(rec_txt, 320),
                       "options": opts, "decided": last.get(pid), "assumed": is_assumed,
-                      "unattended": bool(row and len(row) > 5 and "ASSUMED (unattended)" in row[5]),   # nobody was asked: listed for review, no card (issue 11 item 4) "effort": effort_of(rec_txt),
+                      "unattended": bool(row and len(row) > 5 and "ASSUMED (unattended)" in row[5]) and not waits,   # nobody was asked: listed for review, no card (issue 11 item 4) "effort": effort_of(rec_txt),
                       "evidence": evidence.for_item(work, it["name"], it["kind"])})
     plan_signed = bool(signed)
     if P["present"] and not plan_signed:
@@ -907,7 +928,7 @@ def build_model(work):
                 it_ = by_id.get(pid) or {}
                 arows.append({"id": pid, "text": short(" ".join(x for x in ((it_.get("title") or pid) + ":", (it_.get("options") or [{}])[0].get("label")) if x), 140)})
         else:
-            arows = [{"id": r["id"], "text": short(r.get("title") or r["id"], 140)} for r in recs if (r.get("approval") or {}).get("state") == "assumed"]
+            arows = [{"id": r["id"], "text": short(r.get("title") or r["id"], 140)} for r in recs if (r.get("approval") or {}).get("state") == "assumed" and not stp.waits_for_person(r)]
         n = len(arows)
         add({"id": "signoff", "kind": "signoff", "dot": "warn", "title": "Sign the plan",
              "meta": f"{pl(n, 'choice')} {'was' if n == 1 else 'were'} assumed by the agent" if n else "Nothing changes in the app before you approve",

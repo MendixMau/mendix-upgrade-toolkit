@@ -279,6 +279,22 @@ def load(work):
         return None
 
 
+def covered(g):
+    """["entity M.E (removed)"]: every element one answer gives up, entities (whole tables) first, then attributes, then associations."""
+    rank = {"entity": 0, "attribute": 1, "association": 2}
+    return [f"{qn} ({'no longer stored' if f.startswith('PERSISTENCE') else 'removed'})"
+            for f, qn in sorted(elements(g), key=lambda x: rank.get(x[1].split(" ")[0], 3))]
+
+
+def covers(work, name):
+    """The whole list behind the plan item NAME, for `decisions.py pending`, the page and the convert stop; [] when nothing stored goes
+    (or planloss.json cannot be trusted: outdated() says so). What no answer covers comes last."""
+    g = next((g for g in (load(work) or {}).get("groups") or [] if item_name(g) == name), None)
+    if not g or list_id(g) != g["list"] or not elements(g):
+        return []
+    return covered(g) + [f"NOT covered by this answer, check by hand: {x}" for x in g.get("not_covered") or []]
+
+
 def outside(d):
     """One line on the stored data that planned updates in no group drop (11.18 field run: MendixSSO.AuthRequest.Nonce was nowhere in the plan)."""
     rows = [f"{m['name']} {m['version']}: " + ", ".join(ln.split(" ", 1)[1] for ln in m["loss"]) for m in (d or {}).get("outside") or []]
@@ -309,8 +325,7 @@ def item(g, notes=()):
     if not loss:
         yes = f"update all {len(ms)} together"
         return "module", item_name(g), ev, f"{yes} | {keep} | {hand}", yes, "S", "one of them kept back breaks the pages of the others"
-    ev += f" STORED DATA that is gone after these updates, list {g['list']}, {len(loss)} element(s): " + "; ".join(
-        f"{qn} ({'no longer stored' if f.startswith('PERSISTENCE') else 'removed'})" for f, qn in loss)
+    ev += f" STORED DATA that is gone after these updates, list {g['list']}, {len(loss)} element(s): " + "; ".join(covered(g))
     if g.get("other"):
         ev += ". Of these, " + ", ".join(ln.split(" ")[2] for ln in g["other"]) + (" sit" if len(g["other"]) > 1 else " sits") + " in a module of its own that builds on them"
     ev += ". Approving means the rows and values of exactly these elements are dropped from every environment's database at the first start"

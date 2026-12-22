@@ -1140,10 +1140,12 @@ def step_cells(rec):
     # GH-294: an assumed step with source "unattended" is listed for review and asks nobody (step_row: no card, no buttons), so its
     # cell must not read as a stop that waits for a person: the stand-ins step stayed "Needs your OK" after the plan was signed
     nobody = state == "assumed" and (ap or {}).get("source") == "unattended"
-    if nobody:
+    if nobody and stp.waits_for_person(rec):   # 11.18 field run, S-29: the linked updates said "nobody was asked, the run does not wait"
+        nobody, lines = False, [x for x in (pr.get("say"), "Only a named person can answer this. Nothing was chosen for them, and the conversion waits for the answer.") if x]
+    elif nobody:
         lines = [x for x in (pr.get("say"), "Taken at the recommendation by the agent; nobody was asked. It is listed for review, and the run does not wait for it.") if x]
     plan = {"approved": lambda: cell("ok", "Approved", lines),
-            "assumed": lambda: cell("wait", "Assumed, not asked", lines) if nobody else cell("you", "Needs your OK", lines),
+            "assumed": lambda: cell("wait", "Assumed, not asked", lines) if nobody else cell("you", "Needs an answer" if stp.waits_for_person(rec) else "Needs your OK", lines),
             "rejected": lambda: cell("bad", "Rejected", lines)}.get(state, lambda: cell("wait" if pr.get("say") else "none", "Not approved yet" if pr.get("say") else "Not proposed", lines or [gaps.get("proposed") or "Nothing was proposed for this step."]))()
     if (rec.get("topic") or "").startswith("person:"):   # cold test WM1: these showed as open approvals after the plan was approved
         plan = cell("none", "For a person", [pr.get("say") or "A person does this; the toolkit lists it so it is not forgotten."])
@@ -1227,7 +1229,7 @@ def step_row(rec, work=None):
     # slice 8: only a step that is still assumed (or has no approval) gets the buttons; an answered step shows who answered
     r["ask"] = ap.get("state") in (None, "assumed") and not (rec.get("topic") or "").startswith("person:")
     if r["ask"] and ap.get("source") == "unattended":   # an unattended run asked nobody: the choice is listed for review, no card (issue 11 item 4)
-        r["ask"], r["unattended"] = False, True
+        r["ask"], r["unattended"] = False, not stp.waits_for_person(rec)   # that one is asked by its plan item's own card
     if ap.get("state") in ("approved", "rejected"):
         r["ans"] = {"state": ap["state"], "by": ap.get("by") or "", "day": _answered(ap), "reason": ap.get("reason") or ""}
     states = [c["s"] for c in cells.values() if c["s"] not in ("ok", "none")]
@@ -2566,7 +2568,7 @@ async function decide(it,btn){
   }catch(e){btn.disabled=false;if(msg)msg.textContent="Could not save: "+(e&&e.message?e.message:e)}
 }
 // the Resolve buttons open their question on a copy of the page too (the live page wires the same click; an open dialog is left alone)
-document.querySelectorAll(".resolve[data-q]").forEach(b=>b.addEventListener("click",()=>{const d=document.getElementById(b.dataset.q);if(d&&d.showModal&&!d.open)d.showModal()}));
+document.querySelectorAll(".resolve[data-q]").forEach(b=>b.addEventListener("click",()=>{const d=document.getElementById(b.dataset.q);if(d&&d.showModal&&!d.open){d.showModal();d.scrollTop=0}}));
 document.querySelectorAll(".qclose").forEach(c=>c.addEventListener("click",()=>c.closest("dialog").close()));
 const nr=document.getElementById("nowrun");if(nr)nr.addEventListener("click",()=>nr.classList.toggle("open"));
 (async()=>{
@@ -2754,7 +2756,9 @@ def h_stopped(s):
 def open_questions(model):
     """The items a person still has to answer, one question card each: plan choices and judgments first, the sign-off last."""
     qs = [i for i in model["items"] if i.get("options") and not i.get("decided") and i["kind"] != "confirmgroup" and not i.get("unattended")]
-    return sorted(qs, key=lambda i: i["kind"] == "signoff")
+    # a stop that only waits for plan items goes after their own cards: those are what the person answers
+    held = any(i.get("waits") for i in qs)
+    return sorted(qs, key=lambda i: 2 if i["kind"] == "signoff" else int(held and "handed to a named person" in i["title"]))
 
 
 def own_asks(asks, qs):
@@ -2771,6 +2775,8 @@ def question_of(i):
     if i["title"].endswith("(check)"):   # a triage check that did not run (proposal.py, release notes)
         return f"The {i['title'][:-8].strip().lower()} check did not run. How do we go on?"
     t = re.sub(r"\s*\((module|widget|jar|java)\)$", "", i["title"])
+    if i.get("ask"):
+        return i["ask"]
     return {"plan-choice": f"What should the upgrade do with {t}?", "signoff": "Approve the plan and start the upgrade?",
             "confirm": f"Accept this change: {t}?"}.get(i["kind"], t)
 

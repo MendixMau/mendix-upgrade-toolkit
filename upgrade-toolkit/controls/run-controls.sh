@@ -9976,6 +9976,44 @@ for h in line reason add import ledger; do
   ctl planloss-signer-$h-person-pass 0 "!approvals 0" "!waits 1" "^$h 'Claude Monet': approvals 2, waits 0$" "^$h 'Owner': approvals 2, waits 0$" "!exit [1-9]" -- bash "$PL/names.sh" "$PR" "$PLI" "$PLY" $h "${PEOPLE[@]}"
 done
 ctl planloss-signer-refused-row-pending-catch 0 "^$PLI  linked module updates" -- sh -c "bash $PL/names.sh $PR $PLI '$PLY' ledger 'Claude Code' > /dev/null; python3 $B/decisions.py pending --work $PR/nm"
+# review of #379: the item carries every element the answer gives up, stored data first and uncut: in pending, on the page, in the convert stop
+cat > "$PL/list.sh" <<'SH'
+#!/bin/bash
+# list.sh PR DIR: DIR = the answered-by-nobody run with the 7 elements of the 11.18 field run plus 38 made-up ones in its list (45)
+PR=$1; W=$1/$2; cp -R "$PR/pl1" "$W"
+python3 - "$W" "$B" <<'PY'
+import json, sys
+w, b = sys.argv[1:]; sys.path.insert(0, b); import planloss
+d = json.load(open(w + "/planloss.json")); g = d["groups"][0]; old, was = g["list"], len(planloss.elements(g))
+seven = ["REMOVED attribute WorkflowCommons.Configuration.ShowAssigneeMigration", "REMOVED attribute WorkflowCommons.Configuration.ShowKeyMigration",
+         "REMOVED attribute WorkflowCommons.Configuration.VerifiedAssigneeMigration", "REMOVED attribute WorkflowCommons.Configuration.VerifiedKeyMigration",
+         "REMOVED association WorkflowCommons.UserTaskView_Assignee", "REMOVED association WorkflowCommons.WorkflowComment_WorkflowView",
+         "PERSISTENCE_LOST entity Atlas_Web_Content.LoginContext"]
+for m in g["modules"]:
+    m["loss"] = []
+g["other"] = []; g["modules"][0]["loss"] = seven + [f"REMOVED attribute WorkflowCommons.Extra.A{n:02d}" for n in range(38)]
+g["list"] = planloss.list_id(g); json.dump(d, open(w + "/planloss.json", "w"))
+for f in ("PROPOSAL.md", "DECISIONS.md", "steps.jsonl"):
+    t = open(f"{w}/{f}").read().replace(old, g["list"]).replace(f"({was} elements)", "(45 elements)"); open(f"{w}/{f}", "w").write(t)
+PY
+SH
+PLHOC="B=$B DRY=0 RUN=$PR SOURCE=10.24.26.1 TARGET=11.18.0; eval \"\$(sed -n '/^die4() {/p; /^step_convert() {/,/^}/p' $B/cloud/upgrade-pipeline.sh)\"; APP=$PR/hoapp; mkdir -p \$APP; project_version() { echo 10.24.26.1; }; major() { echo \${1%%.*}; }; disk_gate() { :; }; nj_meta() { :; }; NJC=; nj_add() { NJC=\$1; echo \"STOP \$1 \$2\"; printf '%s\n' \"\$3\"; }; nj_flush() { [ -z \"\$NJC\" ] || exit \$NJC; }; rerun_cmd() { echo rerun; }; note() { echo \"NOTE \$*\"; }; say() { echo \"SAY \$*\"; }"
+bash "$PL/list.sh" "$PR" pl45
+ctl planloss-list-pending-catch 0 '^FIRST:       - entity Atlas_Web_Content\.LoginContext \(no longer stored\)$' '^COUNT: 45$' '^      - association WorkflowCommons\.WorkflowComment_WorkflowView \(removed\)$' '^      - attribute WorkflowCommons\.Extra\.A37 \(removed\)$' '!too many' -- sh -c "python3 $B/decisions.py pending --work $PR/pl45 > $PR/pl45.txt; sed -n '/^$PLI  /,/^\$/p' $PR/pl45.txt > $PR/pl45.item; echo \"FIRST: \$(grep '^      - ' $PR/pl45.item | head -1)\"; echo \"COUNT: \$(grep -c '^      - ' $PR/pl45.item)\"; cat $PR/pl45.item"
+ctl planloss-list-page-catch 0 '^items: 45$' '^first: entity Atlas_Web_Content\.LoginContext \(no longer stored\)$' '^question: Update these 3 modules together and lose the stored data listed here: Atlas_Core, Atlas_Web_Content, WorkflowCommons\?$' '^hand options: 1$' -- sh -c "python3 $B/cockpitpage.py --work $PR/pl45 --out $PR/pl45.html --standalone > /dev/null; python3 - $PR/pl45.html $PLI <<'PY'
+import html, re, sys
+t = open(sys.argv[1]).read(); i = t.find('data-item=\"' + sys.argv[2] + '\"'); c = t[i:t.find('</dialog>', i)] if i >= 0 else ''
+l = re.findall('<li>(.*?)</li>', (re.findall('<ul class=\"covers\">.*?</ul>', c) or [''])[0])
+print('items:', len(l)); print('first:', (l or [''])[0]); print('question:', html.unescape(''.join(re.findall('<h3>(.*?)</h3>', c)))); print('hand options:', c.count('<b>hand to a named person'))
+PY"
+ctl planloss-list-convert-stop-catch 13 'STOP 13 Convert held' 'data: linked module updates' '^- entity Atlas_Web_Content\.LoginContext \(no longer stored\)$' '^- attribute WorkflowCommons\.Extra\.A37 \(removed\)$' '^- association WorkflowCommons\.UserTaskView_Assignee \(removed\)$' '!convert-reached' -- bash -c "$PLHOC; WORK=$PR/pl45; step_convert"
+ctl planloss-list-handoffs-count-catch 1 '^45$' -- sh -c "python3 $B/proposal.py --handoffs --work $PR/pl45 > $PR/pl45.ho; r=\$?; grep -c '^- ' $PR/pl45.ho; exit \$r"
+ctl planloss-not-chosen-text-catch 0 "'l': 'Needs an answer'" 'Only a named person can answer this' 'the conversion waits for the answer' '!nobody was asked' '!does not wait' 'line: .*nobody chose for a person, the convert waits' -- sh -c "cd $B; python3 -c \"
+import sys, steps, cockpitmatrix as cm
+r = next(r for r in steps.load(sys.argv[1])[0] if 'inked module updates' in (r.get('title') or ''))
+c = cm.step_cells(r); p = (c[0] if isinstance(c, tuple) else c)['plan']; print('cell:', p)\" $PR/pl1; echo \"line: \$(grep 'linked module updates' $PR/pl1/DECISIONS.md)\""
+ctl planloss-other-item-still-nobody-asked-pass 0 'recommendation taken, nobody asked' -- sh -c "grep '^P-' $PR/pl1/DECISIONS.md | grep -v 'hand to a named person'"
+ctl planloss-page-opens-at-top-catch 0 'd\.showModal\(\);d\.scrollTop=0' -- cat $PR/pl45.html
 # only local edits, no data loss: still one question, but its recommendation is the update and nothing waits for a person
 cp -R "$PR/pl0" "$PR/pl7"
 python3 - "$PR/pl7/planloss.json" <<'PY'

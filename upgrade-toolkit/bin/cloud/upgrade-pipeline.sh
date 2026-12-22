@@ -2031,7 +2031,7 @@ step_convert() {
       nj_add 13 "Convert held: the hand-off check failed" "proposal.py --handoffs exited $hrc, so it is unknown whether an item is handed to a named person. The convert has not run and the app is unchanged. Run python3 $B/proposal.py --handoffs --work $WORK to see the error, fix it, then rerun: $(rerun_cmd)"
       nj_flush
     elif [ "$hrc" = 1 ]; then
-      nj_meta person "$(printf '%s\n' "$ho" | grep -c '') item(s) are handed to a named person and wait for their answer. Has that person answered?" "none:only the named person can decide this" "answer|The named person picks another option for each item|Record the choice on the P-n item with decisions.py add --item P-n --choice KEY --by NAME (or tell the agent in chat); an item still on hand to a named person keeps the convert held."
+      nj_meta person "$(printf '%s\n' "$ho" | grep -c '^P-') item(s) are handed to a named person and wait for their answer. Has that person answered?" "none:only the named person can decide this" "answer|The named person picks another option for each item|Record the choice on the P-n item with decisions.py add --item P-n --choice KEY --by NAME (or tell the agent in chat); an item still on hand to a named person keeps the convert held."
       nj_add 13 "Convert held: an item is handed to a named person and is not answered" "$ho
 
 The convert has not run and the app is unchanged. Answering means the named person picks one of the other options of the item (not hand to a named person) and it is recorded as theirs, with their name, as a decision on the P-n item (decisions.py add --item P-n --choice KEY --by NAME, or in chat so the agent records it); the sign-off and an unattended run do not answer it. Then rerun: $(rerun_cmd)"
