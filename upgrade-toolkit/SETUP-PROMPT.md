@@ -26,7 +26,8 @@ the proposal sign-off, stop there, and carry on only after I have signed.
   `bin/cloud/cockpit-up.sh`). If that line was not printed because the server was already up, read the port from
   `$W/.cockpit-port` (beside the cockpit page when `UPG_COCKPIT_OUT` is set) and give me `http://127.0.0.1:<port>/`.
   Point me at `$W/PROPOSAL.md`. I sign in the cockpit, or I write `Signed-off: <name> <date>` in section 6 myself.
-- In a cloud session the cockpit binds to 127.0.0.1: expose its port through the app's preview if you can. If you cannot,
+- In a cloud session the cockpit binds to 127.0.0.1: send me the page as `SKILL.md` "Show the page" says, and expose its port
+  through the app's preview if you can (only the live page can take my signature). If you cannot,
   tell me you cannot reach it and I sign `PROPOSAL.md` section 6 myself; never sign in my place.
 - You never sign for me. You never write the `Signed-off:` line, never write `Status: PAUSED`, never send the sign-off to
   the cockpit server (`POST /decide` with `"item": "signoff"`), never run `decisions.py import` on a sign-off row you wrote

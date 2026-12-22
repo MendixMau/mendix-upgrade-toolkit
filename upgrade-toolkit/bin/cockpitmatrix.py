@@ -1750,6 +1750,8 @@ def brief(work, model, rows, g, tl):
         now = f"Paused, waiting for {nask} {'answer' if nask == 1 else 'answers'} from you." + (f" {stuck}" if stuck else "")
     elif stopped and sinfo.get("handoff"):
         now = "Paused: the agent cannot get past this alone." + (f" {stuck}" if stuck else "")
+    elif stopped and sinfo.get("unsure"):   # never "nothing for you" when the recorded facts do not say who has to act (T7, T12)
+        now = "Paused: the agent looks at the errors first. It is not known yet whether you have to answer something."
     elif stopped:
         now = "Paused: the agent has to do something and rerun. Nothing for you to answer."
     elif running:
@@ -1855,6 +1857,8 @@ def brief(work, model, rows, g, tl):
         what = unfile(re.sub(r"\s*\((?:exit|code)\b[^)]*\)", "", what).strip())   # "(exit 1, 7 ERROR at lines)" is the script's words, not the reader's
         act = {"kind": "agent", "text": "Nothing you can answer here. The agent has to " + (f"finish this ({what}) and " if what else "") + "rerun.", "rec": "", "q": "",
                "time": f"It reruns from {stopped['step']}. If your agent is not running, ask it to carry on." if stopped.get("step") else ""}
+        if sinfo.get("unsure"):
+            act.update(kind="agent", text=f"The agent looks at this first; you may get a question. {sinfo['unsure'].rstrip('.')}.")
         if sinfo.get("handoff"):   # an agent-owned stop with no route the agent can take is a hand-off, not "the agent will finish this" (lane B, PMNT, LDMS, PSOP)
             why, needs = sinfo["handoff"]
             act = {"kind": "handoff", "text": f"The agent cannot get past this alone: {why}.", "rec": f"It needs: {needs}.", "q": "",

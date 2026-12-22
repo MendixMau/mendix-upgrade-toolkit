@@ -1,0 +1,4 @@
+ROUTE FeedbackModule REPLAY: 3 UI element(s)/constant(s) saved and replayed onto the new version (its kept line is from an earlier pass: the last update pass did not reach FeedbackModule, so it is routed again, not held)
+ROUTE MendixSSO HOLD: real logic edit: entity MendixSSOUser, jar_dependency com.nimbusds:oauth2-oidc-sdk, jar_dependency org.apache.commons:commons-text (move it to MendixSSO_Ext, then update)
+ROUTE Atlas_Core HOLD: local theme/javascript file edits refuse the update (FILES-EDITED)
+ROUTE Atlas_Web_Content HOLD: local theme/javascript file edits refuse the update (FILES-EDITED)

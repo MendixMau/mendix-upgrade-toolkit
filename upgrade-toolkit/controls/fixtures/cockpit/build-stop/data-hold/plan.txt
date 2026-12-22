@@ -1,0 +1,4 @@
+117187 4.8.0 Atlas_Core   # was 3.22.1
+117183 4.4.0 Atlas_Web_Content   # was 3.9.0
+109515 8.0.1 NanoflowCommons   # was 6.0.0
+117066 4.13.0 WorkflowCommons   # was 3.12.1

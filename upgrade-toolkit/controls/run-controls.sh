@@ -3862,7 +3862,7 @@ ctl pipeline-build-javaapi-signed-applies-pass 0 '^Upgrade-Change: repair repair
 ctl pipeline-build-javaapi-signed-only-waits-catch 0 '^base$' 'rewrites waiting, not approved: the Java item P-3 needs an explicit answer: the proposal was signed without answering it' 'decisions\.py add --work <work> --item P-3 --choice rec' '!fixed by the toolkit' '!createXPathQuery' -- bash -c "cd $JR/signedonly && printf '# Proposal\\n\\n## 6. Sign-off\\n\\nSigned-off: owner 2026-12-01\\n' > w/PROPOSAL.md && printf 'P-3 | R18 Runtime Java API removals | Java | let the toolkit rewrite the mechanical calls and port the rest by hand: 3 of the 5 calls | accepted with the sign-off of owner (no separate answer) | owner | CONFIRMED | closes by: x\\n' > w/DECISIONS.md && B=$B APP=$JR/signedonly/app WORK=$JR/signedonly/w LOG=$JR/signedonly/w/log STEP=build DRY=0 TARGET=11.15.0.1 UPG_INTERVIEW_MODE= bash $JR/fn.sh; git -C app log -1 --format=%s; cat w/state/notes.txt; grep -h createXPathQuery app/javasource/myown/actions/Fetch.java; true"
 # ... and the stop the owner sees: a build that then fails (javac on the removed calls) names the unanswered Java item and the command
 # first, before the agent's "mxbuild failed" item (the real nj_meta/nj_add/java_wait_nj, the Java block and the build-stop block)
-{ for f in major say quoted x xo note die4 git_app storage_ok commit_app interview_unattended nj_meta nj_add java_wait_nj; do awk -v f="$f" 'index($0, f "() {") == 1 {p = 1; print; if (/}$/) exit; next} p {print} p && /^}$/ {exit}' ${PIPE:-$B/cloud/upgrade-pipeline.sh}; done
+{ for f in major say quoted x xo note die4 git_app storage_ok commit_app interview_unattended nj_meta nj_add java_wait_nj build_owner nj_meta_build; do awk -v f="$f" 'index($0, f "() {") == 1 {p = 1; print; if (/}$/) exit; next} p {print} p && /^}$/ {exit}' ${PIPE:-$B/cloud/upgrade-pipeline.sh}; done
   echo 'disk_cause() { :; }; nj_file() { nj_add "$1" "$2" "file: $3"; }; nj_flush() { :; }; mda_new() { echo "$WORK/none.mda"; }; NJ_CODE=0; NJ_TMP=$WORK/state/nj.tmp'
   awk '/# removed Java API, 1:1 rewrites/,/# all fixed rows done/' ${PIPE:-$B/cloud/upgrade-pipeline.sh}
   echo 'rc=2; n=1; printf "ERROR at x\nerror: cannot find symbol\n" > "$WORK/build-$TARGET.log"'
@@ -11584,6 +11584,29 @@ ctl proposal-testing-plan-no-inventory-says-so-pass 0 'external calls: not measu
 
 
 # build loop (steps/heal.md): the fixed repair rows run again while they lower the error count, at most UPG_BUILD_ROUNDS (default 2) more rounds
+# T7/T12 (11.18 field run): who a build stop waits for, over the check logs, kept list and routes that run recorded
+BOC=controls/build_owner_control.sh
+ctl build-owner-stored-data-asks-catch 0 'Paused, waiting for 1 answer from you' '!Nothing for you to answer' -- bash $TK/$BOC data
+ctl build-owner-stored-data-options-catch 0 '2 links between records and 4 fields' '^    update: Yes, update WorkflowCommons' '^    replan: ' '!\(recommended\)' -- bash $TK/$BOC data pending
+ctl build-owner-stored-data-writes-all-six-catch 0 '^6$' -- bash -c "bash $TK/$BOC data writes | grep -c '^approved.txt: REMOVED .* by Ana via chat'"
+ctl build-owner-replan-writes-nothing-pass 0 'nothing to write for the pipeline' '!^approved.txt' -- bash $TK/$BOC data writes replan
+ctl build-owner-held-theme-asks-catch 0 'Paused, waiting for 1 answer from you' 'We recommend: Update Atlas_Core to 4\.8\.0' '!Nothing for you to answer' -- bash $TK/$BOC files
+ctl build-owner-held-theme-reruns-update-catch 0 'pipeline --from update' '^owner: person' '!^owner: agent' -- bash $TK/$BOC files stop
+ctl build-owner-answered-not-asked-again-catch 0 'already approved; the update step has to run again' '!waiting for' '!Nothing for you to answer' -- bash $TK/$BOC answered-files
+ctl build-owner-data-answered-not-asked-again-catch 0 'already approved; the update step has to run again' '!waiting for' -- bash $TK/$BOC answered-data
+ctl build-owner-unknown-error-not-claimed-catch 0 'It is not known yet whether you have to answer|the agent looks at the errors first' '!Nothing for you to answer' '!Nothing you can answer' -- bash $TK/$BOC none
+ctl build-owner-tool-fails-not-claimed-catch 0 'did not run' '!Nothing for you to answer' -- bash $TK/$BOC nofacts
+ctl build-owner-network-kept-not-asked-pass 0 '^owner: agent' 'pipeline --from build' '!^owner: person' -- bash $TK/$BOC network stop
+ctl build-owner-repairable-stays-agent-pass 0 'Nothing for you to answer' '!not known' -- bash $TK/$BOC repair
+ctl build-owner-mxbuild-in-held-module-catch 0 'sit in Atlas_Core, which was kept' '!Nothing for you to answer' -- bash $TK/$BOC mxbuild-held
+ctl build-owner-mxbuild-own-code-pass 0 'Nothing for you to answer' -- bash $TK/$BOC mxbuild-free
+# the page for the person: copied where the harness can send it, a picture at a stop, never a stopped run
+CSC=controls/cockpitshot_control.sh
+ctl cockpitshot-copy-then-unchanged-catch 0 '^cockpitshot: page .*/COCKPIT\.html$' '^cockpitshot: unchanged' '^changed: cockpitshot: page' -- bash $TK/$CSC copy
+ctl cockpitshot-no-browser-never-stops-catch 0 '^cockpitshot: no picture \(' '^exit 0$' '^picture file: no$' -- bash $TK/$CSC nobrowser
+ctl cockpitshot-no-page-never-stops-catch 0 '^cockpitshot: no page' '^exit 0$' -- bash $TK/$CSC nopage
+ctl cockpitshot-picture-top-of-page-pass 0 '^cockpitshot: picture|^SKIP no browser' '^width: 780|^SKIP' -- bash $TK/$CSC shot
+ctl skill-show-the-page-once-pass 0 '^SKILL\.md:1$' '^elsewhere:0$' '^unless the owner asks$' -- bash -c "cd $TK; grep -c 'Show the page\.' SKILL.md | sed 's/^/SKILL.md:/'; grep -l 'SendUserFile' SETUP-PROMPT.md steps/*.md | wc -l | tr -d ' ' | sed 's/^/elsewhere:/'; grep -o 'unless the owner asks' SKILL.md"
 ctl pipeline-build-loop-bounded-pass 0 'UPG_BUILD_ROUNDS:-2' 'no progress: stop' -- sh -c "sed -n '/^step_build() {/,/^}/p' $B/cloud/upgrade-pipeline.sh | grep -oE 'UPG_BUILD_ROUNDS:-2|no progress: stop' | sort -u"
 ctl pipeline-build-loop-skipped-in-dry-run-pass 0 'DRY" != 1 .*UPG_BUILD_ROUNDS' -- sh -c "sed -n '/^step_build() {/,/^}/p' $B/cloud/upgrade-pipeline.sh | grep -E 'DRY.* != 1 .*UPG_BUILD_ROUNDS'"
 ctl pipeline-heal-step-order-pass 0 'journeys heal apidirect diff gate' -- sh -c "grep -E '^STEPS=' $B/cloud/upgrade-pipeline.sh | sed 's/.*afterwalk //; s/)//'"

@@ -33,6 +33,10 @@ logic edit, Java user code or a removal the app still uses is held, and its card
 `<Module>_Ext` (a module of the app's own that calls the Marketplace module) before the update. "Keep" is never the
 recommendation unless it names a reason and an end date (cockpitcheck `keep-recommended`).
 
+A build stop asks a person too when a module held at its old version is what keeps the new app from building (`bin/buildowner.py`:
+stored data its update removes, or the app's own edits). When the recorded facts do not say who has to act, the stop carries an
+`unsure:` line and the page says so: find the cause, and ask if it is a person's choice.
+
 The live cockpit asks the same questions: "Blocked on you" in the sidebar lists one row per open item, and Resolve opens
 the question with its context, one button per option and what each option does; the plan approval comes last (cold test
 WM1: the questions were two or three clicks deep in drawers and nobody found them). The approval carries the person's Git

@@ -379,7 +379,7 @@ rerun_cmd() { # the command that resumes at the current step: the run's own --fr
     case "$v" in --from) skip=1; continue ;; --from=*) continue ;; esac
     a+=("$v")
   done
-  printf '%s%s%s --from %s' "$pre" "$SELF" "$(quoted ${a[@]+"${a[@]}"})" "$STEP"
+  printf '%s%s%s --from %s' "$pre" "$SELF" "$(quoted ${a[@]+"${a[@]}"})" "${NJ_FROM:-$STEP}"
 }
 nj_brain_notes() { # nj_brain_notes < STOP-TEXT: the company brain's notes that match a stop (path + title, top 3), read only; nothing without a brain
   [ "$DRY" != 1 ] || return 0
@@ -558,6 +558,37 @@ widgetskew_stop() {
   q="A module update replaced a widget whose styles stay with a kept module. What should we do?"
   nj_meta person "$q" "$rec" "update|Update the kept module|$upd" "restore|Put the old widget back|The old widget package returns; pages already saved with the new widget can then stop building." "accept|Accept the skew|The app builds and its data is untouched; grids may look unstyled until $mods is updated. Create $ack."
   nj_add 13 "Decision" "$body"
+}
+
+# build_owner check|build LOG: who a build stop waits for (bin/buildowner.py: the errors of LOG against the modules the update step held).
+# Sets BO_OUT; nj_meta_build heads the stop's own error section, build_owner_ask adds a question per held module that blocks the build.
+# A tool that did not run is "not known", never "nothing for you to answer" (11.18 field run, T7 and T12).
+build_owner() {
+  BO_OUT=$(python3 "$B/buildowner.py" --work "$WORK" --app "$APP" "--$1" "$2" 2>> "$LOG") && [ -n "$BO_OUT" ] ||
+    BO_OUT=$'OWNER\tunsure\nAGENT\tyes\nNOTE\tThe check for modules that wait for a person did not run'
+  case "$BO_OUT" in *$'\nRERUN\tupdate'*) NJ_FROM=update ;; esac   # the answer is read by the update step, not by the build
+}
+nj_meta_build() {
+  local k v who=agent note=""
+  while IFS=$'\t' read -r k v; do
+    case "$k" in AGENT) [ "$v" = yes ] || who=info ;; NOTE) note=$v ;; esac
+  done <<< "$BO_OUT"
+  nj_meta "$who"
+  [ -z "$note" ] || NJ_META="$NJ_META"$'\n'"unsure: $note"
+}
+build_owner_ask() {
+  local k v q="" r="" body="" opts=() ws=()
+  while IFS=$'\t' read -r k v; do
+    case "$k" in
+      Q|END)
+        if [ -n "$q" ]; then
+          nj_meta person "$q" "$r" "${opts[@]}"; [ "${#ws[@]}" = 0 ] || nj_writes "${ws[@]}"
+          nj_add 10 "Decision" "${body%$'\n'}"
+        fi
+        q=$v; r=""; body=""; opts=(); ws=() ;;
+      R) r=$v ;; O) opts+=("$v") ;; W) ws+=("$v") ;; B) body="$body$v"$'\n' ;;
+    esac
+  done <<< "$BO_OUT"$'\nEND\t'
 }
 
 # decisions.json (page + chat) -> the files the steps read; the cockpit page from the run's files. Neither can fail a step.
@@ -2624,7 +2655,8 @@ $pjl"
   fi
   if [ "$DRY" != 1 ] && [ "$n" != 0 ]; then
     java_wait_nj "The Java item needs your explicit answer: the Java API rewrite was not applied"
-    nj_meta agent; nj_add 10 "mx check: $n errors after convert + updates + the fixed repair rows" "Summary file: $CHECK_LOG
+    build_owner check "$CHECK_LOG"
+    nj_meta_build; nj_add 10 "mx check: $n errors after convert + updates + the fixed repair rows" "Summary file: $CHECK_LOG
 Codes: $(grep -oE '^\[error\] *\[C[EW][0-9]+\]' "$CHECK_LOG" | grep -oE 'C[EW][0-9]+' | sort | uniq -c | sort -rn | head -n 15 | tr '\n' ';')
 Work the list with steps/repair.md (rows 4, 7-10 and own-document fixes; one commit per fix; checkdiff.py after each)."
     nj_meta info; nj_file 10 "First 20 error lines" "$CHECK_LOG" 20 '^\[error\]'
@@ -2632,6 +2664,7 @@ Work the list with steps/repair.md (rows 4, 7-10 and own-document fixes; one com
     if has_code CE1613 && grep -q '^  GONE' "$WORK/owngone.out" 2> /dev/null; then
       nj_meta info; nj_file 10 "Own documents use targets the module update dropped (CE1613; steps/repair.md row 28)" "$WORK/owngone.out" 20 '^(OWN|  GONE)'
     fi
+    build_owner_ask
     nj_flush
   fi
   # mxbuild
@@ -2657,7 +2690,8 @@ Work the list with steps/repair.md (rows 4, 7-10 and own-document fixes; one com
   if [ "$DRY" != 1 ] && { [ "$rc" != 0 ] || [ "$n" != 0 ] || [ ! -f "$(mda_new)" ]; }; then
     disk_cause "$WORK/build-$TARGET.log"
     java_wait_nj "The Java item needs your explicit answer: javac fails on the removed Java API calls the rewrite would fix"
-    nj_meta agent; nj_add 10 "mxbuild failed (exit $rc, $n ERROR at lines)" "Summary file: $WORK/build-$TARGET.log (a 30 s theme-compile timeout hides Sass errors: read $WORK/themecheck.out; javac errors: javafinal.py, kept-module API removals)"
+    build_owner build "$WORK/build-$TARGET.log"
+    nj_meta_build; nj_add 10 "mxbuild failed (exit $rc, $n ERROR at lines)" "Summary file: $WORK/build-$TARGET.log (a 30 s theme-compile timeout hides Sass errors: read $WORK/themecheck.out; javac errors: javafinal.py, kept-module API removals)"
     nj_meta info; nj_file 10 "First 20 error lines" "$WORK/build-$TARGET.log" 20 '^ERROR at|error:|ERROR'
     # issue 33: the image the build ran in (UPG_IMAGE10 left in env.sh once built 10.24 on JDK 11: "release version 21 not supported")
     grep -m1 '^mx10.sh: mxbuild image ' "$WORK/build-$TARGET.log" > "$WORK/build-image.txt" 2> /dev/null || true

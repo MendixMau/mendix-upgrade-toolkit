@@ -311,11 +311,11 @@ def write_lines(p, lines):
         f.write("\n".join(lines) + ("\n" if lines else ""))
 
 
-def set_tagged(path, tag, line):
-    """Remove every line carrying tag, then append `line` (None = only remove). Rewrites the file only when it changes."""
+def set_tagged(path, tag, *lines):
+    """Remove every line carrying tag, then append `lines` (none = only remove). Rewrites the file only when it changes."""
     old = read_lines(path)
     base = [x for x in (old or []) if tag not in x]
-    new = base + ([line] if line else [])
+    new = base + list(lines)
     if old is None and not new:
         return False
     if old == new:
@@ -401,18 +401,18 @@ def cmd_apply(a):
         tag = f"[item:{item}]"
         reason = r.get("reason") or opt["label"]
         by = f"by {r['by']} via {r['source']}: {reason}"
-        wrote = set()
+        wrote = {}   # file -> its lines: one answer can need several in one file (each stored element an update removes)
         for wr in opt.get("writes", []):
             if "decisions_md" in wr:
                 changed += apply_decisions_md(w, wr["decisions_md"], by)
             else:
-                path = os.path.join(w, wr["file"])
-                changed += set_tagged(path, tag, f"{wr['line']} # {tag} {by}")
-                wrote.add(wr["file"])
+                wrote.setdefault(wr["file"], []).append(f"{wr['line']} # {tag} {by}")
+        for f, lines in wrote.items():
+            changed += set_tagged(os.path.join(w, f), tag, *lines)
         for o in it["options"]:   # a changed answer removes what the earlier answer wrote
             for wr in o.get("writes", []):
                 if "file" in wr and wr["file"] not in wrote:
-                    changed += set_tagged(os.path.join(w, wr["file"]), tag, None)
+                    changed += set_tagged(os.path.join(w, wr["file"]), tag)
         if not opt.get("writes"):
             notes.append(f"{item}: recorded ({opt['label']}), nothing to write for the pipeline")
     # a stop's answer is acted on once: the run reads what it wrote. A later pipeline stop at the same step now carries ".<seq>" (cockpitpage.stop_seq: stop:update:1.2),

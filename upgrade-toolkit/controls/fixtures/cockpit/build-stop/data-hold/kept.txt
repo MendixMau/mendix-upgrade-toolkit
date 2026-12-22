@@ -1,0 +1,4 @@
+MendixSSO local edits refuse the update
+Atlas_Core local theme/javascript file edits refuse the update (FILES-EDITED)
+Atlas_Web_Content local theme/javascript file edits refuse the update (FILES-EDITED)
+WorkflowCommons idcheck REVIEW (persistence loss or removal: accept it in approved.txt with a reason, or keep), see .stepupdate/step4-WorkflowCommons.idcheck

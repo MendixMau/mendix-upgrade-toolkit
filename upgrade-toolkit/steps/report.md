@@ -74,7 +74,7 @@ How the buckets are defined: [READING-THE-VERDICT.md](../READING-THE-VERDICT.md)
 
 ## Cockpit page
 
-`bin/cockpitpage.py` writes one self-contained `COCKPIT.html` for the run (the pipeline hook `cockpit_regen` calls it).
+`bin/cockpitpage.py` writes one self-contained `COCKPIT.html` for the run (the pipeline hook `cockpit_regen` calls it). How the person gets to see it: `SKILL.md` "Show the page".
 Layout, top to bottom: the header with the app name on the left and the version route on the right (one chip per
 version: done green, current amber, next grey, each with its gate). Below it two columns. The main column holds the
 readiness strip of 12 chips, the legend, the matrix (rows grouped App and platform, Steps of this run, Testing setup and

@@ -590,8 +590,8 @@ def stop_handoff(secs, meta, repeats):
 def stop_meta(body):
     """The lines nj_meta writes under a stop section's heading: owner, question, recommended, option (key|label|what it does).
     A section without them is owner "" and is read as before."""
-    m = re.match(r"((?:(?:owner|question|recommended|why|option|writes): .*\n)+)\n?", body)
-    out = {"owner": "", "question": "", "rec": "", "rec_text": "", "why": "", "options": [], "writes": [], "body": body}
+    m = re.match(r"((?:(?:owner|question|recommended|why|option|writes|unsure): .*\n)+)\n?", body)
+    out = {"owner": "", "question": "", "rec": "", "rec_text": "", "why": "", "unsure": "", "options": [], "writes": [], "body": body}
     if not m:
         return out
     out["body"] = body[m.end():]
@@ -605,6 +605,8 @@ def stop_meta(body):
             out["rec"] = v.strip()
         elif k == "why":   # no recommendation exists; this is the reason it is the reader's call
             out["why"] = v.strip()
+        elif k == "unsure":   # an agent section where it is not known whether a person has to answer too (buildowner.py NOTE)
+            out["unsure"] = v.strip()
         elif k == "writes":   # key|file|line: what answering that option writes into the work folder (decisions.py apply)
             p = [x.strip() for x in v.split("|", 2)]
             if len(p) == 3 and p[0] and re.match(r"^[\w.-]+$", p[1]) and p[2]:
@@ -769,7 +771,8 @@ def build_model(work):
         meta = [stop_meta(s[2]) for s in secs]   # who each section is for (owner: agent|info|person), see nj_meta in upgrade-pipeline.sh
         stopinfo = {"step": stopped[0], "code": stopped[1], "titles": [s[0] for s in secs], "rerun": rerun,
                     "owners": [m["owner"] for m in meta], "agent_titles": [s[0] for s, m in zip(secs, meta) if m["owner"] == "agent"],
-                    "regs": stop_regressions(secs), "repeats": stop_repeats(work, stopped[0], stopped[1]), "handoff": None}
+                    "regs": stop_regressions(secs), "repeats": stop_repeats(work, stopped[0], stopped[1]), "handoff": None,
+                    "unsure": next((m["unsure"] for m in meta if m["unsure"]), "")}
         stopinfo["handoff"] = stop_handoff(secs, meta, stopinfo["repeats"])
         seq = stop_seq(work, stopped[0])
         sid = f".{seq}" if seq > 1 else ""   # see stop_seq
