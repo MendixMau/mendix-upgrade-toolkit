@@ -165,11 +165,13 @@ path_check "$SOURCE" "$TARGET"
 BAD_PATCH_NOTE=""; CERT_USE=""; CERT_NOTE=""
 pw_check() { python3 "$(dirname "$SELF")/../mxversion.py" --check "$@" 2>&1; }
 # cert_use: does the app use client certificates (targetpick.py --detect, read-only)? Asked once, only when a window applies
-# to such an app (11.18.0, PW8). Sets CERT_USE to yes, "not seen ..." or "unknown: <why>"; a check that did not run is unknown.
+# to such an app (11.18.0, PW8). Sets CERT_USE to yes (the model shows it, or the owner said so), "possible: ..." (only
+# javasource names it, as the External Database Connector does in every app), "no: the owner's CONFIRMED answer ...", "not seen
+# ..." or "unknown: <why>". Only yes refuses; a check that did not run is unknown.
 cert_use() {
   local o
   [ -z "$CERT_USE" ] || return 0
-  o=$(python3 "$(dirname "$SELF")/../targetpick.py" --detect --app "${APP_ZIP:-$APP_DIR_ARG}" 2>&1) || true
+  o=$(python3 "$(dirname "$SELF")/../targetpick.py" --detect --app "${APP_ZIP:-$APP_DIR_ARG}" --work "$WORK" 2>&1) || true
   CERT_USE=$(sed -n 's/^CLIENT-CERT //p' <<< "$o" | head -n 1)
   [ -n "$CERT_USE" ] || CERT_USE="unknown: targetpick.py --detect failed: $(tail -n 1 <<< "$o")"
   echo "upgrade-pipeline.sh: client-certificate use of the app: $CERT_USE"
@@ -191,7 +193,7 @@ for v in "$TARGET" ${TARGET2:+"$TARGET2"}; do
     if [ "${UPG_ALLOW_BAD_PATCH:-}" = 1 ]; then echo "upgrade-pipeline.sh: warning: $v is in a patch window, going on (UPG_ALLOW_BAD_PATCH=1): $pw" >&2
       BAD_PATCH_NOTE="${BAD_PATCH_NOTE:+$BAD_PATCH_NOTE | }target $v is in a patch window and was taken by override (UPG_ALLOW_BAD_PATCH=1): $pw"
     else usage_die "$pw
-To take it on purpose (the owner's decision, recorded in the run's notes): UPG_ALLOW_BAD_PATCH=1"; fi
+To take it on purpose (the owner's decision, recorded in the run's notes): UPG_ALLOW_BAD_PATCH=1$([ "$CERT_USE" != yes ] || printf '\n%s' "When the owner says the app uses no client certificates, record that answer: targetpick.py --source $SOURCE --app <app> --work $WORK --mode attended --client-cert no --answer <target line> --by <name>")"; fi
   fi
 done
 # the source is never refused: an app already on a bad patch must be able to leave it. It is only said, because the old app
@@ -401,8 +403,10 @@ rerun_cmd() { # the command that resumes at the current step: the run's own --fr
   local a=() skip=0 v pre="" e
   if [ "$(basename "$WORK")" = rung2 ]; then
     for e in RUN UPG_PHASE UPG_COCKPIT_OUT; do [ -z "${!e:-}" ] || pre+="$e=$(printf %q "${!e}") "; done
-    [ -z "$pre" ] || pre="env $pre"
   fi
+  # an override the run was launched with: without it the printed line is refused at the patch-window check
+  [ -z "${UPG_ALLOW_BAD_PATCH:-}" ] || pre+="UPG_ALLOW_BAD_PATCH=$(printf %q "$UPG_ALLOW_BAD_PATCH") "
+  [ -z "$pre" ] || pre="env $pre"
   for v in ${ARGS_ORIG[@]+"${ARGS_ORIG[@]}"}; do
     if [ "$skip" = 1 ]; then skip=0; continue; fi
     case "$v" in --from) skip=1; continue ;; --from=*) continue ;; esac

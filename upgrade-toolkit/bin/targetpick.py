@@ -14,7 +14,7 @@ patch). The recommendation comes from evidence, never from habit:
   targetpick.py ... --work W --mode auto                                                    and record it ASSUMED (step + DECISIONS.md)
   targetpick.py ... --work W --mode attended [--answer 11.18|11.12|stay --by NAME]          without --answer: the question, exit 13;
                                                                                             with it: record the person's answer CONFIRMED
-  targetpick.py --detect --app DIR|MPR|ZIP                                                  only the client-certificate check: the CLIENT-CERT
+  targetpick.py --detect --app DIR|MPR|ZIP [--work W]                                       only the client-certificate check: the CLIENT-CERT
                                                                                             line and its evidence, exit 0 (upgrade-pipeline.sh,
                                                                                             before the patch-window check; it records nothing)
 
@@ -24,8 +24,12 @@ ClientCertificateUsages in its own runtime settings, so the question says so):
     whose ClientCertificate identifier is not empty (an empty string is the default, read from a captured 10.24 model);
   - model: a runtime custom setting named ClientCertificates, ClientCertificatePasswords or ClientCertificateUsages
     (the documented Mendix runtime setting names) in a configuration;
-  - javasource: a .java file (proxies left out) that names ClientCertificate.
---client-cert yes|no overrides what the model says (the owner knows the environments).
+  - javasource: a .java file (proxies left out) that names ClientCertificate. On its own this is "possible", never "yes": the
+    Marketplace External Database Connector names it in its stock Java (for JDBC) in every app that holds it. It recommends
+    11.18 with an "ask the owner" caveat, and does not refuse a target.
+--client-cert yes|no overrides what the model says (the owner knows the environments). The record names both: what was found
+and what the owner said. --detect --work W honours that answer only when it is CONFIRMED (decisions.json); a "no" does not
+cover model evidence that was not known when it was given.
 
 Records (decide.md): a step (steps.py, topic target:mendix-version) plus one DECISIONS.md line
 `S-n | target: Mendix version | version | <choice> | <reason> | <who> | ASSUMED|CONFIRMED | closes by: triage item 2`.
@@ -40,7 +44,7 @@ only in an environment's runtime settings is invisible to the check.
 
 Exit: 0 ok, 2 bad input or (auto) client-certificate use unknown, 13 attended mode with no answer yet (ask, then rerun with --answer).
 """
-import argparse, glob, os, re, subprocess, sys, tempfile, zipfile, zlib
+import argparse, glob, json, os, re, subprocess, sys, tempfile, zipfile, zlib
 
 BIN = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BIN)
@@ -79,29 +83,33 @@ def unpack_model(path, to):
         return z.extract(mprs[0], to)
 
 
+class Possible(str):
+    """The answer when only javasource names ClientCertificate: the files, as text."""
+
+
 def client_cert(app):
-    """(evidence lines, problem or None). app: a project folder, an .mpr or a project package (zip, mpk)."""
+    """(model evidence, javasource files, problem or None). app: a project folder, an .mpr or a project package (zip, mpk)."""
     if not (os.path.isfile(app) and not app.endswith(".mpr")):
         return model_cert(app)
     try:
         with tempfile.TemporaryDirectory() as d:
             mpr = unpack_model(app, d)
-            return model_cert(mpr) if mpr else ([], "no single model file in the package")
+            return model_cert(mpr) if mpr else ([], [], "no single model file in the package")
     except (OSError, zipfile.BadZipFile, zlib.error, RuntimeError, NotImplementedError) as e:   # RuntimeError: encrypted
-        return [], f"the package could not be read ({type(e).__name__})"
+        return [], [], f"the package could not be read ({type(e).__name__})"
 
 
 def model_cert(app):
-    """(evidence lines, problem or None). Raw BSON bytes: the reader needs no bson module and works on MPR v1 and v2."""
+    """(model evidence, javasource files, problem or None). Raw BSON bytes: the reader needs no bson module and works on MPR v1 and v2."""
     from mprunits import unit_rows
     mpr = find_mpr(app)
     if not mpr or not os.path.exists(mpr):
-        return [], "no single model file in the app folder"
-    ev, calls, names = [], {}, {}
+        return [], [], "no single model file in the app folder"
+    ev, java, calls, names = [], [], {}, {}
     try:
         rows = unit_rows(mpr)
     except Exception as e:   # an unreadable model is said, never read as "no client certificate"
-        return [], f"the model could not be read ({type(e).__name__})"
+        return [], [], f"the model could not be read ({type(e).__name__})"
     empty = sum(1 for _, _, blob in rows if not blob)   # 0 in every healthy model: an MPR v2 lost (part of) its mprcontents/
     for _, _, blob in rows:
         if not blob:
@@ -127,17 +135,54 @@ def model_cert(app):
                 continue
             try:
                 if re.search(r"ClientCertificate", open(f, encoding="utf-8", errors="replace").read()):
-                    ev.append(f"javasource: {os.path.relpath(f, os.path.dirname(js))} names ClientCertificate")
+                    java.append(os.path.relpath(f, os.path.dirname(js)))
             except OSError:
                 pass
     if not ev and (empty or not rows):   # what was read shows nothing, but not everything was read
-        return [], f"{empty} of {len(rows)} model documents have no readable content"
-    return ev, None
+        return [], java, f"{empty} of {len(rows)} model documents have no readable content"
+    return ev, java, None
 
 
-def recommend(src, cert, hold):
+def cert_state(ev, java, problem):
+    """(the CLIENT-CERT text, cert for recommend(), the evidence lines)."""
+    lines = ev + [f"javasource: {f} names ClientCertificate" for f in java]
+    if ev:
+        return "yes", True, lines
+    if problem:
+        return f"unknown: {problem}", problem, lines
+    if java:
+        files = ", ".join(java[:5]) + (f" and {len(java) - 5} more" if len(java) > 5 else "")
+        return f"possible: only javasource names it ({files})", Possible(files), lines
+    return NOT_SEEN, False, lines
+
+
+SAID = re.compile(r"^target .*client certificates: the owner said (yes|no); found: (yes|possible|not seen|unknown)")
+
+
+def owner_answer(work):
+    """(yes|no, what was found then, name) of the newest CONFIRMED answer that names client certificates, or None. Only
+    decisions.json is read: record() writes it for a person's answer, never for an ASSUMED one."""
+    if os.path.basename(os.path.abspath(work)) == "rung2":   # the pipeline's second rung: the answer is in the run's own folder
+        work = os.path.dirname(os.path.abspath(work))
+    try:
+        rows = json.load(open(os.path.join(work, "decisions.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    rows = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+    said = [(r, SAID.match(str(r.get("reason", "")))) for r in rows]
+    said = [(r, m) for r, m in said if m and r.get("choice") == "approve" and r.get("by")]
+    if not said:
+        return None
+    r, m = said[-1]
+    if [x for x in rows if x.get("item") == r.get("item")][-1].get("choice") != "approve":   # rejected since
+        return None
+    return m.group(1), m.group(2), r["by"]
+
+
+def recommend(src, cert, hold, said=""):
     """(choice, reason, options). choice is LATEST, PREVIOUS or 'stay'; options are (key, text). cert: True, False (not seen)
-    or a string (unknown: why the check did not run); unknown never reads as "no client certificates"."""
+    a Possible (only javasource names it) or a string (unknown: why the check did not run); neither reads as "no client
+    certificates". said: what the owner answered, in which case nothing is claimed about what was seen."""
     s = mm(src)
     lat, prev = mm(LATEST), mm(PREVIOUS)
     if s >= lat:
@@ -159,13 +204,16 @@ def recommend(src, cert, hold):
                           f"until a fixed version; also on 11.16 and 11.17); {PREVIOUS} at its newest patch has the fix"), opts
     if hold:
         return PREVIOUS, hold, opts
-    if cert is False:
+    if cert is False and not said:
         return LATEST, (f"no client certificates seen in the model or javasource and no reason to hold: {LATEST} is the latest LTS "
                         "(residual risk: a certificate set only in an environment's runtime settings is not visible to this check)"), opts
     return LATEST, f"{LATEST} is the latest LTS and no reason to hold was given{unknown_tail(cert)}", opts
 
 
 def unknown_tail(cert):
+    if isinstance(cert, Possible):
+        return (f"; client-certificate use is POSSIBLE (only javasource names it: {cert}): {LATEST}.0 does not send client "
+                "certificates, so ask the owner before taking it")
     return (f"; client-certificate use NOT checked ({cert}): {LATEST}.0 does not send client certificates, so ask before "
             f"taking it") if isinstance(cert, str) else ""
 
@@ -182,13 +230,15 @@ def say_of(choice, src):
     return f"Stay on Mendix {src} for now." if choice == "stay" else f"Upgrade to Mendix {choice} at its newest patch."
 
 
-def record(work, src, rec, reason, opts, choice, by, state):
+def record(work, src, rec, reason, opts, choice, by, state, said=""):
     import steps
     sid = steps.find_topic(work, TOPIC) if os.path.exists(os.path.join(work, "steps.jsonl")) else None
     keys = [k for k, _ in opts]
+    # the step's text is plain words (steps.py refuses a file name): the files and identifiers stay in DECISIONS.md and the ledger
+    plain = re.sub(r"javasource/[^,)]+(, javasource/[^,)]+)*", "Java files", reason.replace(said, said.split(";")[0]) if said else reason)
     if not sid:
         out = run([os.path.join(BIN, "steps.py"), "propose", "--work", work, "--new", "--topic", TOPIC,
-                   "--title", "Target Mendix version", "--found", f"The app is on Mendix {src}. {reason[0].upper()}{reason[1:]}.",
+                   "--title", "Target Mendix version", "--found", f"The app is on Mendix {src}. {plain[0].upper()}{plain[1:]}.",
                    "--say", say_of(choice, src), "--why", f"Recommended: {say_of(rec, src)}",
                    *sum([["--option", t] for _, t in opts], []), "--recommend", str(keys.index(rec))])
         sid = out.split()[0]
@@ -199,7 +249,7 @@ def record(work, src, rec, reason, opts, choice, by, state):
         run([os.path.join(BIN, "steps.py"), "propose", "--work", work, "--id", sid, "--say", say_of(choice, src)])
     if state == "CONFIRMED":
         run([os.path.join(BIN, "decisions.py"), "add", "--work", work, "--item", sid, "--choice", "approve", "--by", by,
-             "--source", "chat", "--reason", f"target {choice}"])
+             "--source", "chat", "--reason", f"target {choice}" + (f"; {said}" if said else "")])
     why = reason if choice == rec else f"the person chose it over the recommendation ({reason})"
     cell = lambda t: str(t).replace("|", "/")   # a free-text --hold or name must not split the pipe row
     line = f"{sid} | target: Mendix version | version | {cell(choice)} | {cell(why)} | {cell(by)} | {state} | closes by: triage item 2\n"
@@ -224,9 +274,16 @@ def main():
     if a.detect:
         if not a.app:
             ap.error("--detect needs --app")
-        ev, problem = client_cert(a.app)
-        print("CLIENT-CERT yes" if ev else f"CLIENT-CERT unknown: {problem}" if problem else f"CLIENT-CERT {NOT_SEEN}")
-        for e in ev:
+        text, cert, lines = cert_state(*client_cert(a.app))
+        owner = owner_answer(a.work) if a.work else None
+        if owner and owner[0] == "yes":
+            text, lines = "yes", lines + [f"owner: {owner[2]} answered yes (CONFIRMED)"]
+        elif owner and cert is True and owner[1] != "yes":
+            lines.append(f"owner: {owner[2]} answered no when the model showed nothing (then: {owner[1]}); this evidence is newer: ask again")
+        elif owner:
+            text = f"no: the owner's CONFIRMED answer ({owner[2]}); found: {text}"
+        print(f"CLIENT-CERT {text}")
+        for e in lines:
             print(f"  {e}")
         return 0
     if not a.source:
@@ -235,22 +292,19 @@ def main():
     if not s or s[0] not in (9, 10, 11):
         print(f"targetpick: --source {a.source!r} is not a 9.x, 10.x or 11.x version", file=sys.stderr); return 2
     print(f"SOURCE {a.source}")
-    ev, problem = (client_cert(a.app) if a.app else ([], "no app folder given"))
+    text, cert, lines = cert_state(*(client_cert(a.app) if a.app else ([], [], "no app folder given")))
+    said = ""
     if a.client_cert:
+        found = f"yes ({'; '.join(lines)})" if cert is True else text
+        said = f"client certificates: the owner said {a.client_cert}; found: {found}"
         cert = a.client_cert == "yes"
-        print(f"CLIENT-CERT {a.client_cert} (the owner's answer)")
-    elif ev:
-        cert = True
-        print("CLIENT-CERT yes")
-    elif problem:
-        cert = problem
-        print(f"CLIENT-CERT unknown: {problem}")
-    else:
-        cert = False
-        print(f"CLIENT-CERT {NOT_SEEN}")
-    for e in ev:
+        text = f"{a.client_cert} (the owner's answer); found: {found}"
+    print(f"CLIENT-CERT {text}")
+    for e in lines:
         print(f"  {e}")
-    rec, reason, opts = recommend(a.source, cert, a.hold)
+    rec, reason, opts = recommend(a.source, cert, a.hold, said)
+    if said:
+        reason += f"; {said}"
     print(f"RECOMMEND {rec}: {reason}")
     print("QUESTION Which Mendix version should this upgrade end on?")
     for n, (k, t) in enumerate(opts, 1):
@@ -264,7 +318,7 @@ def main():
         print("targetpick: --work needs --mode auto|attended", file=sys.stderr); return 2
     os.makedirs(a.work, exist_ok=True)
     if a.mode == "auto":
-        if isinstance(cert, str):   # an unattended run never takes 11.18 on a check that did not run
+        if isinstance(cert, str) and not isinstance(cert, Possible):   # an unattended run never takes 11.18 on a check that did not run
             print(f"targetpick: client-certificate use unknown ({cert}): nothing recorded. Pass a readable --app, or "
                   "--client-cert yes|no from the owner", file=sys.stderr)
             return 2
@@ -278,7 +332,7 @@ def main():
         print(f"targetpick: --answer {a.answer!r} is not an option: {', '.join(k for k, _ in opts)}", file=sys.stderr); return 2
     if a.by == "agent":
         print("targetpick: --answer needs --by NAME (the person who answered)", file=sys.stderr); return 2
-    record(a.work, a.source, rec, reason, opts, a.answer, a.by, "CONFIRMED")
+    record(a.work, a.source, rec, reason, opts, a.answer, a.by, "CONFIRMED", said)
     print(f"TARGET {a.answer} CONFIRMED by {a.by}")
     return 0
 

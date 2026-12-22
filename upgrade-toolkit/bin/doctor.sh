@@ -170,7 +170,7 @@ else
   imgs=(mig-mx10 e5-mx9 postgres:16 eclipse-temurin:21-jdk); no9=""
   case " $* ${SOURCE_FULL:-} ${TARGET_FULL:-} ${TARGET2_FULL:-} " in
     *" 9."*) ;;
-    *[0-9].*) imgs=(mig-mx10 postgres:16 eclipse-temurin:21-jdk); no9="; e5-mx9 not needed: no Mendix 9 version in this run" ;;
+    *[0-9].*) imgs=(mig-mx10 postgres:16 eclipse-temurin:21-jdk); no9="; e5-mx9 not needed: no Mendix 9 in the versions given" ;;
   esac
   miss=(); for img in "${imgs[@]}"; do "$RT" image inspect "$img" > /dev/null 2>&1 || miss+=("$img"); done
   if [ ${#miss[@]} = 0 ]; then ok images "${imgs[*]} ($RT$no9)"

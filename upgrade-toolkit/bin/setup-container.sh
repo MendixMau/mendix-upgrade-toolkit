@@ -408,8 +408,9 @@ fi
 
 # 8 Playwright module for smokewalk.js and the journeys (browsers: /opt/pw-browsers in the cloud image)
 if want playwright && [ ! -d "$PW_DIR"/node_modules/playwright ]; then
-  mkdir -p "$PW_DIR" && (cd "$PW_DIR" && npm init -y >/dev/null && \
-    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=${PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD:-1} npm install -q playwright@1.56.1 >/dev/null 2>&1)
+  npm_out=$(mkdir -p "$PW_DIR" && cd "$PW_DIR" && npm init -y 2>&1 >/dev/null && \
+    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=${PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD:-1} npm install -q playwright@1.56.1 2>&1) && [ -d "$PW_DIR"/node_modules/playwright ] || {
+    echo "setup: NOT READY: npm install playwright@1.56.1 failed in $PW_DIR: $(grep -m1 -i 'err' <<< "$npm_out" || tail -n 1 <<< "$npm_out")" >&2; exit 1; }
 fi
 # T3 (11.18 field run): the cloud image's Chromium need not be the pinned build (1243 against 1194), so prove that one launches
 #   and keep it in env.sh as PW_EXECUTABLE, outside the setup block; nothing launches = NOT READY
