@@ -76,13 +76,13 @@ def now():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-PERSON_FILES = ("approved.txt", "accept-unsaved.txt", "accept-drop.txt")   # stored data, or the app's own changes, that go for good
+PERSON_FILES = ("approved.txt", "accept-unsaved.txt", "accept-drop.txt", "regression-decisions.txt")   # stored data, or the app's own changes, that go for good; something that worked and does not any more
 
 
 def person_only(it, choice):
-    """Only a person may give this answer: the stop says so (signer: person), or the option writes one of PERSON_FILES."""
+    """Only a person may give this answer: the stop says so (signer: person, or the option's key), or the option writes one of PERSON_FILES."""
     opt = next((o for o in it.get("options") or [] if o["key"] == choice), {})
-    return it.get("signer") == "person" or any(w.get("file") in PERSON_FILES for w in opt.get("writes") or [])
+    return "person" == it.get("signer") or choice in str(it.get("signer") or "").split(",") or any(w.get("file") in PERSON_FILES for w in opt.get("writes") or [])
 
 
 def lastmap(rows):
@@ -189,6 +189,8 @@ def cmd_add(a):
     row = {"item": a.item, "choice": a.choice, "by": by, "at": now(), "source": a.source}
     if a.reason:
         row["reason"] = clean(a.reason)
+    if it.get("q"):
+        row["q"] = it["q"]   # which question this answers: the same stop unchanged is not asked again (cockpitpage.py)
     rows.append(row)
     save(w, rows)
     sync_steps(w, rows)
@@ -248,6 +250,8 @@ def cmd_import(a):
         row = {"item": item, "choice": d["choice"], "by": clean(by), "at": d.get("at") or now(), "source": "page"}
         if d.get("reason"):
             row["reason"] = clean(str(d["reason"]))[:200]
+        if (known.get(item) or {}).get("q"):
+            row["q"] = known[item]["q"]
         k = (row["item"], row["choice"], row["by"], row["at"])
         if k in seen:
             continue

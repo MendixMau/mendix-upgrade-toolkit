@@ -207,6 +207,14 @@ pin the NEW image (`pattern @sha256:<hash> # reason`, the hash is on the pair's 
 of an existing run again without the browser (after writing accept lines): `run_journeys.py ... --label after --work
 <same work> --compare <old> --rejudge`.
 
+**A regression a person accepts** (#392): `--accept $W/regression-decisions.txt` (gate key `JOURNEY_ACCEPT`; the diff step passes it). One line per
+journey and failure, written by `decisions.py apply` from a person's answer in the cockpit or in chat, never by hand:
+`journey:<id> step<n> fail:<hash> accepted|old-behaviour-wrong # [item:...] by NAME via SOURCE: reason`. That journey prints `ACCEPTED` with the
+name and reason and counts as PASS*, not as a regression. The same journey failing at another step or with another message is a
+`REGRESSION` again and a new question. An INVALID or not walked journey is never accepted. An older line for a whole page
+(`journey:act-<page>.* accepted`) or a line without a person's name accepts nothing and prints as `decision not used`: answer again.
+A screen REVIEW of the same journey is still its own decision (`--shot-accept`).
+
 Verdicts (printed as `journeys: N PASS, N FAIL, N INVALID[, k PASS* (baseline defect)][, u PASS* (unreachable in the
 OLD UI, evidence checked)]`; an evidenced baseline defect is counted as PASS*, not in FAIL, so the headline agrees
 with the `defects:` line; a defect without evidence stays in FAIL, B4N1-13):

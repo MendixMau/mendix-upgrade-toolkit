@@ -10,6 +10,14 @@ mkdir -p "$T/run/app"; (cd "$T/run/app" && git init -q && git config user.email 
        echo "$m" >> f.txt; git add f.txt; git commit -q -m "$m"; done)
 HASH=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 cnt() { grep -c "$@" || true; }
+# ovl: the walk result behind the two overlay regressions (a step and a message each), and the id of their question
+ovl() { python3 - "$W" <<'PY'
+import json, os, sys
+d = os.path.join(sys.argv[1], "e2e-after", "after"); os.makedirs(d, exist_ok=True)
+json.dump({"journeys": {f"act-Shop.Home.{b}Button": {"verdict": "FAIL", "not_pass": [f"FAIL click .mx-name-{b}Button: covered by .mx-underlay"], "windows": [{"n": 1, "ok": False}]}
+                        for b in ("menu", "logout")}}, open(os.path.join(d, "summary.json"), "w"))
+PY
+  OV=$(dec pending | grep -oE '^regression:overlay[^ ]*'); }
 # BSD sed (macOS) takes the script after a bare -i as the backup suffix: 5 cockpit controls FAILed on every Mac (2026-11-19)
 sedi() { sed -i.sedi "$1" "$2" && rm -f "$2.sedi"; }
 ck() { python3 "$B/cockpitpage.py" --work "$W" --out "$T/out.html"; }
@@ -427,12 +435,21 @@ PY
   add-bad)  dec add --item nope --choice x --by Ana --source chat ;;
   signoff-chat) dec add --item signoff --choice sign --by Ana --source chat; echo "rc=$?"; test ! -f "$W/decisions.json" && echo "ledger untouched" ;;
   signoff-chat-apply) dec add --item signoff --choice sign --by Ana --source chat >/dev/null 2>&1; dec apply; cnt '^Signed-off:' "$W/PROPOSAL.md" ;;
-  import)   echo '{"decisions":[{"item":"regression:overlay","choice":"accept","by":"u_1","at":"2026-01-02T00:00:00Z","source":"page"}],"signoffs":[]}' > "$T/e.json"
+  import)   ovl; echo '{"decisions":[{"item":"'"$OV"'","choice":"accept","by":"u_1","at":"2026-01-02T00:00:00Z","source":"page"}],"signoffs":[]}' > "$T/e.json"
             echo '{"u_1":"Cleo"}' > "$T/n.json"; dec import --json "$T/e.json" --names "$T/n.json" && dec import --json "$T/e.json" --names "$T/n.json" && cat "$W/decisions.json" ;;
-  apply)    dec add --item P-1 --choice o2 --by Ana --source chat >/dev/null; dec add --item regression:overlay --choice accept --by Ana --source chat --reason "intended" >/dev/null
+  apply)    ovl; dec add --item P-1 --choice o2 --by Ana --source chat >/dev/null; dec add --item "$OV" --choice accept --by Ana --source chat --reason "intended" >/dev/null
             dec apply; echo ---; grep '^P-1' "$W/DECISIONS.md"; cat "$W/regression-decisions.txt" ;;
-  apply-idem) dec add --item regression:overlay --choice accept --by Ana --source chat >/dev/null; dec apply >/dev/null; cp "$W/regression-decisions.txt" "$T/a"; dec apply >/dev/null; cmp "$T/a" "$W/regression-decisions.txt" && echo "same after second apply"; cnt 'item:regression:overlay' "$W/regression-decisions.txt" ;;
-  apply-change) dec add --item regression:overlay --choice accept --by Ana --source chat >/dev/null; dec apply >/dev/null; dec add --item regression:overlay --choice fix --by Ana --source chat >/dev/null; dec apply >/dev/null; { [ -f "$W/regression-decisions.txt" ] && cnt 'Shop.Home' "$W/regression-decisions.txt" || echo 0; } ;;  # the file goes with its last line
+  apply-idem) ovl; dec add --item "$OV" --choice accept --by Ana --source chat >/dev/null; dec apply >/dev/null; cp "$W/regression-decisions.txt" "$T/a"; dec apply >/dev/null; cmp "$T/a" "$W/regression-decisions.txt" && echo "same after second apply"; cnt 'item:regression:overlay' "$W/regression-decisions.txt" ;;
+  apply-change) ovl; dec add --item "$OV" --choice accept --by Ana --source chat >/dev/null; dec apply >/dev/null; dec add --item "$OV" --choice fix --by Ana --source chat >/dev/null; dec apply >/dev/null; { [ -f "$W/regression-decisions.txt" ] && cnt 'Shop.Home' "$W/regression-decisions.txt" || echo 0; } ;;  # the file goes with its last line
+  group-words) ovl; cp "$here/fixtures/cockpit/items.json" "$W/cockpit-items.json"; mkdir -p "$W/cases"; echo '{"headline": "A layer covers two buttons"}' > "$W/cases/regression_overlay.json"
+            python3 - "$B" "$W" "$OV" <<'PY'
+import sys; sys.path.insert(0, sys.argv[1])
+import cockpitpage, cockpitmatrix
+w, i = sys.argv[2:4]; M = cockpitmatrix.build(w, cockpitpage.build_model(w))
+print("rows:", len([r for r in M["rows"] if r["id"].startswith("regression:overlay")]), "| case:", (M["cases"].get(cockpitmatrix.case_id(i)) or {}).get("headline"))
+print("words:", "Triage lists layers that cover buttons." in str(next(r for r in M["rows"] if r["id"] == i)))
+PY
+            ;;
   signoff-page) echo "{\"signoffs\":[{\"id\":\"u_1\",\"plan\":\"$HASH\",\"at\":\"2026-01-03T08:00:00Z\",\"source\":\"page\"}]}" > "$T/e.json"; echo '{"u_1":"Cleo Vos"}' > "$T/n.json"
             dec import --json "$T/e.json" --names "$T/n.json" >/dev/null; dec apply; dec apply >/dev/null; grep '^Signed-off:' "$W/PROPOSAL.md"; cnt '^Signed-off:' "$W/PROPOSAL.md"; python3 "$B/proposal.py" --status --work "$W" ;;
   signoff-stale) echo '{"signoffs":[{"id":"u_1","plan":"bbbb","at":"2026-01-03T08:00:00Z","source":"page"}]}' > "$T/e.json"; echo '{"u_1":"Cleo"}' > "$T/n.json"

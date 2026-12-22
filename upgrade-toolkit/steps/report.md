@@ -54,7 +54,8 @@ coverage and the human handoff. Keep the machine verdict as evidence; explain th
 6. **Upgrade completion and bugs.** For each requested version target, give a delivery status (`COMPLETED`,
    `COMPLETED WITH HANDOFF`, `IN PROGRESS` or `BLOCKED`), exact source and target versions, branch or commit, build and
    start evidence, changes made, and data-preservation findings. List each confirmed upgrade bug with its repair and
-   recheck, each baseline defect separately, and each accepted exclusion with the owner's decision. Apply the completion
+   recheck, each baseline defect separately, and each accepted exclusion with the owner's decision. Name every accepted regression with who accepted it and why: copy the
+   "Accepted regressions" list of `gate-summary.md` (or `SUMMARY.md`), never only its count. Apply the completion
    rules below: a confirmed upgrade bug ends FIXED (re-measured PASS/PASS*), EVIDENCED, DECIDED, HANDED-OFF or PAUSED;
    re-architecture (other widget, custom widget, rebuild) is always proposed to the owner, never done silently. Missing
    test access by itself is not an app regression. A real unresolved blocker, unproven data loss, or an unbuilt target

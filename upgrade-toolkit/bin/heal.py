@@ -41,6 +41,8 @@ import argparse, glob, json, os, re, shutil, subprocess, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import regaccept  # noqa: E402  (a regression a person accepted in writing)
 CLASSES = ("startup-noise", "accepted", "removed", "no-test-data", "no-click-path", "outside-call", "test-setup", "real-regression", "likely-real")
 OPEN_CLASSES = ("real-regression", "likely-real")
 JOURNEY_HEALS = ("rerun", "seed", "standin", "patch", "seedname")
@@ -265,7 +267,7 @@ class Run:
                             "API doc); nothing was lost, but a person accepts it in writing or switches it off")
         n = counts_of(det)
         if "gone" in det or "lost" in det or "dropped" in det or (n and n[1] < n[0]):
-            return self.row(id_, c, "real-regression", f"{det}: rows or columns of the old data are missing after the upgrade")
+            return self.row(id_, c, "real-regression", f"{det}: rows or columns of the old data are missing after the upgrade", detail=det)
         if c in self.twin:
             t = self.twin[c]
             why = f"start noise: {c} also differs between two starts of the SAME old app (twin-old.md: {t['detail']}), so the upgrade did not cause it"
@@ -284,7 +286,7 @@ class Run:
                                 heal="allow line written to heal-allow.txt, accepted with its reason", kind="allow",
                                 allow=f"{c} {allow_pattern(det)} # {h['reason']}")
         if c.endswith(("NEW_ERROR", "NEW_CRITICAL")) or det.startswith(("ERROR", "CRITICAL")):
-            return self.row(id_, c, "real-regression", f"a new error signature after the upgrade: {det[:200]}")
+            return self.row(id_, c, "real-regression", f"a new error signature after the upgrade: {det[:200]}", detail=det)
         timeout = os.environ.get("UPG_SESSION_TIMEOUT", "30000")
         for h in HARNESS_LOG:
             if h["match"].search(det) and h["must_name"] in det:
@@ -655,11 +657,31 @@ def finalize(W):
     # field report CR1: a real-regression data row (associations lost) the person accepted in allow.txt stayed open too, so after
     # `--from diff` the stop still listed it while diff.md said PASS*. Both open classes close; a check with any row still open does not
     drows = parse_diff_rows(str(W / "diff.md"))
-    acc = {r["check"]: r for r in drows if r["verdict"] == "PASS*"}
+    acc = {}
+    for r in drows:
+        if r["verdict"] == "PASS*":
+            acc.setdefault(r["check"], []).append(r["detail"])
     still = {r["check"] for r in drows if r["verdict"] in ("FAIL", "REVIEW", "INVALID", "NEW_ENDPOINT")}
     for x in res["rows"]:
-        if x["id"].startswith(("data:", "log:")) and x["class"] in OPEN_CLASSES and x.get("check") in acc and x["check"] not in still:
+        if not x["id"].startswith(("data:", "log:")):
+            continue
+        if "open_class" in x:   # closed by an earlier diff.md: judged again on this one (an answer withdrawn, or a bigger loss)
+            x["class"], x["result"] = x.pop("open_class"), x.pop("open_result")
+        # diff.md of the run before can still be here (the heal step runs before the gate): an accept of a smaller loss closes nothing
+        if x["class"] in OPEN_CLASSES and x.get("check") in acc and x["check"] not in still and any(d.startswith(x.get("detail") or "") for d in acc[x["check"]]):
+            x["open_class"], x["open_result"] = x["class"], x["result"]
             x["class"], x["result"] = "accepted", "accepted in writing: gate row is PASS* (allow file)"
+    # #392: the same for a journey: a person accepted exactly this failure in regression-decisions.txt (bin/regaccept.py). Only a journey
+    # that passes on the old app and fails on the new one; the class comes back when the line is withdrawn or the failure is another one
+    dec, _ = regaccept.read(W / regaccept.FILE)
+    for x in res["rows"]:
+        if not x["id"].startswith("journey:"):
+            continue
+        if "open_result" in x:
+            x["class"], x["result"] = "real-regression", x.pop("open_result")
+        hit = regaccept.match(dec, a, x["id"][8:]) if x["class"] == "real-regression" and b.get(x["id"][8:], {}).get("verdict") == "PASS" else None
+        if hit:
+            x["open_result"], x["class"], x["result"] = x["result"], "accepted", "accepted in writing: " + regaccept.text(hit)[:220]
     gs = (W / "gate-summary.md").read_text(errors="replace") if (W / "gate-summary.md").is_file() else ""
     res["gate_rungs"] = {m.group(1): m.group(2).strip() for m in re.finditer(r"^\| \d+ \| (\w+) \| ([A-Z* ]+?) \|", gs, re.M)}
     write_text(W / "heal.json", json.dumps(res, indent=1) + "\n")
@@ -733,10 +755,25 @@ def nj_text(W):
         opts, rec = OPTIONS[cls]
         out.append(f"{cls}: {len(rows)} row(s) the heal step could not explain away\n")
         out += [f"- `{x['id']}`: {x['evidence'][:240]} (result: {x['result']})" for x in rows[:12]]
-        if len(rows) > 12:
-            out.append(f"- ... and {len(rows) - 12} more in heal.json")
+        if len(rows) > 12:   # an answer covers them all, so every one is named
+            out += [f"- `{x['id']}`" for x in rows[12:]] if cls == "real-regression" else [f"- ... and {len(rows) - 12} more in heal.json"]
         out.append(f"\nOptions: {opts}.\nRecommendation: {rec}.\n")
     return "\n".join(out)
+
+
+def writes(W):
+    """What "accept" and "the old behaviour was wrong" at a stop write, one KEY|FILE|LINE per open regression (nj_writes form): a journey
+    line for its own failure in regression-decisions.txt, a data or log row with its own detail in allow.txt. A likely-real row has none."""
+    W = Path(W)
+    js = jload(W / "e2e-after/after/summary.json", {"journeys": {}})["journeys"]
+    out = []
+    for x in jload(W / "heal.json", {"rows": []})["rows"]:
+        if x.get("class") == "real-regression":
+            for key, v in (("accept", "accepted"), ("old", "old-behaviour-wrong")):
+                w = regaccept.write_for(x, js, v)
+                if w:
+                    out.append(f"{key}|{w['file']}|{w['line']}")
+    return out
 
 
 def reshoot_plan(W):
@@ -804,7 +841,7 @@ def main():
     p.add_argument("--work", required=True)
     p.add_argument("--old", required=True)
     p.add_argument("--new", required=True)
-    for n in ("patch", "finalize", "summary", "nj", "evidence"):
+    for n in ("patch", "finalize", "summary", "nj", "writes", "evidence"):
         p = sub.add_parser(n)
         p.add_argument("--work", required=True)
     a = ap.parse_args()
@@ -830,6 +867,8 @@ def main():
         evidence(a.work)
     elif a.cmd == "nj":
         print(nj_text(a.work))
+    elif a.cmd == "writes":
+        print("\n".join(writes(a.work)))
     return 0
 
 

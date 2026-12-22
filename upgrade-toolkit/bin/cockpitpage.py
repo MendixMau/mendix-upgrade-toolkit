@@ -16,7 +16,7 @@ Reads from W (all optional; a missing file only makes that part say "not measure
   change was built), cockpit-items.json (agent-written words per item, see steps/report.md), run-cost.json (optional {"usd": N}), decisions.json (the ledger written by decisions.py).
 
 Effort per item: Large = Complex, Medium, Small = Simple, none = No work.
-Every "Needs you" row has a stable id (P-n, signoff, confirm:Dn, regression:<page>, judgment:<id>). The same items are returned by
+Every "Needs you" row has a stable id (P-n, signoff, confirm:Dn, regression:<page or module>.<hash of its failures>, judgment:<id>). The same items are returned by
 build_model() for decisions.py, so the page buttons and the chat path share one list.
 
 The page records decisions through the artifact db capability (claude.use("db"), claude.use("user")); with db null it is read only.
@@ -28,6 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import evidence  # noqa: E402  (what exactly sits behind a plan item)
 import planloss  # noqa: E402  (which answer on linked module updates still counts)
 import javaapi  # noqa: E402  (owner decision: the Java rewrite needs an explicit answer)
+import regaccept  # noqa: E402  (what accepting a regression writes)
 import signer  # noqa: E402  (who counts as a person)
 import runlog  # noqa: E402  (machine time and person wait, one reader of state/timing.tsv)
 
@@ -312,12 +313,13 @@ def regression_groups(heal, notes):
             key, kind = "module-" + module, "module"
         e = g.get(key)
         if e is None:
-            e = g[key] = {"key": key, "kind": kind, "note": note, "module": module, "pages": [], "ids": [], "ev": []}
+            e = g[key] = {"key": key, "kind": kind, "note": note, "module": module, "pages": [], "ids": [], "ev": [], "rows": []}
             order.append(key)
         if page not in e["pages"]:
             e["pages"].append(page)
         e["ids"].append(i)
         e["ev"].append(ev)
+        e["rows"].append(r)
     out = []
     for k in order:
         e = g[k]
@@ -361,6 +363,28 @@ def regression_groups(heal, notes):
         e["meta"] = "Real regression · " + (places + " · " if places else "") + f"{pl(npg, 'page')} {'fails' if npg == 1 else 'fail'}"
         out.append(e)
     return out
+
+
+def regression_accept(e, journeys):
+    """(id suffix, {verdict: writes}, what accepting does) of one regression group. A data or log row goes to allow.txt with its own detail,
+    the file the data check reads (field report CR1: Accept wrote journey:act-db.assoc.* lines nothing read, and the question came back four
+    times); a journey goes to regression-decisions.txt for its own step and failure (#392). The suffix is a hash of those lines: another
+    failure, a bigger loss or one more broken path is another question, and an answer given on an older page never covers it."""
+    import hashlib
+    w = {v: [x for x in (regaccept.write_for(r, journeys, v) for r in e["rows"]) if x] for v in ("accepted", "old-behaviour-wrong")}
+    n, of = len(w["accepted"]), len(e["rows"])
+    if not n:
+        return "", w, "Recorded only: the run holds no measured failure text for it, so the final check cannot count an answer. Run the user paths again first."
+    says = ("The final check counts it as accepted (PASS*) with your name and reason, for exactly what failed now; another failure or a bigger loss asks again."
+            + (f" {of - n} of {of} have no measured failure and stay open." if n < of else ""))
+    return "." + hashlib.sha256("\n".join(sorted(x["line"] for x in w["accepted"])).encode()).hexdigest()[:8], w, says
+
+
+def question_hash(title, options, body):
+    """A stop's question and all it says, times left out: the same hash is the same question (#392: stop:diff:1.23 came back as 1.24)."""
+    import hashlib
+    t = "\n".join([title] + ["|".join(o) for o in options] + [body])
+    return hashlib.sha256(re.sub(r"\d{4}-\d\d-\d\d[T ][\d:.]+Z?", "<time>", t).encode()).hexdigest()[:12]
 
 
 # ---- app git log ----
@@ -609,7 +633,7 @@ def stop_meta(body):
             out["why"] = v.strip()
         elif k == "unsure":   # an agent section where it is not known whether a person has to answer too (buildowner.py NOTE)
             out["unsure"] = v.strip()
-        elif k == "signer":   # "person": only a person's own answer counts (decisions.py person_only)
+        elif k == "signer":   # "person", or the option keys (accept,old) only a person may pick: decisions.py person_only
             out["signer"] = v.strip()
         elif k == "writes":   # key|file|line: what answering that option writes into the work folder (decisions.py apply)
             p = [x.strip() for x in v.split("|", 2)]
@@ -754,17 +778,26 @@ def build_model(work):
         # pipeline asked again, but the page still hid the button)
         if it["kind"] == "signoff" and it["decided"] and it["decided"].get("plan_hash") not in (None, it.get("plan_hash")):
             it["decided"] = None
+        if it["kind"] == "regression" and not it["decided"]:   # "fix" accepts nothing, so it stands when another path of the group breaks
+            fam = f"regression:{it['group']}"
+            was = [r for r in ledger if re.sub(r"\.[0-9a-f]{8}$", "", str(r.get("item"))) == fam]
+            it["decided"] = was[-1] if was and was[-1].get("choice") == "fix" else None
+        if it.get("q") and not it["decided"]:   # the same stop, unchanged, after an answer that writes nothing: the answer stands, it is not asked again
+            base = re.sub(r"\.\d+$", "", it["id"])
+            was = [r for r in ledger if re.sub(r"\.\d+$", "", str(r.get("item"))) == base and r.get("q") == it["q"] and not r.get("confirms")]
+            opt = next((o for o in it["options"] if was and o["key"] == was[-1].get("choice")), None)
+            it["decided"] = was[-1] if opt and not opt.get("writes") else None
         items.append(it)
 
+    sumj = (rj(os.path.join(work, "e2e-after", "after", "summary.json")) or {}).get("journeys", {})
     for e in rgroups:
-        add({"id": f"regression:{e['key']}", "kind": "regression", "dot": "bad", "title": e["title"], "step": "diff",
+        sfx, acc, says = regression_accept(e, sumj)
+        add({"id": f"regression:{e['key']}{sfx}", "group": e["key"], "signer": "accept,old-wrong", "kind": "regression", "dot": "bad", "title": e["title"], "step": "diff",
              "meta": e["meta"], "problem": e["problem"], "tech": e["ids"],
              "rec": "fix", "rec_text": e["rec_text"],
              "options": [{"key": "fix", "label": "Fix the app", "causes": "The row stays open until the new app passes it."},
-                         {"key": "accept", "label": "Accept the change as intended", "causes": "Recorded in regression-decisions.txt with your name and reason.",
-                          "writes": [{"file": "regression-decisions.txt", "line": f"journey:act-{pg}.* accepted"} for pg in e["pages"]]},
-                         {"key": "old-wrong", "label": "The old behaviour was wrong", "causes": "Recorded in regression-decisions.txt with your name and reason.",
-                          "writes": [{"file": "regression-decisions.txt", "line": f"journey:act-{pg}.* old-behaviour-wrong"} for pg in e["pages"]]}]})
+                         {"key": "accept", "label": "Accept the change as intended", "causes": says, "writes": acc["accepted"]},
+                         {"key": "old-wrong", "label": "The old behaviour was wrong", "causes": says, "writes": acc["old-behaviour-wrong"]}]})
     for j in djo:
         if regs and j.get("step") in ("journeys", "diff", "gate"):
             continue   # folded into the regression rows above
@@ -809,7 +842,7 @@ def build_model(work):
                 continue   # the agent's own task or a result listing: nothing for a person to answer
             if mt["owner"] == "person" and mt["question"] and mt["options"]:
                 text, its = stop_list(mt["body"], os.path.join(work, "NEEDS-JUDGMENT.md"))
-                add({"id": f"stop:{stopped[0]}:{k}{sid}", "kind": "judgment", "asked": True, "dot": "bad", "title": mt["question"], "step": stopped[0],
+                add({"id": f"stop:{stopped[0]}:{k}{sid}", "kind": "judgment", "asked": True, "q": question_hash(mt["question"], mt["options"], mt["body"]), "dot": "bad", "title": mt["question"], "step": stopped[0],
                      "meta": f"The run stopped at {stopped[0]} (exit {code}) and waits for you",
                      "problem": short(text, 400), "list": its, "signer": mt["signer"], "rec": mt["rec"], "rec_text": mt["rec_text"], "norec_why": mt["why"],
                      "options": [dict({"key": o[0], "label": o[1], "causes": o[2]}, **({"writes": [{"file": w[1], "line": w[2]} for w in mt["writes"] if w[0] == o[0]]} if any(w[0] == o[0] for w in mt["writes"]) else {})) for o in mt["options"]]})

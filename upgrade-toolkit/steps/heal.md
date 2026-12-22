@@ -37,8 +37,9 @@ listed as "needs a decision": check production configurations with an empty or w
 
 ## Rules
 
-- Heal the test, never the app. A row that may be a real defect is never accepted: it becomes one NEEDS-JUDGMENT item
-  (exit 12 from the diff step) with options and a recommendation (`heal.py nj`). The stop's page starts with the brain's
+- Heal the test, never the app. The heal step never accepts a row that may be a real defect: it becomes one NEEDS-JUDGMENT item
+  (exit 12 from the diff step) with options and a recommendation (`heal.py nj`). A person's "accept" or "old behaviour was wrong" there covers
+  every regression the question lists, for exactly what failed now (`heal.py writes`; journeys go to `regression-decisions.txt`, data and log rows to `allow.txt`). The stop's page starts with the brain's
   matching notes (`brain notes:`, top 3, path + title, or `brain notes: none matched`; nothing without a brain): read them first.
 - At most 2 rounds. Round 2 only runs when round 1 changed something; a row whose heal already ran is not healed again
   (it becomes likely-real if it still fails). A round that changes nothing stops the loop.
@@ -93,7 +94,7 @@ the agent writes its case next to it, so the person decides on one screen (the c
 ```
 
 The file name is the decision id with every character outside `[A-Za-z0-9._-]` as `_` (`regression:module-Administration`
--> `regression_module-Administration.json`). Every sentence comes from evidence on both apps; the screenshots are embedded,
+-> `regression_module-Administration.json`; a regression id may be written without the `.<hash>` at its end). Every sentence comes from evidence on both apps; the screenshots are embedded,
 so the cockpit stays one file. A regression without a case file gets one built by the cockpit from the run's own files
 (`cockpitmatrix.auto_case`): how many actions pass on the old app and fail on the new one, the old and new screenshot of
 the first failing step, the modules whose own screen edits the update carried over (the first place to look), and the

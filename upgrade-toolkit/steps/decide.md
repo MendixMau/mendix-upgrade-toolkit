@@ -37,7 +37,8 @@ A build stop asks a person too when a module held at its old version is what kee
 stored data its update removes, or the app's own edits). When the recorded facts do not say who has to act, the stop carries an
 `unsure:` line and the page says so: find the cause, and ask if it is a person's choice.
 - **Only a person answers it.** An unattended run leaves this stop open and reports it: the recommendation is not taken, also not the one to
-  update a held module. The same goes for any option that writes `approved.txt`, `accept-unsaved.txt` or `accept-drop.txt`. `decisions.py add`, `import` and
+  update a held module. The same goes for any option that writes `approved.txt`, `accept-unsaved.txt` or `accept-drop.txt`, and for accepting a regression
+  (`accept`, `old-wrong`; "fix" is open to an agent). `decisions.py add`, `import` and
   `apply` refuse an answer by an agent, the toolkit, or an unattended or assumed one (`bin/signer.py`). Never put a person's name on your own choice.
 - **Changes the update cannot save** take two answers. After the first one, write `$W/unsaved-edits-<Module>.txt`, one line per change (from
   `localedits.json` and the update's log: the element, and its value or what was changed), and rerun the build step. The stop then shows that

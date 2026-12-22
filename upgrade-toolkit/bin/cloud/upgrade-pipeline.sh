@@ -404,8 +404,14 @@ gate_open_nj_meta() { # gate_open_nj_meta REGRESSIONS [NEED_A_DECISION NOT_MEASU
     [ -z "${2:-}${3:-}" ] || what="${3:-0} checks could not be measured yet and ${2:-0} still need a yes or no."
     nj_meta person "No regression was found. $what What should we do?" "handoff" "handoff|Hand the open lists to the owner|Nothing is broken for your users; the owner measures or accepts each open row in writing (steps/gate.md)." "accept|Accept a row in writing, with a reason|Allow files in steps/gate.md; only for a change that is intended." "repair|Repair a cause, then rerun the final check|Only if an open row turns out to be a real defect. A repair that changes the model (.mpr, javasource) needs the rerun from the build step (--from build): the final check judges the last build, and refuses a build older than the model."
   else
-    nj_meta person "The final check has open failures. What should we do?" "repair" "repair|Repair the cause, then rerun the gate|A real defect is fixed or handed off, never accepted. After a model change rerun with --from build, not --from diff: the gate judges the last build and refuses one older than the model." "accept|Accept a row in writing, with a reason|Allow files in steps/gate.md; only for a change that is intended."
+    nj_meta person "The final check has open failures. What should we do?" "repair" "repair|Repair the cause, then rerun the gate|A real defect is fixed or handed off, never accepted. After a model change rerun with --from build, not --from diff: the gate judges the last build and refuses one older than the model." "accept|Accept a row in writing, with a reason|Allow files in steps/gate.md; only for a change that is intended. A regression is accepted on its own card, or in the question that lists them all: those answers are written for you."
   fi
+}
+reg_writes() { # after nj_meta: "accept" (and "old") at the stop that names them write one line per open regression, and only a person can give them (#392: accept wrote nothing)
+  local ln o=()
+  [ -f "$WORK/heal.json" ] || return 0
+  while IFS= read -r ln; do [ -z "$ln" ] || o+=("$ln"); done < <(python3 "$B/heal.py" writes --work "$WORK" 2> /dev/null || true)
+  [ "${#o[@]}" = 0 ] || { nj_writes "${o[@]}"; NJ_META="$NJ_META"$'\n'"signer: accept,old"; }
 }
 rerun_cmd() { # the command that resumes at the current step: the run's own --from is dropped so the hint carries exactly one
   # Cold rfq: rung 2 gets RUN, UPG_PHASE and UPG_COCKPIT_OUT from rung 1's exec; a hint without them made the run folder
@@ -2980,6 +2986,7 @@ step_journeys() {
   local sa=() ev=()
   [ ! -f "$WORK/shot-accept.txt" ] || sa=(--shot-accept "$WORK/shot-accept.txt")
   [ ! -f "$WORK/baseline-evidence.txt" ] || ev=(--baseline-evidence "$WORK/baseline-evidence.txt")   # BT-4: same file the gate reads
+  [ ! -f "$WORK/regression-decisions.txt" ] || ev+=(--accept "$WORK/regression-decisions.txt")   # #392: the gate reads it too
   # WM1 2026-11-17: a journey that failed on the old app and feeds no later one is listed SKIPPED, not walked again (UPG_JOURNEYS_ALL=1 walks all)
   [ "${UPG_JOURNEYS_ALL:-0}" = 1 ] || ev+=(--skip-baseline-fail)
   local ja=(python3 "$B/run_journeys.py" "$WORK/journeys" --label after --port "$APP_PORT" --psql "$(psql_str "$db")"
@@ -3321,6 +3328,7 @@ step_diff() {
     rm -f "$WORK/baseline-evidence-effective.txt"; xo "$WORK/heal-evidence.out" python3 "$B/heal.py" evidence --work "$WORK" || true   # not written: the gate reads baseline-evidence.txt alone
     if [ -f "$WORK/baseline-evidence-effective.txt" ]; then kv+=("JOURNEY_EVIDENCE=$WORK/baseline-evidence-effective.txt")
     elif [ -f "$WORK/baseline-evidence.txt" ]; then kv+=("JOURNEY_EVIDENCE=$WORK/baseline-evidence.txt"); fi
+    [ ! -f "$WORK/regression-decisions.txt" ] || kv+=("JOURNEY_ACCEPT=$WORK/regression-decisions.txt")   # #392: regressions a person accepted; nothing read the file
     [ ! -f "$WORK/effect-accept.txt" ] || kv+=("JOURNEY_EFFECT_ACCEPT=$WORK/effect-accept.txt")   # the journeys rung's effect REVIEWs had no written-accept path
     only="$only,journeys"
   fi
@@ -3337,6 +3345,7 @@ step_diff() {
   if [ "$DRY" = 1 ]; then say "+ write $conf:"; printf '  %s\n' "${kv[@]}"; else printf '%s\n' "${kv[@]}" > "$conf"; fi
   local ga=(--config "$conf" --only "$only")
   [ "$DRY" != 1 ] || ga+=(--dry-run)
+  [ "$DRY" = 1 ] || [ ! -f "$WORK/heal.json" ] || python3 "$B/heal.py" finalize --work "$WORK" > /dev/null 2>&1 || true   # the summary's heal line counts what was accepted since the last run
   xo "$WORK/gate.out" bash "$B/gate.sh" "${ga[@]}" || rc=$?
   [ "$DRY" != 1 ] || return 0
   # --only leaves smoke/journeys/release NOT RUN, which gate.sh counts as exit 2: judge the selected rungs' own rows
@@ -3349,7 +3358,10 @@ step_diff() {
   if [ -f "$WORK/heal.json" ]; then   # rows that may be a real defect of the upgrade stay open, with options and a recommendation
     python3 "$B/heal.py" finalize --work "$WORK" > /dev/null 2>&1 || true
     local hn; hn=$(python3 "$B/heal.py" nj --work "$WORK" 2> /dev/null || true)
-    [ -z "$hn" ] || { nj_meta person "Some checks may be real defects of the upgrade; no automatic fix applies. What should we do?" "fix" "fix|Fix the app, then rerun|The old version passes it, so a person must see why the new one does not." "accept|Accept the change as intended, in writing|A reason per row (steps/heal.md)." "old|The old behaviour was wrong: say so in writing|A reason per row."; [ -z "$hn" ] || nj_add 12 "Heal: rows that may be real defects of the upgrade (no automatic fix)" "$hn"; }
+    local ho=("accept|Accept the change as intended, in writing|A reason per row (steps/heal.md)." "old|The old behaviour was wrong: say so in writing|A reason per row.")
+    case "$hn" in *real-regression*) ho=("accept|Accept every regression listed here as intended|Written with your name and reason, for exactly what failed now; another failure or a bigger loss asks again. For one of them, answer its own card."
+      "old|The old behaviour was wrong, for every regression listed here|Written with your name and reason, for exactly what failed now.") ;; esac
+    [ -z "$hn" ] || { nj_meta person "Some checks may be real defects of the upgrade; no automatic fix applies. What should we do?" "fix" "fix|Fix the app, then rerun|The old version passes it, so a person must see why the new one does not." "${ho[@]}"; reg_writes; [ -z "$hn" ] || nj_add 12 "Heal: rows that may be real defects of the upgrade (no automatic fix)" "$hn"; }
   fi
   nj_park
 }
@@ -3410,6 +3422,8 @@ write_summary() {
       signed|none) ;;
       *) printf 'proposal not signed: %s/PROPOSAL.md has no Signed-off line (unattended run); the verdict is not an owner-approved upgrade.\n\n' "$WORK" ;;
     esac
+    local ar; ar=$(python3 "$B/regaccept.py" list "$WORK" 2> /dev/null) || ar="Accepted regressions: not listed (regaccept.py failed)"
+    [ -z "$ar" ] || printf '%s\n\n' "$ar"
     printf 'Read impact.md before you sign the verdict (high constants read at startup, flows no longer called at startup).\n\n'
     printf '## Not run / notes (never read these as passed)\n'
     cat "$WORK/state/notes.txt" 2> /dev/null || true

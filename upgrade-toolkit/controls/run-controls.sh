@@ -7589,6 +7589,13 @@ if [ -f "$LAB/apps/app-d/work/original.mpr" ]; then
     -- python3 $RD $LAB/apps/app-d/work --app $LAB/apps/app-d/work/original.mpr --md $T/rd-app-d.md --json $T/rd-app-d.json
 else skip field-readiness-app-d-catch "no $LAB/apps/app-d"; fi
 
+# RA-6 (vendor theme edits) matched any item whose EVIDENCE names a themesource/ path: a replacements-row item (R20, 103 Glyphicons
+# on own pages, hits in themesource/<app>/web/*.scss) got the vendor-theme options and the hero-image recommendation (FSM cockpit
+# review). Like RA-16, the match now leaves replacements-row items (name "R<n> ...") alone; a module's themesource edits still match.
+ra6() { python3 -c "import sys; sys.path.insert(0, '$B'); import proposal; e = [x for x in proposal.load_ra('$TK/playbooks/rearchitecture.md') if x['id'] == 'RA-6'][0]; print('RA-6 claims' if e['rx'].search(sys.argv[1]) else 'RA-6 leaves it')" "$1"; }
+ctl proposal-ra6-replacement-row-path-pass 0 '^RA-6 leaves it$' -- ra6 'theme R20 Platform behaviour changes 9 to 10: legacy scheduled events,... replacements.md row R20 HIT: Forms$GlyphIcon: 103 in Asset.View (own); /\bglyphicon/ in themesource/app_specific/web/components/_buttons.scss (5)'
+ctl proposal-ra6-vendor-theme-edit-catch 0 '^RA-6 claims$' -- ra6 'theme BizzomateScheduler themesource edits localedits.json FILES-EDITED rows of BizzomateScheduler in themesource/'
+
 # --- field controls on the E1 / E5 evidence -------------------------------------------------------------------------------
 echo "== field controls ($LAB)"
 E1=$LAB/f1/runs/e1/app; E5=$LAB/e5/run/app; E1W=$LAB/f1/runs/e1/work; E5W=$LAB/e5/run/work
@@ -12868,7 +12875,8 @@ ctl decisions-signoff-chat-refused-catch 0 'sign the plan with the page button' 
 ctl decisions-signoff-chat-never-signs-pass 0 '^0$' -- $CK signoff-chat-apply
 ctl decisions-import-idempotent-pass 0 'imported 1 row' 'imported 0 row' '"by": "Cleo"' '"source": "page"' -- $CK import
 ctl decisions-apply-writes-by-who-via-what-catch 0 'by Ana via chat: intended' 'P-1 \| Gridmod \| module \| replace with the Marketplace equivalent.*DECIDED' -- $CK apply
-ctl decisions-apply-idempotent-pass 0 'same after second apply' '^1$' -- $CK apply-idem
+ctl decisions-apply-idempotent-pass 0 'same after second apply' '^2$' -- $CK apply-idem
+ctl cockpit-regression-words-for-group-pass 0 '^rows: 1 \| case: A layer covers two buttons$' '^words: True$' -- $CK group-words
 ctl decisions-apply-changed-answer-removes-line-pass 0 '^0$' -- $CK apply-change
 ctl decisions-signoff-page-writes-signed-off-catch 0 'Signed-off line written for Cleo Vos' '^Signed-off: Cleo Vos 2026-01-03$' '^1$' '^signed$' -- $CK signoff-page
 ctl decisions-signoff-stale-plan-ignored-pass 0 'sign-off ignored' '^0$' -- $CK signoff-stale
@@ -13468,6 +13476,23 @@ ctl term-brief-printed-at-stops-pass 0 '^nj_flush: 1$' '^park_finish: 1$' '^main
 ctl gate-open-zero-regressions-catch 0 'No regression was found\. 57 checks could not be measured yet and 4 still need a yes or no' 'We recommend: Hand the open lists to the owner' '!Repair the cause' -- $CK gate-open-0
 ctl gate-open-regressions-repair-pass 0 'The final check has open failures' 'We recommend: Repair the cause' '!No regression was found' -- $CK gate-open-3
 ctl gate-open-no-count-repair-pass 0 'The final check has open failures' 'We recommend: Repair the cause' -- $CK gate-open-none
+
+# accepting a regression counts (#392, field report CR1): a person's answer, for exactly that failure, through the real diff step, gate and heal
+RAC="bash $here/regaccept_control.sh"; ACJ='^  ACCEPTED act-Shop\.Home\.image2 '; ACD='^- PASS\* db\.entity\.Shop\.Order: rows 5000 -> 4990 \(accepted: \[item:regression:module-db'
+ctl accept-regression-person-catch 0 '^rung journeys: PASS\*$' '^rung data: PASS\*$' "$ACJ"'.*accepted as intended, by Ana Jansen: the new home page is on purpose' "$ACD"'.*by Ana Jansen via chat' '^journeys: 1 PASS, 0 FAIL, 0 INVALID, 1 PASS\* \(regression accepted in writing' '^heal open: 0$' '^asked again: 0$' '!^  FAIL' -- $RAC person
+ctl accept-regression-old-wrong-catch 0 '^rung journeys: PASS\*$' "$ACJ"'.*the old behaviour was wrong, by Ana Jansen' -- $RAC old-wrong
+ctl accept-regression-agent-refused-catch 0 '^fix by an agent: decisions: regression:overlay\S* = fix' "not saved: regression:module-db\S* needs a person's own answer" "not saved: regression:overlay\S* needs a person's own answer" "skipped row for 'regression:overlay\S*: it needs a person's own answer" '^refused by apply: 2$' '^files written: 0$' \
+  '^rung journeys: FAIL$' '^rung data: FAIL$' '^  FAIL +act-Shop\.Home\.image2 .*\[REGRESSION\]' 'decision not used: regression-decisions\.txt:1: act-Shop\.Home\.image2 was not accepted by a person' '^heal open: 2$' '!^  ACCEPTED' -- $RAC agent
+ctl accept-regression-other-message-stays-fail-catch 0 '^rung journeys: FAIL$' '^  FAIL +act-Shop\.Home\.image2 .*no error dialog.*\[REGRESSION\]' "$ACD" '^heal open: 1$' '^asked again: 1$' '!^  ACCEPTED' -- $RAC other-message
+ctl accept-regression-other-step-stays-fail-catch 0 '^rung journeys: FAIL$' '^  FAIL +act-Shop\.Home\.image2 .*\[REGRESSION\]' "$ACD" '!^  ACCEPTED' -- $RAC other-step
+ctl accept-regression-bigger-loss-stays-fail-catch 0 "$ACJ" '^rung data: FAIL$' '^- FAIL db\.entity\.Shop\.Order: rows 5000 -> 12$' '^heal open: 1$' '^asked again: 1$' -- $RAC bigger-loss
+ctl accept-regression-never-invalid-catch 0 "$ACD" '^  INVALID act-Shop\.Home\.image2 +journey not walked' '^journeys: 1 PASS, 0 FAIL, 1 INVALID$' '!^  ACCEPTED' -- $RAC invalid
+ctl accept-regression-old-wide-line-catch 0 '^rung journeys: FAIL$' '^  FAIL +act-Shop\.Home\.image2 .*\[REGRESSION\]' 'decision not used: regression-decisions\.txt:1: names no journey with its step and failure' '!^  ACCEPTED' -- $RAC wide
+ctl accept-regression-withdrawn-reopens-catch 0 '^accepted first: 1$' '^asked again: 1$' '^rung journeys: FAIL$' '^rung data: FAIL$' '^heal open: 2$' '!^  ACCEPTED' -- $RAC withdrawn
+ctl accept-regression-listed-by-name-catch 0 '^Accepted regressions \(2\)' '^- journey act-Shop\.Home\.image2: accepted as intended, by Ana Jansen' '^- data db\.entity\.Shop\.Order: rows 5000 -> 4990 .*by Ana Jansen' '^in SUMMARY\.md: 2$' -- $RAC list
+ctl accept-stop-answer-counts-catch 0 "not saved: stop:diff:2 needs a person's own answer" '^rung journeys: PASS\*$' '^rung data: PASS\*$' "$ACJ"'.*by Ana Jansen: on purpose' '^heal open: 0$' '!^asked again:.*stop:diff:2' -- $RAC stop-accept
+ctl accept-stop-same-question-once-catch 0 '^after the same stop: .*stop:diff:2' '!^after the same stop: .*stop:diff:1' -- $RAC stop-same
+ctl accept-stop-changed-question-asked-pass 0 '^after another failure: .*stop:diff:2' -- $RAC stop-same
 # issue 21 (TBUD): `data <check> *` matched nothing and said nothing; now each such line is named, with the check it probably meant, and the page shows it
 ctl diff-allow-malformed-warns-catch 1 'WARNING allow line 1 matched nothing: data db\.attr\.Administration\.Account\.Email \*' 'did you mean db\.attr\.Administration\.Account\.Email\?' 'FAIL \| db\.attr\.Administration\.Account\.Email \| values changed' '## Allow lines that matched nothing' -- python3 $B/diff.py $T/sb.json $T/sa.json --allow $FX/allow/malformed.txt
 ctl diff-allow-all-matched-silent-pass 0 '!matched nothing' 'FAIL 0 \| REVIEW 0' -- python3 $B/diff.py $T/sb.json $T/sa.json --allow $FX/allow/narrow.txt
