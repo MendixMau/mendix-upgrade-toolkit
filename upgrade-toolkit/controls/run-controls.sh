@@ -845,6 +845,11 @@ put(snip("Icon", box("c1", cv(R, ["Start", "UserTask", "(empty)"])), box("c2", c
 put(snip("Details", box("c1", cv(D, ["Start", "UserTask"]))), wfc)
 put(snip("Done", box("c1", cv(R, ["Start", "AdHocSubProcess", "UserTask", "(empty)"]))), wfc)
 put(snip("Order", box("c1", cv("Shop.Order.Status", ["Open", "Closed"])), box("c2", cv("", [], "$currentObject/Paid"))), own)
+if len(sys.argv) > 2:   # the Workflow Commons timeline shape: container13 shows everything except what accordion1 shows
+    def some(vals, shown): return dict(cv(R, vals), Conditions=[2] + [cond(v, v in shown) for v in vals])
+    V = ["Start", "End", "UserTask", "(empty)"]
+    put(snip("Timeline", box("container13", some(V, ["Start", "End", "(empty)"])), box("accordion1", some(V, ["UserTask"]))), wfc)
+    put(snip("Vendor", box("c1", some(V, ["UserTask"]))), put(mod("OtherVendor", True)))
 con.commit()
 EOF2
 # a stand-in toolset: the real modeler/Mendix.Modeler.Core.dll embeds the System module as an SQLite model; here the same shape with
@@ -867,6 +872,7 @@ open(out + "/modeler/Mendix.Modeler.Core.dll", "wb").write(b"MZ" + bytes(4094) +
 EOF2
 python3 $EC/mkts.py $EC/ts3 Start UserTask AdHocSubProcess
 python3 $EC/mkts.py $EC/ts4 Start UserTask AdHocSubProcess EndOfPath
+python3 $EC/mkts.py $EC/ts5 Start End UserTask AdHocSubProcess EndOfPath
 python3 $EC/mkts.py $EC/ga26 Start End ExclusiveSplit ParallelSplit ParallelSplitBranchStopper ParallelSplitMerge UserTask CallMicroflow CallWorkflow JumpTo MultiInputUserTask Notification WaitForNotification WaitForTimer EndOfBoundaryEventPath NonInterruptingTimerEvent InterruptingTimerEvent NonInterruptingNotificationEventSubProcessStart AIAgentTask InterruptingNotificationEventSubProcessStart NonInterruptingNotificationEvent InterruptingNotificationEvent NonInterruptingTimerEventSubProcessStart InterruptingTimerEventSubProcessStart AdHocSubProcess EndOfPath
 cat > $EC/show.py <<'EOF2'
 import bson, sqlite3, sys
@@ -878,6 +884,7 @@ for (b,) in sqlite3.connect(sys.argv[1]).execute("select Contents from Unit"):
             print(d["Name"] + "." + w["Name"] + ": " + " ".join(c["AttributeValue"] + ("+" if c["EditableVisible"] else "-") for c in s["Conditions"][1:]))
 EOF2
 python3 $EC/mk.py $EC/a; cp -R $EC/a $EC/b; cp -R $EC/a $EC/c
+for d in look show vis rep nolist rb v1 v2; do mkdir -p $EC/$d; python3 $EC/mk.py $EC/$d look; done
 ECA="--attribute System.WorkflowActivityRecord.ActivityType --attribute System.WorkflowActivityDetails.ActivityType --add AdHocSubProcess"
 ECP="python3 $B/repair/enum_conditions.py $EC/a $ECA --toolset $EC/ts3"
 ctl enum-conditions-dry-catch 0 '^ADD WorkflowCommons\.Icon: 2 condition\(s\) \+AdHocSubProcess \(hidden\)$' '^ADD WorkflowCommons\.Details: 1 condition' '^MARKETPLACE WorkflowCommons' '3 condition\(s\) in 2 unit\(s\); dry run' '!Done|Order' -- $ECP
@@ -895,6 +902,35 @@ ctl enum-conditions-ga-list-catch 1 '^NOT FINISHED: 4 condition\(s\).*--add Noti
 ctl enum-conditions-not-checked-catch 1 '^NOT CHECKED: the value list of System\.WorkflowActivityDetails\.ActivityType, System\.WorkflowActivityRecord\.ActivityType could not be read' 'nothing to write' -- env HOME=$EC UPG_TOOLS= python3 $B/repair/enum_conditions.py $EC/a $ECA
 ctl enum-conditions-wrong-value-catch 2 'has no value AdhocSubprocess; it has Start, UserTask, AdHocSubProcess$' '!^ADD' -- python3 $B/repair/enum_conditions.py $EC/a --attribute System.WorkflowActivityRecord.ActivityType --add AdhocSubprocess --toolset $EC/ts3 --apply
 ctl enum-conditions-own-enum-catch 1 '^ADD Shop\.Order: 1 condition\(s\) \+Held' '^NOT FINISHED: 1 condition\(s\).* --add Lost$' '!NOT CHECKED|MARKETPLACE' -- python3 $B/repair/enum_conditions.py $EC/a --attribute Shop.Order.Status --add Held
+# review of #325: "hidden" is no neutral default. In an "everything except" condition (container13 shows all but the types accordion1
+# shows) the new type then shows in neither; a LOOK line names it, --show sets that one condition, nothing is decided by majority
+ECT="python3 $B/repair/enum_conditions.py"; ECR="--attribute System.WorkflowActivityRecord.ActivityType --add AdHocSubProcess --add EndOfPath --toolset $EC/ts5"
+ctl enum-conditions-look-catch 1 '^LOOK WorkflowCommons\.Timeline:container13: 3 of 4 listed values are visible; the added ones are hidden here' '^[0-9]+ LOOK line\(s\)' '!^LOOK WorkflowCommons\.Timeline:accordion1|^LOOK WorkflowCommons\.Icon|^LOOK OtherVendor' -- $ECT $EC/look $ECR
+ctl enum-conditions-show-catch 0 '^SHOW WorkflowCommons\.Timeline:container13: \+AdHocSubProcess visible; \+EndOfPath hidden$' '^Timeline\.container13: Start\+ End\+ UserTask- AdHocSubProcess\+ EndOfPath- \(empty\)\+$' '^Timeline\.accordion1: Start- End- UserTask\+ AdHocSubProcess- EndOfPath- \(empty\)-$' '!^LOOK .*container13' -- bash -c "$ECT $EC/show $ECR --show WorkflowCommons.Timeline:container13=AdHocSubProcess --apply; python3 $EC/show.py $EC/show/App.mpr"
+ctl enum-conditions-show-refused-catch 2 '^REFUSED --show WorkflowCommons\.Timeline:container99=AdHocSubProcess: ' 'must be Module\.Document:widget=Value' '^Timeline\.container13: Start\+ End\+ UserTask- \(empty\)\+$' '!; written$' -- bash -c "$ECT $EC/look $ECR --show WorkflowCommons.Timeline=Nope; $ECT $EC/look $ECR --show WorkflowCommons.Timeline:container99=AdHocSubProcess --apply; rc=\$?; python3 $EC/show.py $EC/look/App.mpr; exit \$rc"
+ctl enum-conditions-look-visible-catch 1 '^LOOK WorkflowCommons\.Timeline:accordion1: 1 of 4 listed values are visible; the added ones are visible here' '!^LOOK WorkflowCommons\.Timeline:container13' -- $ECT $EC/vis $ECR --visible
+# --add X --add X wrote the value twice and reported success, and mx check kept every CE0456
+ctl enum-conditions-repeated-add-catch 0 '^Timeline\.container13: Start\+ End\+ UserTask- AdHocSubProcess- EndOfPath- \(empty\)\+$' '!AdHocSubProcess- AdHocSubProcess' -- bash -c "$ECT $EC/rep $ECR --add AdHocSubProcess --add EndOfPath --apply > /dev/null; python3 $EC/show.py $EC/rep/App.mpr"
+python3 - $EC/rep/App.mpr <<'EOF2'
+import bson, sqlite3, sys, uuid
+con = sqlite3.connect(sys.argv[1])
+for u, b in con.execute("select UnitID, Contents from Unit").fetchall():
+    d = bson.decode(b)
+    if d.get("Name") == "Vendor":
+        c = d["Widgets"][1]["ConditionalVisibilitySettings"]["Conditions"]; c.append(dict(c[1], **{"$ID": uuid.uuid4().bytes}))
+        con.execute("update Unit set Contents = ? where UnitID = ?", (bson.encode(d), u))
+con.commit()
+EOF2
+ctl enum-conditions-duplicate-catch 1 '^DUPLICATE OtherVendor\.Vendor:c1: lists Start more than once$' '^NOT FINISHED: 1 condition\(s\) list a value more than once' -- $ECT $EC/rep $ECR
+# units that can't be read looked like "nothing to write", exit 0
+python3 -c "import sqlite3; c = sqlite3.connect('$EC/v1/App.mpr'); c.execute('update Unit set Contents = NULL where rowid > 3'); c.commit(); c = sqlite3.connect('$EC/v2/App.mpr'); c.execute('alter table Unit drop column Contents') if sqlite3.sqlite_version_info > (3, 35) else c.executescript('create table U as select UnitID, ContainerID from Unit; drop table Unit; alter table U rename to Unit'); c.commit()"
+ctl enum-conditions-unreadable-v1-catch 2 "^REFUSED: [1-9][0-9]* of 11 unit\(s\) of the model can't be read" '!nothing to write' -- $ECT $EC/v1 $ECR
+ctl enum-conditions-unreadable-v2-catch 2 "^REFUSED: 11 of 11 unit\(s\) of the model can't be read" '!nothing to write' -- $ECT $EC/v2 $ECR
+ctl enum-conditions-apply-unknown-list-catch 2 '^REFUSED: the value list of System\.WorkflowActivityRecord\.ActivityType could not be read' '^Timeline\.container13: Start\+ End\+ UserTask- \(empty\)\+$' '!; written$' -- bash -c "env HOME=$EC UPG_TOOLS= $ECT $EC/nolist --attribute System.WorkflowActivityRecord.ActivityType --add AdHocSubProcess --apply; rc=\$?; python3 $EC/show.py $EC/nolist/App.mpr; exit \$rc"
+ctl enum-conditions-readback-catch 3 '^WRITE FAILED .*WorkflowCommons\.Timeline' 'restore it from git' '!; written$' -- python3 -c "import sys; sys.path.insert(0, '$B/repair'); import enum_conditions as e; e.Mpr.write = lambda *a: None; sys.argv = ['x', '$EC/rb'] + '$ECR --apply'.split(); sys.exit(e.main())"
+mkdir -p $EC/cut/modeler; printf 'MZ....SQLite format 3\0\20' > $EC/cut/modeler/Mendix.Modeler.Core.dll
+ctl enum-conditions-cut-dll-catch 1 '^NOT CHECKED: the value list of System\.' '!Traceback' -- $ECT $EC/look --attribute System.WorkflowActivityRecord.ActivityType --add AdHocSubProcess --toolset $EC/cut
+ctl enum-conditions-marketplace-name-catch 1 '^MARKETPLACE WorkflowCommons: .*4\.13\.0' '^MARKETPLACE OtherVendor: .*then the update is the fix$' -- $ECT $EC/look $ECR
 # repoint_names.py (TCB-19): own associations recreated in an own module Ext, out of the Marketplace module Conn. Own units
 # still name Conn.Own_Assoc as a reference, inside an expression and inside XPath: all three are repointed. Conn.Own_Assoc_2
 # (a longer name) and Other.Conn.Own_Assoc are not; the Marketplace module's own unit is never edited. A unit that does not
@@ -3039,11 +3075,15 @@ ctl mxversion-window-pick-noavailable-catch 2 '--available' '!Traceback' -- pyth
 ctl mxversion-window-uses-novalue-catch 2 '--uses needs a value' '!Traceback' -- python3 $B/mxversion.py --check 10.24.7 --uses
 ctl mxversion-window-uses-unknown-catch 2 'unknown --uses tag clientcert; known tags: client-certificate, decimal-remote-key' -- python3 $B/mxversion.py --check 11.12.5 --uses clientcert
 ctl mxversion-window-shortrow-catch 0 'line 3 has 3 columns, want 8: row skipped' -- bash -c "printf 'id\tfrom\n#c\nPWX\t1\t2\n' > $T/short.tsv; python3 -c 'import sys; sys.path.insert(0, \"$B\"); import mxversion as m; m.windows(sys.argv[1])' $T/short.tsv"
-ctl mxversion-window-clientcert-11-15-catch 1 '^REFUSE 11\.15\.0: .*No fixed version yet\. \[PW6' '!Fixed in 11\.16\.0' -- python3 $B/mxversion.py --check 11.15.0 --uses client-certificate
-ctl mxversion-window-clientcert-11-15-warn-catch 0 '^WARN 11\.15\.0 \(applies if: client-certificate\).*No fixed version yet' '!Fixed in 11\.16\.0' -- python3 $B/mxversion.py --check 11.15.0
-# PW8 (11.18 move): the 11.16.0, 11.16.1, 11.17.0, 11.17.1 and 11.18.0 notes carry the client certificate known issue again ("do not
+ctl mxversion-window-clientcert-11-15-catch 1 '^REFUSE 11\.15\.0: .*Fixed in 11\.16\.0\. \[PW6: .*11\.16\.0 Fixes' '!No fixed version yet' -- python3 $B/mxversion.py --check 11.15.0 --uses client-certificate
+# the 11.18 target list names the 11.17.0 and 11.18.0 upgrade-relevant items the field run found missing, in both playbooks
+for pb in 10-to-11 11-to-11; do ctl target-1118-items-$pb-catch 0 '^items: 6$' -- bash -c "echo items: \$(tr '\n' ' ' < $TK/playbooks/$pb.md | grep -oE 'deployment/websource|JDBC driver|[Pp]age and snippet variables|XSD imports|[Pp]rimitive variables as widget arguments|System\.TokenInformation' | tr 'A-Z' 'a-z' | sort -u | wc -l | tr -d ' ')"; done
+ctl mxversion-window-clientcert-11-15-warn-catch 0 '^WARN 11\.15\.0 \(applies if: client-certificate\).*Fixed in 11\.16\.0' -- python3 $B/mxversion.py --check 11.15.0
+# PW8: the 11.16.0 notes list the fix (no 11.16 patch lists the issue); the 11.17.0, 11.17.1 and 11.18.0 notes carry it again ("do not
 # upgrade until a fixed version is released", no fixed version named): each is refused with the tag, warned without it
-ctl mxversion-window-clientcert-11-16-catch 1 '^REFUSE 11\.16\.0: .*No fixed version yet' '^REFUSE 11\.16\.1: ' -- bash -c "python3 $B/mxversion.py --check 11.16.0 --uses client-certificate; python3 $B/mxversion.py --check 11.16.1 --uses client-certificate"
+ctl mxversion-window-clientcert-11-16-pass 0 '^OK 11\.16\.0' '^OK 11\.16\.1' -- bash -c "python3 $B/mxversion.py --check 11.16.0 --uses client-certificate; python3 $B/mxversion.py --check 11.16.1 --uses client-certificate"
+# the brain's own records say the same (docs.mendix.com 11.15 and 11.16 pages): the issue in 11.15.0, the fix in 11.16.0, no issue in 11.16.x
+ctl mxversion-window-clientcert-records-catch 0 '^11\.15\.0 known-issue 11\.16\.0,11\.16\.0 fix None,11\.17\.0 known-issue None,11\.17\.1 known-issue None,11\.18\.0 known-issue None$' -- python3 -c "import json, sys; print(','.join(sorted(f\"{d['version']} {d['change_type']} {d['fixed_in']}\" for d in map(json.loads, open(sys.argv[1])) if d['version'][:5] in ('11.15', '11.16', '11.17', '11.18') and 'client certificate authentication' in d['text'])))" $TK/../releasenotes/sp-changes.jsonl
 ctl mxversion-window-clientcert-11-17-catch 1 '^REFUSE 11\.17\.0: ' '^REFUSE 11\.17\.1: ' -- bash -c "python3 $B/mxversion.py --check 11.17.0 --uses client-certificate; python3 $B/mxversion.py --check 11.17.1 --uses client-certificate"
 ctl mxversion-window-clientcert-11-18-catch 1 '^REFUSE 11\.18\.0: .*No fixed version yet\. \[PW8: .*11/11\.18 \(11\.18\.0 Known Issues\)' -- python3 $B/mxversion.py --check 11.18.0 --uses client-certificate
 ctl mxversion-window-clientcert-11-18-warn-catch 0 '^WARN 11\.18\.0 \(applies if: client-certificate\)' -- python3 $B/mxversion.py --check 11.18.0
@@ -3054,7 +3094,7 @@ ctl mxversion-window-clientcert-11-18-later-warn-catch 0 '^WARN 11\.18\.1 .*note
 ctl mxversion-window-clientcert-11-15-pick-catch 2 'no usable 11\.15 patch' -- python3 $B/mxversion.py --pick 11.15 --available 11.15.0 --uses client-certificate
 ctl mxversion-window-clientcert-11-15-pick-pass 0 '^11\.15\.0$' -- python3 $B/mxversion.py --pick 11.15 --available 11.15.0
 ctl mxversion-window-notsv-catch 2 'cannot read' -- env UPG_PATCH_WINDOWS=$FR/no-such.tsv python3 $B/mxversion.py --check 10.24.7
-ctl mxversion-window-clientcert-11-16-pick-catch 2 'no usable 11\.16 patch' -- python3 $B/mxversion.py --pick 11.16 --available 11.16.0,11.16.1 --uses client-certificate
+ctl mxversion-window-clientcert-11-16-pick-pass 0 '^11\.16\.1$' -- python3 $B/mxversion.py --pick 11.16 --available 11.16.0,11.16.1 --uses client-certificate
 # LTS-1 recommended target (11.18 move): targetpick.py recommends 11.12 for an app that uses client certificates (a call
 # action's ClientCertificate identifier, a ClientCertificate* runtime setting), 11.18 otherwise and for a source on 11.13 to
 # 11.17 (formerly parked; 11.12 would be a downgrade); auto mode records the recommendation ASSUMED, attended asks (exit 13)
@@ -3076,7 +3116,8 @@ mkdir -p $TPW/empty-app
 ctl targetpick-auto-unknown-refused-catch 2 'client-certificate use unknown \(no single model file in the app folder\): nothing recorded' '!^DECISION' '^no-ledger$' -- bash -c "$TP --source 10.24.28 --app $TPW/empty-app --work $TPW/unk --mode auto; rc=\$?; [ -e $TPW/unk/DECISIONS.md ] || echo no-ledger; exit \$rc"
 ctl targetpick-unknown-says-not-checked-catch 0 '^CLIENT-CERT unknown: no single model file' 'client-certificate use NOT checked' '!no client certificates seen' -- $TP --source 10.24.28 --app $TPW/empty-app
 ctl targetpick-auto-not-seen-residual-risk-catch 0 '\| 11\.18 \| no client certificates seen .*residual risk: a certificate set only in an environment.s runtime settings .*\| agent \| ASSUMED \|' -- bash -c "$TP --source 10.24.28 --app $(model clientcert-none) --work $TPW/seen --mode auto > /dev/null; cat $TPW/seen/DECISIONS.md"
-ctl targetpick-1116-source-has-issue-catch 0 '^RECOMMEND stay: .*the source 11\.16\.1 itself already has this known issue' -- $TP --source 11.16.1 --app $(model clientcert-setting)
+ctl targetpick-1117-source-has-issue-catch 0 '^RECOMMEND stay: .*the source 11\.17\.1 itself already has this known issue' -- $TP --source 11.17.1 --app $(model clientcert-setting)
+ctl targetpick-1116-source-stays-without-issue-catch 0 '^RECOMMEND stay: the app uses client certificates and 11\.18\.0 does not send them' '!itself already has' '!^  [0-9]\. 11\.12' -- $TP --source 11.16.1 --app $(model clientcert-setting)
 ctl targetpick-hold-pipe-kept-in-cell-catch 0 '^S-1 \| target: Mendix version \| version \| 11\.12 \| policy A / B \| agent \| ASSUMED \| closes by: triage item 2$' -- bash -c "$TP --source 10.24.28 --app $(model clientcert-none) --hold 'policy A | B' --work $TPW/pipe --mode auto > /dev/null; cat $TPW/pipe/DECISIONS.md"
 # the rule text: 11.18 is the recommended target, a reasoned 11.12 pick is valid (not INVALID), 11.13 to 11.17 are no longer parked
 ctl lts1-reasoned-1112-valid-catch 0 'recommended target is the latest released LTS, Mendix 11\.18' 'A reasoned 11\.12 pick is valid, never INVALID' 'or 11\.12 with no recorded reason, is INVALID' '!parked until the next LTS' '^triage: targetpick\.py' -- bash -c "tr '\n' ' ' < $TK/SKILL.md | tr -s ' ' | grep -oE 'recommended target is the latest released LTS, Mendix 11\.18|A reasoned 11\.12 pick is valid, never INVALID|or 11\.12 with no recorded reason, is INVALID|parked until the next LTS'; grep -q 'targetpick\.py --source' $TK/steps/triage.md && echo 'triage: targetpick.py'"
