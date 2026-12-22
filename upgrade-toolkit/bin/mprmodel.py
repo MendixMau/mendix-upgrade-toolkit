@@ -81,10 +81,10 @@ def _rank(t):
 
 def package_id(module):
     """The Marketplace package id of a module unit as an int, 0 when it has none. Mendix 10 stores AppStorePackageId (a number); the convert
-    to Mendix 11 renames it to AppStorePackageIdString (a string, empty after `mx module-import`). Not a positive number = no id."""
+    to Mendix 11 renames it to AppStorePackageIdString (a string, empty after `mx module-import`). Not a positive number of at most 9 digits = no id."""
     for k in ("AppStorePackageId", "AppStorePackageIdString"):
         v = str(module.get(k) or "").strip()
-        if v.isascii() and v.isdigit() and int(v):
+        if len(v) <= 9 and v.isascii() and v.isdigit() and int(v):   # the length first: int() refuses a very long digit string
             return int(v)
     return 0
 

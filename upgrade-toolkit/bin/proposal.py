@@ -370,6 +370,35 @@ class Facts:
                       f"change the own documents to the replacement the {pm} release notes name before the update, or hold {pm}",
                       "S", f"each is CE1613 at the build ({total} target(s)); mx check on the old model does not see it")
 
+    def atlaslayouts(self):
+        """Issue #397 T24: atlaslayouts.py --json (atlaslayouts.json). An own layout with classes the plan's Atlas_Core 4 drops or changes breaks
+        without a build error; no other input names it, so RA-5 had no item to match. One item for all of them, before the sign-off. A run from
+        before the check has no file; a run that could not read one side of Atlas_Core is listed as not measured, never as clean."""
+        t = read(self.p("atlaslayouts.json"))
+        if t is None:
+            return
+        try:
+            d = json.loads(t)
+            rows = [(x["layout"], int(x["pages"]), bool(x["topbar"])) for x in d.get("layouts") or []]
+        except (ValueError, AttributeError, KeyError, TypeError):
+            self.not_measured.append(("atlaslayouts.json", "not valid JSON; the app's own layouts were not checked against Atlas 4"))
+            return
+        self.measured.append("atlaslayouts.json")
+        if d.get("not_checked"):
+            self.not_measured.append(("atlaslayouts.py", f"{d['not_checked']}; own layouts built on Atlas 3 not checked"))
+        if not rows:
+            return
+        bars, rest = [r for r in rows if r[2]], [r for r in rows if not r[2]]
+        many = lambda rs: ", ".join(f"{q} ({n} page(s))" for q, n, _ in rs)
+        ev = "; ".join(([f"the app has its own copy of the Atlas 3 top bar: {many(bars)}. After the update to Atlas 4 the group on the right (help, avatar, Sign Out) "
+                         "can move next to the menu and cover the logo"] if bars else [])
+                       + ([f"own layout(s) with parts that Atlas 4 no longer keeps in place: {many(rest)}. After the update these can move or cover each other"] if rest else []))
+        self.add3("theme", "own layouts built on Atlas 3: " + ", ".join(r[0] for r in rows),
+                  f"{ev} (Atlas_Core {d.get('installed') or '?'} -> {d.get('plan') or '?'}; the details are in atlaslayouts.out)",
+                  "small: keep the look and repair the layout | bigger: rebuild the layout from the matching Atlas 4 layout | hand to a named person",
+                  "bigger: rebuild the layout from the matching Atlas 4 layout", "M",
+                  f"the build stays green, only a screen shows it, on {sum(r[1] for r in rows)} page(s)")
+
     def planloss(self):
         """11.18 field run (T11, T16): planloss.py report (planloss.json). Planned updates whose new versions need each other, where one
         loses stored data or holds local edits, are ONE item naming the dependency and every element whose data goes. With a loss the
@@ -810,7 +839,7 @@ class Facts:
 
     def build(self):
         self.versions(); self.repairmap(); self.plans(); self.keptmods(); self.strandedmods(); self.localedits()
-        self.release(); self.absent(); self.owngone(); self.planloss(); self.tcconnector(); self.keptvend(); self.keptstyle(); self.replacements(); self.javaapi_rows(); self.dojo(); self.sizes_and_actions(); self.apimock()
+        self.release(); self.absent(); self.owngone(); self.atlaslayouts(); self.planloss(); self.tcconnector(); self.keptvend(); self.keptstyle(); self.replacements(); self.javaapi_rows(); self.dojo(); self.sizes_and_actions(); self.apimock()
         for tool, why in NOT_BEFORE_CONVERT:
             self.not_measured.append((tool, why))
         # modules that are decisions, never "done by the toolkit"

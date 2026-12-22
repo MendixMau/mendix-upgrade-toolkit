@@ -408,7 +408,12 @@ ctl mx11-package-id-real-units-catch 0 '^mendix_10_24_0 23513$' '^converted_11_1
 for k, u in {**json.load(open('$FX/mx11-module-units.json')), 'not-a-number': {'AppStorePackageIdString': 'n/a'}}.items(): print(k, mprmodel.package_id(u))"
 ctl crosscalls-own-mx11-id-catch 1 '^OWN AuthMod 3\.2\.0 -> 4\.1\.0: 1 target\(s\) own modules use are gone' '^  GONE page AuthMod\.Login_Page' '!NOT checked' -- python3 $B/crosscalls.py $M/xcall-own-mx11 --kept '' --own --plan-file $T/xc-plan-major.txt --cache $T/cache-xc-own-gone
 model11 xcall-own '' > /dev/null
-ctl crosscalls-own-no-id-not-clean-catch 3 'targets NOT checked, the model records no Marketplace package id for it' '!not in the cache' -- python3 $B/crosscalls.py $M/xcall-own-mx11-noid --kept '' --own --plan-file $T/xc-plan-major.txt --cache $T/cache-xc-own-here
+printf -- '- 4.1.0 AuthMod\n' > $T/xc-plan-noid.txt
+ctl crosscalls-own-no-id-not-clean-catch 3 'targets NOT checked, the model and the plan record no Marketplace package id for it' '!not in the cache' -- python3 $B/crosscalls.py $M/xcall-own-mx11-noid --kept '' --own --plan-file $T/xc-plan-noid.txt --cache $T/cache-xc-own-here
+# #393 review: a model without the id takes the id of the plan line (it is on every line modplan writes); a very long digit string is no id
+ctl crosscalls-own-id-from-plan-catch 1 '^OWN AuthMod 3\.2\.0 -> 4\.1\.0: 1 target\(s\) own modules use are gone' '!NOT checked' -- python3 $B/crosscalls.py $M/xcall-own-mx11-noid --kept '' --own --plan-file $T/xc-plan-major.txt --cache $T/cache-xc-own-gone
+ctl mx11-package-id-too-long-catch 0 '^0 999999999$' -- python3 -c "import sys; sys.path.insert(0, '$B'); import mprmodel
+print(mprmodel.package_id({'AppStorePackageIdString': '9' * 5000}), mprmodel.package_id({'AppStorePackageIdString': '9' * 9}))"
 mkdir -p $T/cache-xc-bad; echo 'not a zip' > $T/cache-xc-bad/2222-4.1.0.mpk
 ctl crosscalls-own-unreadable-package-catch 3 'targets NOT checked, the 4\.1\.0 package is in the cache but cannot be read' -- python3 $B/crosscalls.py $M/xcall-own --kept '' --own --plan-file $T/xc-plan-major.txt --cache $T/cache-xc-bad
 ctl crosscalls-own-no-plan-version-catch 3 'targets NOT checked, the plan names no version for it' -- python3 $B/crosscalls.py $M/xcall-own --kept '' --own --planned AuthMod --cache $T/cache-xc-own-here
@@ -435,6 +440,60 @@ ctl crosscalls-own-two-plan-files-reversed-catch 1 '^OWN AuthMod 3\.2\.0 -> 4\.1
 
 # GM-12: the target package's project.mpr is read at plan time; a module its documents call that is neither in the app nor in
 # the plan is "needs module X" (31 CE1613 at the build for NotificationProducer 4.1.0 -> MxTokenModule). Packages are cached
+# issue #397 T24: an own layout copied from the Atlas 3 top bar breaks on Atlas 4 with a green build. The two packages hold the few rules that
+# matter, in the shape of Atlas_Core 3.14.4 and 4.8.0 `_flex.scss` and `_layout-grid.scss` (a real pair is read when it is in the cache)
+for m in atlas3-topbar-copy atlas3-tablet-copy atlas3-package-layouts atlas4-topbar-copy atlas2-own-layout; do model $m > /dev/null; done
+AL=$T/atlaslay; mkdir -p $AL/cache $AL/none $AL/app/theme/web $AL/appcss/theme/web
+printf '117187 4.8.0 Atlas_Core\n' > $AL/plan.txt; printf '117187 3.22.1 Atlas_Core\n' > $AL/plan3.txt
+echo '@import "custom-variables";' > $AL/app/theme/web/main.scss
+echo '.flexcontainer { display: flex; flex: 1; } .justify-content-between { justify-content: space-between; } .justify-content-end { justify-content: flex-end; }' > $AL/appcss/theme/web/main.scss
+python3 - $AL/cache <<'PY'
+import sys, zipfile
+flex = {"3.14.4": """@mixin flex() {
+    .flexcontainer {
+        display: flex;
+        overflow: hidden;
+        flex: 1; // fills the row
+        .flexitem-main { flex: 1; }
+    }
+    .justify-content-end { justify-content: flex-end #{$important-flex-value}; }
+    .justify-content-between { justify-content: space-between #{$important-flex-value}; }
+    .offset-md-2 { margin-left: 16%; }
+    .col-md-6 { flex: 0 0 50%; }
+    .region-sidebar { .sidebar-heading { background: $navsidebar-sub-bg; } }
+    .region-topbar .topbar-content { display: flex; }
+}""", "4.8.0": """@mixin flex() {
+    .flexcontainer {
+        display: flex #{$important-flex-value};
+        gap: var(--flex-gap) #{$important-flex-value};
+    }
+    .justify-end { justify-content: flex-end #{$important-flex-value}; }
+    .justify-between { justify-content: space-between #{$important-flex-value}; }
+    .col-md-6 { position: relative; }
+    @each $suffix in $sizes { @for $i from 1 through 11 { .offset#{$suffix}-#{$i} { margin-left: 1%; } .col#{$suffix}-#{$i} { flex: 0 0 $width; } } }
+    .region-topbar .topbar-content { display: flex; }
+}"""}
+for v, t in flex.items():
+    with zipfile.ZipFile(f"{sys.argv[1]}/117187-{v}.mpk", "w") as z:
+        z.writestr("themesource/atlas_core/web/core/base/_flex.scss", t)
+PY
+ALR="python3 $B/atlaslayouts.py"
+ctl gh397-atlas3-topbar-copy-catch 1 '^LAYOUT Shop\.Shop_TopBar \(2 page\(s\); copied from the Atlas 3 top bar\)' '^  GONE justify-content-between on container1' '^  GONE justify-content-end on container5' '^  CHANGED flexcontainer on container1, container5' \
+  '^UNUSED Shop\.Shop_Unused' '!Shop_Native' '!topbar-content|shop-bar|offset-md-2|col-md-6|sidebar-heading' '!LAYOUT Atlas_Core' -- $ALR $M/atlas3-topbar-copy --app $AL/app --plan-file $AL/plan.txt --cache $AL/cache
+# most Atlas layouts have a top bar region: only a copy of Atlas_TopBar is called that. An app without Atlas_Core has no side to compare with
+ctl gh397-tablet-copy-not-a-topbar-catch 1 '^LAYOUT Shop\.Shop_TopBar \(2 page\(s\); own layout\)' '!copied from the Atlas 3 top bar' -- $ALR $M/atlas3-tablet-copy --app $AL/app --plan-file $AL/plan.txt --cache $AL/cache
+ctl gh397-no-atlas-core-catch 3 'NOT CHECKED: the app has no Atlas_Core \(Atlas 2 or its own theme\) and the plan brings 4\.8\.0' 'Shop\.Shop_TopBar' -- $ALR $M/atlas2-own-layout --app $AL/app --plan-file $AL/plan.txt --cache $AL/cache
+ctl gh397-no-atlas-core-not-planned-pass 0 'the plan does not move Atlas_Core to 4' '!NOT CHECKED' -- $ALR $M/atlas2-own-layout --app $AL/app --plan-file $AL/plan3.txt --cache $AL/cache
+ctl gh397-package-layouts-pass 0 'the app has no own web layout' '!LAYOUT' -- $ALR $M/atlas3-package-layouts --app $AL/app --plan-file $AL/plan.txt --cache $AL/cache
+ctl gh397-already-atlas4-pass 0 'Atlas_Core is already 4\.8\.0' '!LAYOUT' -- $ALR $M/atlas4-topbar-copy --app $AL/app --plan-file $AL/plan.txt --cache $AL/cache
+ctl gh397-plan-stays-on-atlas3-pass 0 'the plan does not move Atlas_Core to 4' '!LAYOUT' -- $ALR $M/atlas3-topbar-copy --app $AL/app --plan-file $AL/plan3.txt --cache $AL/cache
+ctl gh397-own-styling-defines-them-pass 0 '0 of 2 own web layout' '!LAYOUT' -- $ALR $M/atlas3-topbar-copy --app $AL/appcss --plan-file $AL/plan.txt --cache $AL/cache
+ctl gh397-package-not-cached-catch 3 'NOT CHECKED: the SCSS of Atlas_Core 3\.14\.4 and 4\.8\.0 cannot be read' 'Shop\.Shop_TopBar' '!^LAYOUT' -- $ALR $M/atlas3-topbar-copy --app $AL/app --plan-file $AL/plan.txt --cache $AL/none
+ctl gh397-no-plan-file-invalid 2 'atlaslayouts: ' -- $ALR $M/atlas3-topbar-copy --app $AL/app --plan-file $AL/no-such.txt --cache $AL/cache
+ARC=${UPG_CACHE:-$HOME/.cache/upgrade-toolkit/mpk}
+if [ -f "$ARC/117187-3.14.4.mpk" ] && [ -f "$ARC/117187-4.8.0.mpk" ]; then
+  ctl gh397-real-atlas-packages-catch 1 '^  GONE justify-content-between on container1' '^  CHANGED flexcontainer on container1, container5' '!offset-md-2|topbar-content|col-md-6|sidebar-heading' -- $ALR $M/atlas3-topbar-copy --app $AL/app --plan-file $AL/plan.txt --cache "$ARC"
+else skip gh397-real-atlas-packages-catch "Atlas_Core 3.14.4 and 4.8.0 packages not in $ARC"; fi
 # as <content id>-<version>.mpk like crosscalls; an uncached one is NOT CHECKED (exit 3), never clean.
 for m in gm12-app gm12-pkg-absent gm12-pkg-inapp gm12-pkg-inplan; do model $m > /dev/null; done
 for k in absent inapp inplan none; do mkdir -p $T/cache-gm12-$k; done
@@ -444,6 +503,14 @@ printf '4444 4.1.0 NotifProd\n7777 1.0.0 NewMod\n' > $T/gm12-plan-newmod.txt
 printf '4444 3.1.0 NotifProd\n' > $T/gm12-plan-same.txt
 ctl gm12-absent-module-catch 1 '^NEEDS MxTokenModule: called by NotifProd 3\.1\.0 -> 4\.1\.0 \(3 refs, e\.g\. ' 'MxTokenModule\.ACT_Refresh' '1 package\(s\) read, 0 NOT CHECKED' '1 absent module\(s\) needed' '!GhostMod' -- python3 $B/absentmods.py $M/gm12-app --plan-file $T/gm12-plan.txt --cache $T/cache-gm12-absent
 ctl absentmods-mx11-id-catch 1 '^NEEDS MxTokenModule: called by NotifProd 3\.1\.0 -> 4\.1\.0' '!NOT CHECKED NotifProd' -- python3 $B/absentmods.py $M/gm12-app-mx11 --plan-file $T/gm12-plan.txt --cache $T/cache-gm12-absent   # #390
+model11 gm12-app '' > /dev/null
+ctl absentmods-id-from-plan-catch 1 '^NEEDS MxTokenModule: called by NotifProd 3\.1\.0 -> 4\.1\.0' '!NOT CHECKED NotifProd' -- python3 $B/absentmods.py $M/gm12-app-mx11-noid --plan-file $T/gm12-plan.txt --cache $T/cache-gm12-absent
+# #401 review: a wrong number on a plan line that names another cached package is NOT CHECKED, never clean and never GONE rows
+mkdir -p $T/cache-wrong-id; for v in 3.3.0 4.1.0; do (cd $M/base && python3 -c "import zipfile; z=zipfile.ZipFile('$T/cache-wrong-id/999-$v.mpk','w'); z.write('App.mpr'); z.close()"); done
+printf '999 4.1.0 NotifProd\n' > $T/plan-wrong-np.txt; printf '999 4.1.0 AuthMod\n' > $T/plan-wrong-am.txt; printf '999 3.3.0 AuthMod\n' > $T/plan-wrong-am3.txt
+ctl absentmods-wrong-plan-id-catch 3 '^NOT CHECKED NotifProd 4\.1\.0: the id 999 on its plan line is another package, without a module NotifProd' '0 package\(s\) read' -- python3 $B/absentmods.py $M/gm12-app-mx11-noid --plan-file $T/plan-wrong-np.txt --cache $T/cache-wrong-id
+ctl crosscalls-own-wrong-plan-id-catch 3 'targets NOT checked, the id 999 on its plan line is another package' '!GONE' -- python3 $B/crosscalls.py $M/xcall-own-mx11-noid --kept '' --own --plan-file $T/plan-wrong-am.txt --cache $T/cache-wrong-id
+ctl crosscalls-kept-wrong-plan-id-catch 3 'targets NOT checked against the plan version: the id 999 on its plan line is another package' '!GONE' -- python3 $B/crosscalls.py $M/xcall-own-mx11-noid --kept Shop --plan-file $T/plan-wrong-am3.txt --cache $T/cache-wrong-id
 ctl gm12-module-in-app-pass 0 '1 package\(s\) read, 0 NOT CHECKED' '0 absent module\(s\) needed' '!NEEDS' -- python3 $B/absentmods.py $M/gm12-app --plan-file $T/gm12-plan.txt --cache $T/cache-gm12-inapp
 ctl gm12-module-in-plan-pass 0 '0 absent module\(s\) needed' '!NEEDS' -- python3 $B/absentmods.py $M/gm12-app --plan-file $T/gm12-plan-newmod.txt --cache $T/cache-gm12-inplan
 ctl gm12-module-not-in-plan-catch 1 '^NEEDS NewMod: called by NotifProd' -- python3 $B/absentmods.py $M/gm12-app --plan-file $T/gm12-plan.txt --cache $T/cache-gm12-inplan
@@ -2126,6 +2193,20 @@ for f in pdfbox-2.0.24.jar commons-io-2.11.0.jar; do : > $JH/userlib/$f; : > $JH
 : > $JH/vendorlib/pdfbox-3.0.7.jar; : > $JH/vendorlib/commons-io-2.21.0.jar
 ctl jardedupe-shadowed-catch 1 'SHADOWED +userlib/pdfbox-2\.0\.24\.jar +older major 2\.0\.24 next to vendorlib/pdfbox-3\.0\.7\.jar; ModX already moved other jars to vendorlib' 'shadowed: 1 older-major' 'rerun with --updated ModX' -- python3 $B/repair/jardedupe.py $JH
 ctl jardedupe-shadowed-updated-pass 1 'REMOVE +userlib/pdfbox-2\.0\.24\.jar' '!SHADOWED' '!shadowed:' -- python3 $B/repair/jardedupe.py $JH --updated ModX
+# #393 review: a removed duplicate whose packages the app's own Java imports names that Java; a Marketplace module's Java is not the app's own
+JI=$T/jarimport; mkdir -p $JI/userlib $JI/vendorlib $JI/javasource/shop/actions $JI/javasource/communitycommons
+printf '%s' '{"modules": [{"name": "Shop"}, {"name": "CommunityCommons", "appstore": [170, "11.5.2"]}]}' > $T/jarimport.json; python3 $here/lib/mkmodel.py $T/jarimport.json $T/jarimport-m > /dev/null; cp $T/jarimport-m/App.mpr $JI/App.mpr
+python3 - $JI <<'PY'
+import sys, zipfile
+J = sys.argv[1]
+for p in ("userlib/pdfbox-2.0.30.jar", "vendorlib/pdfbox-3.0.7.jar"):
+    with zipfile.ZipFile(f"{J}/{p}", "w") as z: z.writestr("org/apache/pdfbox/pdmodel/PDDocument.class", "")
+for p in ("shop/actions/MakePdf.java", "communitycommons/Misc.java"):
+    open(f"{J}/javasource/{p}", "w").write("import org.apache.pdfbox.pdmodel.PDDocument;\n")
+PY
+ctl jardedupe-remove-names-own-java-catch 1 "REMOVE +userlib/pdfbox-2\.0\.30\.jar +DUPLICATE .*the app's own Java imports this jar's packages and now gets vendorlib/pdfbox-3\.0\.7\.jar: javasource/shop/actions/MakePdf\.java" '!Misc\.java' -- python3 $B/repair/jardedupe.py $JI
+rm -f $JI/javasource/shop/actions/MakePdf.java
+ctl jardedupe-remove-no-own-java-pass 1 'REMOVE +userlib/pdfbox-2\.0\.30\.jar +DUPLICATE' '!own Java' -- python3 $B/repair/jardedupe.py $JI
 ctl jardedupe-shadowed-none-pass 0 '!SHADOWED' -- python3 $B/repair/jardedupe.py $JO2
 # T3-3, T3-17: one jar identity (pom.properties groupId:artifactId, else manifest name, else file name) for inventory,
 # jardedupe and jarclash. Real zips with the T3 name shapes; the T5-16 gate refuses removals against a stale vendorlib.
@@ -10187,7 +10268,7 @@ ctl pipeline-commit-app-trailers-catch 0 '^convert 11\.12\.6$' '^Changed-By: too
 # The work folders are built by the REAL triage tools over fixture models (localedits.py, replacement_check.py,
 # dojo_report.py, release_impact.py), so the parsers in bin/proposal.py read real output; plan.txt, kept.txt and stranded.md
 # are written by hand because a person or the triage skill writes them. Each must-catch has a must-pass next to it.
-if [ -z "$only" ] || printf '%s\n' proposal-x planloss-x proposal-planloss-x proposal-ahead-x pipeline-planloss-x pipeline-answers-ahead-x pipeline-propose-x gate-proposal-x gm12-proposal-x gm21-proposal-x gh217-x mc11-proposal-x gf-proposal-x gf23-x gf24-x gf25-x gf27-x gf30-x gf32-x tcu2-x | grep -Eq "$only"; then
+if [ -z "$only" ] || printf '%s\n' proposal-x gh397-proposal-x gf39-x planloss-x proposal-planloss-x proposal-ahead-x pipeline-planloss-x pipeline-answers-ahead-x pipeline-propose-x gate-proposal-x gm12-proposal-x gm21-proposal-x gh217-x mc11-proposal-x gf-proposal-x gf23-x gf24-x gf25-x gf27-x gf30-x gf32-x tcu2-x | grep -Eq "$only"; then
 PR=$T/proposal; rm -rf $PR; mkdir -p $PR
 for m in dojo-react replace-wc3 local-edit pkg-administration replace-snippet replace-oidc2 replace-java-m2ee-old; do model $m > /dev/null; done
 # mkw NAME [kept]: work folder $PR/NAME with the triage outputs; with "kept" DataWidgets is on kept.txt
@@ -10726,8 +10807,32 @@ GG=$T/gf39pipe; rm -rf $GG; mkdir -p $GG/w; cp $M/xcall-own/App.mpr $GG/w/origin
 ctl gf39-pipeline-plan-pre-comment-only-catch 0 '^NOTE: crosscalls --own: own modules use 1 target\(s\) the plan versions drop' '^  GONE page AuthMod\.Login_Page' -- bash -c "(B=$B WORK=$GG/w DRY=0 UPG_CACHE=$T/cache-xc-own-gone bash $GG/fn.sh) 2>&1; cat $GG/w/owngone.out"
 # #390: a planned package that could not be read is said in the note, with the module, and the proposal gives the real reason
 ctl gf39-pipeline-own-unchecked-note-catch 0 '^NOTE: crosscalls --own: targets NOT CHECKED for 1 planned module\(s\), not clean: AuthMod, see ' -- bash -c "(B=$B WORK=$GG/w DRY=0 UPG_CACHE=$T/cache-xc-own-none bash $GG/fn.sh) 2>&1"
-mkw gf39-noid; python3 $B/crosscalls.py $M/xcall-own-mx11-noid --kept '' --own --plan-file $T/xc-plan-major.txt --cache $T/cache-xc-own-here > $PR/gf39-noid/owngone.out; bash $PR/prop.sh $PR/gf39-noid > /dev/null
-ctl gf39-proposal-own-no-id-reason-catch 0 'crosscalls\.py --own AuthMod 4\.1\.0.*records no Marketplace package id' '!own AuthMod.*not in the cache' -- sh -c "sed -n '/^## 5\\./,/^## 6\\./p' $PR/gf39-noid/PROPOSAL.md"
+mkw gf39-noid; python3 $B/crosscalls.py $M/xcall-own-mx11-noid --kept '' --own --plan-file $T/xc-plan-noid.txt --cache $T/cache-xc-own-here > $PR/gf39-noid/owngone.out; bash $PR/prop.sh $PR/gf39-noid > /dev/null
+ctl gf39-proposal-own-no-id-reason-catch 0 'crosscalls\.py --own AuthMod 4\.1\.0.*record no Marketplace package id' '!own AuthMod.*not in the cache' -- sh -c "sed -n '/^## 5\\./,/^## 6\\./p' $PR/gf39-noid/PROPOSAL.md"
+# issue #397 T24: atlaslayouts.json (atlaslayouts.py --json, real output over the fixtures) is the item RA-5 had no input for: an own layout copied
+# from the Atlas 3 top bar, with the small and the bigger option. An app on the package's layouts or already on Atlas 4 gets no item.
+for v in copy:atlas3-topbar-copy tablet:atlas3-tablet-copy package:atlas3-package-layouts atlas4:atlas4-topbar-copy; do
+  mkw gh397-${v%%:*}; python3 $B/atlaslayouts.py $M/${v#*:} --app $AL/app --plan-file $AL/plan.txt --cache $AL/cache --json $PR/gh397-${v%%:*}/atlaslayouts.json > /dev/null || true
+  bash $PR/prop.sh $PR/gh397-${v%%:*} > /dev/null
+done
+mkw gh397-unread; python3 $B/atlaslayouts.py $M/atlas3-topbar-copy --app $AL/app --plan-file $AL/plan.txt --cache $AL/none --json $PR/gh397-unread/atlaslayouts.json > /dev/null || true; bash $PR/prop.sh $PR/gh397-unread > /dev/null
+ctl gh397-proposal-own-layout-item-catch 0 '^- \[P-[0-9]+\] theme: own layouts built on Atlas 3: Shop\.Shop_TopBar$' 'own copy of the Atlas 3 top bar: Shop\.Shop_TopBar \(2 page\(s\)\)\. After the update to Atlas 4 the group on the right \(help, avatar, Sign Out\) can move next to the menu and cover the logo' \
+  'options: small: keep the look and repair the layout.*not tried yet in an app\) \| bigger: rebuild it from the matching Atlas 4 layout.*\| hand to a named person$' '\[RA-5, idea, playbooks/rearchitecture\.md\]' '!justify-content|flexcontainer|compat stylesheet|keep Atlas_Core 3' -- bash $PR/sec.sh $PR/gh397-copy 3
+ctl gh397-proposal-not-a-topbar-catch 0 'parts that Atlas 4 no longer keeps in place: Shop\.Shop_TopBar \(2 page\(s\)\)' '!own copy of the Atlas 3 top bar' -- bash $PR/sec.sh $PR/gh397-tablet 3
+ctl gh397-ra5-ruled-out-options-catch 0 '^- why: .*ruled out by the owner decision of 14 Oct' '!^- options: .*(compat stylesheet|keep Atlas_Core 3)' -- sed -n '/^### RA-5 /,/^### RA-6 /p' $B/../playbooks/rearchitecture.md
+ctl gh397-proposal-package-layouts-pass 0 'theme: ' '!own layouts built on Atlas 3' '!RA-5' -- bash -c "echo 'theme: '; bash $PR/sec.sh $PR/gh397-package 3"
+ctl gh397-proposal-already-atlas4-pass 0 '!own layouts built on Atlas 3' '!RA-5' -- bash $PR/sec.sh $PR/gh397-atlas4 3
+ctl gh397-proposal-unread-not-measured-catch 0 'atlaslayouts\.py.*own layouts built on Atlas 3 not checked' '!theme: own layouts built on Atlas 3' -- cat $PR/gh397-unread/PROPOSAL.md
+# RA-6: what the field run proved for the hero, and the two rules nobody has tried yet, never as an edit of the vendor file
+ctl gh397-ra6-hero-text-catch 0 'width and height at 100% \(Image fit Cover alone is not enough\)' 'object-position: center bottom' '!the first one puts' '\.heroheader-overlay \{ position: relative; \}.*not tried yet in an app' '!for the hero: Image fit Cover' -- sed -n '/^### RA-6 /,/^### RA-7 /p' $B/../playbooks/rearchitecture.md
+# the pipeline's atlas_layout_report (the real function): the note, and the answer kept while the plan is the same (after the update the app's styling is another)
+AGP=$T/gh397pipe; rm -rf $AGP; mkdir -p $AGP/w; cp $M/atlas3-topbar-copy/App.mpr $AGP/w/original.mpr; cp $AL/plan.txt $AGP/w/plan.txt
+{ sed -n '/^atlas_layout_report() {/,/^}/p' ${PIPE:-$B/cloud/upgrade-pipeline.sh}
+  printf '%s\n' 'say() { echo "SAY: $*"; }' 'xo() { local o=$1; shift; "$@" > "$o" 2>&1; }' 'note() { echo "NOTE: $*"; }' 'atlas_layout_report'; } > $AGP/fn.sh
+ctl gh397-pipeline-note-catch 0 '^NOTE: atlaslayouts\.py: 1 own layout\(s\) use classes Atlas 4 drops or changes' -- env B=$B WORK=$AGP/w APP=$AL/app DRY=0 UPG_CACHE=$AL/cache bash $AGP/fn.sh
+ctl gh397-pipeline-kept-while-plan-same-pass 0 'Shop\.Shop_TopBar' '!NOTE' -- bash -c "B=$B WORK=$AGP/w APP=$AL/app DRY=0 UPG_CACHE=$AL/none bash $AGP/fn.sh && cat $AGP/w/atlaslayouts.json"
+ctl gh397-pipeline-new-plan-asks-again-catch 0 '^NOTE: atlaslayouts\.py: .*NOT CHECKED, not clean' -- bash -c "touch -t 203001010000 $AGP/w/plan.txt; B=$B WORK=$AGP/w APP=$AL/app DRY=0 UPG_CACHE=$AL/none bash $AGP/fn.sh"
+ctl gh397-pipeline-propose-runs-it-pass 0 '^  atlas_layout_report$' -- sed -n '/^step_propose() {/,/^}/p' $B/cloud/upgrade-pipeline.sh
 # TCU-2: tcconnector.json (tcconnector.py --json, real output over the fixtures) makes one section-3 item per kind of finding, naming
 # the element and the own document, plus one item for the property names only the Teamcenter server confirms; no package in the cache
 # is "not measured" in section 5; no file, no item. The proposal states findings and never decides.
