@@ -39,6 +39,9 @@ that crosses the app's edge.
 |---|---|---|---|---|---|---|
 | <ID> | <specific process> | <reproducible test, or precise decision and recommendation> | <tests, probes and repairs tried> | <specific prerequisite> | <person or team> | <result, screenshot, log or written decision required> |
 
+When `extdocs.out` lists documents a Studio Pro extension made (agents), add a row: a person opens the converted app in the target
+Studio Pro with the extension enabled and reads the Errors pane, because no headless check loads these documents.
+
 Write "No remaining human checks" only when justified. Keep owner sign-off pending until supplied. An available test
 or feasible toolkit repair belongs in the run's work queue before handoff.
 

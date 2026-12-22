@@ -1407,6 +1407,7 @@ Decide, in writing: (a) wrap it in a host app (an app with a home page, a theme 
   fi
   rc=0; xo "$WORK/test-inventory.out" python3 "$B/test_inventory.py" "$APP" --md "$WORK/test-inventory.md" --endpoints "$WORK/endpoints.txt" || rc=$?
   [ "$rc" = 0 ] || note "test_inventory.py exit $rc: no endpoints list (see $WORK/test-inventory.out)"
+  ext_docs_report
   # TS-2: the processes that cross the app's edge, as chains, with the owner's end-to-end test per flow (handoff, readiness)
   rc=0; xo "$WORK/integrations.out" python3 "$B/integrations.py" "$WORK/original.mpr" --md "$WORK/integrations.md" --json "$WORK/integrations.json" || rc=$?
   [ "$rc" = 0 ] || note "integrations.py exit $rc: no integrations list for the handoff (see $WORK/integrations.out)"
@@ -1532,6 +1533,27 @@ kept_java_check() { # a plan that keeps a module whose Java calls Runtime API th
 
 $hits
 Put each Marketplace module on $WORK/plan.txt (newest version for $TARGET); a module with no 11 release or an own module is ported as a repair (playbooks/10-to-11.md row 11): name it in $WORK/java-port.txt, one per line."
+}
+
+# LV-7: documents a Studio Pro extension made (agents) that Studio Pro will show as errors while mx check and mxbuild say 0. Each finding
+# is one item in section 3 of the proposal (extdocs.json); no JSON is "not checked", never clean (a crash also exits 1).
+# A re-check that gives no result keeps the earlier findings, and with them a person's hold; extdocs-recheck.out says so in the proposal.
+ext_docs_report() {
+  [ "$DRY" != 1 ] || { say "+ extdocs.py $APP --json $WORK/extdocs.json"; return 0; }
+  local rc=0 n new="$WORK/extdocs-recheck"
+  rm -f "$new.json" "$new.out"
+  xo "$new.out" python3 "$B/extdocs.py" "$APP" --json "$new.json" --previous "$WORK/extdocs.json" || rc=$?
+  if [ ! -s "$new.json" ] && [ -s "$WORK/extdocs.json" ]; then
+    note "extdocs.py exit $rc: the re-check of the documents a Studio Pro extension made FAILED, the findings of the earlier check stay in the proposal, see $new.out"; return 0
+  fi
+  mv -f "$new.out" "$WORK/extdocs.out"; [ ! -s "$new.json" ] || mv -f "$new.json" "$WORK/extdocs.json"
+  if [ ! -s "$WORK/extdocs.json" ]; then note "extdocs.py exit $rc: documents of a Studio Pro extension (agents) NOT CHECKED, see $WORK/extdocs.out"
+  elif [ "$rc" = 1 ]; then
+    n=$(grep -cE '^(UNPROVIDED|NOT COMMITTED|BROKEN) ' "$WORK/extdocs.out" || true)
+    say "READ THIS: $n finding(s) on documents a Studio Pro extension made; Studio Pro shows them as errors, mx check does not (section 3 of the proposal):"
+    grep -E '^(UNPROVIDED|NOT COMMITTED|BROKEN) ' "$WORK/extdocs.out" | while IFS= read -r l; do say "  $l"; done
+    note "extdocs: $n finding(s) on documents a Studio Pro extension made, items in section 3 of the proposal, see $WORK/extdocs.out"
+  fi
 }
 
 charts11_check() { # Charts 3.x widgets on an 11 target: the build stops on them (T7-29), but only after convert and update
@@ -2008,6 +2030,7 @@ step_propose() {
   atlas_layout_report
   plan_loss_report
   tc_connector_report
+  ext_docs_report   # again: the item goes away once someone committed the add-on
   # a run whose triage predates the report
   [ -s "$WORK/dojo-react.md" ] || dojo_report
   [ -s "$WORK/replacements.md" ] || replacement_report
