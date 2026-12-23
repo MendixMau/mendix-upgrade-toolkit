@@ -33,6 +33,12 @@ import sys
 s = open(sys.argv[1]).read()
 open(sys.argv[1], "w").write(s.replace("\n# --- t", "\n# shard: goes with the section above (why)\n# --- t"))
 PY
+# a control that looks for a file which a control in another part writes, and that fails when it does run
+case $case in hidden|stale) python3 - "$S/run-controls.sh" <<'PY' ;; esac
+import sys
+s = open(sys.argv[1]).read()
+open(sys.argv[1], "w").write(s.replace("ctl four-a 0 -- true\n", "ctl four-a 0 -- true\n[ -f $T/two.txt ] && ctl four-hidden 0 -- false\n"))
+PY
 run() { bash "$S/run-controls.sh" --fast "$@"; }
 shards() { for k in 1 2 3; do run --shard $k/3 --ran "$D/ran/$k" > "$D/out-$k"; echo "shard $k rc $?"; done; }
 check() { python3 "$S/lib/shards.py" check "$D/ran" 3 "$S/run-controls.sh"; echo "check rc $?"; }
@@ -42,6 +48,9 @@ case $case in
   whole|grown) shards; check; run > "$D/unsplit"; names "$D/unsplit" > "$D/a"; names "$D"/out-? > "$D/b"
     cmp "$D/a" "$D/b" && echo "same names and verdicts as unsplit: $(grep -c . "$D/a")" ;;
   lost) shards > /dev/null; f=$(grep -l '^ok.two-reads' "$D"/ran/*); drop '^ok.two-reads' "$f"; check ;;
+  hidden) run | grep -E '^FAIL' | sed 's/^FAIL *\([^ ]*\).*/unsplit: FAIL \1/'; shards; check
+    printf 'four-hidden\twhy\n' > "$S/shard-not-in-ci.tsv"; echo "listed: $(check | tail -1)" ;;
+  stale) shards > /dev/null; printf 'gone\twhy\none-a\twhy\nfour-hidden\n' > "$S/shard-not-in-ci.tsv"; check ;;
   lost-shard) shards > /dev/null; rm "$D/ran/2"; check ;;
   cut-short) shards > /dev/null; drop '^end$' "$D/ran/1"; check ;;
   twice) shards > /dev/null; f=$(grep -l '^ok.one-a' "$D"/ran/*); r=$(grep '^ok.one-a' "$f"); echo "$r" >> "$f"; check ;;

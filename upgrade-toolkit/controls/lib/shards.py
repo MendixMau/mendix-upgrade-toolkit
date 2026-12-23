@@ -1,23 +1,39 @@
 #!/usr/bin/env python3
-"""Split run-controls.sh over CI runners, and prove that the parts together are the whole.
+"""Split run-controls.sh over CI runners, and check that the parts together are the whole.
 
   shards.py range K/N SUITE     the first and last line of shard K, one line "FROM TO"
   shards.py check DIR N SUITE   DIR holds the N record files (run-controls.sh --ran); exit 1 when a control is lost, ran
-                                twice or failed, or a shard did not finish
+                                twice or failed, when a shard did not finish, or when a name in SUITE has no result
   shards.py weights DIR SUITE   a new shard-weights.tsv from one whole run on one machine: run-controls.sh --fast
                                 --shard 1/1 --ran DIR/1 (CI runners differ by up to 1.7 times, so not from a CI run of N parts)
 
 A shard is a run of whole sections ("# --- " headings) in file order, because controls inside a section build on each
 other's files. A section whose controls also read what controls of the section above wrote has a line "# shard: goes with
-the section above" right over its heading: never cut there. Setup code needs no such line, it runs in every shard. Shard K runs all setup code up to its last line and only its own controls, then stops, so later shards
-pay more setup than early ones and get fewer controls. The last shard walks the whole file and records every control
-it meets, its own or not: that list is the set the unsplit run has, and `check` compares the shards with it.
+the section above" right over its heading: never cut there. Setup code needs no such line, it runs in every shard.
+Shard K runs all setup code up to its last line and only its own controls, then stops, so later shards pay more setup
+than early ones and get fewer controls.
+
+What `check` proves, and what not:
+  1. The last shard walks the whole file and records every control it meets, its own or not. Each of those ran exactly once.
+  2. That walk does not meet a control behind a condition that is false in it, for instance because a control of another
+     shard writes the file it looks for. So every name written out after ctl or skip in SUITE must have a result too, or
+     be in shard-not-in-ci.tsv with the reason why it never runs in CI. A line there that is no longer true is red.
+  3. NOT proved: a control behind such a condition whose name comes from a loop or a variable. `check` prints how many
+     places in SUITE do that.
 A new control belongs to the shard of its section. A new section needs no weight: it is estimated from its controls."""
 import collections, os, re, sys
 
 WEIGHTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "shard-weights.tsv")
+NOT_IN_CI = os.path.join(os.path.dirname(WEIGHTS), "shard-not-in-ci.tsv")
 TOGETHER = "# shard: goes with the section above"
 SLOWEST = 15        # controls named in the summary of a run
+# a ctl or skip call: at the start of a command, maybe after VAR=value, and its first argument
+CALL = re.compile(r"""(?:^|[;&|({]|\b(?:then|else|do)\b)\s*(?:\w+=\S*\s+)*(?:ctl|skip) +("[^"]*"|'[^']*'|[^\s;]+)""")
+HINT = f"""  A control that is red or has no result here and is fine without --shard mostly needs a file that a control in another
+  section writes; that section ran on another runner. Then do one of these:
+    - the section right above writes it: put the line '{TOGETHER}' right over this section's heading
+    - otherwise: make the file in setup code, outside ctl
+  See "Controls and the CI parts" in CONTRIBUTING.md."""
 PER_CONTROL = 0.2   # seconds, for a section without a recorded weight (the average over the suite)
 
 
@@ -39,6 +55,54 @@ def sections(suite):
                 out[-1][2] += 1
             prev = line
     return out
+
+
+def written(suite):
+    """({name: line} of every ctl or skip with its name written out, number of places where the name holds a variable)"""
+    names, variable, until = {}, 0, None
+    with open(suite, encoding="utf-8") as f:
+        for n, line in enumerate(f, 1):
+            if until:   # inside a here-document
+                until = None if line.strip() == until else until
+                continue
+            if line.lstrip().startswith("#"):
+                continue
+            for m in CALL.finditer(line):
+                name = m[1].strip("\"'")
+                if "$" in name:
+                    variable += 1
+                else:
+                    names.setdefault(name, n)
+            here = re.search(r"(?<!<)<<-?\s*['\"]?([A-Za-z_]\w*)", line)
+            until = here[1] if here else None
+    return names, variable
+
+
+def no_result(suite, have):
+    """(red lines, summary line): names written in SUITE without a result, against shard-not-in-ci.tsv"""
+    names, variable = written(suite)
+    listed, bad = {}, []
+    if os.path.exists(NOT_IN_CI):
+        with open(NOT_IN_CI, encoding="utf-8") as f:
+            for line in f:
+                if line.strip() and not line.startswith("#"):
+                    name, _, why = line.rstrip("\n").partition("\t")
+                    listed[name] = why.strip()
+    f = os.path.basename(NOT_IN_CI)
+    for name, line in names.items():
+        if name not in have and name not in listed:
+            bad.append(f"NO RESULT {name} (line {line}): it did not run and was not skipped. If it can never run in CI "
+                       f"(field evidence, a Mac, a database), add '{name}<TAB>why' to controls/{f}; if it should, see below")
+    for name, why in listed.items():
+        if name not in names:
+            bad.append(f"STALE {name}: in controls/{f}, but run-controls.sh has no such name: remove that line")
+        elif name in have:
+            bad.append(f"STALE {name}: in controls/{f}, but it has a result in this run: remove that line")
+        elif not why:
+            bad.append(f"NO REASON {name}: its line in controls/{f} needs a tab and why it never runs in CI")
+    return bad, (f"names written in the file: {sum(n in have for n in names)} of {len(names)} have a result, "
+                 f"{sum(n in names and n not in have for n in listed)} are listed as never run in CI; not checked: names made by a loop or "
+                 f"a variable, {variable} places")
 
 
 def weights(path):
@@ -119,15 +183,20 @@ def check(directory, n, suite):
     bad += [f"{r['file']}: not a record of shard 1..{n}" for rs in by.values() for r in rs]
     have, all_ = collections.Counter(x[1] for x in ran), collections.Counter(walk)
     bad += [f"LOST {c}: in the suite, ran in no shard" for c in sorted(all_ - have)]
-    bad += [f"EXTRA {c}: ran more often than the suite holds it" for c in sorted(have - all_)]
+    bad += [f"EXTRA {c}: ran more often than the last shard met it" for c in sorted(have - all_)]
     v = collections.Counter(x[0] for x in ran)
     bad += [f"FAIL {x[1]}" for x in ran if x[0] == "FAIL"]
     if not walk:
         bad.append("no control at all")
-    print(f"controls: {sum((all_ & have).values())} of {sum(all_.values())} ran exactly once over {n} shards "
+    unseen, summary = no_result(suite, have)
+    bad += unseen
+    print(f"controls: {sum((all_ & have).values())} of {sum(all_.values())} that the last shard met ran exactly once over {n} shards "
           f"({v['ok']} passed, {v['FAIL']} failed, {v['SKIP']} skipped), {len(secs)} sections")
+    print(summary)
     for b in bad:
         print("  " + b)
+    if unseen or v["FAIL"]:
+        print(HINT)
     times = sorted(((x[4] - x[3], x[1]) for x in ran), reverse=True)   # for the reader: no limit, never red
     print(f"test time: {sum(t for t, _ in times):.0f} s over all shards, setup code not counted; the {min(SLOWEST, len(times))} slowest:")
     for t, c in times[:SLOWEST]:

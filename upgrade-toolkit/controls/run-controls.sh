@@ -4,7 +4,7 @@
 #
 #   run-controls.sh [--fast] [--only REGEX]      (or: make test / make fast in this folder)
 #   run-controls.sh --fast --shard K/N [--ran FILE]      only part K of N, for CI: whole sections in file order, cut by
-#              lib/shards.py; FILE records what ran, and `lib/shards.py check` proves that the parts are the whole.
+#              lib/shards.py; FILE records what ran, and `lib/shards.py check` compares the parts with the whole.
 #
 # Three kinds, in this order:
 #   synthetic  fixtures/ (committed, Marketplace and System names only), models built by lib/mkmodel.py
@@ -147,6 +147,7 @@ controls_summary() {
   echo "controls: $npass passed, $nfail failed, $nskip skipped"
   [ -n "$failed" ] && echo "failed:$failed"
   [ -n "$skipped" ] && echo "skipped:$skipped"
+  [ -z "$shard" ] || [ $nfail = 0 ] || echo "red here but green without --shard? It may need a file that a control in another section writes: see 'Controls and the CI parts' in CONTRIBUTING.md"
   [ $nfail = 0 ]
 }
 [ -z "$shard" ] || printf 'shard\t%s\t%s\t%s\n' "$shard" "$shard_from" "$shard_to" > "$shard_ran" || exit 2
@@ -3790,19 +3791,22 @@ ctl controls-hermetic-env-pass 0 '^ok +mxrun-noproxy-pass$' ', 0 failed' -- env 
 # CI runs this file in parts (--shard K/N): together they run what one run does, and a control that no part ran is red.
 # A new control needs no entry anywhere, in an old section, in a new one or right above the summary at the end (new-control-joins).
 SC="bash $here/shard_control.sh"
-ctl controls-shard-whole-pass 0 '^controls: 9 of 9 ran exactly once over 3 shards \(8 passed, 0 failed, 1 skipped\)' '^check rc 0$' '^same names and verdicts as unsplit: 9$' '^test time: [0-9]+ s over all shards, setup code not counted; the 9 slowest:$' '^ +[0-9]+\.[0-9] s  one-a$' -- $SC whole $T/shard
+ctl controls-shard-whole-pass 0 '^controls: 9 of 9 that the last shard met ran exactly once over 3 shards \(8 passed, 0 failed, 1 skipped\)' '^check rc 0$' '^same names and verdicts as unsplit: 9$' '^names written in the file: 6 of 6 have a result, 0 are listed .* 2 places$' '^test time: [0-9]+ s over all shards, setup code not counted; the 9 slowest:$' '^ +[0-9]+\.[0-9] s  one-a$' -- $SC whole $T/shard
 ctl controls-shard-new-control-joins-pass 0 '^controls: 12 of 12 ' '^check rc 0$' '^same names and verdicts as unsplit: 12$' -- $SC grown $T/shard
 ctl controls-shard-lost-control-catch 0 '^controls: 8 of 9 ' '^  LOST two-reads: ' '^check rc 1$' -- $SC lost $T/shard
+# A control behind a condition that is false in every part: no part records it, so only its name in the file shows it (review of #409)
+ctl controls-shard-hidden-control-catch 0 '^unsplit: FAIL four-hidden$' '^controls: 9 of 9 ' '^  NO RESULT four-hidden \(line [0-9]+\): ' '^check rc 1$' '^listed: check rc 0$' -- $SC hidden $T/shard
+ctl controls-shard-stale-list-catch 0 '^  STALE gone: .*no such name' '^  STALE one-a: .*has a result' '!STALE four-hidden' '^  NO REASON four-hidden' '^check rc 1$' -- $SC stale $T/shard
 ctl controls-shard-missing-part-catch 0 '^  shard 2/3: 0 record files, want 1$' '^  LOST two-helped: ' '^check rc 1$' -- $SC lost-shard $T/shard
 ctl controls-shard-stopped-part-catch 0 '^  shard 1/3: stopped before the end of its lines$' '^check rc 1$' -- $SC cut-short $T/shard
 ctl controls-shard-twice-catch 0 '^  EXTRA one-a: ' '^check rc 1$' -- $SC twice $T/shard
 ctl controls-shard-other-split-catch 0 '^  1: not a record of shard 1\.\.3$' '^check rc 1$' -- $SC other-split $T/shard
-ctl controls-shard-failed-control-catch 0 '^shard 3 rc 1$' '^  FAIL five-bad$' '^check rc 1$' -- $SC failed $T/shard
+ctl controls-shard-failed-control-catch 0 '^shard 3 rc 1$' '^  FAIL five-bad$' 'right over this section.s heading$' '^check rc 1$' -- $SC failed $T/shard
 # A section marked "goes with the section above" is never cut from it (its controls read what controls there wrote)
 ctl controls-shard-together-pass 0 '^2 parts: 3\+1$' '^3 parts rc 2$' -- $SC together $T/shard
 ctl controls-shard-bad-argument-catch 0 '^controls: 3 passed, 0 failed, 0 skipped$' '^refused with exit 2, no control ran: 10 of 10$' -- $SC bad $T/shard
 # The real file cuts into the parts the workflow asks for, and the workflow has as many runners as parts.
-ctl controls-shard-workflow-parts-pass 0 '^runners 8 parts 8 last-line 0$' -- sh -c "w='$TK/../.github/workflows/controls.yml'; n=\$(sed -n 's/^  SHARDS: \([0-9]*\).*/\1/p' \"\$w\"); echo runners \$(sed -n 's/^ *shard: \[\(.*\)\]/\1/p' \"\$w\" | tr ',' '\n' | wc -l | tr -d ' ') parts \$n last-line \$(python3 '$here/lib/shards.py' range \$n/\$n '$here/run-controls.sh' | cut -d' ' -f2)"
+ctl controls-shard-workflow-parts-pass 0 '^runners 6 parts 6 last-line 0$' -- sh -c "w='$TK/../.github/workflows/controls.yml'; n=\$(sed -n 's/^  SHARDS: \([0-9]*\).*/\1/p' \"\$w\"); echo runners \$(sed -n 's/^ *shard: \[\(.*\)\]/\1/p' \"\$w\" | tr ',' '\n' | wc -l | tr -d ' ') parts \$n last-line \$(python3 '$here/lib/shards.py' range \$n/\$n '$here/run-controls.sh' | cut -d' ' -f2)"
 # B4N1-2: the environment of a cloud run (proxy, upg-env.sh's UPG_EXTRA, JAVA_TOOL_OPTIONS) does not reach the controls
 HOSTILE="env HTTPS_PROXY=http://127.0.0.1:3128 https_proxy=http://127.0.0.1:3128 JAVA_TOOL_OPTIONS=-Dhttps.proxyHost=127.0.0.1 UPG_ENV_FILE=$T/env.list"
 ctl mxrun-hostile-env-catch 0 '--network host' '-e HTTPS_PROXY=http://127\.0\.0\.1:3128' '--env-file' -- $HOSTILE UPG_DRYRUN=1 UPG_ROOT=$T zsh $B/mxrun.sh img cmd

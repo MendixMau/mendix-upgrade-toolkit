@@ -6,8 +6,16 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
+# A new push to a pull request stops the run of the push before it, so old runs do not hold runners. Runs on main never stop.
+concurrency:
+  group: controls-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 env:
-  SHARDS: 8   # as many as the matrix below has; the last job is red when they differ
+  SHARDS: 6   # as many as the matrix below has; the last job is red when they differ
 
 jobs:
   # The controls take about 20 minutes in one sequence, so CI runs them in parts, each on a runner of its own: controls
@@ -19,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
 
@@ -59,7 +67,8 @@ jobs:
           overwrite: true   # a re-run of one failed part replaces its record
           retention-days: 7
 
-  # The one check to wait for. Runs whatever happened to the parts, and is green only when all of them are.
+  # The one check to wait for. Runs whatever happened to the parts, also when the run is cancelled (a skipped check would
+  # read as green), and is green only when all of them are.
   run-controls:
     needs: shard
     if: always()
@@ -90,7 +99,7 @@ jobs:
           path: ran
           merge-multiple: true
 
-      - name: Every control ran exactly once
+      - name: The parts together are the whole suite
         run: python3 upgrade-toolkit/controls/lib/shards.py check ran "$SHARDS" upgrade-toolkit/controls/run-controls.sh
 
       - name: Every part is green
