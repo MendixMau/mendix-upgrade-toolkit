@@ -14,7 +14,7 @@ search reads the whole catalog (about 110 pages, 10 to 15 seconds): the API's ow
 
 The key is MENDIX_PAT. It goes to marketplace-api.mendix.com over https and to no other host: a download redirects to a
 storage host, and that request carries no key. Neither the key nor the redirect address (it is signed) is ever printed.
-Exit: 0, 1 = no such version or name, 2 = usage, no key or the key is refused, 3 = network or server error.
+Exit: 0, 1 = no such version or name, 2 = usage, no key or the key is refused, a folder that cannot be written, 3 = network or server error.
 """
 import argparse, http.client, json, os, re, sys, tempfile, urllib.error, urllib.parse, urllib.request, zipfile
 from concurrent.futures import ThreadPoolExecutor

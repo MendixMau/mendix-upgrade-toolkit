@@ -222,7 +222,7 @@ fi
 mkdir -p "$WORK"; WORK=$(cd "$WORK" && pwd)
 mkdir -p "$WORK/state" "$WORK/logs"
 # GH-282: a relaunch from a fresh shell forgot how the run was started (a colima DOCKER_HOST, the python with bson,
-# UPG_INTERVIEW_MODE=auto): it died twice, then stopped for a sign-off. The first launch records exactly three keys, never a
+# UPG_INTERVIEW_MODE=auto): it died twice, then stopped for a sign-off. The first launch records these keys (and UPG_CLI=ham), never a
 # secret, in $WORK/state/env (env_record, at the start of main). A later launch reuses DOCKER_HOST and UPG_PYTHON from it when
 # the shell sets none, one line each; a shell value wins, and a line names the difference. UPG_INTERVIEW_MODE is NEVER restored:
 # unattended stays the choice of the person launching (owner sign-offs depend on it), so a line says how to keep it.

@@ -74,7 +74,7 @@ case "$case_" in
 esac
 DRY=0; TARGET=11.18.0; NJ_TMP=$WORK/nj.tmp; NJ_CODE=0; NJ_META=""; STEP=build; SELF=pipeline; ARGS_ORIG=(--work w); case "$case_" in *only) ARGS_ORIG+=(--only build) ;; esac; CHECK_LOG=$WORK/check-1.log; LOG_START=0; rc=1; n=1
 fn() { awk -v f="$1" 'index($0, f "() {") == 1 { p = 1; print; if (/}( *#.*)?$/) exit; next } p { print } p && /^}$/ { exit }' "$PL"; }
-eval "$(for f in nj_meta nj_add nj_file nj_writes build_owner nj_meta_build nj_meta_signer build_owner_ask quoted rerun_cmd step_keeps; do fn $f; done)"
+eval "$(for f in nj_meta nj_add nj_file nj_writes build_owner nj_meta_build nj_meta_signer build_owner_ask quoted rerun_cmd step_keeps ham_on ham_list; do fn $f; done)"; HAM_LOG=""
 has_code() { grep -q "\[$1\]" "$CHECK_LOG"; }; java_wait_nj() { :; }; disk_cause() { :; }; mda_new() { echo "$T/none.mda"; }; xo() { :; }
 nj_flush() { { printf '# NEEDS JUDGMENT: step build, exit 10\n\nrun folder: x\nwork: x\nsource 10.24.0.73019 -> target 11.18.0\nRule: ...then rerun:\n\n    %s\n' "$(rerun_cmd)"; cat "$NJ_TMP"; } > "$WORK/NEEDS-JUDGMENT.md"; printf 'build\t10\t%s\n' "$RANDOM" >> "$WORK/state/stops.tsv"; }
 stop() { : > "$NJ_TMP"; NJ_META=""; NJ_CODE=0; NJ_FROM=""; eval "$1"; }

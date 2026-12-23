@@ -96,7 +96,7 @@
 set -u
 # B4T1-4, B4N1-1: a worker's upg-env.sh exports UPG_EXTRA (--network host -e HTTPS_PROXY ...) and UPG_UPDATE_CMD; the
 # controls inherited them and 2 mxrun controls FAILed in every sourced shell. Controls set what they need themselves.
-unset UPG_EXTRA UPG_UPDATE_CMD
+unset UPG_EXTRA UPG_UPDATE_CMD UPG_CLI
 here=$(cd "$(dirname "$0")" && pwd)
 TK=$(cd "$here/.." && pwd); B=$TK/bin; FX=$here/fixtures; EXP=$here/expected
 LAB=${UPG_LAB:-$HOME/field-lab}
