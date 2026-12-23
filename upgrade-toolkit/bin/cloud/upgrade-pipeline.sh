@@ -248,12 +248,16 @@ if [ -s "$ENV_REC" ]; then
   elif [ -n "$_r" ] && [ -n "${UPG_INTERVIEW_MODE:-}" ] && [ "$_r" != "$UPG_INTERVIEW_MODE" ]; then
     echo "upgrade-pipeline.sh: resume: UPG_INTERVIEW_MODE differs from the run's first launch: this shell $UPG_INTERVIEW_MODE, first launch $_r; this shell's wins"
   fi
+  if [ "$(env_rec_get UPG_CLI)" = ham ] && [ "${UPG_CLI:-}" != ham ]; then
+    echo "upgrade-pipeline.sh: this run was started with UPG_CLI=ham; this launch uses mxcli: export UPG_CLI=ham to go on without mxcli"
+  fi
 fi
 env_record() { # the first launch only (an existing record is never rewritten); a dry run records nothing
   [ "$DRY" != 1 ] && [ ! -s "$ENV_REC" ] || return 0
   { echo "# the settings this run was first launched with (GH-282); a relaunch reuses DOCKER_HOST and UPG_PYTHON, never the interview mode"
     echo "DOCKER_HOST=${DOCKER_HOST:-}"
     echo "UPG_PYTHON=${UPG_PYTHON:-$(command -v python3 || true)}"
+    [ "${UPG_CLI:-}" != ham ] || echo "UPG_CLI=ham"
     echo "UPG_INTERVIEW_MODE=${UPG_INTERVIEW_MODE:-}"; } > "$ENV_REC" 2> /dev/null || true
 }
 # the route of this run, for the cockpit's version ladder (rung 2 keeps the one rung 1 wrote)
@@ -427,6 +431,7 @@ rerun_cmd() { # the command that resumes at the current step: the run's own --fr
   fi
   # an override the run was launched with: without it the printed line is refused at the patch-window check
   [ -z "${UPG_ALLOW_BAD_PATCH:-}" ] || pre+="UPG_ALLOW_BAD_PATCH=$(printf %q "$UPG_ALLOW_BAD_PATCH") "
+  [ "${UPG_CLI:-}" != ham ] || pre+="UPG_CLI=ham "   # without it the printed line would go back to mxcli without a word
   [ -z "$pre" ] || pre="env $pre"
   for v in ${ARGS_ORIG[@]+"${ARGS_ORIG[@]}"}; do
     if [ "$skip" = 1 ]; then skip=0; continue; fi

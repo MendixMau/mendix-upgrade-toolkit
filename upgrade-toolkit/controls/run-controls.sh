@@ -14603,6 +14603,16 @@ ctl pipeline-ham-off-by-default-pass 0 '^calls: 0$' '^went on$' '!HAM|NOTE' -- $
 ctl pipeline-ham-stop-names-step-catch 3 'STOP in step .build. \(exit 3\).*no HAM version yet of: module updates\. mxcli was not used instead' '!went on' -- $HC stop $HP $HM/p4
 ctl pipeline-ham-v1-repair-is-mx-pass 0 '^went on$' -- $HC v1 $HP $HM/p5
 ctl pipeline-ham-v2-repair-stops-catch 3 'the widget refresh on an MPR v2 app' '!went on' -- $HC v2 $HP $HM/p6
+HRC="$(sed -n '/^quoted() {/p;/^rerun_cmd() {/,/^}/p' $HP)"
+ctl pipeline-ham-rerun-line-keeps-ham-catch 0 '^env UPG_CLI=ham /p\.sh --work /w --from build$' '^/p\.sh --work /w --from build$' -- bash -c "$HRC"'
+SELF=/p.sh; STEP=build; ARGS_ORIG=(--work /w); WORK=/w; unset UPG_ALLOW_BAD_PATCH; UPG_CLI=ham; rerun_cmd; echo; unset UPG_CLI; rerun_cmd; echo'
+ctl pipeline-ham-stops-before-each-mxcli-repair-catch 0 '^2 the widget refresh$' '^2 the design property rename$' '^1 the Java version setting$' '^1 giving user roles$' '^1 removing an unused sample module$' '^1 replacing deprecated widgets$' '^2 module updates$' '^1 putting model edits back$' '^1 the direct API test$' '^1 the model catalog$' -- bash -c "sed 's/^ *#.*//' $HP | grep -oE 'ham_none(_v2)? \"(the widget refresh|the design property rename|the Java version setting|giving user roles|removing an unused sample module|replacing deprecated widgets|module updates|putting model edits back|the direct API test|the model catalog)' | sed 's/.*\"//' | sort | uniq -c | sed 's/^ *//'"
+ctl ham-tool-by-hand-not-path-mxcli-catch 0 '/mxcli-container\.sh$' -- env UPG_CLI=ham UPG_MXCLI=/usr/bin/mxcli python3 -c "import sys; sys.path.insert(0, '$B'); import localedits; print(localedits.MXCLI)"
+ctl marketplace-unwritable-folder-catch 0 'cannot write in ' '^exit 2$' '!Traceback' -- python3 $here/marketplace_control.py folder $B $HM/m11
+ctl marketplace-odd-key-catch 0 'MENDIX_PAT holds a character no token has' '^exit 2$' '^api: 0 ' '^leak: none$' -- python3 $here/marketplace_control.py oddkey $B $HM/m12
+mkdir -p $V/pwham4/state; echo 'UPG_CLI=ham' > $V/pwham4/state/env
+ctl pipeline-ham-relaunch-without-it-said-catch 0 'was started with UPG_CLI=ham; this launch uses mxcli' -- env -u UPG_CLI bash $HP --app-dir $V/papp --source 10.24.26.1 --target 11.15.0.1 --work $V/pwham4 --only build --dry-run
+ctl pipeline-ham-relaunch-with-it-quiet-pass 0 '!this launch uses mxcli' -- env UPG_CLI=ham bash $HP --app-dir $V/papp --source 10.24.26.1 --target 11.15.0.1 --work $V/pwham4 --only build --dry-run
 ctl pipeline-ham-typo-stops-run-catch 2 'UPG_CLI=hma: unknown' '!^build ' -- env UPG_CLI=hma bash $HP --app-dir $V/papp --source 10.24.26.1 --target 11.15.0.1 --work $V/pwham0 --only build --dry-run
 ctl pipeline-ham-dry-build-catch 0 'ham\.sh 11\.15\.0\.1 mx check .*/ham-check-[0-9]+\.log' -- env UPG_CLI=ham bash $HP --app-dir $V/papp --source 10.24.26.1 --target 11.15.0.1 --work $V/pwham1 --only build --dry-run
 ctl pipeline-ham-dry-update-stops-catch 0 'STOP here with UPG_CLI=ham: no HAM version yet of: module updates' -- env UPG_CLI=ham bash $HP --app-dir $V/papp --source 10.24.26.1 --target 11.15.0.1 --work $V/pwham2 --only update --dry-run

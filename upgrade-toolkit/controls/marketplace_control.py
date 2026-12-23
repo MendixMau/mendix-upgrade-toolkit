@@ -66,9 +66,13 @@ mp.HOST = f"127.0.0.1:{api.server_port}"; mp.API = f"https://{mp.HOST}/v1/"
 mp.OPENER = urllib.request.build_opener(type(next(h for h in mp.OPENER.handlers if isinstance(h, urllib.request.HTTPRedirectHandler))),
                                         urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=pem + ".c")))
 os.environ["MENDIX_PAT"] = "wrong-key" if case == "refused" else KEY
+if case == "oddkey":
+    os.environ["MENDIX_PAT"] = KEY + "\nX"
 if case == "nokey":
     del os.environ["MENDIX_PAT"]
 f = os.path.join(tmp, "7-1.3.0.mpk")
+if case == "folder":
+    open(os.path.join(tmp, "file"), "w").close(); f = os.path.join(tmp, "file", "7-1.3.0.mpk")
 if case == "kept":
     open(f, "w").write("mine")
 sys.argv = ["marketplace.py"] + (["versions", "7"] if case == "versions" else ["download", "7", "--version", "9.9.9" if case == "noversion" else "1.3.0", "-o", f])

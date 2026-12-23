@@ -91,7 +91,8 @@ import upgcli  # noqa: E402
 # UPG_MXCLI, else the mxcli on PATH (the one the shell steps call), else ~/.local/bin/mxcli. Cold WM1: with HOME set to a
 # run's own home, ~/.local/bin held an older mxcli than PATH; its DESCRIBE LAYOUT dropped the master layout, editroute
 # held both Atlas layouts and every page lost the app's shell, while the shell steps used the newer binary on PATH.
-MXCLI = os.environ.get("UPG_MXCLI") or shutil.which("mxcli") or os.path.expanduser("~/.local/bin/mxcli")
+# UPG_CLI=ham: the wrapper that refuses, so a tool run by hand does not use the mxcli on PATH either.
+MXCLI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mxcli-container.sh") if upgcli.cli() == "ham" else os.environ.get("UPG_MXCLI") or shutil.which("mxcli") or os.path.expanduser("~/.local/bin/mxcli")
 CACHE = os.environ.get("UPG_CACHE") or os.path.expanduser("~/.cache/upgrade-toolkit/mpk")
 # HTTP 500 is not here: an installed version that answers 500 is not published any more (E1 5, E4 1), a retry cannot help
 TRANSIENT = re.compile(r"marketplace: network error|TLS handshake timeout|i/o timeout|connection reset|HTTP 50[234]|HTTP 429|Too Many Requests")

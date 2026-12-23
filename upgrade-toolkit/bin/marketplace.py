@@ -10,7 +10,7 @@ Marketplace lists none for this id: delisted, private or unknown.
 download writes <cache>/<content id>-<version>.mpk (the name localedits.py uses; cache = UPG_CACHE, default
 ~/.cache/upgrade-toolkit/mpk) and leaves a file that is already there alone. The file appears under its name only when it
 is complete and every part of the zip reads back.
-search reads the whole catalog (about 110 pages, a few seconds): the API's own name filter finds exact names only.
+search reads the whole catalog (about 110 pages, 10 to 15 seconds): the API's own name filter finds exact names only.
 
 The key is MENDIX_PAT. It goes to marketplace-api.mendix.com over https and to no other host: a download redirects to a
 storage host, and that request carries no key. Neither the key nor the redirect address (it is signed) is ever printed.
@@ -43,6 +43,8 @@ def get(url, what):
     key = os.environ.get("MENDIX_PAT", "").strip()
     if not key:
         raise Stop(2, "no MENDIX_PAT: set it to a Mendix personal access token with the Marketplace scope")
+    if not key.isascii() or not key.isprintable() or " " in key:
+        raise Stop(2, "MENDIX_PAT holds a character no token has (not shown): set it again")
     for _ in range(5):
         u = urllib.parse.urlsplit(url)
         if u.scheme != "https":
@@ -92,8 +94,11 @@ def download(cid, version, path):
     if row is None or not row.get("downloadUrl"):
         raise Stop(1, f"{cid} has no version {version} on the Marketplace")
     what = f"download of {cid} {version}"
-    folder = os.path.dirname(os.path.abspath(path)); os.makedirs(folder, exist_ok=True)
-    fd, part = tempfile.mkstemp(dir=folder, suffix=".part")
+    folder = os.path.dirname(os.path.abspath(path))
+    try:
+        os.makedirs(folder, exist_ok=True); fd, part = tempfile.mkstemp(dir=folder, suffix=".part")
+    except OSError as e:
+        raise Stop(2, f"cannot write in {folder}: {e.strerror}") from None
     try:
         with os.fdopen(fd, "wb") as f, get(row["downloadUrl"], what) as r:
             want, got = r.headers.get("Content-Length"), 0
