@@ -1,0 +1,34 @@
+# TEMPORARY (removed before review): one unsplit run that records which files a control leaves behind for a later section,
+# so the shard cuts do not fall between the two.
+name: shard-diag
+on:
+  pull_request:
+    paths: ['.github/workflows/shard-diag.yml']
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.10'}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install pymongo bcrypt && sudo apt-get install -y zsh && npm install -g sass@1.79.4
+      - name: unsplit run, files kept, every read recorded
+        run: |
+          sudo mount -o remount,strictatime / ; mount | grep ' / '
+          cd upgrade-toolkit/controls
+          rec() { find "$1" -type f -printf '%T@\t%A@\t%P\n' > "$2.stat"; (cd "$1" && find . -type f -print0 | xargs -0 md5sum | sed 's,  \./,\t,') > "$2.md5"; }
+          mkdir -p /tmp/d/full /tmp/d/none /tmp/res
+          sed "s/^trap 'rm -rf \"\$T\"' EXIT//" run-controls.sh > rc-keep.sh
+          ! cmp -s rc-keep.sh run-controls.sh
+          TMPDIR=/tmp/d/full bash rc-keep.sh --fast > /tmp/res/full.log 2>&1 || true
+          tail -4 /tmp/res/full.log | cut -c1-300
+          F=$(echo /tmp/d/full/upg-controls.*); rec $F /tmp/res/full
+          TMPDIR=/tmp/d/none bash rc-keep.sh --fast --only '^zzz-none$' > /tmp/res/none.log 2>&1 || true
+          N=$(echo /tmp/d/none/upg-controls.*); rec $N /tmp/res/none
+          tar -C $F -czf /tmp/res/out.tgz out
+          basename $F > /tmp/res/T
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: diag, path: /tmp/res, retention-days: 3}
