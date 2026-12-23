@@ -106,6 +106,12 @@ function ownRecord(els, near) { // runs in the page: index of the shown element 
   });
 }
 
+async function menuItem(page, widget) { // the item of the menu the step before opened, else null
+  if (!page.__inMenu) return null;
+  page.__inMenu = false;
+  return lastVisible(page.locator(`.popupmenu-menu .mx-name-${widget}, .dropdown.open .dropdown-menu .mx-name-${widget}`));
+}
+
 // PR-F42: `near` (a process leg's ${RUN_ID}) picks the button in the list item that names this walk's own record. A
 // leg after the first opened the FIRST task in the inbox: the oldest, an earlier walk's request stuck later in the
 // process, and every park walk of Purchase Request P02 FAILed on that stranger's page (pipe-33). The token must stand
@@ -115,11 +121,8 @@ async function topmost(page, widget, near, unassigned) {
   if (inDialog) return inDialog;
   // PT1: the click right after a "menu" step is meant for the menu it opened. The menu's item and a page button can share a name,
   // the menu is drawn outside every placeholder, and pageWidget took the page button: a delete ran instead of the menu item.
-  if (page.__inMenu) {
-    page.__inMenu = false;
-    const item = await lastVisible(page.locator(`.popupmenu-menu .mx-name-${widget}, .dropdown.open .dropdown-menu .mx-name-${widget}`));
-    if (item) return item;
-  }
+  const item = await menuItem(page, widget);
+  if (item) return item;
   const all = page.locator(`.mx-name-${widget}`);
   if (near) {
     const i = await all.evaluateAll(ownRecord, String(near)).catch(() => -1);
@@ -156,6 +159,71 @@ async function topmost(page, widget, near, unassigned) {
     return 0;
   });
   return all.nth(pick);
+}
+
+// T29 (Purchase Request 10.24 -> 11.18): the click of a LAYOUT widget's journey (a.layout, set by gen_journeys.py) goes to the
+// layout's own widget. topmost prefers the page's: the top bar's logo is image2 and so is the home page's hero photo, so the logo
+// journey clicked the photo on both apps, and the new app read "covered by the hero title" for a logo that works. Runs in the page.
+// No class of the layout is used (Atlas 3, Atlas 4 and a company layout name their regions differently): page content is what sits
+// in the DEEPEST layout placeholder, the rest is the layout. The depth is measured, not fixed at 1: a layout based on another
+// layout adds a level, and the Dojo client draws the whole layout inside one more placeholder ("main") than the React client.
+// A placeholder of a page that is not on screen does not count. A widget in a list repeats per row: the first row's is meant
+// (action_inventory click_plan); `within` names the list, and without it (a snippet in the layout's list) the rows show it.
+function layoutPick(els, { dialog, within }) {
+  const PH = '.mx-placeholder, [data-mx-placeholder]';
+  const shown = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden' && !e.closest('.mx-incubator');
+  const scope = (e) => e.closest(dialog) || document.body;
+  const depth = (e, root) => { let d = 0; for (let a = e; a && a !== root; a = a.parentElement) if (a.matches(PH)) d++; return d; };
+  const gone = (e) => { for (let a = e; a; a = a.parentElement) if (getComputedStyle(a).display === 'none') return true; return getComputedStyle(e).visibility === 'hidden' || !!e.closest('.mx-incubator'); };
+  const ROW = '.mx-listview-item, .mx-templategrid-item, .widget-gallery-item, .mx-datagrid tbody tr, [role="row"]';
+  const LIST = '.mx-listview, .mx-templategrid, .widget-gallery, .mx-datagrid, .widget-datagrid, [role="grid"], [role="table"]';
+  const repeats = (l) => { // the same widget in different rows of one list (or of a list that repeats per row itself)
+    const rows = l.map((e) => e.parentElement && e.parentElement.closest(ROW));
+    if (rows.includes(null) || new Set(rows).size < l.length) return false;
+    const lists = [...new Set(rows.map((x) => x.closest(LIST) || x.parentElement))];
+    return lists.length === 1 || repeats(lists);
+  };
+  const one = (l) => {
+    const named = within ? l.map((e) => e.closest(`.mx-name-${within}`)) : [];
+    const inList = l.filter((_, i) => named[i]), c = inList.length ? inList : l; // a namesake outside the list is not the one meant
+    if (within && !inList.length && [...document.querySelectorAll(`.mx-name-${within}`)].some((e) => !gone(e))) return -1; // the list is there without it (yet)
+    const sameList = inList.length && new Set(named.filter(Boolean)).size === 1 && !c.some((e) => e.parentElement.closest(ROW)); // rows of an unknown kind
+    return c.length === 1 || repeats(c) || sameList ? els.indexOf(c[0]) : -1;
+  };
+  const own = els.filter(shown).filter((e, _, l) => !l.some((x) => x !== e && e.contains(x)));
+  const roots = [...new Set(own.map(scope))].reverse(); // an open popup has a layout of its own: the last one drawn first
+  let inPage = 0, blind = 0;
+  for (const root of roots) {
+    const deepest = Math.max(0, ...[...root.querySelectorAll(PH)].filter((p) => scope(p) === root && !gone(p)).map((p) => depth(p, root)));
+    const here = own.filter((e) => scope(e) === root);
+    if (!deepest) { blind += here.length; continue; }
+    const lay = here.filter((e) => depth(e.parentElement, root) < deepest);
+    if (lay.length) return { at: one(lay), hits: lay.length, inPage: here.length - lay.length, blind };
+    inPage += here.length;
+  }
+  return { at: -1, hits: 0, inPage, blind };
+}
+
+// One match in the layout, or one per row of a list there: that one, the first row's. None, while the page's placeholder is
+// known: the layout's widget is not on screen, an ordinary FAIL that names the namesake it did not click. Several, or no placeholder to tell the two apart: `cannotTell`, which the engine
+// records as INVALID (run_journeys.py PATCHES): nothing was clicked, so neither PASS nor FAIL would be true.
+async function layoutWidget(page, a) {
+  const all = page.locator(`.mx-name-${a.widget}`);
+  const item = await menuItem(page, a.widget);
+  if (item) return item;
+  let r = null, err = '';
+  for (const end = Date.now() + (a.waitMs || 8000); ;) {
+    r = await all.evaluateAll(layoutPick, { dialog: DIALOG, within: a.within }).catch((e) => { err = String(e.message).split('\n')[0]; return null; });
+    if (r && r.at >= 0) return all.nth(r.at);
+    if (Date.now() >= end) break;
+    await page.waitForTimeout(250);
+  }
+  const no = (why, cannotTell) => Object.assign(new Error(`.mx-name-${a.widget} is a widget of the layout, and ${why}; nothing clicked`), { cannotTell });
+  if (!r) throw no(`the page could not be read (${err})`, true);
+  if (r.hits > 1) throw no(`${r.hits} shown widgets of the layout have that name: cannot tell which one is meant`, true);
+  if (r.hits) throw no(`the list ${a.within} shows none, only a namesake outside it`, true);
+  if (r.blind) throw no(`the page has no layout placeholder: cannot tell the layout's widget from the page's own (${r.blind} shown)`, true);
+  throw no(`the layout shows none${r.inPage ? ` (${r.inPage} with that name in the page's own content, not clicked)` : ''}: not visible`, false);
 }
 
 // PT1: the element of a generated sign-out step. Widget names are unique per document, not per screen, so the name alone can be a
@@ -802,4 +870,4 @@ async function rendered(page, a) {
   return said;
 }
 
-module.exports = { signOut, signOutPick, SIGN_OUT_SAYS, openDialog, dateAs, field, fields, upload, SEED_FILE, DIALOG, ROWS, ANY_ROW, topmost, ack, cover, pageWidget, toggle, select, combo, row, tab, item, menuitem, menu, confirm, reached, rendered, watch: R.watch };
+module.exports = { signOut, signOutPick, layoutWidget, layoutPick, SIGN_OUT_SAYS, openDialog, dateAs, field, fields, upload, SEED_FILE, DIALOG, ROWS, ANY_ROW, topmost, ack, cover, pageWidget, toggle, select, combo, row, tab, item, menuitem, menu, confirm, reached, rendered, watch: R.watch };

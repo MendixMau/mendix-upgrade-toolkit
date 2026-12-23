@@ -394,7 +394,7 @@ class Facts:
         bars, rest = [r for r in rows if r[2]], [r for r in rows if not r[2]]
         many = lambda rs: ", ".join(f"{q} ({n} page(s))" for q, n, _ in rs)
         ev = "; ".join(([f"the app has its own copy of the Atlas 3 top bar: {many(bars)}. After the update to Atlas 4 the group on the right (help, avatar, Sign Out) "
-                         "can move next to the menu and cover the logo"] if bars else [])
+                         "can move next to the menu"] if bars else [])
                        + ([f"own layout(s) with parts that Atlas 4 no longer keeps in place: {many(rest)}. After the update these can move or cover each other"] if rest else []))
         self.add3("theme", "own layouts built on Atlas 3: " + ", ".join(r[0] for r in rows),
                   f"{ev} (Atlas_Core {d.get('installed') or '?'} -> {d.get('plan') or '?'}; the details are in atlaslayouts.out)",
