@@ -173,10 +173,10 @@ for i in cockpitpage.build_model(sys.argv[2])["items"]:
     if i["id"].startswith("data:"): print("card", i["tech"][0], "/".join(o["key"] for o in i["options"]), "recommended", i.get("rec"))
 PY
     grep -cE 'data:db.attr.Administration.Account.FullName\.[0-9a-f]{8}' "$T/out.html" | sed 's/^[1-9].*/yes/;s/^/on the page: /'
-    yesd "$FN" "agent (auto)" | cut -c1-110; diffstep; echo "after the agent"; rows; yesd "$FN" "Ana Jansen"; diffstep; echo "after the person"; rows; echo "asked after: $(asked)"; sed -n '/^Accepted regressions/,/^$/p' "$W/gate-summary.md" ;;
+    yesd "$(item "$FN")" "agent (auto)" | cut -c1-110; diffstep; echo "after the agent"; rows; yesd "$(item "$FN")" "Ana Jansen"; diffstep; echo "after the person"; rows; echo "asked after: $(asked)"; sed -n '/^Accepted regressions/,/^$/p' "$W/gate-summary.md" ;;
   likely-real-changed) # the same words ("non-null 3 -> 3") but other values: asked again
-    likely FullName=zz1; diffstep; yesd "$FN" "Ana Jansen"; diffstep; rows; a=$(cut -d' ' -f1-9 "$W/allow.txt" | head -n 1); likely FullName=zz9; diffstep; rows; echo "asked: $(asked)"; echo "line: $a" ;;
-  likely-real-fix) likely FullName=zz1; diffstep; yesd "$FN" "Ana Jansen"; diffstep; rows; yesd "$FN" "agent (auto)" fix | cut -c1-60; yesd "$FN" "Ben de Wit" fix; diffstep; echo "after fix"; rows; ls "$W" | grep -c '^allow\.txt$' | sed 's/^/accept files left: /' ;;
+    likely FullName=zz1; diffstep; yesd "$(item "$FN")" "Ana Jansen"; diffstep; rows; a=$(cut -d' ' -f1-9 "$W/allow.txt" | head -n 1); likely FullName=zz9; diffstep; rows; echo "asked: $(asked)"; echo "line: $a" ;;
+  likely-real-fix) likely FullName=zz1; diffstep; yesd "$(item "$FN")" "Ana Jansen"; diffstep; rows; yesd "$FN" "agent (auto)" fix | cut -c1-60; yesd "$FN" "Ben de Wit" fix; diffstep; echo "after fix"; rows; ls "$W" | grep -c '^allow\.txt$' | sed 's/^/accept files left: /' ;;
   likely-real-old-heal) # a heal.json from before the question existed: finalize fills the row in
     likely FullName=zz1; diffstep; python3 - "$W/heal.json" <<'PY'
 import json, sys
@@ -191,6 +191,22 @@ import json, sys
 d = json.load(open(sys.argv[1])); d["db"]["entities"]["Administration.Account"] = None; json.dump(d, open(sys.argv[1], "w"))
 PY
     likely FullName=zz1; diffstep; grep -E '^- INVALID db\.entity' "$W/diff.md"; echo "asked: $(asked)"; yesd data:db.entity.Administration.Account "Ana Jansen" | cut -c1-90 ;;
+  likely-real-short-id) # the person was asked about values A, a rerun gives B: a yes without the hash, or with A's id, is not taken for B
+    likely FullName=zz1; diffstep; a=$(item "$FN"); likely FullName=zz9; diffstep; b=$(item "$FN"); [ -n "$a" ] && [ "$a" != "$b" ] && echo "another question: yes"
+    echo "short id"; yesd "$FN" "Ana Jansen" > "$T/no"; cat "$T/no"; grep -cxF "Full id: $b" "$T/no" | sed 's/^/names the id of now: /'; echo "old id"; yesd "$a" "Ana Jansen"; diffstep; rows
+    echo "full id"; yesd "$b" "Ana Jansen"; diffstep; rows; yesd "$FN" "Ben de Wit" fix; diffstep; echo "after fix"; rows ;;
+  likely-real-back) # accepted, other values, then exactly the accepted values again: the earlier yes counts again
+    likely FullName=zz1; diffstep; yesd "$(item "$FN")" "Ana Jansen"; likely FullName=zz9; diffstep; rows; likely FullName=zz1; diffstep; echo "back"; rows; echo "asked: $(asked)" ;;
+  http-status) # a REST address that went from 200 to 500 without an error text. $2: accepted by a person at its question, or by a line written by hand
+    python3 - "$W/before.json" "$W/after.json" <<'PY'
+import json, sys
+for f, st in zip(sys.argv[1:], (200, 500)):
+    d = json.load(open(f)); d.setdefault("http", {})["/rest/shop/v1/order"] = {"status": st, "bytes": 10}; json.dump(d, open(f, "w"))
+PY
+    likely; diffstep; echo "asked: $(asked)"; heal_() { grep -o 'http[.]/rest/shop.*' "$W/diff.md" | tail -n 1; python3 -c 'import json, sys; print("heal:", *[r["class"] for r in json.load(open(sys.argv[1]))["rows"] if r["id"].startswith("data:http./rest/shop")])' "$W/heal.json"; }
+    if [ "$2" = person ]; then yesd "$(item data:http)" "Ana Jansen"; else echo 'http./rest/shop/v1/order status 200 -> 500* # known' > "$W/allow.txt"; fi
+    diffstep; heal_; echo "asked after: $(asked)"
+    sed -i.bak 's/status 200 -> 500 (accepted/status 200 -> 500  (accepted/' "$W/diff.md"; python3 "$B/heal.py" finalize --work "$W"; echo "a diff.md from before"; heal_ ;;
   idcheck-approved) # a removal approved in approved.txt, in the words the 11.18 field run had (names replaced): idcheck.py's own JSON row hands it over
     python3 - "$W" "$2" <<'PY'
 import json, sys

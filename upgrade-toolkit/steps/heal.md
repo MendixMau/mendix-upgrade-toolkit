@@ -42,9 +42,10 @@ listed as "needs a decision": check production configurations with an empty or w
   every regression the question lists, for exactly what failed now (`heal.py writes`; journeys go to `regression-decisions.txt`, data and log rows to `allow.txt`).
   Likely-real rows are not covered: one "accept" never takes a pile that nobody explained. Each likely-real **data** row has its own question, on its
   own card and in the list of the stop: `decisions.py add --item data:<check>.<hash> --choice fix|accept --by "<name>" --source chat --reason "<why>"`
-  (`data:<check>` alone works too). The accept covers that row as it is now: the line ends in ` @<8 hex>` when the detail does not show the values
-  ("values changed (non-null 1 -> 2)"), so other values ask again; a rerun of the `after` step can write new values and then asks again too. "fix" takes
-  it back. Recommend "fix", unless a brain or playbook note explains the row: then quote that note when you ask. A log or journey row that is likely-real
+  (an accept needs the full id that `decisions.py pending` prints, "fix" also works with `data:<check>` alone). The accept covers that row as it is now:
+  the line ends in ` @<8 hex>` when the detail does not show the values ("values changed (non-null 1 -> 2)"), so other values ask again; a rerun of the
+  `after` step can write new values and then asks again too: show the person the row again, never use the earlier yes for the new id. When the values
+  return to exactly the ones accepted, the earlier yes counts again without a question. "fix" takes it back. Recommend "fix", unless a brain or playbook note explains the row: then quote that note when you ask. A log or journey row that is likely-real
   has no such question. Only a person can give these answers; a line written by hand in `allow.txt` still counts without one (start noise needs it),
   and `gate-summary.md` lists an accepted loss without a name as `no person's name on this accept`. The stop's page starts with the brain's
   matching notes (`brain notes:`, top 3, path + title, or `brain notes: none matched`; nothing without a brain): read them first.

@@ -692,7 +692,7 @@ def finalize(W):
             if not ok or x["evidence"].startswith(ok["detail"]):
                 x.pop("detail", None), x.pop("pin", None), x.update(ok)
         # diff.md of the run before can still be here (the heal step runs before the gate): an accept of a smaller loss closes nothing
-        if x["class"] in OPEN_CLASSES and x.get("check") in acc and x["check"] not in bad and (not x.get("detail") or x["detail"] in [re.split(r" \((?:accepted|noted): ", d)[0] for d in acc[x["check"]]]):
+        if x["class"] in OPEN_CLASSES and x.get("check") in acc and x["check"] not in bad and (not x.get("detail") or x["detail"].strip() in [re.split(r" \((?:accepted|noted): ", d)[0].strip() for d in acc[x["check"]]]):
             x["open_class"], x["open_result"] = x["class"], x["result"]
             x["class"], x["result"] = "accepted", "accepted in writing: gate row is PASS* (allow file)"
     # #392: the same for a journey: a person accepted exactly this failure in regression-decisions.txt (bin/regaccept.py). Only a journey

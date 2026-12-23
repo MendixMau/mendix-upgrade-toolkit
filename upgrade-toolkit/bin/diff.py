@@ -368,7 +368,7 @@ def main():
                                       "10.x serves next to swagger.json, not a new endpoint)"); continue
                 add(cid, "NEW_ENDPOINT", f"status 404 -> {ra['status']}: endpoint did not exist before"); continue
             add(cid, "INFO" if ra.get("status") == rb.get("status") else "INVALID", f"baseline status {rb.get('status')}, after {ra.get('status')}"); continue
-        if not ok_a: add(cid, "FAIL", f"status {rb['status']} -> {ra.get('status')} {ra.get('error', '')}"); continue
+        if not ok_a: add(cid, "FAIL", f"status {rb['status']} -> {ra.get('status')} {ra.get('error') or ''}".rstrip()); continue
         if "contract" in rb:
             lost, gained = contract_diff(rb["contract"], ra.get("contract", {}))
             if lost: add(cid, "FAIL", "contract lost: " + "; ".join(lost))   # every one: an accept covers this text, and "+3 more" would cover any three

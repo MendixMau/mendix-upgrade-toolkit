@@ -13,8 +13,8 @@ with who answered first. One other choice is taken: a person's "fix" (or "repair
 apply removes its lines and the next final check shows the regression again.
 Two paths write the same ledger: the cockpit page buttons (the orchestrating session exports the artifact db and runs `import`;
 rows are source page) and the chat ("approve batch 1": the session runs `add --source chat`). Item ids and options come from
-cockpitpage.build_model(), the same list the page shows (`pending` prints it). A data row's id (data:<check>.<hash>) may be given as
-data:<check> in `add` when that names one row.
+cockpitpage.build_model(), the same list the page shows (`pending` prints it). An accept of a data row needs its full id
+(data:<check>.<hash>): the hash says which values the person saw. A "fix" may name it as data:<check>.
 
 apply turns the ledger into what the pipeline already reads, every line ending in "by NAME via page|chat: reason" and tagged
 [item:ID] so a rerun replaces it instead of adding it again (idempotent):
@@ -328,7 +328,7 @@ def sync_steps(w, rows):
 
 
 def data_id(w, model, item):
-    """The full id behind data:<check>: the row's open question, or else the last one answered for it (a "fix" that takes an accept back)."""
+    """The full id behind data:<check>: the row's open question, or else the last one answered for it. For a "fix"; an accept with it is refused (cmd_add)."""
     ids = [i["id"] for i in model["items"] if i["kind"] == "data" and i["tech"] == [item]]
     if not ids:
         ids = [r["item"] for r in load(w) if family(r.get("item")) == regaccept.data_family(item[len("data:"):]) and r["item"] != family(r["item"])][-1:]
@@ -342,7 +342,13 @@ def cmd_add(a):
             "never typed in chat and never added here", 2)
     model = cockpitpage.build_model(w)
     if a.item.startswith("data:") and not any(i["id"] == a.item for i in model["items"]):
-        a.item = data_id(w, model, a.item)
+        full = data_id(w, model, a.item)
+        if full != a.item and a.choice in ACCEPTS:   # the values can be others than the person was asked about: a yes names the row it read
+            now_ = next((o["writes"][0]["line"] for i in model["items"] if i["id"] == full for o in i["options"] if o["key"] == "accept"), "")
+            die(f"not saved: an accept needs the full id that `pending` prints, '{a.item}' does not say which values the person saw. "
+                + (f"The row now: {now_}\n(@ and 8 characters stand for the values on both apps: others there mean other values.)\nFull id: {full}\nShow the person this row again and add the accept with that id only when they say yes to it" if now_
+                   else f"No question is open for it (last answered: {full})"), 2)
+        a.item = full
     it = next((i for i in model["items"] if i["id"] == a.item), None)
     if not it and step_item(w, a.item, a.choice):
         it = {"options": [{"key": c} for c in STEP_CHOICES]}
