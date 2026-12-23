@@ -121,6 +121,24 @@ actually reasoning over code (triage, propose, repair, heal) are the ones that w
 they're minutes each, not hours. Fill in `cost_ledger.py add` on your own run if you want a real number; until
 someone does, don't repeat "16 hours" as if it were 16 hours of agent cost.
 
+## Without mxcli: UPG_CLI=ham (being built, not a full run yet)
+
+`UPG_CLI` says which tool does the model work: `mxcli` (default, nothing changes) or `ham`, the Mendix CLI (the `mendix` command, tested
+with 0.9.0-beta). Any other value stops the run. Install it with Mendix's own script and pin the version:
+`curl -fsSL https://artifacts.rnd.mendix.com/mendix-cli/channels/install.sh | sh -s -- --version 0.9.0-beta`. The toolkit finds it through
+`MENDIX_BIN`, PATH or `~/.local/bin/mendix`.
+
+| Step | with `UPG_CLI=ham` today |
+|---|---|
+| Marketplace versions and packages | works, over HTTP with `MENDIX_PAT` (`bin/marketplace.py`) |
+| Build step, error list | works: `<work>/ham-check-<n>.log` lists every error at once; `mx check` still decides (`bin/ham.sh`) |
+| Convert, old and new build | unchanged: Mendix's own `mx` and `mxbuild` |
+| Finding the module roles an update added | works, read from the model file; granting them has no HAM version yet |
+| Model catalog, list of local edits, module updates, putting edits back, widget refresh on MPR v2, direct API test | no HAM version yet: the run stops there, names the step and exits 3 |
+
+It never uses mxcli instead. Until the rest is there, use it on a run that mxcli has brought to the build step:
+`UPG_CLI=ham upgrade-pipeline.sh ... --only build`. `bin/marketplace.py versions|download|search` works on its own, for any run.
+
 ## The mxcli version
 
 `MXCLI_REF` (environment, default the full commit id of `78bdfa5`, the build every pipeline run so far used) is the mxcli tag, branch or commit that `bin/setup-container.sh` (step 5) and

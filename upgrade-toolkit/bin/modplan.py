@@ -83,13 +83,13 @@ def parse_versions(text):
 
 def fetch(cid, path):
     """Run mxcli and keep the table. Returns (ok, why)."""
-    import localedits  # late: it reads UPG_MXCLI at import
-    if not (os.path.isfile(localedits.MXCLI) or shutil.which(localedits.MXCLI)):
+    import localedits, upgcli  # late: it reads UPG_MXCLI at import
+    if upgcli.cli() != "ham" and not (os.path.isfile(localedits.MXCLI) or shutil.which(localedits.MXCLI)):
         return False, "no table cached and no mxcli to fetch it (UPG_MXCLI)"
-    r, net = localedits.run_retry([localedits.MXCLI, "marketplace", "versions", str(cid)], f"versions {cid}")
+    r, net = localedits.run_retry(upgcli.market([localedits.MXCLI]) + ["versions", str(cid)], f"versions {cid}")
     if r.returncode != 0:
         return False, ("network error fetching versions" if net else
-                       "mxcli marketplace versions failed: " + ((r.stderr or r.stdout).strip().splitlines() or ["?"])[-1][:80])
+                       ("marketplace.py" if upgcli.cli() == "ham" else "mxcli marketplace") + " versions failed: " + ((r.stderr or r.stdout).strip().splitlines() or ["?"])[-1][:80])
     if not parse_versions(r.stdout)[0]:
         # AGO1: kept as a table too, so a later --no-fetch read (the pipeline's owner question) names the module NOT PICKED with
         # this reason instead of "versions not cached", which the question leaves out as the agent's to fetch: 3 delisted modules

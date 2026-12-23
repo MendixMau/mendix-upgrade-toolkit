@@ -15,6 +15,8 @@
 # -p: absolute, /w/..., or relative to the CURRENT folder (T6R-11); the project must be under UPG_ROOT.
 # Example: UPG_ROOT=~/runs/acme mxcli-container.sh marketplace diff 23513 --module Administration -p ~/runs/acme/app/App.mpr
 here=${0:A:h}
+# UPG_CLI=ham (bin/upgcli.py): the run chose the Mendix CLI. A tool that still asks for mxcli gets this refusal, never a quiet mxcli run.
+[[ ${UPG_CLI:-} != ham ]] || { echo "mxcli-container.sh: REFUSED, UPG_CLI=ham and 'mxcli ${1:-}' has no HAM version in the toolkit yet: not run" >&2; exit 64; }
 ch=/root   # HOME inside the container: the last -e/--env HOME=... of UPG_EXTRA, else of UPG_ENV_FILE, else /root
 [[ -n ${UPG_ENV_FILE:-} && -f $UPG_ENV_FILE ]] && { h=$(sed -n 's/^HOME=//p' $UPG_ENV_FILE | tail -1); [[ -n $h ]] && ch=$h; }
 ex=(${=UPG_EXTRA:-})

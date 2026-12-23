@@ -13,12 +13,13 @@ another module (Administrator holds Administration.Administrator, so it gets Atl
 UNMATCHED, nothing granted, a person decides (GH-216: each UNMATCHED role then prints what it grants, which held role
 already grants the same, whether a page that uses it is reachable, and one VERDICT line; see context() below). The guest (anonymous) user role is never granted: GUEST, a person decides. A role the app left unmapped on purpose is never new, so never touched.
 
-  modroles.py APP.mpr --original ORIGINAL.mpr [--mdl OUT.mdl] [--mxcli CMD]
+  modroles.py APP.mpr --original ORIGINAL.mpr [--mdl OUT.mdl] [--mxcli CMD]     (UPG_CLI=ham: reads the model file, no mxcli)
     prints GRANT / GUEST / UNMATCHED lines and a summary; --mdl writes the ALTER USER ROLE statements (no grants: no file)
 """
 import argparse, os, re, shlex, subprocess, sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import upgcli  # noqa: E402
 
 
 def mx(cmd, mpr, q):
@@ -46,6 +47,30 @@ def user_roles(cmd, mpr):
         m = re.search(r"ModuleRoles:\s*\(([^)]*)\)", d)
         out[u] = [x.strip() for x in m.group(1).split(",") if x.strip()] if m else []
     return out
+
+
+def file_roles(mpr):
+    """UPG_CLI=ham: (module roles, {user role: [module roles]}, guest role or None) read from the model file, no mxcli. A model that
+    cannot be read or has no security document ends with exit 2: an empty list would read as "no new roles"."""
+    import bson
+    from mprunits import unit_rows
+    units = {}
+    for uid, cid, blob in unit_rows(mpr):
+        if blob:
+            units[uid] = (cid, bson.decode(blob))
+    roles, users, guest, found = set(), {}, None, False
+    for cid, d in units.values():
+        if d.get("$Type") == "Security$ProjectSecurity":
+            found, guest = True, d.get("GuestUserRole") or None
+            users = {r["Name"]: [x for x in r.get("ModuleRoles") or [] if isinstance(x, str)] for r in d.get("UserRoles") or [] if isinstance(r, dict)}
+        elif d.get("$Type") == "Security$ModuleSecurity":
+            while cid in units and not units[cid][1].get("$Type", "").startswith("Projects$Module"):
+                cid = units[cid][0]
+            if cid in units:
+                roles |= {f"{units[cid][1]['Name']}.{r['Name']}" for r in d.get("ModuleRoles") or [] if isinstance(r, dict)}
+    if not found:
+        print(f"modroles: {mpr}: no security document in the model: roles NOT compared", file=sys.stderr); sys.exit(2)
+    return roles, users, guest
 
 
 def updated_modules(app_dir):
@@ -175,12 +200,15 @@ def main():
     ap.add_argument("mpr"); ap.add_argument("--original", required=True)
     ap.add_argument("--mdl"); ap.add_argument("--mxcli", default=os.environ.get("UPG_MXCLI_READ", "mxcli"))
     a = ap.parse_args()
-    now, orig = module_roles(a.mxcli, a.mpr), module_roles(a.mxcli, a.original)
-    users = user_roles(a.mxcli, a.mpr)
+    if upgcli.cli() == "ham":
+        (now, users, guest), orig = file_roles(a.mpr), file_roles(a.original)[0]
+    else:
+        now, orig = module_roles(a.mxcli, a.mpr), module_roles(a.mxcli, a.original)
+        users = user_roles(a.mxcli, a.mpr)
+        m = re.search(r"Guest User Role:\s*(\w+)", mx(a.mxcli, a.mpr, "describe app security"))
+        guest = m.group(1) if m else None
     held = {r for rs in users.values() for r in rs}
     moved = updated_modules(os.path.dirname(os.path.abspath(a.mpr)))
-    m = re.search(r"Guest User Role:\s*(\w+)", mx(a.mxcli, a.mpr, "describe app security"))
-    guest = m.group(1) if m else None
     grants, unmatched = [], []
     for r in sorted(now - orig - held):
         mod, name = r.split(".", 1)
