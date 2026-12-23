@@ -3,6 +3,8 @@
 # defect: the tool must flag it) and a PASS case (input without it: the tool must stay quiet).
 #
 #   run-controls.sh [--fast] [--only REGEX]      (or: make test / make fast in this folder)
+#   run-controls.sh --fast --shard K/N [--ran FILE]      only part K of N, for CI: whole sections in file order, cut by
+#              lib/shards.py; FILE records what ran, and `lib/shards.py check` proves that the parts are the whole.
 #
 # Three kinds, in this order:
 #   synthetic  fixtures/ (committed, Marketplace and System names only), models built by lib/mkmodel.py
@@ -100,10 +102,15 @@ unset UPG_EXTRA UPG_UPDATE_CMD
 here=$(cd "$(dirname "$0")" && pwd)
 TK=$(cd "$here/.." && pwd); B=$TK/bin; FX=$here/fixtures; EXP=$here/expected
 LAB=${UPG_LAB:-$HOME/field-lab}
-fast=0; only=""
+fast=0; only=""; shard=""; shard_ran=/dev/null; shard_from=1; shard_to=0
 while [ $# -gt 0 ]; do
-  case "$1" in --fast) fast=1; shift;; --only) only=$2; shift 2;; *) echo "usage: run-controls.sh [--fast] [--only REGEX]"; exit 2;; esac
+  case "$1" in --fast) fast=1; shift;; --only) only=$2; shift 2;; --shard) shard=${2:-none}; shift; shift;; --ran) shard_ran=${2:?--ran needs a file}; shift 2;; *) echo "usage: run-controls.sh [--fast] [--only REGEX] [--shard K/N [--ran FILE]]"; exit 2;; esac
 done
+if [ -n "$shard" ]; then
+  [ $fast = 1 ] && [ -z "$only" ] || { echo "--shard needs --fast and does not go with --only"; exit 2; }
+  shard_lines=$(python3 "$here/lib/shards.py" range "$shard" "$here/run-controls.sh") || exit 2
+  shard_from=${shard_lines% *}; shard_to=${shard_lines#* }
+fi
 # One spelling of the temp folder: TMPDIR ends in '/' on macOS ('/T//' in paths) and /var is /private/var; tools that
 # resolve their paths then never matched the expected ones (gate-config-relative-*, mxrun-*). Fixtures are stamped in UTC:
 # on a +08 machine the archive and timing controls read local time as UTC. Controls never write bytecode under controls/.
@@ -125,12 +132,33 @@ export UPG_COCKPIT_OPEN=0   # a control run never opens browser tabs (the live-c
 export CTLDB=$$
 npass=0; nfail=0; nskip=0; failed=""; skipped=""
 
+# With --shard: is the control NAME at this line of the file ours? One of a later shard ends the run (the last shard, shard_to=0,
+# walks on to the end of the file and so records every control there is). shard_rec writes a record line, lib/shards.py reads it.
+shard_rec() { [ -z "$shard" ] || printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$shard_line" "$shard_began" "${EPOCHREALTIME:-$SECONDS}" >> "$shard_ran"; }
+shard_mine() {
+  [ -n "$shard" ] || return 0
+  shard_line=${BASH_LINENO[$((${#BASH_LINENO[@]} - 2))]}; shard_began=${EPOCHREALTIME:-$SECONDS}
+  if [ $shard_to != 0 ] && [ $shard_line -gt $shard_to ]; then controls_summary; exit; fi
+  [ $shard_line -lt $shard_from ] || return 0
+  shard_rec other "$1"; return 1
+}
+controls_summary() {
+  echo
+  [ -z "$shard" ] || { printf 'end\n' >> "$shard_ran"; echo "shard $shard: lines $shard_from to ${shard_to/#0/the end}"; }
+  echo "controls: $npass passed, $nfail failed, $nskip skipped"
+  [ -n "$failed" ] && echo "failed:$failed"
+  [ -n "$skipped" ] && echo "skipped:$skipped"
+  [ $nfail = 0 ]
+}
+[ -z "$shard" ] || printf 'shard\t%s\t%s\t%s\n' "$shard" "$shard_from" "$shard_to" > "$shard_ran" || exit 2
+
 # ctl NAME EXIT [PATTERN ...] -- CMD ...      PATTERN: egrep regex that must occur; !REGEX must not occur
 ctl() {
   local name=$1 want=$2; shift 2
   local pats=()
   while [ "$1" != "--" ]; do pats+=("$1"); shift; done; shift
   if [ -n "$only" ] && ! echo "$name" | grep -Eq "$only"; then return; fi
+  shard_mine "$name" || return 0
   local out="$T/out/$name.txt" rc ok=1 why=""
   "$@" > "$out" 2>&1; rc=$?
   [ "$rc" = "$want" ] || { ok=0; why="exit $rc, want $want"; }
@@ -147,13 +175,13 @@ ctl() {
       grep -Fq -- "$line" "$out" || { ok=0; why="$why; missing expected line: $line"; }
     done < "$EXP/$name.txt"
   fi
-  if [ $ok = 1 ]; then npass=$((npass + 1)); printf 'ok    %s\n' "$name"
-  else nfail=$((nfail + 1)); failed="$failed $name"; printf 'FAIL  %s (%s)\n' "$name" "${why#; }"; sed 's/^/      | /' "$out" | head -15
+  if [ $ok = 1 ]; then npass=$((npass + 1)); printf 'ok    %s\n' "$name"; shard_rec ok "$name"
+  else nfail=$((nfail + 1)); failed="$failed $name"; printf 'FAIL  %s (%s)\n' "$name" "${why#; }"; sed 's/^/      | /' "$out" | head -15; shard_rec FAIL "$name"
   fi
 }
 # sedi SCRIPT FILE: in-place sed that works on GNU and BSD (macOS) sed, which differ on the -i suffix
 sedi() { sed -i.sedi "$1" "$2" && rm -f "$2.sedi"; }
-skip() { if [ -n "$only" ] && ! echo "$1" | grep -Eq "$only"; then return; fi; nskip=$((nskip + 1)); skipped="$skipped $1"; printf 'SKIP  %s (%s)\n' "$1" "$2"; }
+skip() { if [ -n "$only" ] && ! echo "$1" | grep -Eq "$only"; then return; fi; shard_mine "$1" || return 0; nskip=$((nskip + 1)); skipped="$skipped $1"; printf 'SKIP  %s (%s)\n' "$1" "$2"; shard_rec SKIP "$1"; }
 model() { [ -f "$T/m/$1/App.mpr" ] || python3 "$here/lib/mkmodel.py" "$FX/models/$1.json" "$T/m/$1" > /dev/null || { echo "mkmodel $1 failed"; exit 2; }; echo "$T/m/$1"; }
 
 # model11 NAME [ID]: the same model (NAME-mx11) as the convert to Mendix 11 leaves it, package ids as strings (#390); fixtures/mx11-module-units.json holds real units;
@@ -3760,6 +3788,19 @@ ctl mxrun-proxy-sslcertfile-pass 0 "-v $T/ca\.crt:/etc/upg/ca\.crt:ro" '--networ
 ctl mxrun-noproxy-pass 0 'docker run .* img cmd$' '!HTTPS_PROXY' '!--network' '!/etc/upg/ca\.crt' -- $NOPX zsh $B/mxrun.sh img cmd
 ctl mxrun-remote-proxy-pass 0 '-e HTTPS_PROXY=http://proxy\.example:8080' '!--network host' -- $NOPX HTTPS_PROXY=http://proxy.example:8080 zsh $B/mxrun.sh img cmd
 ctl controls-hermetic-env-pass 0 '^ok +mxrun-noproxy-pass$' ', 0 failed' -- env UPG_EXTRA='--network host -e HTTPS_PROXY=http://proxy.example:8080' UPG_UPDATE_CMD=false bash $here/run-controls.sh --fast --only '^mxrun-noproxy-pass$'
+# CI runs this file in parts (--shard K/N): together they run what one run does, and a control that no part ran is red.
+SC="bash $here/shard_control.sh"
+ctl controls-shard-whole-pass 0 '^controls: 9 of 9 ran exactly once over 3 shards \(8 passed, 0 failed, 1 skipped\)' '^check rc 0$' '^same names and verdicts as unsplit: 9$' -- $SC whole $T/shard
+ctl controls-shard-new-control-joins-pass 0 '^controls: 11 of 11 ' '^check rc 0$' '^same names and verdicts as unsplit: 11$' -- $SC grown $T/shard
+ctl controls-shard-lost-control-catch 0 '^controls: 8 of 9 ' '^  LOST two-reads: ' '^check rc 1$' -- $SC lost $T/shard
+ctl controls-shard-missing-part-catch 0 '^  shard 2/3: 0 record files, want 1$' '^  LOST two-helped: ' '^check rc 1$' -- $SC lost-shard $T/shard
+ctl controls-shard-stopped-part-catch 0 '^  shard 1/3: stopped before the end of its lines$' '^check rc 1$' -- $SC cut-short $T/shard
+ctl controls-shard-twice-catch 0 '^  EXTRA one-a: ' '^check rc 1$' -- $SC twice $T/shard
+ctl controls-shard-other-split-catch 0 '^  1: not a record of shard 1\.\.3$' '^check rc 1$' -- $SC other-split $T/shard
+ctl controls-shard-failed-control-catch 0 '^shard 3 rc 1$' '^  FAIL five-bad$' '^check rc 1$' -- $SC failed $T/shard
+ctl controls-shard-bad-argument-catch 0 '^controls: 3 passed, 0 failed, 0 skipped$' '^refused with exit 2, no control ran: 10 of 10$' -- $SC bad $T/shard
+# The real file cuts into the parts the workflow asks for, and the workflow has as many runners as parts.
+ctl controls-shard-workflow-parts-pass 0 '^runners 6 parts 6 last-line 0$' -- sh -c "w='$TK/../.github/workflows/controls.yml'; n=\$(sed -n 's/^  SHARDS: \([0-9]*\).*/\1/p' \"\$w\"); echo runners \$(sed -n 's/^ *shard: \[\(.*\)\]/\1/p' \"\$w\" | tr ',' '\n' | wc -l | tr -d ' ') parts \$n last-line \$(python3 '$here/lib/shards.py' range \$n/\$n '$here/run-controls.sh' | cut -d' ' -f2)"
 # B4N1-2: the environment of a cloud run (proxy, upg-env.sh's UPG_EXTRA, JAVA_TOOL_OPTIONS) does not reach the controls
 HOSTILE="env HTTPS_PROXY=http://127.0.0.1:3128 https_proxy=http://127.0.0.1:3128 JAVA_TOOL_OPTIONS=-Dhttps.proxyHost=127.0.0.1 UPG_ENV_FILE=$T/env.list"
 ctl mxrun-hostile-env-catch 0 '--network host' '-e HTTPS_PROXY=http://127\.0\.0\.1:3128' '--env-file' -- $HOSTILE UPG_DRYRUN=1 UPG_ROOT=$T zsh $B/mxrun.sh img cmd
@@ -14546,8 +14587,4 @@ ctl pipeline-oldapp-sample-off-pass 0 'old-app sample off \(UPG_OLDAPP_SAMPLE=0\
 ctl pipeline-oldapp-sample-wired-pass 0 '^  oldapp_sample "\$old" "\$roles"' -- sed -n '/^step_basewalk() {/,/^}/p' $B/cloud/upgrade-pipeline.sh
 ctl pipeline-oldapp-full-report-wired-pass 0 'oldapp_check\.py" judge "\$WORK/e2e-before-picked"' -- sed -n '/^step_journeys() {/,/^}/p' $B/cloud/upgrade-pipeline.sh
 
-echo
-echo "controls: $npass passed, $nfail failed, $nskip skipped"
-[ -n "$failed" ] && echo "failed:$failed"
-[ -n "$skipped" ] && echo "skipped:$skipped"
-[ $nfail = 0 ]
+controls_summary

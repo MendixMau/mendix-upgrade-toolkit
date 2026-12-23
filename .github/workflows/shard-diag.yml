@@ -1,12 +1,13 @@
-# TEMPORARY (removed before review): one unsplit run that records which files a control leaves behind for a later section,
-# so the shard cuts do not fall between the two.
+# TEMPORARY (removed before review): does a control in a shard print what it prints in the unsplit run?
 name: shard-diag
 on:
   pull_request:
     paths: ['.github/workflows/shard-diag.yml']
+permissions: {contents: read, actions: read}
 jobs:
-  diag:
+  part:
     runs-on: ubuntu-latest
+    strategy: {fail-fast: false, matrix: {shard: [1, 2, 3, 4, 5, 6]}}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -14,21 +15,46 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - run: pip install pymongo bcrypt && sudo apt-get install -y zsh && npm install -g sass@1.79.4
-      - name: unsplit run, files kept, every read recorded
-        run: |
-          sudo mount -o remount,strictatime / ; mount | grep ' / '
-          cd upgrade-toolkit/controls
-          rec() { find "$1" -type f -printf '%T@\t%A@\t%P\n' > "$2.stat"; (cd "$1" && find . -type f -print0 | xargs -0 md5sum | sed 's,  \./,\t,') > "$2.md5"; }
-          mkdir -p /tmp/d/full /tmp/d/none /tmp/res
+      - run: |
+          cd upgrade-toolkit/controls; mkdir -p /tmp/d/full /tmp/res/${{ matrix.shard }}
           sed "s/^trap 'rm -rf \"\$T\"' EXIT//" run-controls.sh > rc-keep.sh
-          ! cmp -s rc-keep.sh run-controls.sh
-          TMPDIR=/tmp/d/full bash rc-keep.sh --fast > /tmp/res/full.log 2>&1 || true
-          tail -4 /tmp/res/full.log | cut -c1-300
-          F=$(echo /tmp/d/full/upg-controls.*); rec $F /tmp/res/full
-          TMPDIR=/tmp/d/none bash rc-keep.sh --fast --only '^zzz-none$' > /tmp/res/none.log 2>&1 || true
-          N=$(echo /tmp/d/none/upg-controls.*); rec $N /tmp/res/none
-          tar -C $F -czf /tmp/res/out.tgz out
-          basename $F > /tmp/res/T
+          TMPDIR=/tmp/d/full bash rc-keep.sh --fast --shard ${{ matrix.shard }}/6 --ran /tmp/res/${{ matrix.shard }}/ran > /tmp/res/${{ matrix.shard }}/log 2>&1 || true
+          tail -4 /tmp/res/${{ matrix.shard }}/log | cut -c1-300
+          cp -r /tmp/d/full/upg-controls.*/out /tmp/res/${{ matrix.shard }}/out
       - uses: actions/upload-artifact@v4
-        if: always()
-        with: {name: diag, path: /tmp/res, retention-days: 3}
+        with: {name: 'part-${{ matrix.shard }}', path: /tmp/res, retention-days: 3}
+  compare:
+    needs: part
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: diag, path: old, run-id: 51339959128, github-token: '${{ github.token }}'}
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'part-*', path: new, merge-multiple: true}
+      - run: |
+          mkdir -p old/x; tar -C old/x -xzf old/out.tgz
+          python3 - <<'P'
+          import os,re,difflib,collections
+          def norm(s):
+              s=re.sub(r'upg-controls\.\w+','TMP',s)
+              s=re.sub(r'\d{4}-\d\d-\d\d[T _]?\d\d[:.]?\d\d[:.]?\d\d(\.\d+)?|\d{4}-\d\d-\d\d|\b\d\d:\d\d(:\d\d)?\b','DATE',s)
+              s=re.sub(r'\b[0-9a-f]{7,40}\b','HEX',s); s=re.sub(r'\b\d+(\.\d+)? ?(ms|s|seconds?|min)\b','DUR',s)
+              s=re.sub(r'(127\.0\.0\.1|localhost):\d+','HOST',s); s=re.sub(r'\btmp[\w.]{6,}|/tmp/[\w.-]*\.\w{6,}','TMPF',s)
+              return re.sub(r'\bpid \d+|\bport \d+|\(\d{3,}\)|run-controls\.sh: line \d+|rc-keep\.sh: line \d+','N',s)
+          rd=lambda p:norm(open(p,errors='replace').read())
+          verd=lambda *ps:{m[2]:m[1] for p in ps for m in re.finditer(r'(?m)^(ok|FAIL|SKIP) +(\S+)',open(p,errors='replace').read())}
+          a=verd('old/full.log'); b=verd(*[f'new/{k}/log' for k in range(1,7)])
+          print('verdicts unsplit',len(a),'sharded',len(b),'only unsplit',sorted(a.keys()-b.keys()),'only sharded',sorted(b.keys()-a.keys()),'other verdict',[k for k in a.keys()&b.keys() if a[k]!=b[k]])
+          same=0;diff=[]
+          for k in range(1,7):
+              for f in sorted(os.listdir(f'new/{k}/out')):
+                  o=f'old/x/out/{f}'
+                  if not os.path.exists(o) or f[:-4] not in a: continue
+                  x,y=rd(o),rd(f'new/{k}/out/{f}')
+                  if x==y: same+=1
+                  else: diff.append((k,f,x,y))
+          print('outputs same',same,'different',len(diff))
+          for k,f,x,y in diff:
+              print('##',k,f)
+              for l in [l for l in difflib.unified_diff(x.split('\n'),y.split('\n'),lineterm='',n=0) if l[:2] not in('--','++','@@')][:6]: print('   ',l[:260])
+          P

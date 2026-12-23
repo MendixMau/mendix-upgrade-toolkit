@@ -6,9 +6,20 @@ on:
   pull_request:
     branches: [main]
 
+env:
+  SHARDS: 6   # as many as the matrix below has; the last job is red when they differ
+
 jobs:
-  run-controls:
+  # The controls take about 20 minutes in one sequence, so CI runs them in parts, each on a runner of its own: controls
+  # use fixed names, ports and timeouts, so two parts never share a machine. lib/shards.py cuts the parts.
+  shard:
+    name: controls ${{ matrix.shard }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
 
@@ -35,7 +46,27 @@ jobs:
         run: npm install -g sass@1.79.4
 
       - name: Toolkit controls (fast)
-        run: bash upgrade-toolkit/controls/run-controls.sh --fast
+        run: |
+          mkdir -p "$RUNNER_TEMP/ran"
+          bash upgrade-toolkit/controls/run-controls.sh --fast --shard "${{ matrix.shard }}/$SHARDS" --ran "$RUNNER_TEMP/ran/${{ matrix.shard }}.tsv"
+
+      - name: Record of what ran
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: controls-ran-${{ matrix.shard }}
+          path: ${{ runner.temp }}/ran
+          overwrite: true   # a re-run of one failed part replaces its record
+          retention-days: 7
+
+  # The one check to wait for. Runs whatever happened to the parts, and is green only when all of them are.
+  run-controls:
+    needs: shard
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
 
       - name: Customer-name check
         # Best-effort in CI: the real denylist (UPG_PRIVATE_NAMES) lives outside the repo on
@@ -51,3 +82,23 @@ jobs:
           if [ "$rc" = 0 ]; then echo "secret-shaped string found in upgrade-toolkit/" >&2; exit 1; fi
           if [ "$rc" != 1 ]; then echo "secret scan could not run (grep exit $rc)" >&2; exit 1; fi
           echo "secret scan: clean"
+
+      - name: Records of the parts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: controls-ran-*
+          path: ran
+          merge-multiple: true
+
+      - name: Every control ran exactly once
+        run: python3 upgrade-toolkit/controls/lib/shards.py check ran "$SHARDS" upgrade-toolkit/controls/run-controls.sh
+
+      - name: Every part is green
+        if: always()
+        # failed, cancelled and skipped are all red
+        run: |
+          echo "parts: ${{ needs.shard.result }}"
+          [ "${{ needs.shard.result }}" = success ]
+
+      - name: Times per section (new controls/shard-weights.tsv when the parts have grown uneven)
+        run: python3 upgrade-toolkit/controls/lib/shards.py weights ran upgrade-toolkit/controls/run-controls.sh
