@@ -138,12 +138,11 @@ shard_rec() { [ -z "$shard" ] || printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$shard
 shard_mine() {
   [ -n "$shard" ] || return 0
   shard_line=${BASH_LINENO[$((${#BASH_LINENO[@]} - 2))]}; shard_began=${EPOCHREALTIME:-$SECONDS}
-  if [ $shard_to != 0 ] && [ $shard_line -gt $shard_to ]; then controls_summary; exit; fi
+  if [ $shard_to != 0 ] && [ $shard_line -gt $shard_to ]; then echo; controls_summary; exit; fi
   [ $shard_line -lt $shard_from ] || return 0
   shard_rec other "$1"; return 1
 }
 controls_summary() {
-  echo
   [ -z "$shard" ] || { printf 'end\n' >> "$shard_ran"; echo "shard $shard: lines $shard_from to ${shard_to/#0/the end}"; }
   echo "controls: $npass passed, $nfail failed, $nskip skipped"
   [ -n "$failed" ] && echo "failed:$failed"
@@ -3789,9 +3788,10 @@ ctl mxrun-noproxy-pass 0 'docker run .* img cmd$' '!HTTPS_PROXY' '!--network' '!
 ctl mxrun-remote-proxy-pass 0 '-e HTTPS_PROXY=http://proxy\.example:8080' '!--network host' -- $NOPX HTTPS_PROXY=http://proxy.example:8080 zsh $B/mxrun.sh img cmd
 ctl controls-hermetic-env-pass 0 '^ok +mxrun-noproxy-pass$' ', 0 failed' -- env UPG_EXTRA='--network host -e HTTPS_PROXY=http://proxy.example:8080' UPG_UPDATE_CMD=false bash $here/run-controls.sh --fast --only '^mxrun-noproxy-pass$'
 # CI runs this file in parts (--shard K/N): together they run what one run does, and a control that no part ran is red.
+# A new control needs no entry anywhere, in an old section, in a new one or right above the summary at the end (new-control-joins).
 SC="bash $here/shard_control.sh"
 ctl controls-shard-whole-pass 0 '^controls: 9 of 9 ran exactly once over 3 shards \(8 passed, 0 failed, 1 skipped\)' '^check rc 0$' '^same names and verdicts as unsplit: 9$' '^test time: [0-9]+ s over all shards, setup code not counted; the 9 slowest:$' '^ +[0-9]+\.[0-9] s  one-a$' -- $SC whole $T/shard
-ctl controls-shard-new-control-joins-pass 0 '^controls: 11 of 11 ' '^check rc 0$' '^same names and verdicts as unsplit: 11$' -- $SC grown $T/shard
+ctl controls-shard-new-control-joins-pass 0 '^controls: 12 of 12 ' '^check rc 0$' '^same names and verdicts as unsplit: 12$' -- $SC grown $T/shard
 ctl controls-shard-lost-control-catch 0 '^controls: 8 of 9 ' '^  LOST two-reads: ' '^check rc 1$' -- $SC lost $T/shard
 ctl controls-shard-missing-part-catch 0 '^  shard 2/3: 0 record files, want 1$' '^  LOST two-helped: ' '^check rc 1$' -- $SC lost-shard $T/shard
 ctl controls-shard-stopped-part-catch 0 '^  shard 1/3: stopped before the end of its lines$' '^check rc 1$' -- $SC cut-short $T/shard
@@ -14629,4 +14629,5 @@ ctl pipeline-oldapp-sample-off-pass 0 'old-app sample off \(UPG_OLDAPP_SAMPLE=0\
 ctl pipeline-oldapp-sample-wired-pass 0 '^  oldapp_sample "\$old" "\$roles"' -- sed -n '/^step_basewalk() {/,/^}/p' $B/cloud/upgrade-pipeline.sh
 ctl pipeline-oldapp-full-report-wired-pass 0 'oldapp_check\.py" judge "\$WORK/e2e-before-picked"' -- sed -n '/^step_journeys() {/,/^}/p' $B/cloud/upgrade-pipeline.sh
 
+echo
 controls_summary

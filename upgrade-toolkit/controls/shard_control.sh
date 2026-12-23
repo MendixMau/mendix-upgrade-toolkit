@@ -19,11 +19,14 @@ ctl three-reads-setup 0 '^from-setup$' -- cat $T/shared.txt
 skip three-skipped "not here"
 # --- four: the end
 ctl four-a 0 -- true
+
+echo
 controls_summary
 BODY
 [ "$case" != grown ] || { sedi() { sed "$1" "$2" > "$2.n" && mv "$2.n" "$2"; }
   sedi 's/^# --- three/ctl two-new 0 -- true\n&/' "$S/run-controls.sh"
-  sedi 's/^# --- four/# --- a section nobody weighed\nctl new-section 0 -- true\n&/' "$S/run-controls.sh"; }
+  sedi 's/^# --- four/# --- a section nobody weighed\nctl new-section 0 -- true\n&/' "$S/run-controls.sh"
+  sedi 's/^echo$/# --- a block added right above the summary\nctl new-last 0 -- true\n\n&/' "$S/run-controls.sh"; }
 # sections two and three both go with one: two pieces are left, one+two+three and four
 [ "$case" != together ] || python3 - "$S/run-controls.sh" <<'PY'
 import sys
