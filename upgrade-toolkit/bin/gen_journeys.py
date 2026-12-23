@@ -946,6 +946,19 @@ def _fill_field(f, n, password):
     return [], None, {"radio": "radio buttons: no verb", "reference-set": "reference set selector: no verb"}.get(inp, f"input {inp}: no verb")
 
 
+def layout_hosts(model):
+    """T29: the documents whose widgets are drawn by the layout: snippets a layout uses and no page (or snippet of a page) does.
+    A snippet used by both stays out: its widget can be either, and the old choice (the page's) holds."""
+    if not model:
+        return set()
+    import impact_map as I
+    lay, page = set(), set()
+    for d in model.all_docs:
+        if d.type in ("Forms$Page", "Forms$Layout") and not d.data.get("Excluded"):
+            (lay if d.type == "Forms$Layout" else page).update(I.snippet_closure(model, d.qn, depth=6)[1:])
+    return lay - page
+
+
 def click_acts(h):
     """A click hop or the action itself -> engine actions (action_inventory click_plan: row, row_only, within)."""
     if "menu_item" in h:   # a menu document item of a layout or snippet: journey-verbs.js menuitem
@@ -955,7 +968,7 @@ def click_acts(h):
         return [dict({"do": "row", "widget": h["row"]}, **({"dblclick": True} if h.get("trigger") == "double" else {}))]
     acts = [{"do": "row", "widget": h["row"]}] if h.get("row") else []
     # PR-F26: a navigation list item is clicked by its position in the list (journey-verbs.js item)
-    return acts + [{"do": "item", "widget": h["click"], "nth": h["item"], "of": h.get("items")} if "item" in h else {"do": "click", "widget": h["click"]}]
+    return acts + [{"do": "item", "widget": h["click"], "nth": h["item"], "of": h.get("items")} if "item" in h else {"do": "click", "widget": h["click"], **({"layout": True} if h.get("in_layout") else {})}]
 
 
 def shown(step, *hops):
@@ -1006,6 +1019,16 @@ class ActionGen:
         self.users = users   # PRF-2 (D6): users.json, to know which roles have exactly one user; None = no such judgement
         self.task_hosts = task_list_hosts(doc)
         self.by_id = {x["id"]: x for x in doc.get("actions", [])}
+        # T29: every hop that clicks a layout's widget says so (also a hop on the way to another action): journey-verbs.js
+        # layoutWidget then clicks the layout's own, not a namesake on the page
+        hosts = layout_hosts(model)
+        lids = {x["id"] for x in doc.get("actions", []) if x.get("host_type") == "Layout" or x.get("host") in hosts}
+        for x in doc.get("actions", []):
+            for h in x.get("path") or []:
+                if "click" in h and h.get("id") in lids:
+                    h["in_layout"] = True
+            if x["id"] in lids and "click" in (x.get("click") or {}):
+                x["click"]["in_layout"] = True
         # PR-F25: the editable form of each page (data-view fields of any action hosted there), for wizard hops
         self.page_form = {}
         for x in doc.get("actions", []):

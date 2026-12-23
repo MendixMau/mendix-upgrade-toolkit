@@ -201,7 +201,11 @@ PATCHES = [
     # PR-C1: a.unassigned ({"unassigned": true, "has": "Assign to me"}) picks the list item that states no assignee
     ("click: the widget in the topmost popup first (E6-8), in the own record's list item (PR-F42), the unassigned one (PR-C1)",
      "      const el = w(a.widget);\n      await el.waitFor(",
-     "      const el = a.signOut ? await V.signOut(page, a) : await V.topmost(page, a.widget, a.near, a.unassigned ? { has: a.has } : null);\n      await el.waitFor("),
+     "      const el = a.signOut ? await V.signOut(page, a) : a.layout ? await V.layoutWidget(page, a) : await V.topmost(page, a.widget, a.near, a.unassigned ? { has: a.has } : null);\n      await el.waitFor("),
+    # T29: a layout widget's click that cannot be told from the page's namesake was not made: INVALID with the reason, never FAIL
+    ("actions: a click that cannot tell its widget is INVALID, not FAIL (T29)",
+     "`${step.name}: actions completed`, 'FAIL', e.message",
+     "`${step.name}: actions completed`, e.cannotTell ? 'INVALID' : 'FAIL', e.message"),
     # PR-F42: an information or warning message box over the widget is answered with OK, as its user would; the
     # message is logged. Anything else still covering it stays the finding, and names the dialog it is: an error box's
     # underlay read only "covered by .mx-underlay", and the cause ("Could not get information from <service>", an

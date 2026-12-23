@@ -3,8 +3,8 @@
 
 Why: a team copies Atlas 3's top bar into an own layout and changes it. No update touches that copy, so localedits and the theme checks
 have nothing to say about it, the model still builds, and RA-5 (which only reads the text of plan items) had no item to match.
-On Atlas 4 `justify-content-*` is gone and `flexcontainer` no longer grows: the right-hand group moves next to the menu and
-can cover the logo. The field run found it at the gate, as 5 "content lost" screens and a journey.
+On Atlas 4 `justify-content-*` is gone and `flexcontainer` no longer grows: the right-hand group moves next to the menu.
+The field run found it only at the gate, by looking at the screens.
 
   atlaslayouts.py <app.mpr | app dir> --app <app folder with theme/ and themesource/> --plan-file plan.txt [--plan-file ...]
                   [--cache DIR] [--json out.json]

@@ -120,4 +120,34 @@ sel, _ = Gen([{"menu": "kebab1", "widget": "editButton1"}]).ready_after(x, hops)
 check("save lands on the menu that holds the opener", sel == ".mx-name-kebab1", sel)
 sel, _ = Gen([]).ready_after(x, hops)
 check("save lands on the opener when no menu holds it", sel == ".mx-name-editButton1", sel)
+
+# T29: a click on a widget of the layout is marked, also on the way to another action and in a snippet only layouts use; a page's
+# widget and a snippet used by a page and a layout are not (journey-verbs.js layoutWidget clicks the layout's own when marked)
+def host(type_, *refs, **data):
+    return types.SimpleNamespace(type=type_, data=data, refs=refs)
+
+
+docs = {"Shop.Bar": host("Forms$Layout", "Shop.BarPart", "Shop.Both"), "Shop.Home": host("Forms$Page", "Shop.Both"), "Shop.BarPart": host("Forms$Snippet"),
+        "Shop.Both": host("Forms$Snippet"), "Shop.Off": host("Forms$Page", "Shop.BarPart", Excluded=True)}
+for qn, d in docs.items():
+    d.qn = qn
+model = types.SimpleNamespace(docs=docs, all_docs=list(docs.values()), refs=lambda q: docs[q].refs)
+
+
+def act(host_, kind, *before):
+    hop = {"click": "image2", "on": host_, "id": f"{host_}.image2"}
+    return {"id": f"{host_}.image2", "host": host_, "host_type": kind, "widget": "image2", "path": [{"page": "Shop.Home"}, *before, hop]}
+
+
+try:
+    via = {"click": "logo", "on": "Shop.Bar", "id": "Shop.Bar.image2"}
+    acts = {k: act(k, t, *b) for k, t, b in (("Shop.Bar", "Layout", ()), ("Shop.BarPart", "Snippet", ()), ("Shop.Both", "Snippet", ()), ("Shop.Home", "Page", (via,)))}
+    G.ActionGen({"actions": list(acts.values())}, [], False, model)
+    got = {k: [bool(c.get("layout")) for h in x["path"] if "click" in h for c in G.click_acts(h)] for k, x in acts.items()}
+except Exception as e:  # noqa: BLE001
+    got = {"error": repr(e)}
+check("a layout widget's click is marked", got.get("Shop.Bar") == [True], str(got))
+check("a click in a snippet only a layout uses is marked", got.get("Shop.BarPart") == [True], str(got.get("Shop.BarPart")))
+check("a click in a snippet of a page and a layout is not marked", got.get("Shop.Both") == [False], str(got.get("Shop.Both")))
+check("a page's click is not marked, the layout hop before it is", got.get("Shop.Home") == [True, False], str(got.get("Shop.Home")))
 sys.exit(1 if fails else 0)
