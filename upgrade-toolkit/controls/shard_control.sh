@@ -34,9 +34,11 @@ s = open(sys.argv[1]).read()
 open(sys.argv[1], "w").write(s.replace("\n# --- t", "\n# shard: goes with the section above (why)\n# --- t"))
 PY
 # a control that looks for a file which a control in another part writes, and that fails when it does run
-case $case in hidden|stale) python3 - "$S/run-controls.sh" <<'PY' ;; esac
+case $case in hidden*|stale) python3 - "$S/run-controls.sh" $case <<'PY' ;; esac
 import sys
 s = open(sys.argv[1]).read()
+if sys.argv[2] == "hidden-quoted":   # a here-document inside a quoted string: it closes with PY", not with PY on its own line
+    s = s.replace("# --- four: the end\n", "# --- four: the end\n: \"python3 - <<'PY'\npass\nPY\"\n")
 open(sys.argv[1], "w").write(s.replace("ctl four-a 0 -- true\n", "ctl four-a 0 -- true\n[ -f $T/two.txt ] && ctl four-hidden 0 -- false\n"))
 PY
 run() { bash "$S/run-controls.sh" --fast "$@"; }
@@ -48,7 +50,7 @@ case $case in
   whole|grown) shards; check; run > "$D/unsplit"; names "$D/unsplit" > "$D/a"; names "$D"/out-? > "$D/b"
     cmp "$D/a" "$D/b" && echo "same names and verdicts as unsplit: $(grep -c . "$D/a")" ;;
   lost) shards > /dev/null; f=$(grep -l '^ok.two-reads' "$D"/ran/*); drop '^ok.two-reads' "$f"; check ;;
-  hidden) run | grep -E '^FAIL' | sed 's/^FAIL *\([^ ]*\).*/unsplit: FAIL \1/'; shards; check
+  hidden*) run | grep -E '^FAIL' | sed 's/^FAIL *\([^ ]*\).*/unsplit: FAIL \1/'; shards; check
     printf 'four-hidden\twhy\n' > "$S/shard-not-in-ci.tsv"; echo "listed: $(check | tail -1)" ;;
   stale) shards > /dev/null; printf 'gone\twhy\none-a\twhy\nfour-hidden\n' > "$S/shard-not-in-ci.tsv"; check ;;
   lost-shard) shards > /dev/null; rm "$D/ran/2"; check ;;

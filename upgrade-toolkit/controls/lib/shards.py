@@ -27,7 +27,10 @@ WEIGHTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 NOT_IN_CI = os.path.join(os.path.dirname(WEIGHTS), "shard-not-in-ci.tsv")
 TOGETHER = "# shard: goes with the section above"
 SLOWEST = 15        # controls named in the summary of a run
-# a ctl or skip call: at the start of a command, maybe after VAR=value, and its first argument
+# a ctl or skip call: at the start of a command, maybe after VAR=value, and its first argument.
+# Every line that is no comment counts, also inside a here-document: a parser that skips those can lose real controls
+# (a <<'PY' in a quoted string that closes with PY" never seems to end). Text that only looks like a call
+# can give a false red.
 CALL = re.compile(r"""(?:^|[;&|({]|\b(?:then|else|do)\b)\s*(?:\w+=\S*\s+)*(?:ctl|skip) +("[^"]*"|'[^']*'|[^\s;]+)""")
 HINT = f"""  A control that is red or has no result here and is fine without --shard mostly needs a file that a control in another
   section writes; that section ran on another runner. Then do one of these:
@@ -59,12 +62,9 @@ def sections(suite):
 
 def written(suite):
     """({name: line} of every ctl or skip with its name written out, number of places where the name holds a variable)"""
-    names, variable, until = {}, 0, None
+    names, variable = {}, 0
     with open(suite, encoding="utf-8") as f:
         for n, line in enumerate(f, 1):
-            if until:   # inside a here-document
-                until = None if line.strip() == until else until
-                continue
             if line.lstrip().startswith("#"):
                 continue
             for m in CALL.finditer(line):
@@ -73,13 +73,12 @@ def written(suite):
                     variable += 1
                 else:
                     names.setdefault(name, n)
-            here = re.search(r"(?<!<)<<-?\s*['\"]?([A-Za-z_]\w*)", line)
-            until = here[1] if here else None
     return names, variable
 
 
-def no_result(suite, have):
-    """(red lines, summary line): names written in SUITE without a result, against shard-not-in-ci.tsv"""
+def no_result(suite, have, broken):
+    """(red lines, summary line): names written in SUITE without a result, against shard-not-in-ci.tsv. With a BROKEN shard
+    (no record, or not finished) every control of it has none, so those names are not listed."""
     names, variable = written(suite)
     listed, bad = {}, []
     if os.path.exists(NOT_IN_CI):
@@ -90,7 +89,7 @@ def no_result(suite, have):
                     listed[name] = why.strip()
     f = os.path.basename(NOT_IN_CI)
     for name, line in names.items():
-        if name not in have and name not in listed:
+        if not broken and name not in have and name not in listed:
             bad.append(f"NO RESULT {name} (line {line}): it did not run and was not skipped. If it can never run in CI "
                        f"(field evidence, a Mac, a database), add '{name}<TAB>why' to controls/{f}; if it should, see below")
     for name, why in listed.items():
@@ -102,7 +101,8 @@ def no_result(suite, have):
             bad.append(f"NO REASON {name}: its line in controls/{f} needs a tab and why it never runs in CI")
     return bad, (f"names written in the file: {sum(n in have for n in names)} of {len(names)} have a result, "
                  f"{sum(n in names and n not in have for n in listed)} are listed as never run in CI; not checked: names made by a loop or "
-                 f"a variable, {variable} places")
+                 f"a variable, {variable} places"
+                 + ("; names without a result are not listed, as a shard is missing or did not finish" if broken else ""))
 
 
 def weights(path):
@@ -166,17 +166,19 @@ def check(directory, n, suite):
     by = collections.defaultdict(list)
     for r in read(directory):
         by[r["head"][0] if r["head"] else "?"].append(r)
-    ran, walk = [], []
+    ran, walk, broken = [], [], False
     for k in range(1, n + 1):
         rs = by.pop(f"{k}/{n}", [])
         if len(rs) != 1:
             bad.append(f"shard {k}/{n}: {len(rs)} record files, want 1")
+            broken = True
             continue
         r = rs[0]
         if [int(x) for x in r["head"][1:]] != list(want[k - 1]):
             bad.append(f"shard {k}/{n}: ran lines {'-'.join(r['head'][1:])}, want {want[k - 1][0]}-{want[k - 1][1]}")
         if not r["end"]:
             bad.append(f"shard {k}/{n}: stopped before the end of its lines")
+            broken = True
         ran += [x for x in r["rows"] if x[0] != "other"]
         if k == n:
             walk = [x[1] for x in r["rows"]]
@@ -188,7 +190,7 @@ def check(directory, n, suite):
     bad += [f"FAIL {x[1]}" for x in ran if x[0] == "FAIL"]
     if not walk:
         bad.append("no control at all")
-    unseen, summary = no_result(suite, have)
+    unseen, summary = no_result(suite, have, broken)
     bad += unseen
     print(f"controls: {sum((all_ & have).values())} of {sum(all_.values())} that the last shard met ran exactly once over {n} shards "
           f"({v['ok']} passed, {v['FAIL']} failed, {v['SKIP']} skipped), {len(secs)} sections")

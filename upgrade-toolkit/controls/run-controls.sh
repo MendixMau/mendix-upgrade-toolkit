@@ -3796,9 +3796,11 @@ ctl controls-shard-new-control-joins-pass 0 '^controls: 12 of 12 ' '^check rc 0$
 ctl controls-shard-lost-control-catch 0 '^controls: 8 of 9 ' '^  LOST two-reads: ' '^check rc 1$' -- $SC lost $T/shard
 # A control behind a condition that is false in every part: no part records it, so only its name in the file shows it (review of #409)
 ctl controls-shard-hidden-control-catch 0 '^unsplit: FAIL four-hidden$' '^controls: 9 of 9 ' '^  NO RESULT four-hidden \(line [0-9]+\): ' '^check rc 1$' '^listed: check rc 0$' -- $SC hidden $T/shard
+# ... also below a <<'PY' in a quoted string that closes with PY": skipping here-documents hid 14 real controls from the check
+ctl controls-shard-hidden-after-quoted-heredoc-catch 0 '^unsplit: FAIL four-hidden$' '^  NO RESULT four-hidden \(line [0-9]+\): ' '^check rc 1$' '^listed: check rc 0$' -- $SC hidden-quoted $T/shard
 ctl controls-shard-stale-list-catch 0 '^  STALE gone: .*no such name' '^  STALE one-a: .*has a result' '!STALE four-hidden' '^  NO REASON four-hidden' '^check rc 1$' -- $SC stale $T/shard
-ctl controls-shard-missing-part-catch 0 '^  shard 2/3: 0 record files, want 1$' '^  LOST two-helped: ' '^check rc 1$' -- $SC lost-shard $T/shard
-ctl controls-shard-stopped-part-catch 0 '^  shard 1/3: stopped before the end of its lines$' '^check rc 1$' -- $SC cut-short $T/shard
+ctl controls-shard-missing-part-catch 0 '^  shard 2/3: 0 record files, want 1$' '^  LOST two-helped: ' '^  LOST two-reads: ' '!NO RESULT' 'names without a result are not listed' '^check rc 1$' -- $SC lost-shard $T/shard
+ctl controls-shard-stopped-part-catch 0 '^  shard 1/3: stopped before the end of its lines$' '!NO RESULT' '^check rc 1$' -- $SC cut-short $T/shard
 ctl controls-shard-twice-catch 0 '^  EXTRA one-a: ' '^check rc 1$' -- $SC twice $T/shard
 ctl controls-shard-other-split-catch 0 '^  1: not a record of shard 1\.\.3$' '^check rc 1$' -- $SC other-split $T/shard
 ctl controls-shard-failed-control-catch 0 '^shard 3 rc 1$' '^  FAIL five-bad$' 'right over this section.s heading$' '^check rc 1$' -- $SC failed $T/shard
@@ -3806,7 +3808,7 @@ ctl controls-shard-failed-control-catch 0 '^shard 3 rc 1$' '^  FAIL five-bad$' '
 ctl controls-shard-together-pass 0 '^2 parts: 3\+1$' '^3 parts rc 2$' -- $SC together $T/shard
 ctl controls-shard-bad-argument-catch 0 '^controls: 3 passed, 0 failed, 0 skipped$' '^refused with exit 2, no control ran: 10 of 10$' -- $SC bad $T/shard
 # The real file cuts into the parts the workflow asks for, and the workflow has as many runners as parts.
-ctl controls-shard-workflow-parts-pass 0 '^runners 6 parts 6 last-line 0$' -- sh -c "w='$TK/../.github/workflows/controls.yml'; n=\$(sed -n 's/^  SHARDS: \([0-9]*\).*/\1/p' \"\$w\"); echo runners \$(sed -n 's/^ *shard: \[\(.*\)\]/\1/p' \"\$w\" | tr ',' '\n' | wc -l | tr -d ' ') parts \$n last-line \$(python3 '$here/lib/shards.py' range \$n/\$n '$here/run-controls.sh' | cut -d' ' -f2)"
+ctl controls-shard-workflow-parts-pass 0 '^runners 4 parts 4 last-line 0$' -- sh -c "w='$TK/../.github/workflows/controls.yml'; n=\$(sed -n 's/^  SHARDS: \([0-9]*\).*/\1/p' \"\$w\"); echo runners \$(sed -n 's/^ *shard: \[\(.*\)\]/\1/p' \"\$w\" | tr ',' '\n' | wc -l | tr -d ' ') parts \$n last-line \$(python3 '$here/lib/shards.py' range \$n/\$n '$here/run-controls.sh' | cut -d' ' -f2)"
 # B4N1-2: the environment of a cloud run (proxy, upg-env.sh's UPG_EXTRA, JAVA_TOOL_OPTIONS) does not reach the controls
 HOSTILE="env HTTPS_PROXY=http://127.0.0.1:3128 https_proxy=http://127.0.0.1:3128 JAVA_TOOL_OPTIONS=-Dhttps.proxyHost=127.0.0.1 UPG_ENV_FILE=$T/env.list"
 ctl mxrun-hostile-env-catch 0 '--network host' '-e HTTPS_PROXY=http://127\.0\.0\.1:3128' '--env-file' -- $HOSTILE UPG_DRYRUN=1 UPG_ROOT=$T zsh $B/mxrun.sh img cmd
