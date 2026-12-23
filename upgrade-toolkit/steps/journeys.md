@@ -348,8 +348,8 @@ caused by each journey's own missing widget (row buttons on an empty grid) looks
 counts toward a shared entry; it can only give a false INVALID, never a false PASS. Check the probe journeys' screenshots,
 and use `--no-entry-probe` to walk them. The report prints `entry probe: ... time saved
 about N min` (measured seconds per walked journey on this run). Compare: if only the old app's entry is broken, the new app is
-walked in full and its journeys read "BASELINE NOT WALKED" when they fail (neither a regression nor a defect; when no other
-journey fails the gate says "not measured yet", its machine verdict stays as it was); if only the new
+walked in full and its journeys read "BASELINE NOT WALKED" when they fail (neither a regression nor a defect; when nothing
+else is wrong the gate says "not measured yet", and "needs a decision" when a REVIEW is open too; it stays FAIL); if only the new
 app's entry is broken, the rung says INVALID with "likely a regression". Limit: only the first step is shared-probed, and a
 baseline defect evidenced with `--baseline-evidence` needs the baseline walked with `--no-entry-probe`.
 

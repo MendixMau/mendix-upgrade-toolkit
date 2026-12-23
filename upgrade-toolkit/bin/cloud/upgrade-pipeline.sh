@@ -404,9 +404,13 @@ nj_file() { # nj_file CODE "title" FILE [lines] [grep-pattern]: first lines of a
 # The question of a final check with open rows. Issue 20 (TBUD): "open failures, repair the cause" over 0 regressions. When the
 # Progress line counts 0 regressions nothing failed: the open rows are checks that could not be measured or still need a yes or no,
 # so the recommended answer is to hand them to the owner. No count (an older summary): the old wording, repair first.
-gate_open_nj_meta() { # gate_open_nj_meta REGRESSIONS [NEED_A_DECISION NOT_MEASURED]: the counts of gate-summary.md's Progress line, or empty
+# T34: user paths that fail on the new app and never ran on the old one are no regression, but nobody may say "nothing is broken" either.
+gate_open_nj_meta() { # gate_open_nj_meta REGRESSIONS [NEED_A_DECISION NOT_MEASURED [NEVER_RUN_ON_OLD]]: the counts of gate-summary.md's Progress line, or empty
   GATE_OPEN_TITLE="gate.sh: open FAIL / REVIEW / INVALID / NOT RUN (exit $rc: 1 = FAIL, 2 = INVALID or NOT RUN); accept in writing (allow files, steps/gate.md) or repair"
-  if [ "${1:-}" = 0 ]; then
+  if [ "${1:-}" = 0 ] && [ "${4:-0}" != 0 ]; then
+    GATE_OPEN_TITLE="$4 user path(s) fail on the new app and were never run on the old app: not known yet whether the upgrade broke them (exit $rc, gate-summary.md)"
+    nj_meta person "$4 user path(s) fail on the new app, and the old app never ran them, so it is not known whether the upgrade broke them. Besides that, ${2:-0} checks need a yes or no and ${3:-0} are not measured yet. What should we do?" "measure" "measure|Run these paths on the old app first|The old app stopped at their first step. The agent repairs that step, or walks them one by one (run_journeys.py --label before-picked --no-entry-probe), and compares again." "repair|Repair the cause on the new app now|When the pages show a real defect. After a model change rerun with --from build." "handoff|Hand them to the owner as not measured|They may be broken for your users; the owner takes that in writing (steps/gate.md)."
+  elif [ "${1:-}" = 0 ]; then
     GATE_OPEN_TITLE="No regression was found; open rows could not be measured or need a yes or no (exit $rc, gate-summary.md)"
     local what="Some checks could not be measured or still need a yes or no."
     [ -z "${2:-}${3:-}" ] || what="${3:-0} checks could not be measured yet and ${2:-0} still need a yes or no."
@@ -3623,7 +3627,8 @@ step_diff() {
   local ur; for ur in $unsel; do ob=${ob//,$ur/}; done   # GF-52: a rung selected only to be named is not a stop here
   bad=$(grep -E "^\| [0-9]+ \| (${ob//,/|}) \| (FAIL|INVALID|NOT RUN) " "$WORK/gate-summary.md" 2> /dev/null || true)
   if [ "$rc" = 1 ] || [ -n "$bad" ] || { [ "$rc" != 0 ] && [ "$rc" != 2 ]; } || [ ! -f "$WORK/gate-summary.md" ]; then
-    gate_open_nj_meta $(sed -n 's/.* \([0-9][0-9]*\) with REGRESSIONS to fix, \([0-9][0-9]*\) need a decision, \([0-9][0-9]*\) not measured yet.*/\1 \2 \3/p' "$WORK/gate-summary.md" 2> /dev/null | head -1); nj_file 12 "$GATE_OPEN_TITLE" "$WORK/gate-summary.md" 40 'FAIL|REVIEW|INVALID|NOT RUN'
+    local nw; nw=$(sed -n 's/^- journeys: .*; \([0-9][0-9]*\) failing journey(s) were never run on the old app.*/\1/p' "$WORK/gate-summary.md" 2> /dev/null | head -1)
+    gate_open_nj_meta $(sed -n 's/.* \([0-9][0-9]*\) with REGRESSIONS to fix, \([0-9][0-9]*\) need a decision, \([0-9][0-9]*\) not measured yet.*/\1 \2 \3 '"${nw:-0}"'/p' "$WORK/gate-summary.md" 2> /dev/null | head -1); nj_file 12 "$GATE_OPEN_TITLE" "$WORK/gate-summary.md" 40 'FAIL|REVIEW|INVALID|NOT RUN'
   fi
   if [ -f "$WORK/heal.json" ]; then   # rows that may be a real defect of the upgrade stay open, with options and a recommendation
     python3 "$B/heal.py" finalize --work "$WORK" > /dev/null 2>&1 || true

@@ -619,7 +619,7 @@ for r in $RUNGS; do
   case $h in none) continue;; esac
   nowed=$((nowed + 1)); nwn=""
   if [ "$r" = journeys ] && [ -f "$G/journeys.out" ]; then
-    n=$(grep -cE '^[[:space:]]+FAIL[[:space:]].*BASELINE NOT WALKED' "$G/journeys.out"); [ "$n" = 0 ] || nwn="; $n failing journey(s) were never run on the old app (BASELINE NOT WALKED): run them there first, they are no regression yet"
+    n=$(grep -cE '^[[:space:]]+FAIL[[:space:]].*BASELINE NOT WALKED' "$G/journeys.out"); [ "$n" = 0 ] || nwn="; $n failing journey(s) were never run on the old app (BASELINE NOT WALKED): not known whether the upgrade broke them; repair their first step or use --no-entry-probe, and run them there"
   fi
   case $h in
     regression) nreg=$((nreg + 1)); why="worked on the old app, not on the new one"
@@ -770,7 +770,7 @@ mkdir -p "$G" 2>/dev/null
     echo "Real-system behaviour was NOT checked. This is a conditional PASS: run the gate again against the vendors' test systems before go-live."
     printf '%s\n' "$SI_ITEMS" | sed 's/^/- /'; echo
   fi
-  echo "Report words: PASS = verified; PASS* = verified with accepted differences; FAIL = REGRESSION to fix only when something that passed on the old app fails on the new one, needs a decision when only REVIEW lines are open; INVALID / NOT RUN = not measured yet (or needs a decision when a human item is open)."
+  echo "Report words: PASS = verified; PASS* = verified with accepted differences; FAIL = REGRESSION to fix only when something that passed on the old app fails on the new one, needs a decision when only REVIEW lines are open, not measured yet when all that fails was never run on the old app; INVALID / NOT RUN = not measured yet (or needs a decision when a human item is open)."
   if [ -n "$REPORT_LINES" ]; then echo; echo "Not closed, in report words (REGRESSIONS first):"; printf '%s' "$REPORT_LINES" | grep '^[^:]*: REGRESSION' | sed 's/^/- /'; printf '%s' "$REPORT_LINES" | grep -v '^[^:]*: REGRESSION' | sed 's/^/- /'; echo; fi
   echo "PASS* = accepted in writing (allow or accept file; each reason is in the rung's report). FAIL = an open FAIL or REVIEW."
   echo "INVALID = the rung could not judge (instrument rc 2, journeys rc 3, timeout, failed PRE command); it blocks DONE and is never PASS."

@@ -145,6 +145,8 @@ PY
   # issue 20: the final check's stop says what is open. 0 regressions: nothing failed, hand the open rows to the owner; otherwise repair first
   gate-open-0) mkstop 'eval "$(sed -n "/^gate_open_nj_meta() {/,/^}/p" "$B/cloud/upgrade-pipeline.sh")"; rc=2; gate_open_nj_meta 0 4 57; nj_add 12 "$GATE_OPEN_TITLE" "x"'
             ck >/dev/null && brief_text | sed -n '/^Do this now/,/^Who/p' ;;
+  gate-open-nw) mkstop 'eval "$(sed -n "/^gate_open_nj_meta() {/,/^}/p" "$B/cloud/upgrade-pipeline.sh")"; rc=1; gate_open_nj_meta 0 1 2 6; nj_add 12 "$GATE_OPEN_TITLE" "x"'
+            ck >/dev/null && brief_text | sed -n '/^Do this now/,/^Who/p' ;;
   gate-open-3) mkstop 'eval "$(sed -n "/^gate_open_nj_meta() {/,/^}/p" "$B/cloud/upgrade-pipeline.sh")"; rc=1; gate_open_nj_meta 3; nj_add 12 "$GATE_OPEN_TITLE" "x"'
             ck >/dev/null && brief_text | sed -n '/^Do this now/,/^Who/p' ;;
   gate-open-none) mkstop 'eval "$(sed -n "/^gate_open_nj_meta() {/,/^}/p" "$B/cloud/upgrade-pipeline.sh")"; rc=1; gate_open_nj_meta ""; nj_add 12 "$GATE_OPEN_TITLE" "x"'
