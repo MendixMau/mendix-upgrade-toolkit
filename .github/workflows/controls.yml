@@ -7,7 +7,7 @@ on:
     branches: [main]
 
 env:
-  SHARDS: 6   # as many as the matrix below has; the last job is red when they differ
+  SHARDS: 8   # as many as the matrix below has; the last job is red when they differ
 
 jobs:
   # The controls take about 20 minutes in one sequence, so CI runs them in parts, each on a runner of its own: controls
@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
 
@@ -99,6 +99,3 @@ jobs:
         run: |
           echo "parts: ${{ needs.shard.result }}"
           [ "${{ needs.shard.result }}" = success ]
-
-      - name: Times per section (new controls/shard-weights.tsv when the parts have grown uneven)
-        run: python3 upgrade-toolkit/controls/lib/shards.py weights ran upgrade-toolkit/controls/run-controls.sh

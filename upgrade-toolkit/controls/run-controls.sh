@@ -3800,7 +3800,7 @@ ctl controls-shard-other-split-catch 0 '^  1: not a record of shard 1\.\.3$' '^c
 ctl controls-shard-failed-control-catch 0 '^shard 3 rc 1$' '^  FAIL five-bad$' '^check rc 1$' -- $SC failed $T/shard
 ctl controls-shard-bad-argument-catch 0 '^controls: 3 passed, 0 failed, 0 skipped$' '^refused with exit 2, no control ran: 10 of 10$' -- $SC bad $T/shard
 # The real file cuts into the parts the workflow asks for, and the workflow has as many runners as parts.
-ctl controls-shard-workflow-parts-pass 0 '^runners 6 parts 6 last-line 0$' -- sh -c "w='$TK/../.github/workflows/controls.yml'; n=\$(sed -n 's/^  SHARDS: \([0-9]*\).*/\1/p' \"\$w\"); echo runners \$(sed -n 's/^ *shard: \[\(.*\)\]/\1/p' \"\$w\" | tr ',' '\n' | wc -l | tr -d ' ') parts \$n last-line \$(python3 '$here/lib/shards.py' range \$n/\$n '$here/run-controls.sh' | cut -d' ' -f2)"
+ctl controls-shard-workflow-parts-pass 0 '^runners 8 parts 8 last-line 0$' -- sh -c "w='$TK/../.github/workflows/controls.yml'; n=\$(sed -n 's/^  SHARDS: \([0-9]*\).*/\1/p' \"\$w\"); echo runners \$(sed -n 's/^ *shard: \[\(.*\)\]/\1/p' \"\$w\" | tr ',' '\n' | wc -l | tr -d ' ') parts \$n last-line \$(python3 '$here/lib/shards.py' range \$n/\$n '$here/run-controls.sh' | cut -d' ' -f2)"
 # B4N1-2: the environment of a cloud run (proxy, upg-env.sh's UPG_EXTRA, JAVA_TOOL_OPTIONS) does not reach the controls
 HOSTILE="env HTTPS_PROXY=http://127.0.0.1:3128 https_proxy=http://127.0.0.1:3128 JAVA_TOOL_OPTIONS=-Dhttps.proxyHost=127.0.0.1 UPG_ENV_FILE=$T/env.list"
 ctl mxrun-hostile-env-catch 0 '--network host' '-e HTTPS_PROXY=http://127\.0\.0\.1:3128' '--env-file' -- $HOSTILE UPG_DRYRUN=1 UPG_ROOT=$T zsh $B/mxrun.sh img cmd

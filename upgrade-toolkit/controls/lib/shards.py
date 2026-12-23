@@ -4,7 +4,8 @@
   shards.py range K/N SUITE     the first and last line of shard K, one line "FROM TO"
   shards.py check DIR N SUITE   DIR holds the N record files (run-controls.sh --ran); exit 1 when a control is lost, ran
                                 twice or failed, or a shard did not finish
-  shards.py weights DIR SUITE   a new shard-weights.tsv from the record files of one full sharded run
+  shards.py weights DIR SUITE   a new shard-weights.tsv from one whole run on one machine: run-controls.sh --fast
+                                --shard 1/1 --ran DIR/1 (CI runners differ by up to 1.7 times, so not from a CI run of N parts)
 
 A shard is a run of whole sections ("# --- " headings) in file order, because controls inside a section build on each
 other's files. Shard K runs all setup code up to its last line and only its own controls, then stops, so later shards
@@ -129,18 +130,19 @@ def new_weights(directory, suite):
     def head(line):
         return [h for first, h, _ in secs if first <= line][-1]
     ctl, setup = collections.Counter(), collections.Counter()
-    for r in read(directory):
-        k, n = r["head"][0].split("/")
-        prev = None
-        for kind, _, line, start, end in r["rows"]:
-            if kind != "other":
-                ctl[head(line)] += end - start
-            if k == n and prev is not None:   # only the last shard runs all the setup
+    recs = read(directory)
+    if len(recs) != 1 or recs[0]["head"][0] != "1/1" or not recs[0]["end"]:
+        die(f"{directory} must hold the record of one finished --shard 1/1 run")
+    prev = None
+    for r in recs:
+        for _, _, line, start, end in r["rows"]:
+            ctl[head(line)] += end - start
+            if prev is not None:
                 setup[head(line)] += start - prev
             prev = end
     print("# Seconds per section of run-controls.sh on a CI runner: its controls, its setup code, its heading. They only decide how\n"
-          "# even the shards are; a missing or old row never loses a control. New table: lib/shards.py weights DIR run-controls.sh,\n"
-          "# with DIR the controls-ran-* artifacts of one run.")
+          "# even the shards are; a missing or old row never loses a control. New table: run-controls.sh --fast --shard 1/1\n"
+          "# --ran DIR/1, then lib/shards.py weights DIR run-controls.sh.")
     for _, h, _ in secs:
         print(f"{ctl[h]:.1f}\t{setup[h]:.1f}\t{h}")
     return 0
