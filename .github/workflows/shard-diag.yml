@@ -1,13 +1,11 @@
-# TEMPORARY (removed before review): every section run as a part of its own, against the unsplit run of 51349492610
+# TEMPORARY (removed before review): new weights, one whole run on one runner
 name: shard-diag
 on:
   pull_request:
     paths: ['.github/workflows/shard-diag.yml']
-permissions: {contents: read, actions: read}
 jobs:
-  part:
+  weights:
     runs-on: ubuntu-latest
-    strategy: {fail-fast: false, matrix: {r: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]}}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -16,49 +14,5 @@ jobs:
         with: {python-version: '3.12'}
       - run: pip install pymongo bcrypt && sudo apt-get install -y zsh && npm install -g sass@1.79.4
       - run: |
-          cd upgrade-toolkit/controls; mkdir -p /tmp/res /tmp/d/full; N=$(python3 -c "import sys; sys.path.insert(0,'lib'); import shards; print(len(shards.sections('run-controls.sh')))")
-          sed "s/^trap 'rm -rf \"\$T\"' EXIT//" run-controls.sh > rc-keep.sh
-          for k in $(seq $((${{ matrix.r }} + 1)) 10 $N); do
-            R=/tmp/res/$k; mkdir $R; TMPDIR=/tmp/d/full bash rc-keep.sh --fast --shard $k/$N --ran $R/ran > $R/log 2>&1 || true
-            tail -3 $R/log | cut -c1-300; cp -r /tmp/d/full/upg-controls.*/out $R/out; rm -rf /tmp/d/full/*
-          done
-      - uses: actions/upload-artifact@v4
-        with: {name: 'single-${{ matrix.r }}', path: /tmp/res, retention-days: 3}
-  compare:
-    needs: part
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with: {pattern: 'single-*', path: new, merge-multiple: true}
-      - uses: actions/download-artifact@v4
-        with: {name: 'part-1-1', path: old, run-id: '51349492610', github-token: '${{ github.token }}'}
-      - run: |
-          find old -maxdepth 2 | head -3
-          python3 - <<'P'
-          import os,re,difflib,glob
-          def norm(s):
-              for a,b in ((r'upg-controls\.\w+','TMP'),(r'\$2a\$10\$[\w./]{53}','BCRYPT'),(r'(dockhang|cockpit-ctl)\.\w+',r'\1'),(r'--name upg-\d+','--name N'),
-                          (r'_[0-9a-f]{6}(?=_|\b)','_H'),(r'\d{4}-\d\d-\d\d[T _]?\d\d[:.]?\d\d[:.]?\d\d(\.\d+)?|\d{4}-\d\d-\d\d|\b\d\d:\d\d(:\d\d)?\b','DATE'),
-                          (r'\b[0-9a-f]{7,40}\b','HEX'),(r'grep: write error: Broken pipe\n',''),(r'\btmp[\w.]{6,}|/tmp/[\w.-]*\.\w{6,}','TMPF'),(r'run-controls\.sh|rc-keep\.sh','RC'),(r'\d+(\.\d+)?','9')):
-                  s=re.sub(a,b,s)
-              return sorted(s.split('\n'))
-          rd=lambda p:norm(open(p,errors='replace').read())
-          verd=lambda *ps:{m[2]:m[1] for p in ps for m in re.finditer(r'(?m)^(ok|FAIL|SKIP) +(\S+)',open(p,errors='replace').read())}
-          O=os.path.dirname(glob.glob('old/**/log',recursive=True)[0]); K=sorted(os.listdir('new'),key=int)
-          a=verd(O+'/log'); b=verd(*[f'new/{k}/log' for k in K])
-          print('sections',len(K),'verdicts unsplit',len(a),'single',len(b),'only unsplit',sorted(a.keys()-b.keys()),'only single',sorted(b.keys()-a.keys()))
-          for k in a.keys()&b.keys():
-              if a[k]!=b[k]: print('VERDICT',k,a[k],b[k])
-          same=0;diff=[]
-          for k in K:
-              for f in sorted(os.listdir(f'new/{k}/out')):
-                  if f[:-4] not in a: continue
-                  x,y=rd(f'{O}/out/{f}'),rd(f'new/{k}/out/{f}')
-                  if x==y: same+=1
-                  else: diff.append((k,f,x,y))
-          print('outputs same',same,'different',len(diff))
-          for k,f,x,y in diff:
-              print('##',k,f)
-              for l in [l for l in difflib.unified_diff(x,y,lineterm='',n=0) if l[:2] not in('--','++','@@')][:6]: print('   ',l[:260])
-          P
+          cd upgrade-toolkit/controls; mkdir /tmp/w; bash run-controls.sh --fast --shard 1/1 --ran /tmp/w/1 | tail -4
+          echo WEIGHTS; python3 lib/shards.py weights /tmp/w run-controls.sh

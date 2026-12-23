@@ -3790,7 +3790,7 @@ ctl mxrun-remote-proxy-pass 0 '-e HTTPS_PROXY=http://proxy\.example:8080' '!--ne
 ctl controls-hermetic-env-pass 0 '^ok +mxrun-noproxy-pass$' ', 0 failed' -- env UPG_EXTRA='--network host -e HTTPS_PROXY=http://proxy.example:8080' UPG_UPDATE_CMD=false bash $here/run-controls.sh --fast --only '^mxrun-noproxy-pass$'
 # CI runs this file in parts (--shard K/N): together they run what one run does, and a control that no part ran is red.
 SC="bash $here/shard_control.sh"
-ctl controls-shard-whole-pass 0 '^controls: 9 of 9 ran exactly once over 3 shards \(8 passed, 0 failed, 1 skipped\)' '^check rc 0$' '^same names and verdicts as unsplit: 9$' -- $SC whole $T/shard
+ctl controls-shard-whole-pass 0 '^controls: 9 of 9 ran exactly once over 3 shards \(8 passed, 0 failed, 1 skipped\)' '^check rc 0$' '^same names and verdicts as unsplit: 9$' '^test time: [0-9]+ s over all shards, setup code not counted; the 9 slowest:$' '^ +[0-9]+\.[0-9] s  one-a$' -- $SC whole $T/shard
 ctl controls-shard-new-control-joins-pass 0 '^controls: 11 of 11 ' '^check rc 0$' '^same names and verdicts as unsplit: 11$' -- $SC grown $T/shard
 ctl controls-shard-lost-control-catch 0 '^controls: 8 of 9 ' '^  LOST two-reads: ' '^check rc 1$' -- $SC lost $T/shard
 ctl controls-shard-missing-part-catch 0 '^  shard 2/3: 0 record files, want 1$' '^  LOST two-helped: ' '^check rc 1$' -- $SC lost-shard $T/shard

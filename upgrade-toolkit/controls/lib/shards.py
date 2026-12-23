@@ -17,6 +17,7 @@ import collections, os, re, sys
 
 WEIGHTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "shard-weights.tsv")
 TOGETHER = "# shard: goes with the section above"
+SLOWEST = 15        # controls named in the summary of a run
 PER_CONTROL = 0.2   # seconds, for a section without a recorded weight (the average over the suite)
 
 
@@ -127,6 +128,10 @@ def check(directory, n, suite):
           f"({v['ok']} passed, {v['FAIL']} failed, {v['SKIP']} skipped), {len(secs)} sections")
     for b in bad:
         print("  " + b)
+    times = sorted(((x[4] - x[3], x[1]) for x in ran), reverse=True)   # for the reader: no limit, never red
+    print(f"test time: {sum(t for t, _ in times):.0f} s over all shards, setup code not counted; the {min(SLOWEST, len(times))} slowest:")
+    for t, c in times[:SLOWEST]:
+        print(f"  {t:6.1f} s  {c}")
     return 1 if bad else 0
 
 
