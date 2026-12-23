@@ -150,4 +150,8 @@ check("a layout widget's click is marked", got.get("Shop.Bar") == [True], str(go
 check("a click in a snippet only a layout uses is marked", got.get("Shop.BarPart") == [True], str(got.get("Shop.BarPart")))
 check("a click in a snippet of a page and a layout is not marked", got.get("Shop.Both") == [False], str(got.get("Shop.Both")))
 check("a page's click is not marked, the layout hop before it is", got.get("Shop.Home") == [True, False], str(got.get("Shop.Home")))
+row = G.click_acts({"click": "image2", "in_layout": True, "within": "listView1"})
+check("a layout button in a list names the list", row == [{"do": "click", "widget": "image2", "layout": True, "within": "listView1"}], str(row))
+row = G.click_acts({"click": "image2", "within": "listView1"})
+check("a page button in a list stays a plain click", row == [{"do": "click", "widget": "image2"}], str(row))
 sys.exit(1 if fails else 0)

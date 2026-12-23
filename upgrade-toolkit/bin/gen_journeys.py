@@ -968,7 +968,11 @@ def click_acts(h):
         return [dict({"do": "row", "widget": h["row"]}, **({"dblclick": True} if h.get("trigger") == "double" else {}))]
     acts = [{"do": "row", "widget": h["row"]}] if h.get("row") else []
     # PR-F26: a navigation list item is clicked by its position in the list (journey-verbs.js item)
-    return acts + [{"do": "item", "widget": h["click"], "nth": h["item"], "of": h.get("items")} if "item" in h else {"do": "click", "widget": h["click"], **({"layout": True} if h.get("in_layout") else {})}]
+    if "item" in h:
+        return acts + [{"do": "item", "widget": h["click"], "nth": h["item"], "of": h.get("items")}]
+    # T29: a layout's widget; in a list it repeats per row, so the list's name goes along (journey-verbs.js takes the first row's)
+    lay = {"layout": True, **({"within": h["within"]} if h.get("within") else {})} if h.get("in_layout") else {}
+    return acts + [{"do": "click", "widget": h["click"], **lay}]
 
 
 def shown(step, *hops):

@@ -167,27 +167,44 @@ async function topmost(page, widget, near, unassigned) {
 // No class of the layout is used (Atlas 3, Atlas 4 and a company layout name their regions differently): page content is what sits
 // in the DEEPEST layout placeholder, the rest is the layout. The depth is measured, not fixed at 1: a layout based on another
 // layout adds a level, and the Dojo client draws the whole layout inside one more placeholder ("main") than the React client.
-function layoutPick(els, dialog) {
+// A placeholder of a page that is not on screen does not count. A widget in a list repeats per row: the first row's is meant
+// (action_inventory click_plan); `within` names the list, and without it (a snippet in the layout's list) the rows show it.
+function layoutPick(els, { dialog, within }) {
   const PH = '.mx-placeholder, [data-mx-placeholder]';
   const shown = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden' && !e.closest('.mx-incubator');
   const scope = (e) => e.closest(dialog) || document.body;
   const depth = (e, root) => { let d = 0; for (let a = e; a && a !== root; a = a.parentElement) if (a.matches(PH)) d++; return d; };
+  const gone = (e) => { for (let a = e; a; a = a.parentElement) if (getComputedStyle(a).display === 'none') return true; return getComputedStyle(e).visibility === 'hidden' || !!e.closest('.mx-incubator'); };
+  const ROW = '.mx-listview-item, .mx-templategrid-item, .widget-gallery-item, .mx-datagrid tbody tr, [role="row"]';
+  const LIST = '.mx-listview, .mx-templategrid, .widget-gallery, .mx-datagrid, .widget-datagrid, [role="grid"], [role="table"]';
+  const repeats = (l) => { // the same widget in different rows of one list (or of a list that repeats per row itself)
+    const rows = l.map((e) => e.parentElement && e.parentElement.closest(ROW));
+    if (rows.includes(null) || new Set(rows).size < l.length) return false;
+    const lists = [...new Set(rows.map((x) => x.closest(LIST) || x.parentElement))];
+    return lists.length === 1 || repeats(lists);
+  };
+  const one = (l) => {
+    const named = within ? l.map((e) => e.closest(`.mx-name-${within}`)) : [];
+    const inList = l.filter((_, i) => named[i]), c = inList.length ? inList : l; // a namesake outside the list is not the one meant
+    const sameList = inList.length && new Set(named.filter(Boolean)).size === 1 && !c.some((e) => e.parentElement.closest(ROW)); // rows of an unknown kind
+    return c.length === 1 || repeats(c) || sameList ? els.indexOf(c[0]) : -1;
+  };
   const own = els.filter(shown).filter((e, _, l) => !l.some((x) => x !== e && e.contains(x)));
   const roots = [...new Set(own.map(scope))].reverse(); // an open popup has a layout of its own: the last one drawn first
   let inPage = 0, blind = 0;
   for (const root of roots) {
-    const deepest = Math.max(0, ...[...root.querySelectorAll(PH)].filter((p) => scope(p) === root && !p.closest('.mx-incubator')).map((p) => depth(p, root)));
+    const deepest = Math.max(0, ...[...root.querySelectorAll(PH)].filter((p) => scope(p) === root && !gone(p)).map((p) => depth(p, root)));
     const here = own.filter((e) => scope(e) === root);
     if (!deepest) { blind += here.length; continue; }
     const lay = here.filter((e) => depth(e.parentElement, root) < deepest);
-    if (lay.length) return { at: lay.length === 1 ? els.indexOf(lay[0]) : -1, hits: lay.length, inPage: here.length - lay.length, blind };
+    if (lay.length) return { at: one(lay), hits: lay.length, inPage: here.length - lay.length, blind };
     inPage += here.length;
   }
   return { at: -1, hits: 0, inPage, blind };
 }
 
-// One match in the layout: that one. None, while the page's placeholder is known: the layout's widget is not on screen, an ordinary
-// FAIL that names the namesake it did not click. Several, or no placeholder to tell the two apart: `cannotTell`, which the engine
+// One match in the layout, or one per row of a list there: that one, the first row's. None, while the page's placeholder is
+// known: the layout's widget is not on screen, an ordinary FAIL that names the namesake it did not click. Several, or no placeholder to tell the two apart: `cannotTell`, which the engine
 // records as INVALID (run_journeys.py PATCHES): nothing was clicked, so neither PASS nor FAIL would be true.
 async function layoutWidget(page, a) {
   const all = page.locator(`.mx-name-${a.widget}`);
@@ -195,7 +212,7 @@ async function layoutWidget(page, a) {
   if (item) return item;
   let r = null, err = '';
   for (const end = Date.now() + (a.waitMs || 8000); ;) {
-    r = await all.evaluateAll(layoutPick, DIALOG).catch((e) => { err = String(e.message).split('\n')[0]; return null; });
+    r = await all.evaluateAll(layoutPick, { dialog: DIALOG, within: a.within }).catch((e) => { err = String(e.message).split('\n')[0]; return null; });
     if (r && r.at >= 0) return all.nth(r.at);
     if (Date.now() >= end) break;
     await page.waitForTimeout(250);
