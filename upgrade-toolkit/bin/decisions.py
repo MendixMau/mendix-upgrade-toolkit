@@ -9,11 +9,12 @@
 Row: {item, choice, by, at, source: page|chat, reason?, plan_hash? (sign-off only)}. The last row per item wins; older rows stay.
 An answer on an item that is no longer open but was answered before (a stop the chat answer already closed while the page still
 showed it, TCR-15) is not "unknown": the same choice is kept as a confirmation row (confirms, consumed), another one is refused
-with who answered first. One other choice is taken: a person's "fix" (or "repair") on an accepted regression takes the accept back;
+with who answered first. One other choice is taken: a person's "fix" (or "repair") on an accepted regression or data row takes the accept back;
 apply removes its lines and the next final check shows the regression again.
 Two paths write the same ledger: the cockpit page buttons (the orchestrating session exports the artifact db and runs `import`;
 rows are source page) and the chat ("approve batch 1": the session runs `add --source chat`). Item ids and options come from
-cockpitpage.build_model(), the same list the page shows (`pending` prints it).
+cockpitpage.build_model(), the same list the page shows (`pending` prints it). A data row's id (data:<check>.<hash>) may be given as
+data:<check> in `add` when that names one row.
 
 apply turns the ledger into what the pipeline already reads, every line ending in "by NAME via page|chat: reason" and tagged
 [item:ID] so a rerun replaces it instead of adding it again (idempotent):
@@ -119,8 +120,8 @@ def when(at):
 
 
 def family(item):
-    """A regression card without the hash of its failures: "fix" stands for the whole card (cockpitpage.py)."""
-    return re.sub(r"\.[0-9a-f]{8}$", "", item) if str(item).startswith("regression:") else item
+    """A regression or data card without the hash of its failures: "fix" stands for the whole card (cockpitpage.py)."""
+    return re.sub(r"\.[0-9a-f]{8}$", "", item) if str(item).startswith(("regression:", "data:")) else item
 
 
 def later(at, p):
@@ -195,7 +196,7 @@ def fix_beats_older_accept(w, rows, items):
     pos = lambda r: (when(r.get("at")) or 0, next(i for i, x in enumerate(rows) if x is r))
     for item, it in items.items():
         r = last.get(item)
-        if it["kind"] != "regression" or not r or r.get("choice") != "fix" or not signer.is_person(r.get("by"), r.get("source")):
+        if it["kind"] not in ("regression", "data") or not r or r.get("choice") != "fix" or not signer.is_person(r.get("by"), r.get("source")):
             continue
         mine = {(wr["file"], wr["line"]) for o in it["options"] for wr in o.get("writes") or []}
         for f in ACCEPT_FILES:
@@ -217,9 +218,13 @@ def still_covers(pats, lines):
     out = []
     for pat in pats:
         check, _, det = pat.partition(" ")
+        det, pin = regaccept.unpin(det)
         det = re.sub(r"\[([*?\[])\]", r"\1", det)
         for x in lines:
             c, _, d = x.partition(" # ")[0].strip().partition(" ")
+            d, other = regaccept.unpin(d.strip())
+            if other and other != pin:   # accepts other values
+                continue
             if x.strip() and not x.startswith("#") and x not in out and fnmatch.fnmatch(check, c) and (not d.strip() or fnmatch.fnmatch(det, d.strip())):
                 out.append(x)
     return out
@@ -312,6 +317,8 @@ def sync_steps(w, rows):
         cur = steps.approval_of(w, sid)
         if cur and cur.get("ledger_at") == r["at"] and cur["state"] == state:
             continue
+        if cur and cur["state"] != "assumed" and signer.is_name(cur.get("by")) and not person_row(r):
+            continue   # an agent's answer never replaces a person's, also not a later one (#406)
         # by name alone: a person's approval can stand there from the sign-off or DECISIONS.md, not only from chat or page
         if cur and cur["state"] != "assumed" and (signer.is_name(cur.get("by")) or not person_row(r)) and r["at"] < (cur.get("ledger_at") or cur["at"]):
             continue   # a newer answer from another route stays; an assumption never does, nor an agent's against a person's
@@ -320,12 +327,22 @@ def sync_steps(w, rows):
     return n
 
 
+def data_id(w, model, item):
+    """The full id behind data:<check>: the row's open question, or else the last one answered for it (a "fix" that takes an accept back)."""
+    ids = [i["id"] for i in model["items"] if i["kind"] == "data" and i["tech"] == [item]]
+    if not ids:
+        ids = [r["item"] for r in load(w) if family(r.get("item")) == regaccept.data_family(item[len("data:"):]) and r["item"] != family(r["item"])][-1:]
+    return ids[0] if len(ids) == 1 else item
+
+
 def cmd_add(a):
     w = a.work
     if a.item == "signoff":
         die("sign the plan with the page button: a sign-off is only valid from the cockpit page (source page, through import), "
             "never typed in chat and never added here", 2)
     model = cockpitpage.build_model(w)
+    if a.item.startswith("data:") and not any(i["id"] == a.item for i in model["items"]):
+        a.item = data_id(w, model, a.item)
     it = next((i for i in model["items"] if i["id"] == a.item), None)
     if not it and step_item(w, a.item, a.choice):
         it = {"options": [{"key": c} for c in STEP_CHOICES]}

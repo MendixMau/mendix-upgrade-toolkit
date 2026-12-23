@@ -36,6 +36,8 @@ New entities, attributes, endpoints and growth are INFO. Volatile System entitie
 allow.txt: one line per accepted change: "<check pattern> [<detail pattern>] # reason". Both are fnmatch patterns; the
 check pattern matches the check id, the optional detail pattern matches the row's detail text (the value), so an
 acceptance can be narrower than a whole check ("db.attr.System.User.Password values changed (non-null 3 -> 3)").
+A detail that hides the values can end in " @<8 hex>" (pin(): a hash of the old and the new values): then the line accepts the row
+only while both are what the person accepted. decisions.py writes it for an accepted data row; a line without it works as before.
 A matching FAIL, REVIEW, INVALID or NEW_ENDPOINT becomes PASS* (accepted, reason printed). Use it for changes the
 upgrade is SUPPOSED to make (a module that drops an entity by design), never to hide noise.
 --idcheck-json (GM-35): the --json of idcheck.py. Every REMOVED finding that idcheck marked "approved: <reason>" (an approved.txt line
@@ -60,10 +62,11 @@ check + detail. START-NOISE is a non-blocking NOTE (exit code ignores it), never
 restart.json absent, or older than before.json (a control of an earlier baseline): one INFO line "start noise not measured" and
 every row stands.
 """
-import argparse, fnmatch, json, os, re, sys
+import argparse, fnmatch, hashlib, json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import logdiff  # noqa: E402
+import regaccept  # noqa: E402  (the form of an accept line)
 
 VOLATILE = ["System.Session", "System.XASInstance", "System.TokenInformation", "System.ScheduledEventInformation", "System.QueuedTask",
             "System.ProcessedQueueTask", "System.SynchronizationError*", "System.UserReportInfo", "System.Error*", "System.ClusterLock*",
@@ -184,6 +187,25 @@ def fingerprint(snap, check, anon):
     return h if isinstance(h, str) else None
 
 
+HIDES = ("values changed", "same pair count, different pairs", "JSON shape changed")   # the same text for any other change
+
+
+def anon_of(before, after):
+    """APPD-27: both snapshots know which System.User rows are anonymous, so the user columns are compared without those."""
+    return all((s.get("db") or {}).get("anonymous") for s in (before, after))
+
+
+def pin(before, after, check, detail):
+    """8 hex of what a db./http. row compares, before and after, when its detail does not show the values ("values changed (non-null 1 -> 2)"
+    reads the same for any other new value); None when the detail says it all or nothing can be read."""
+    if not detail.startswith(HIDES): return None
+    if check.startswith("http."):
+        v = [((s.get("http") or {}).get(check[5:]) or {}).get("shape") for s in (before, after)]
+    else:
+        v = [fingerprint(s, check, anon_of(before, after)) for s in (before, after)]
+    return None if None in v else hashlib.sha256(json.dumps(v, sort_keys=True).encode()).hexdigest()[:8]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("before"); ap.add_argument("after")
@@ -210,13 +232,15 @@ def main():
         for l in open(a.module_jumps):
             m, _, v = l.strip().partition(" ")
             if m and v: jumps[m] = v.strip()
-    allow, allow_at, used = [], [], set()
+    allow, allow_at, used, pins = [], [], set(), {}
     if a.allow:
         for n, l in enumerate(open(a.allow), 1):
             if l.strip() and not l.startswith("#"):
                 pat, _, why = l.partition("#")
                 cpat, _, dpat = pat.strip().partition(" ")
-                allow.append((cpat, dpat.strip(), why.strip())); allow_at.append((n, l.strip()))
+                dpat, pinned = regaccept.unpin(dpat.strip()) if cpat.startswith(("db.", "http.")) else (dpat.strip(), None)
+                if pinned: pins[len(allow)] = pinned
+                allow.append((cpat, dpat, why.strip())); allow_at.append((n, l.strip()))
     n_hand = len(allow)
     derived, dnotes = derive_idcheck_allows(a.idcheck_json, a.idcheck_old, a.idcheck_new) if a.idcheck_json else ([], [])
     allow += derived
@@ -229,7 +253,8 @@ def main():
         # and only when the run updated that module; rows lost stay FAIL whatever the module
         hit, hit_k = None, None
         for k, (cpat, dpat, why) in enumerate(allow):
-            if fnmatch.fnmatch(check, cpat) and (not dpat or fnmatch.fnmatch(detail, dpat)):
+            if fnmatch.fnmatch(check, cpat) and (not dpat or fnmatch.fnmatch(detail, dpat)) \
+                    and (k not in pins or pins[k] == pin(B, A, check, detail)):
                 used.add(k)   # a line that matched a row, whatever its verdict, was read as meant (issue 21)
                 if hit is None: hit, hit_k = why, k
         if hit is not None and verdict in ("FAIL", "REVIEW", "INVALID", "NEW_ENDPOINT"):
@@ -251,7 +276,7 @@ def main():
 
     db_b, db_a = B.get("db"), A.get("db")
     anb, ana = ((db_b or {}).get("anonymous") or {}), ((db_a or {}).get("anonymous") or {})
-    anon = bool(anb and ana)    # APPD-27: both snapshots know which System.User rows are anonymous
+    anon = anon_of(B, A)
     hint = "" if anon else " (if these are Anonymous_* users the Mx10 runtime deletes at start, re-take both snapshots with this snapshot.py: it records named users apart and diff groups them)"
     if db_b and db_a:
         user_rows = sum(v or 0 for k, v in db_b["entities"].items() if not k.startswith("System."))
@@ -393,7 +418,7 @@ def main():
             rows.append(("INFO", "start.noise", noise_note))
         else:
             R = json.load(open(a.restart))
-            anon_both = bool(((B.get("db") or {}).get("anonymous")) and ((A.get("db") or {}).get("anonymous")))
+            anon_both = anon_of(B, A)
             hit, ent = 0, []
             for i, (v, c, d) in enumerate(rows):
                 if v not in ("FAIL", "REVIEW") or (c, d) not in ctl: continue

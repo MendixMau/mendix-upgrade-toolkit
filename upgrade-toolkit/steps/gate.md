@@ -54,7 +54,8 @@ endpoints listed by name (E2E-15); both together: `PASS (on stand-in APIs: App A
    accepted line prints as PASS*, with its reason, and the report lists it (E4-23).
    The line is split on the FIRST space: `<check pattern>` up to it, the rest (up to `#`) is the detail pattern, so wrap a
    detail in wildcards: `log.new_error *MigrateOldFiles* # known queued-task error` (a bare `ClusterManagement-MigrateOldFiles`
-   after the space does not match a detail that starts with other text). The diff step rebuilds `allow-effective.txt`
+   after the space does not match a detail that starts with other text). A detail that ends in ` @<8 hex>` also names the values (written by
+   `decisions.py` for an accepted data row; leave it as it is). The diff step rebuilds `allow-effective.txt`
    from `allow.txt` plus `heal-allow.txt` itself, so `--from diff` picks up a line you just wrote. `--log-allow` applies the logdiff
    allow file to the `log.start` rows.
 5. REST contract: part of diff.py (lost operation, response code or parameter, or a new required parameter is FAIL).
