@@ -75,6 +75,15 @@ anything but public, and `brain --public` takes only files marked `confidentiali
 1. **Run the controls.** `bash upgrade-toolkit/controls/run-controls.sh --fast` for a quick
    pass, drop `--fast` for the full suite. A new behaviour needs a new catch case and a new pass
    case, same as every existing script.
+   **Controls and the CI parts.** CI cuts `run-controls.sh` at its `# --- ` headings and runs the parts on different
+   runners. Setup code runs in every part, a control only in its own. So a control must not need a file that a control in
+   another section writes. When it does, CI is red while your own run is green; the fix is one of these:
+   - the section right above writes the file: put the line `# shard: goes with the section above` right over your
+     section's heading, and the two are never cut apart;
+   - otherwise make the file in setup code, outside `ctl`.
+
+   A control that can never run in CI (field evidence, a Mac, a database) gets a line in
+   `upgrade-toolkit/controls/shard-not-in-ci.tsv`: its name, a tab, and why.
 2. **Run the leak checks.** Nothing here names a customer, a real app, an internal host, a
    credential or a home-folder path. A finding from a real engagement is welcome, but it goes in
    under a code name (see `FEEDBACK.md`'s glossary for the convention), never the real name.

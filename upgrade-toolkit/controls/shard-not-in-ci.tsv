@@ -1,0 +1,103 @@
+# Controls in run-controls.sh that never run in CI and are not skipped there by name either: name, tab, why. Without a line here
+# such a control makes the check run-controls red (lib/shards.py check), and so does a line that is no longer true.
+mxmodulecase-insensitive-check-pass	only on a disk that ignores case (a Mac); the Linux half of the same if runs in CI
+mxmodulecase-insensitive-link-pass	only on a disk that ignores case (a Mac); the Linux half of the same if runs in CI
+mxmodulecase-insensitive-wrote-nothing	only on a disk that ignores case (a Mac); the Linux half of the same if runs in CI
+pgtmp-path-binaries-catch	only where initdb is on PATH and /usr/lib/postgresql is not there
+seed-snapshot-postgres	the SKIP name for a machine without Postgres; CI has it and runs the seed-snapshot controls
+smoke-users-spec-defaults-row-pass	needs the running mig-pg database and a run without --fast; CI skips the first control of its block by name
+smoke-users-shared-roles-catch	needs the running mig-pg database and a run without --fast; CI skips the first control of its block by name
+smoke-users-sole-target-pass	needs the running mig-pg database and a run without --fast; CI skips the first control of its block by name
+journeys-park-assign-again-pass	needs the running mig-pg database and a run without --fast; CI skips the first control of its block by name
+journeys-park-keep-pg-pass	needs the running mig-pg database and a run without --fast; CI skips the first control of its block by name
+journeys-park-keep-pg-again-pass	needs the running mig-pg database and a run without --fast; CI skips the first control of its block by name
+field-e7-stepupdate-nobaseline-pass	needs the evidence of field run E7, which is on the maintainers' machines only
+field-e6-stepupdate-unread-catch	needs the evidence of field run E6, which is on the maintainers' machines only
+field-e6-convertmade-native-pass	needs the evidence of field run E6, which is on the maintainers' machines only
+field-e6-convertmade-repair-catch	needs the evidence of field run E6, which is on the maintainers' machines only
+field-e6-convertmade-noconvert-catch	needs the evidence of field run E6, which is on the maintainers' machines only
+field-t5-convertmade-mendixsso-nodiff-catch	needs the branch of field run T5, which a CI checkout does not have
+field-t5-convertmade-head-catch	needs the branch of field run T5, which a CI checkout does not have
+field-t5-convertmade-bedrock-catch	needs the branch of field run T5, which a CI checkout does not have
+field-t7-convertmade-communitycommons-nodiff-catch	needs the branch of field run T7, which a CI checkout does not have
+field-t7-convertmade-communitycommons-pass	needs the branch of field run T7, which a CI checkout does not have
+field-t7-convertmade-tcconnector-catch	needs the branch of field run T7, which a CI checkout does not have
+field-t7-convertmade-unknown-catch	needs the branch of field run T7, which a CI checkout does not have
+journeys-verbs-browser-row-nth-pass	needs playwright with a browser; the SKIP list of its block does not name it
+journeys-verbs-browser-row-nth-catch	needs playwright with a browser; the SKIP list of its block does not name it
+journeys-verbs-browser-row-dblclick-pass	needs playwright with a browser; the SKIP list of its block does not name it
+journeys-verbs-browser-row-dblclick-catch	needs playwright with a browser; the SKIP list of its block does not name it
+journeys-verbs-browser-dialog-catch	needs playwright with a browser; the SKIP list of its block does not name it
+journeys-verbs-browser-dialog-pass	needs playwright with a browser; the SKIP list of its block does not name it
+field-e1-constcheck-catch	needs the evidence of field run E1, which is on the maintainers' machines only
+field-e1-constcheck-pass	needs the evidence of field run E1, which is on the maintainers' machines only
+field-e1-step-idcheck-catch	needs the evidence of field run E1, which is on the maintainers' machines only
+field-e1-step-idcheck-pass	needs the evidence of field run E1, which is on the maintainers' machines only
+field-e1-vs-original-blind	needs the evidence of field run E1, which is on the maintainers' machines only
+field-e1-netzero-catch	needs the evidence of field run E1, which is on the maintainers' machines only
+field-e1-netzero-pass	needs the evidence of field run E1, which is on the maintainers' machines only
+field-e1-replay-guid-catch	needs the evidence of field run E1, which is on the maintainers' machines only
+field-e1-restore-guid	needs the evidence of field run E1, which is on the maintainers' machines only
+field-e1-restore-guid-identical	needs the evidence of field run E1, which is on the maintainers' machines only
+field-e1-missing-deps-catch	needs the evidence of field run E1, which is on the maintainers' machines only
+field-e1-missing-deps-pass	needs the evidence of field run E1, which is on the maintainers' machines only
+field-catalog-missing-deps-catch	needs field run E1 and a Marketplace catalog in ~/.mxcli
+field-e1-jardedupe-catch	needs the evidence of field run E1, which is on the maintainers' machines only
+field-e1-jardedupe-pass	needs the evidence of field run E1, which is on the maintainers' machines only
+field-e1-backslash-catch	needs the evidence of field run E1, which is on the maintainers' machines only
+field-e1-backslash-pass	needs the evidence of field run E1, which is on the maintainers' machines only
+field-e1-checkdiff-catch	needs the evidence of field run E1, which is on the maintainers' machines only
+field-e1-checkdiff-pass	needs the evidence of field run E1, which is on the maintainers' machines only
+field-e1-logdiff-catch	needs the evidence of field run E1, which is on the maintainers' machines only
+field-e1-logdiff-pass	needs the evidence of field run E1, which is on the maintainers' machines only
+field-e1-mda-keystore-finding	needs the evidence of field run E1, which is on the maintainers' machines only
+field-e1-impact-catch	needs the evidence of field run E1, which is on the maintainers' machines only
+field-e1-impact-pass	needs the evidence of field run E1, which is on the maintainers' machines only
+field-e1-gen-mfa-journey	needs the evidence of field run E1, which is on the maintainers' machines only
+field-e1-journeys-no-user-invalid	needs the evidence of field run E1, which is on the maintainers' machines only
+field-e5-widget-broken-catch	needs the evidence of field run E5, which is on the maintainers' machines only
+field-e5-javafinal-catch	needs the evidence of field run E5, which is on the maintainers' machines only
+field-e5-javafinal-pass	needs the evidence of field run E5, which is on the maintainers' machines only
+field-e5-scancover-catch	needs the evidence of field run E5, which is on the maintainers' machines only
+field-e5-restcontract-pass	needs the evidence of field run E5, which is on the maintainers' machines only
+field-e5-new-endpoint-catch	needs the evidence of field run E5, which is on the maintainers' machines only
+field-e5-new-endpoint-pass	needs the evidence of field run E5, which is on the maintainers' machines only
+field-e4-shotdiff-catch	needs the evidence of field run E4, which is on the maintainers' machines only
+field-e4-shotdiff-pass	needs the evidence of field run E4, which is on the maintainers' machines only
+field-e4-journeys-screen-catch	needs the evidence of field run E4, which is on the maintainers' machines only
+field-e4-constcheck-catch	needs the evidence of field run E4, which is on the maintainers' machines only
+field-e4-polluted-baseline-catch	needs the evidence of field run E4, which is on the maintainers' machines only
+field-e4-polluted-baseline-pass	needs the evidence of field run E4, which is on the maintainers' machines only
+field-e4-localedits-unknown-catch	needs the evidence of field run E4, which is on the maintainers' machines only
+field-e4-impact-excluded-pass	needs the evidence of field run E4, which is on the maintainers' machines only
+field-e4-gen-anonymous-catch	needs the evidence of field run E4, which is on the maintainers' machines only
+field-e4-gen-popup-home-catch	needs the evidence of field run E4, which is on the maintainers' machines only
+field-e4-checkdiff-cascade-pass	needs the evidence of field run E4, which is on the maintainers' machines only
+field-e7-pds-oldnames-catch	needs the evidence of field run E7, which is on the maintainers' machines only
+field-e7-pds-oldnames-restored-pass	needs the evidence of field run E7, which is on the maintainers' machines only
+field-e4-checkdiff-worse-catch	needs the evidence of field run E4, which is on the maintainers' machines only
+field-e4-logdiff-moved-catch	needs the evidence of field run E4, which is on the maintainers' machines only
+field-e4-diff-log-allow-pass	needs the evidence of field run E4, which is on the maintainers' machines only
+field-e4-gen-menu-home-pass	needs the evidence of field run E4, which is on the maintainers' machines only
+field-e7-gen-branches-catch	needs the evidence of field run E7, which is on the maintainers' machines only
+field-e6-gen-old-model-catch	needs the evidence of field run E6, which is on the maintainers' machines only
+field-toolset-incomplete-catch	needs a field run's own mxbuild folder (E4 or E5b), which is on the maintainers' machines only
+field-e5b-shotdiff-catch	needs the evidence of field run E5B, which is on the maintainers' machines only
+field-e5b-constcheck-catch	needs the evidence of field run E5B, which is on the maintainers' machines only
+field-e5b-constcheck-override-pass	needs the evidence of field run E5B, which is on the maintainers' machines only
+field-toolset-complete-pass	needs a field run's own mxbuild folder (E4 or E5b), which is on the maintainers' machines only
+field-e5b-localedits-layout-catch	needs the evidence of field run E5B, which is on the maintainers' machines only
+field-e5b-localedits-layout-pass	needs the evidence of field run E5B, which is on the maintainers' machines only
+field-e5b-localedits-logic-catch	needs the evidence of field run E5B, which is on the maintainers' machines only
+field-e5b-localedits-logic-pass	needs the evidence of field run E5B, which is on the maintainers' machines only
+field-e5b-gen-landing-catch	needs the evidence of field run E5B, which is on the maintainers' machines only
+field-e5b-gen-landing-pass	needs the evidence of field run E5B, which is on the maintainers' machines only
+field-e5b-gen-nomenu-catch	needs the evidence of field run E5B, which is on the maintainers' machines only
+field-e5b-gen-unreachable-catch	needs the evidence of field run E5B, which is on the maintainers' machines only
+field-e5b-gen-reachable-pass	needs the evidence of field run E5B, which is on the maintainers' machines only
+field-e5b-impact-shared-name-pass	needs the evidence of field run E5B, which is on the maintainers' machines only
+field-e5b-gen-signout-catch	needs the evidence of field run E5B, which is on the maintainers' machines only
+field-e6-ledger-hand-line-catch	needs the evidence of field run E6, which is on the maintainers' machines only
+field-e6-ledger-own-line-pass	needs the evidence of field run E6, which is on the maintainers' machines only
+seeded-controls	the SKIP name for a machine without python bson; CI has it and runs the seeded controls
+layoutwalk	the SKIP name for a machine without node; CI has it and runs the layoutwalk controls
