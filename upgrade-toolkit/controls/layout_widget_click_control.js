@@ -53,7 +53,7 @@ async function walk([name, html, widget, want, says], i) {
   for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { out += d; });
   await new Promise((ok) => p.on('close', ok));
   srv.close();
-  out = out.replace(/\x1b\[\d*m/g, '').replace(/^INVL/gm, 'INVALID');
+  out = out.replace(/\x1b\[\d*m/g, '').replace(/^(\s*)INVL\b/gm, "$1INVALID");
   const line = out.split('\n').find((l) => /click: page says "clicked/.test(l)) || out.split('\n').find((l) => /click: actions completed/.test(l)) || '';
   const got = (line.match(/^\s*(PASS|FAIL|INVALID)\b/) || [])[1];
   const ok = got === want && line.includes(says);
