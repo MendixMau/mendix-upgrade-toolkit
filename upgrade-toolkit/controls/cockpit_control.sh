@@ -198,6 +198,9 @@ PY
             for i in S-1 P-2; do dec add --item $i --choice $([ $i = S-1 ] && echo approve || echo rec) --by "agent (auto)" --source chat > /dev/null; done; st approve --id S-3 --state approved --by "Ben de Wit" --source sign-off > /dev/null
             echo '{"decisions":[{"item":"S-1","choice":"reject","by":"Ana Jansen","at":"2026-01-02T00:00:00Z"},{"item":"P-2","choice":"rec","by":"Ana Jansen","at":"2026-01-02T00:00:00Z"},{"item":"S-3","choice":"reject","by":"Ana Jansen","at":"2026-01-02T00:00:00Z"}]}' > "$T/e.json"
             dec import --json "$T/e.json"; for i in S-1 S-2 S-3; do echo "$i: $(stapp $i)"; done ;;
+  step-agent-other-id) mkst   # a person answers P-1, an agent then answers the same step as S-1: the person's answer stays, and applying it again writes nothing more
+            dec add --item P-1 --choice o2 --by "Ana Jansen" --source chat > /dev/null; echo "S-1: $(stapp S-1)"; sleep 1.1
+            dec add --item S-1 --choice reject --by "agent (auto)" --source chat 2>&1 | cut -c1-120; dec apply > /dev/null; echo "after the agent: $(stapp S-1)"; dec apply > /dev/null; dec apply > /dev/null; echo "approvals written: $(nev S-1)" ;;
   step-assumed-yields) mkst; st approve --id S-3 --state assumed --by agent --source unattended >/dev/null; dec add --item S-3 --choice approve --by Ana --source page; echo "S-3: $(stapp S-3)" ;;
   step-unknown) mkst; dec add --item S-9 --choice approve --by Ana --source chat; echo "rc=$?"; test ! -f "$W/decisions.json" && echo "ledger untouched" ;;
   step-bad-choice) mkst; dec add --item S-3 --choice o1 --by Ana --source chat; echo "rc=$?"; echo "S-3: $(stapp S-3)" ;;

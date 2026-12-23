@@ -134,6 +134,23 @@ def allow_pattern(detail):
     return "".join("[" + ch + "]" if ch in "*?[" else "?" if ch in "#\r\n" else ch for ch in detail.strip())
 
 
+def snapshots(W):
+    """(before.json, after.json) as the data check compared them, or None when one cannot be read."""
+    s = [jload(Path(W) / f) for f in ("before.json", "after.json")]
+    return s if all(isinstance(x, dict) for x in s) else None
+
+
+def acceptable(r, snaps):
+    """{"detail", "pin"} of a likely-real data row: what a person accepts, one row at a time (regaccept.data_item). {} when an answer could not
+    cover exactly this row: it was not measured (INVALID), its check cannot stand in an allow line, or the values behind it cannot be read."""
+    import diff
+    det = regaccept.START.sub("", r["detail"]).strip()
+    if r["verdict"] == "INVALID" or not det or re.search(r"[\s#*?\[]", r["check"]):
+        return {}
+    p = diff.pin(*snaps, r["check"], det) if snaps else None
+    return {} if det.startswith(diff.HIDES) and not p else {"detail": det, **({"pin": p} if p else {})}
+
+
 def counts_of(detail):
     m = re.search(r"(\d+)\s*->\s*(\d+)", detail)
     return (int(m.group(1)), int(m.group(2))) if m else None
@@ -243,6 +260,7 @@ class Run:
         self.done |= {tuple(x) for x in jload(self.W / "heal-done.json", [])}
         self.removed = approved_removals(self.W)
         self.new_docs = jload(self.W / "heal-new-docs.json", None)   # heal.py docs on the new model; None: not measured
+        self.snaps = snapshots(self.W)
 
     def row(self, id_, check, cls, evidence, heal="none", kind=None, **kw):
         d = {"id": id_, "check": check, "class": cls, "evidence": evidence, "heal": heal, "result": "not rerun", "heal_kind": kind}
@@ -263,7 +281,7 @@ class Run:
         c, det = r["check"], r["detail"]
         id_ = "data:" + c
         if r.get("verdict") == "NEW_ENDPOINT":   # WM1: "status 404 -> 200" read as counts 404 -> 200, called lost data
-            return self.row(id_, c, "likely-real", f"{det}: a new surface the old app did not have (often an updated module's "
+            return self.row(id_, c, "likely-real", **acceptable(r, self.snaps), evidence=f"{det}: a new surface the old app did not have (often an updated module's "
                             "API doc); nothing was lost, but a person accepts it in writing or switches it off")
         n = counts_of(det)
         if "gone" in det or "lost" in det or "dropped" in det or (n and n[1] < n[0]):
@@ -274,8 +292,8 @@ class Run:
             return self.row(id_, c, "startup-noise", why, heal="allow line written to heal-allow.txt, accepted with this reason", kind="allow",
                             allow=f"{c} {allow_pattern(det)} # {why}")
         if self.twin_present:
-            return self.row(id_, c, "likely-real", f"{det}; the same check does not differ between two starts of the old app, so start noise does not explain it")
-        return self.row(id_, c, "likely-real", f"{det}; no restart control (twin-old.md) to tell start noise from an upgrade change")
+            return self.row(id_, c, "likely-real", **acceptable(r, self.snaps), evidence=f"{det}; the same check does not differ between two starts of the old app, so start noise does not explain it")
+        return self.row(id_, c, "likely-real", **acceptable(r, self.snaps), evidence=f"{det}; no restart control (twin-old.md) to tell start noise from an upgrade change")
 
     def log_row(self, r):
         c, det = r["check"], r["detail"]
@@ -661,14 +679,20 @@ def finalize(W):
     for r in drows:
         if r["verdict"] == "PASS*":
             acc.setdefault(r["check"], []).append(r["detail"])
-    still = {r["check"] for r in drows if r["verdict"] in ("FAIL", "REVIEW", "INVALID", "NEW_ENDPOINT")}
+    bad = {r["check"]: r for r in drows if r["verdict"] in ("FAIL", "REVIEW", "INVALID", "NEW_ENDPOINT")}
+    snaps = snapshots(W)
     for x in res["rows"]:
         if not x["id"].startswith(("data:", "log:")):
             continue
         if "open_class" in x:   # closed by an earlier diff.md: judged again on this one (an answer withdrawn, or a bigger loss)
             x["class"], x["result"] = x.pop("open_class"), x.pop("open_result")
+        r = bad.get(x.get("check"))
+        if r and x["class"] == "likely-real" and x["id"].startswith("data:"):   # what the question covers is what this diff compared, also in a heal.json from before `detail`
+            ok = acceptable(r, snaps)
+            if not ok or x["evidence"].startswith(ok["detail"]):
+                x.pop("detail", None), x.pop("pin", None), x.update(ok)
         # diff.md of the run before can still be here (the heal step runs before the gate): an accept of a smaller loss closes nothing
-        if x["class"] in OPEN_CLASSES and x.get("check") in acc and x["check"] not in still and (not x.get("detail") or x["detail"] in [d.split(" (accepted: ")[0] for d in acc[x["check"]]]):
+        if x["class"] in OPEN_CLASSES and x.get("check") in acc and x["check"] not in bad and (not x.get("detail") or x["detail"].strip() in [re.split(r" \((?:accepted|noted): ", d)[0].strip() for d in acc[x["check"]]]):
             x["open_class"], x["open_result"] = x["class"], x["result"]
             x["class"], x["result"] = "accepted", "accepted in writing: gate row is PASS* (allow file)"
     # #392: the same for a journey: a person accepted exactly this failure in regression-decisions.txt (bin/regaccept.py). Only a journey
@@ -734,7 +758,7 @@ def summary(W):
 OPTIONS = {
     "real-regression": ("fix the app (the upgrade changed behaviour) | accept the change as intended, in writing | the old behaviour was wrong, say so in writing",
                         "fix the app: the old version passes it, so a person must see why the new one does not"),
-    "likely-real": ("read the evidence and classify it | fix the app | accept in writing with a reason",
+    "likely-real": ("read the evidence and classify it | fix the app | a person accepts it in writing with a reason, each row on its own",
                     "open the screenshot or log line named in the evidence first; most of these resolve in minutes"),
 }
 
@@ -759,16 +783,26 @@ def nj_text(W):
             js = jload(W / "e2e-after/after/summary.json", {"journeys": {}})["journeys"]
             out += [f"- `{x['id']}`: {regaccept.named(x, js).split(': ', 1)[1]} (result: {x['result']})" + ("" if regaccept.write_for(x, js, "accepted") else " | no measured failure, an answer does not cover it: run the user paths again first") for x in rows]
         else:
-            out += [f"- `{x['id']}`: {x['evidence'][:240]} (result: {x['result']})" for x in rows[:12]]
-            if len(rows) > 12:
-                out.append(f"- ... and {len(rows) - 12} more in heal.json")
+            data = [x for x in rows if x["id"].startswith("data:")]   # each is its own question, so every one is named
+            rest = [x for x in rows if x not in data]
+            for x in data:
+                q = regaccept.data_item(x)
+                out.append(f"- `{x['id']}`: {x['evidence'][:240]} (result: {x['result']})" + (f" | its own question: {q}" if q else
+                           " | not measured, an answer does not cover it: repair the measurement first"))
+            out += [f"- `{x['id']}`: {x['evidence'][:240]} (result: {x['result']})" for x in rest[:12]]
+            if len(rest) > 12:
+                out.append(f"- ... and {len(rest) - 12} more in heal.json")
+            if any(regaccept.data_item(x) for x in data):
+                out.append("\nA person answers a data row on its own card in the cockpit, or in the chat, once per row: decisions.py add --item <its own question> "
+                           "--choice fix|accept --by \"<name>\" --source chat --reason \"<why>\". The accept covers that row exactly as it is now.")
         out.append(f"\nOptions: {opts}.\nRecommendation: {rec}.\n")
     return "\n".join(out)
 
 
 def writes(W):
     """What "accept" and "the old behaviour was wrong" at a stop write, one KEY|FILE|LINE per open regression (nj_writes form): a journey
-    line for its own failure in regression-decisions.txt, a data or log row with its own detail in allow.txt. A likely-real row has none."""
+    line for its own failure in regression-decisions.txt, a data or log row with its own detail in allow.txt. A likely-real row has none:
+    a data row is accepted on its own question (regaccept.data_item), a log or journey row by hand."""
     W = Path(W)
     js = jload(W / "e2e-after/after/summary.json", {"journeys": {}})["journeys"]
     out = []
