@@ -23,7 +23,7 @@ diff step passes these to the gate).
 | test-setup, seedname | the old app passes, the new one fails on an error dialog, and the new app's journey log names a SEEDED value as a missing entity (`Entity does not exist: s294x2`: `seed_pg.py` filled a String attribute that holds a model name with junk) | `bin/seedname_fix.py` makes the entity-name attribute a real entity (`System.User`) and its member attribute a real String attribute (`Name`) in the base of BOTH reruns; `work/seedname-set.txt` (lines `table.column = value  # reason`) overrides. The row is never silent: `heal-gate-notes.txt` / `gate-notes-effective.txt` carry an owner-facing line (below) |
 | removed | the journey's page or microflow is in a module the owner removed on purpose: a module line `Mod.* # reason` in `approved.txt` (by hand, or `decisions.py apply`). Checked before every other journey class. With `heal-new-docs.json` (`heal.py docs` on the new model, written by the step) the module must be gone from the new model too | none: accepted with the decision's reason ("accepted: removed on purpose: ..."), never a regression question. The same line closes the gate's journeys rung: the diff step runs `heal.py evidence`, which adds `act-Mod.* REMOVED approved.txt` (the `REMOVED` evidence class, #336) to the person's `baseline-evidence.txt` in `baseline-evidence-effective.txt`, so those journeys are PASS* there too |
 | real-regression | the old app passes and the new one fails, rows or columns of the old data are gone, a new ERROR in the start log | none |
-| likely-real | nothing above explains it, or a heal ran and the row stays | none |
+| likely-real | nothing above explains it, or a heal ran and the row stays | none; a person can accept a data row (Rules) |
 
 ## Seeded model names (behaviour change, owner-facing)
 
@@ -40,7 +40,13 @@ listed as "needs a decision": check production configurations with an empty or w
 - Heal the test, never the app. The heal step never accepts a row that may be a real defect: it becomes one NEEDS-JUDGMENT item
   (exit 12 from the diff step) with options and a recommendation (`heal.py nj`). A person's "accept" or "old behaviour was wrong" there covers
   every regression the question lists, for exactly what failed now (`heal.py writes`; journeys go to `regression-decisions.txt`, data and log rows to `allow.txt`).
-  Likely-real rows are not covered. Only a person can give that answer; a line written by hand in `allow.txt` still counts without one (start noise needs it),
+  Likely-real rows are not covered: one "accept" never takes a pile that nobody explained. Each likely-real **data** row has its own question, on its
+  own card and in the list of the stop: `decisions.py add --item data:<check>.<hash> --choice fix|accept --by "<name>" --source chat --reason "<why>"`
+  (an accept needs the full id that `decisions.py pending` prints, "fix" also works with `data:<check>` alone). The accept covers that row as it is now:
+  the line ends in ` @<8 hex>` when the detail does not show the values ("values changed (non-null 1 -> 2)"), so other values ask again; a rerun of the
+  `after` step can write new values and then asks again too: show the person the row again, never use the earlier yes for the new id. When the values
+  return to exactly the ones accepted, the earlier yes counts again without a question. "fix" takes it back. Recommend "fix", unless a brain or playbook note explains the row: then quote that note when you ask. A log or journey row that is likely-real
+  has no such question. Only a person can give these answers; a line written by hand in `allow.txt` still counts without one (start noise needs it),
   and `gate-summary.md` lists an accepted loss without a name as `no person's name on this accept`. The stop's page starts with the brain's
   matching notes (`brain notes:`, top 3, path + title, or `brain notes: none matched`; nothing without a brain): read them first.
 - At most 2 rounds. Round 2 only runs when round 1 changed something; a row whose heal already ran is not healed again
