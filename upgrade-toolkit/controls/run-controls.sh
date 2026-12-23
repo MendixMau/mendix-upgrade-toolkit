@@ -98,7 +98,7 @@
 set -u
 # B4T1-4, B4N1-1: a worker's upg-env.sh exports UPG_EXTRA (--network host -e HTTPS_PROXY ...) and UPG_UPDATE_CMD; the
 # controls inherited them and 2 mxrun controls FAILed in every sourced shell. Controls set what they need themselves.
-unset UPG_EXTRA UPG_UPDATE_CMD
+unset UPG_EXTRA UPG_UPDATE_CMD UPG_CLI
 here=$(cd "$(dirname "$0")" && pwd)
 TK=$(cd "$here/.." && pwd); B=$TK/bin; FX=$here/fixtures; EXP=$here/expected
 LAB=${UPG_LAB:-$HOME/field-lab}
@@ -14634,6 +14634,78 @@ ctl pipeline-oldapp-sample-accepted-not-walked-pass 0 'the owner chose to go on 
 ctl pipeline-oldapp-sample-off-pass 0 'old-app sample off \(UPG_OLDAPP_SAMPLE=0\)' '^went on$' '!calls: walk' -- env OFF=1 $OAC pipe-off $T/oac/p-off
 ctl pipeline-oldapp-sample-wired-pass 0 '^  oldapp_sample "\$old" "\$roles"' -- sed -n '/^step_basewalk() {/,/^}/p' $B/cloud/upgrade-pipeline.sh
 ctl pipeline-oldapp-full-report-wired-pass 0 'oldapp_check\.py" judge "\$WORK/e2e-before-picked"' -- sed -n '/^step_journeys() {/,/^}/p' $B/cloud/upgrade-pipeline.sh
+
+# --- UPG_CLI=ham: the Mendix CLI next to mxcli (field pilot, two Marketplace apps 10.24 -> 11.18; fixtures/ham = captured output) -------------
+HM=$T/ham; mkdir -p $HM/app; : > $HM/App.mpr; : > $HM/app/App.mpr; HC="bash $here/ham_control.sh"; HP=$B/cloud/upgrade-pipeline.sh
+printf '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" != -j ] || cp "$HAM_FIX" "$2"; shift; done\nexit $HAM_RC\n' > $HM/mendix; chmod +x $HM/mendix
+ctl ham-check-app2-all-eleven-catch 1 '^\[error\] \[CE7710\] "The selected nanoflow .* no longer exists\."' '^The app contains: 11 errors\.$' '^\[where\] CE2729 Atlas_Core / Snippet .AppInfo.: ' -- env MENDIX_BIN=$HM/mendix HAM_RC=1 HAM_FIX=$FX/ham/app2-modules-ham.json bash $B/ham.sh 11.18.0 mx check $HM/App.mpr
+ctl ham-check-app1-same-count-as-mx-pass 1 '^The app contains: 38 errors\.$' '^\[error\] \[CE4271\] ' -- env MENDIX_BIN=$HM/mendix HAM_RC=1 HAM_FIX=$FX/ham/app1-convert-ham.json bash $B/ham.sh 11.18.0 check $HM/App.mpr
+ctl ham-check-clean-app-pass 0 '^The app contains: 0 errors\.$' '!^\[' -- env MENDIX_BIN=$HM/mendix HAM_RC=0 HAM_FIX=$FX/ham/app2-convert-ham.json bash $B/ham.sh 11.18.0 mx check $HM/App.mpr
+env MENDIX_BIN=$HM/mendix HAM_RC=1 HAM_FIX=$FX/ham/app1-convert-ham.json bash $B/ham.sh 11.18.0 mx check $HM/App.mpr > $HM/app1.log 2>&1
+ctl ham-check-read-by-checkdiff-pass 0 '^OK: errors 38 -> 38$' '!CE' -- python3 $B/checkdiff.py $FX/ham/app1-convert-mx.log $HM/app1.log
+ctl ham-check-crash-is-not-zero-catch 4 'did not finish \(exit 18\)' '!The app contains' -- env MENDIX_BIN=$HM/mendix HAM_RC=18 HAM_FIX=$FX/ham/app2-convert-ham.json bash $B/ham.sh 11.18.0 mx check $HM/App.mpr
+ctl ham-check-exit-and-list-disagree-catch 4 'does not agree with itself' '!The app contains' -- env MENDIX_BIN=$HM/mendix HAM_RC=0 HAM_FIX=$FX/ham/app2-modules-ham.json bash $B/ham.sh 11.18.0 mx check $HM/App.mpr
+ctl ham-other-command-stops-by-name-catch 64 "'convert' has no HAM version" -- env MENDIX_BIN=$HM/mendix bash $B/ham.sh 11.18.0 mx convert $HM/App.mpr
+ctl ham-no-cli-catch 3 'no Mendix CLI' -- env MENDIX_BIN=$HM/none bash $B/ham.sh 11.18.0 mx check $HM/App.mpr
+ctl upgcli-default-mxcli-pass 0 '^mxcli$' -- env -u UPG_CLI python3 $B/upgcli.py
+ctl upgcli-typo-catch 2 'UPG_CLI=hma: unknown, use mxcli or ham' -- env UPG_CLI=hma python3 $B/upgcli.py
+# the pipeline: the whole list next to mx check's one error, a crash is not 0, nothing without UPG_CLI=ham, a step without a HAM version stops
+ctl pipeline-ham-lists-all-at-once-catch 0 'HAM lists 11 errors at once, mx check says 1 \(mx check decides\)' '^log: kept$' '--read-only-cache' '!got the key' -- $HC list $HP $HM/p1
+ctl pipeline-ham-crash-said-catch 0 'HAM check did not finish \(exit 4\), this is not 0 errors' '^log: $' '!HAM lists' -- $HC crash $HP $HM/p2
+ctl pipeline-ham-off-by-default-pass 0 '^calls: 0$' '^went on$' '!HAM|NOTE' -- $HC default $HP $HM/p3
+ctl pipeline-ham-stop-names-step-catch 3 'STOP in step .build. \(exit 3\).*no HAM version yet of: module updates\. mxcli was not used instead' '!went on' -- $HC stop $HP $HM/p4
+ctl pipeline-ham-v1-repair-is-mx-pass 0 '^went on$' -- $HC v1 $HP $HM/p5
+ctl pipeline-ham-v2-repair-stops-catch 3 'the widget refresh on an MPR v2 app' '!went on' -- $HC v2 $HP $HM/p6
+HRC="$(sed -n '/^quoted() {/p;/^rerun_cmd() {/,/^}/p' $HP)"
+ctl pipeline-ham-rerun-line-keeps-ham-catch 0 '^env UPG_CLI=ham /p\.sh --work /w --from build$' '^/p\.sh --work /w --from build$' -- bash -c "$HRC"'
+SELF=/p.sh; STEP=build; ARGS_ORIG=(--work /w); WORK=/w; unset UPG_ALLOW_BAD_PATCH; UPG_CLI=ham; rerun_cmd; echo; unset UPG_CLI; rerun_cmd; echo'
+ctl pipeline-ham-stops-before-each-mxcli-repair-catch 0 '^2 the widget refresh$' '^2 the design property rename$' '^1 the Java version setting$' '^1 giving user roles$' '^1 removing an unused sample module$' '^1 replacing deprecated widgets$' '^2 module updates$' '^1 putting model edits back$' '^1 the direct API test$' '^1 the model catalog$' -- bash -c "sed 's/^ *#.*//' $HP | grep -oE 'ham_none(_v2)? \"(the widget refresh|the design property rename|the Java version setting|giving user roles|removing an unused sample module|replacing deprecated widgets|module updates|putting model edits back|the direct API test|the model catalog)' | sed 's/.*\"//' | sort | uniq -c | sed 's/^ *//'"
+ctl ham-tool-by-hand-not-path-mxcli-catch 0 '/mxcli-container\.sh$' -- env UPG_CLI=ham UPG_MXCLI=/usr/bin/mxcli python3 -c "import sys; sys.path.insert(0, '$B'); import localedits; print(localedits.MXCLI)"
+ctl marketplace-unwritable-folder-catch 0 'cannot write in ' '^exit 2$' '!Traceback' -- python3 $here/marketplace_control.py folder $B $HM/m11
+ctl marketplace-odd-key-catch 0 'MENDIX_PAT holds a character no token has' '^exit 2$' '^api: 0 ' '^leak: none$' -- python3 $here/marketplace_control.py oddkey $B $HM/m12
+mkdir -p $HM/pwham4/state; echo 'UPG_CLI=ham' > $HM/pwham4/state/env
+ctl pipeline-ham-relaunch-without-it-said-catch 0 'was started with UPG_CLI=ham; this launch uses mxcli' -- env -u UPG_CLI bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham4 --only build --dry-run
+ctl pipeline-ham-relaunch-with-it-quiet-pass 0 '!this launch uses mxcli' -- env UPG_CLI=ham bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham4 --only build --dry-run
+ctl pipeline-ham-typo-stops-run-catch 2 'UPG_CLI=hma: unknown' '!^build ' -- env UPG_CLI=hma bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham0 --only build --dry-run
+ctl pipeline-ham-dry-build-catch 0 'ham\.sh 11\.15\.0\.1 mx check .*/ham-check-[0-9]+\.log' -- env UPG_CLI=ham bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham1 --only build --dry-run
+ctl pipeline-ham-dry-update-stops-catch 0 'STOP here with UPG_CLI=ham: no HAM version yet of: module updates' -- env UPG_CLI=ham bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham2 --only update --dry-run
+ctl pipeline-ham-dry-default-unchanged-pass 0 '!ham\.sh|HAM' -- env -u UPG_CLI bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham3 --only build --dry-run
+# every variable a tool takes its mxcli from names the wrapper that refuses, also when an mxcli is on PATH
+ctl pipeline-ham-every-mxcli-is-the-refusal-catch 0 '^MXCLI refuses$' '^UPG_MXCLI refuses$' '^UPG_MXCLI_READ refuses$' -- $HC vars $HP $HM/p7
+# module roles an update added: read from the model file with UPG_CLI=ham; an unreadable model is never "no new roles"
+HR=$HM/roles; mkdir -p $HR/app
+python3 - $HR <<'PY'
+import sqlite3, sys, bson
+def mpr(path, roles, held):
+    con = sqlite3.connect(path); con.execute("create table Unit (UnitID blob, ContainerID blob, Contents blob)")
+    add = lambda i, c, d: con.execute("insert into Unit values (?,?,?)", (bytes([i]) * 16, bytes([c]) * 16, bson.encode(d)))
+    add(1, 9, {"$Type": "Projects$ModuleImpl", "Name": "Administration"}); add(2, 9, {"$Type": "Projects$ModuleImpl", "Name": "Atlas_Core"})
+    add(3, 1, {"$Type": "Security$ModuleSecurity", "ModuleRoles": [3, {"Name": "Administrator"}, {"Name": "User"}]})
+    add(4, 2, {"$Type": "Security$ModuleSecurity", "ModuleRoles": [3] + [{"Name": r} for r in roles]})
+    add(5, 9, {"$Type": "Security$ProjectSecurity", "GuestUserRole": "Visitor", "UserRoles": [3] + [{"Name": u, "ModuleRoles": [1] + h} for u, h in held]})
+    con.commit()
+held = [("Boss", ["Administration.Administrator"]), ("Staff", ["Administration.User"]), ("Visitor", ["Administration.User"])]
+mpr(sys.argv[1] + "/original.mpr", [], held); mpr(sys.argv[1] + "/app/App.mpr", ["Administrator", "User"], held)
+con = sqlite3.connect(sys.argv[1] + "/empty.mpr"); con.execute("create table Unit (UnitID blob, ContainerID blob, Contents blob)"); con.commit()
+PY
+git -C $HR/app init -q; git -C $HR/app -c user.name=c -c user.email=c@c commit -q --allow-empty -m "step: Atlas_Core 4.8.0 (stepupdate)"
+ctl ham-modroles-from-model-file-catch 0 '^GRANT Atlas_Core\.Administrator -> user role Boss ' '^GRANT Atlas_Core\.User -> user role Staff ' '^GUEST Atlas_Core\.User: the guest role Visitor' '^modroles: 2 grant' '!user role Visitor \(' -- env UPG_CLI=ham python3 $B/repair/modroles.py $HR/app/App.mpr --original $HR/original.mpr --mxcli false
+ctl ham-modroles-unreadable-is-not-none-catch 2 'roles NOT compared' '!^modroles: 0' -- env UPG_CLI=ham python3 $B/repair/modroles.py $HR/empty.mpr --original $HR/original.mpr --mxcli false
+ctl ham-mxcli-wrapper-refuses-catch 64 "REFUSED, UPG_CLI=ham and 'mxcli exec'" -- env UPG_CLI=ham zsh $B/mxcli-container.sh exec x.mdl
+ctl ham-mxcli-wrapper-default-pass 2 'no Linux mxcli at' '!REFUSED' -- env -u UPG_CLI -u UPG_MXCLI UPG_TOOLS=$HM/notools UPG_ROOT=$HM zsh $B/mxcli-container.sh exec x.mdl
+ctl ham-localedits-diff-refused-catch 2 'has no HAM version yet, nothing was compared' -- env UPG_CLI=ham python3 $B/localedits.py $M/base/App.mpr --module Administration --mxcli-diff
+# marketplace.py: the key goes to the API host only, also over the redirect of a download; a partial or damaged file never gets the package's name
+MKC="python3 $here/marketplace_control.py"
+ctl marketplace-key-stays-on-api-host-catch 0 '^exit 0$' '^api: 4 request\(s\), with the key 4$' '^storage: 1 request\(s\), with the key 0$' '^file: complete \| leftovers: 0$' '^leak: none$' -- $MKC ok $B $HM/m1
+ctl marketplace-all-pages-catch 0 '^1\.44\.0 +10\.24\.0 +2026-01-02 +Mod$' '^rows 45$' -- $MKC versions $B $HM/m2
+ctl marketplace-http-redirect-refused-catch 0 'not https: refused' '^exit 3$' '^storage: 0 ' '^file: none \| leftovers: 0$' '^leak: none$' -- $MKC http $B $HM/m3
+ctl marketplace-cut-off-catch 0 'network error, .*cut off|network error, .*IncompleteRead' '^exit 3$' '^file: none \| leftovers: 0$' -- $MKC cut $B $HM/m4
+ctl marketplace-damaged-catch 0 'not a package' '^exit 3$' '^file: none \| leftovers: 0$' -- $MKC damaged $B $HM/m5
+ctl marketplace-storage-error-no-leak-catch 0 'HTTP 503 from localhost' '^exit 3$' '^leak: none$' -- $MKC gone $B $HM/m6
+ctl marketplace-key-refused-catch 0 'refused MENDIX_PAT \(HTTP 401\)' '^exit 2$' -- $MKC refused $B $HM/m7
+ctl marketplace-no-key-catch 0 'no MENDIX_PAT' '^exit 2$' '^api: 0 ' -- $MKC nokey $B $HM/m8
+ctl marketplace-no-such-version-catch 0 '7 has no version 9\.9\.9' '^exit 1$' '^file: none' -- $MKC noversion $B $HM/m9
+ctl marketplace-existing-file-kept-pass 0 'already there' '^exit 0$' '^api: 0 ' '^file: other content' -- $MKC kept $B $HM/m10
 
 echo
 controls_summary

@@ -48,7 +48,7 @@ Usage:
                 [--mxcli-diff] [--mxcli-cmd "prefix"] [--mxcli-project PATH-as-seen-by-prefix]
 Exit: 0 no RED and every module judged, 1 RED edits found, 2 incomplete (a module UNKNOWN, no RED) or error.
 
-Env: UPG_MXCLI (default the mxcli on PATH, else ~/.local/bin/mxcli), UPG_CACHE (default ~/.cache/upgrade-toolkit/mpk; packages are cached as
+Env: UPG_CLI=ham downloads with marketplace.py instead of mxcli (bin/upgcli.py). UPG_MXCLI (default the mxcli on PATH, else ~/.local/bin/mxcli), UPG_CACHE (default ~/.cache/upgrade-toolkit/mpk; packages are cached as
 <content id>-<version>.mpk, so a prepared cache works offline). A package that is not cached needs mxcli: without it
 localedits stops at once with one line (exit 2; T4-15, T7-1), instead of a traceback halfway.
 NETWORK (batch 1: T2-21, T3-2, T5-2, T6-9, T7-2, T8-5): a download or diff that fails with a TLS handshake timeout,
@@ -86,14 +86,16 @@ import idcheck  # noqa: E402
 import mprmodel  # noqa: E402
 import themefiles  # noqa: E402
 import uicompare  # noqa: E402
+import upgcli  # noqa: E402
 
 # UPG_MXCLI, else the mxcli on PATH (the one the shell steps call), else ~/.local/bin/mxcli. Cold WM1: with HOME set to a
 # run's own home, ~/.local/bin held an older mxcli than PATH; its DESCRIBE LAYOUT dropped the master layout, editroute
 # held both Atlas layouts and every page lost the app's shell, while the shell steps used the newer binary on PATH.
-MXCLI = os.environ.get("UPG_MXCLI") or shutil.which("mxcli") or os.path.expanduser("~/.local/bin/mxcli")
+# UPG_CLI=ham: the wrapper that refuses, so a tool run by hand does not use the mxcli on PATH either.
+MXCLI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mxcli-container.sh") if upgcli.cli() == "ham" else os.environ.get("UPG_MXCLI") or shutil.which("mxcli") or os.path.expanduser("~/.local/bin/mxcli")
 CACHE = os.environ.get("UPG_CACHE") or os.path.expanduser("~/.cache/upgrade-toolkit/mpk")
 # HTTP 500 is not here: an installed version that answers 500 is not published any more (E1 5, E4 1), a retry cannot help
-TRANSIENT = re.compile(r"TLS handshake timeout|i/o timeout|connection reset|HTTP 50[234]|HTTP 429|Too Many Requests")
+TRANSIENT = re.compile(r"marketplace: network error|TLS handshake timeout|i/o timeout|connection reset|HTTP 50[234]|HTTP 429|Too Many Requests")
 
 
 def backoff():
@@ -137,6 +139,11 @@ def modules(mpr):
     return sorted(out, key=lambda m: m["name"])
 
 
+def can_fetch():
+    """Can a package be downloaded: with UPG_CLI=ham over HTTP (marketplace.py), else when an mxcli is there."""
+    return upgcli.cli() == "ham" or os.path.isfile(MXCLI) and os.access(MXCLI, os.X_OK) or bool(shutil.which(MXCLI))
+
+
 def cached(cid, version, cache):
     mpk = os.path.join(cache, f"{cid}-{version}.mpk")
     return os.path.exists(mpk) or os.path.exists(os.path.join(mpk[:-4], "project.mpr"))
@@ -147,7 +154,7 @@ def fetch_pkg(cid, version, cache):
     os.makedirs(cache, exist_ok=True)
     mpk = os.path.join(cache, f"{cid}-{version}.mpk")
     if not os.path.exists(mpk):
-        r, net = run_retry([MXCLI, "marketplace", "download", str(cid), "--version", version, "-o", mpk],
+        r, net = run_retry(upgcli.market([MXCLI]) + ["download", str(cid), "--version", version, "-o", mpk],
                            f"download {cid} {version}")
         if r.returncode != 0 or not os.path.exists(mpk):
             return None, (r.stderr or r.stdout).strip().splitlines()[-1:] or ["download failed"], net
@@ -499,8 +506,10 @@ def main():
     # T4-15, T7-1: a missing mxcli is one line up front, not a FileNotFoundError traceback in the middle
     need = [m for m in mods if (m["cid"] or m["name"] in cids)
             and not cached(cids.get(m["name"], m["cid"]), proxies.get(m["name"], m["version"]), args.cache)]
-    if (need or (args.mxcli_diff and not args.mxcli_cmd)) and not (os.path.isfile(MXCLI) and os.access(MXCLI, os.X_OK)) \
-            and not shutil.which(MXCLI):
+    if args.mxcli_diff and upgcli.cli() == "ham":
+        print("localedits: --mxcli-diff needs mxcli and UPG_CLI=ham is set: the comparison of element contents has no HAM version yet, "
+              "nothing was compared", file=sys.stderr); sys.exit(2)
+    if (need or (args.mxcli_diff and not args.mxcli_cmd)) and not can_fetch():
         print(f"localedits: mxcli not found at {MXCLI} (set UPG_MXCLI, or prepare {args.cache}); needed for "
               + (", ".join(m["name"] for m in need) or "--mxcli-diff"), file=sys.stderr)
         sys.exit(2)

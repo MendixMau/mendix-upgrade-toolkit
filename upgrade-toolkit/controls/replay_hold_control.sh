@@ -43,7 +43,7 @@ case "$1" in
   again|summary) say() { :; } ;;
   *) mxcli_run() { echo replayed > "$MPR"; } ;;
 esac
-eval "$(sed -n '/^replay_edits() {/,/^}/p' "$P")"
+eval "$(sed -n '/^ham_on() {/p;/^ham_none() {/,/^}/p;/^replay_edits() {/,/^}/p' "$P")"
 eval "$(sed -n '/^step_gate() {/,/^}/p' "$P")"
 case "$1" in
   dirty) echo stray > "$APP/stray.txt"; replay_edits ;;

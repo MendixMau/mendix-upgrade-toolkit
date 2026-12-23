@@ -222,7 +222,7 @@ fi
 mkdir -p "$WORK"; WORK=$(cd "$WORK" && pwd)
 mkdir -p "$WORK/state" "$WORK/logs"
 # GH-282: a relaunch from a fresh shell forgot how the run was started (a colima DOCKER_HOST, the python with bson,
-# UPG_INTERVIEW_MODE=auto): it died twice, then stopped for a sign-off. The first launch records exactly three keys, never a
+# UPG_INTERVIEW_MODE=auto): it died twice, then stopped for a sign-off. The first launch records these keys (and UPG_CLI=ham), never a
 # secret, in $WORK/state/env (env_record, at the start of main). A later launch reuses DOCKER_HOST and UPG_PYTHON from it when
 # the shell sets none, one line each; a shell value wins, and a line names the difference. UPG_INTERVIEW_MODE is NEVER restored:
 # unattended stays the choice of the person launching (owner sign-offs depend on it), so a line says how to keep it.
@@ -248,12 +248,16 @@ if [ -s "$ENV_REC" ]; then
   elif [ -n "$_r" ] && [ -n "${UPG_INTERVIEW_MODE:-}" ] && [ "$_r" != "$UPG_INTERVIEW_MODE" ]; then
     echo "upgrade-pipeline.sh: resume: UPG_INTERVIEW_MODE differs from the run's first launch: this shell $UPG_INTERVIEW_MODE, first launch $_r; this shell's wins"
   fi
+  if [ "$(env_rec_get UPG_CLI)" = ham ] && [ "${UPG_CLI:-}" != ham ]; then
+    echo "upgrade-pipeline.sh: this run was started with UPG_CLI=ham; this launch uses mxcli: export UPG_CLI=ham to go on without mxcli"
+  fi
 fi
 env_record() { # the first launch only (an existing record is never rewritten); a dry run records nothing
   [ "$DRY" != 1 ] && [ ! -s "$ENV_REC" ] || return 0
   { echo "# the settings this run was first launched with (GH-282); a relaunch reuses DOCKER_HOST and UPG_PYTHON, never the interview mode"
     echo "DOCKER_HOST=${DOCKER_HOST:-}"
     echo "UPG_PYTHON=${UPG_PYTHON:-$(command -v python3 || true)}"
+    [ "${UPG_CLI:-}" != ham ] || echo "UPG_CLI=ham"
     echo "UPG_INTERVIEW_MODE=${UPG_INTERVIEW_MODE:-}"; } > "$ENV_REC" 2> /dev/null || true
 }
 # the route of this run, for the cockpit's version ladder (rung 2 keeps the one rung 1 wrote)
@@ -305,6 +309,10 @@ mxcli_host_check() {
   export MXC_MXCLI="$MXCLI"; MXCLI=""; unset UPG_MXCLI
 }
 mxcli_host_check
+# UPG_CLI=ham: the Mendix CLI does the model work and mxcli none. Unset = mxcli, nothing changes. bin/upgcli.py reads it; a typo stops here.
+if [ -n "${UPG_CLI:-}" ]; then UPG_CLI=$(python3 "$B/upgcli.py") || exit 2; export UPG_CLI; fi
+# with ham every tool of the run that would start an mxcli gets the wrapper, which refuses (exit 64): no quiet way back to mxcli
+[ "${UPG_CLI:-}" != ham ] || { MXCLI="$B/mxcli-container.sh"; export MXCLI UPG_MXCLI_READ="$MXCLI"; }   # UPG_MXCLI_READ: repair/modroles.py
 [ -z "${MXCLI:-}" ] || export UPG_MXCLI="$MXCLI"
 export UPG_EXTRA="${UPG_EXTRA:-}"
 export UPG_MXCLI_STATE="$WORK/state/mxcli-version"   # stepupdate.sh checks it too (bin/mxcli_pin.sh)
@@ -423,6 +431,7 @@ rerun_cmd() { # the command that resumes at the current step: the run's own --fr
   fi
   # an override the run was launched with: without it the printed line is refused at the patch-window check
   [ -z "${UPG_ALLOW_BAD_PATCH:-}" ] || pre+="UPG_ALLOW_BAD_PATCH=$(printf %q "$UPG_ALLOW_BAD_PATCH") "
+  [ "${UPG_CLI:-}" != ham ] || pre+="UPG_CLI=ham "   # without it the printed line would go back to mxcli without a word
   [ -z "$pre" ] || pre="env $pre"
   for v in ${ARGS_ORIG[@]+"${ARGS_ORIG[@]}"}; do
     if [ "$skip" = 1 ]; then skip=0; continue; fi
@@ -945,6 +954,16 @@ heavy() { # heavy LABEL VER tool args...: a mx/mxbuild call under the heavy lock
   local label=$1 ver=$2; shift 2
   "$B/heavy-lock.sh" "$label" "$(mxw "$ver")" "$ver" "$@"
 }
+ham_on() { [ "${UPG_CLI:-mxcli}" = ham ]; }
+# ham_none stands before a repair starts, never inside one: x() sends a repair's output to the log, and a repair may have written already
+ham_bin() { local b=${MENDIX_BIN:-$(command -v mendix 2> /dev/null || true)}; echo "${b:-$HOME/.local/bin/mendix}"; }   # as bin/ham.sh finds it
+ham_none() { # ham_none WHAT: called before mxcli would run. With UPG_CLI=ham: WHAT has no HAM version yet, say so and stop (exit 3), never mxcli instead
+  ham_on || return 0
+  if [ "$DRY" = 1 ]; then say "+ STOP here with UPG_CLI=ham: no HAM version yet of: $1"; return 0; fi
+  echo "upgrade-pipeline.sh: STOP in step '$STEP' (exit 3): UPG_CLI=ham, and the toolkit has no HAM version yet of: $1. mxcli was not used instead. To let mxcli do it, rerun with UPG_CLI=mxcli." >&2
+  note "UPG_CLI=ham: stopped, no HAM version yet of: $1"
+  exit 3
+}
 mxcli_run() { if [ -n "${MXCLI:-}" ] && [ -x "$MXCLI" ]; then "$MXCLI" "$@"; else "$B/mxcli-container.sh" "$@"; fi; }
 # GM-8 / NR2-7: the original is a git ARCHIVE of the .mpr and its mprcontents/, never `git show rev:App.mpr`: on an MPR v2 app the bare
 # .mpr has no units, and impact_map, crosscalls --own, action_inventory and journey_scope would read nothing. mprcontents/ lands
@@ -1119,7 +1138,8 @@ preflight() {
     ls -d "$UPG_TOOLS/runtime-$v" "$UPG_TOOLS/runtime-${v%.*}" > /dev/null 2>&1 || need_path "$UPG_TOOLS/runtime-$v" "runtime $v"
   done
   [ -z "$TARGET2" ] || need_path "$UPG_TOOLS/mxbuild-$TARGET2" "rung 2 mxbuild toolset"
-  [ -n "${MXCLI:-}" ] && [ -x "${MXCLI:-}" ] || need_path "$UPG_TOOLS/mxcli-linux" "mxcli (MXCLI in env.sh, or tools/mxcli-linux)"
+  if ham_on; then need_path "$(ham_bin)" "Mendix CLI (UPG_CLI=ham: MENDIX_BIN, mendix on PATH, or ~/.local/bin/mendix)"
+  elif [ -z "${MXCLI:-}" ] || [ ! -x "${MXCLI:-}" ]; then need_path "$UPG_TOOLS/mxcli-linux" "mxcli (MXCLI in env.sh, or tools/mxcli-linux)"; fi
   [ -x "$B/heavy-lock.sh" ] || need_path "$B/heavy-lock.sh(+x)" "toolkit scripts"
 }
 
@@ -1373,6 +1393,7 @@ Decide, in writing: (a) wrap it in a host app (an app with a home page, a theme 
       nj_flush
     fi
   fi
+  ham_none "the model catalog and the list of local edits (mxcli catalog, mxcli marketplace diff)"
   must mxcli_run -p "$MPR" -c "REFRESH CATALOG FULL"
   # mxcli marketplace diff finds its toolchain at ~/.mxcli/mxbuild/<ver>; a run over shared toolsets never ran setup.sh (GA1: 16 of 16 UNKNOWN)
   [ "$DRY" = 1 ] || bash "$B/mxbuild_link.sh" "$UPG_TOOLS" "$SOURCE" ${TARGET:+"$TARGET"} ${TARGET2:+"$TARGET2"} ${VIA:+"$VIA"} 2>&1 | while IFS= read -r l; do note "$l"; done
@@ -2300,6 +2321,7 @@ run_stepupdate() { # run_stepupdate PLAN label
       tail -n 1 "$WORK/rungfit-$2.out" | while IFS= read -r l; do note "$l"; done
     fi
   fi
+  ham_none "module updates (mxcli marketplace update)"
   [ -f "$WORK/approved.txt" ] || { [ "$DRY" = 1 ] || printf '# accepted step-idcheck findings: <pattern> # reason\n' > "$WORK/approved.txt"; }
   plan_loss_apply
   # an MPR name with a space broke the unquoted {mpr} in T1, T4, T8: quote it
@@ -2411,7 +2433,7 @@ replay_edits() { # replay_edits [pre]: pre = only modules the post-convert plan 
     rc=0 clean=1
     [ "$DRY" = 1 ] || [ -z "$(git_app status --porcelain 2> /dev/null)" ] || clean=0
     case "$f" in
-      *.mdl) xo "$WORK/replay-$mod.out" mxcli_run exec "$f" -p "$MPR" || rc=$?
+      *.mdl) ham_none "putting model edits back (mxcli exec, $f)"; xo "$WORK/replay-$mod.out" mxcli_run exec "$f" -p "$MPR" || rc=$?
              # F14 (Purchase Request 10.24, real run): MendixSSO 10.6.2 dropped the six associations PurchaseApprovals
              # owns into MendixSSOUser. Re-created by MDL they get new GUIDs (DROP + ADD column, the data is gone), so
              # replay/<Module>.guids names the elements whose ORIGINAL GUID goes back (restore_guid.py, one per line)
@@ -2543,6 +2565,7 @@ kept_owner_assocs() {
 # update: module updates with the post-convert plan; kept modules are routed (route_kept), the rest decided at the gate.
 step_update() {
   [ -f "$WORK/plan.txt" ] || [ "$DRY" = 1 ] || { nj_meta agent; nj_add 13 "plan.txt missing" "$WORK/plan.txt does not exist"; nj_flush; }
+  if [ "$DRY" = 1 ] || grep -qvE '^[[:space:]]*(#|$)' "$WORK/plan.txt"; then ham_none "module updates (mxcli marketplace update)"; fi
   # an update rerun cannot redo this rung's replays: the module steps read as applied ("0 committed"), replay skips what the
   # log holds, and the replayed copies and menu pointers stay. Cold WM1: an older replay's empty Account_Overview copy
   # stayed in the menu after the rerun, the Local Users tab showed nothing. Rewind to the convert commit first.
@@ -2666,6 +2689,19 @@ mxcheck() { # writes $WORK/check-N.log, sets CHECK_LOG
       "$(grep -m1 -E '^ERROR' "$CHECK_LOG" 2> /dev/null | cut -c1-200 || true)" >> "$CHECK_LOG"
   fi
 }
+# ham_list: with UPG_CLI=ham, every error at once next to mx check, which reports one layer at a time (field pilot: 1 error, then 10 more
+# after its repair). A list for the person or agent who repairs, never the verdict: every count and stop below reads mx check's log.
+HAM_LOG=""
+ham_list() {
+  ham_on || return 0
+  HAM_LOG="$WORK/ham-check-$CHECK_N.log"; local rc=0
+  if [ "$DRY" = 1 ]; then printf '+ %s check %s > %s\n' "$B/heavy-lock.sh ham-check $B/ham.sh $TARGET mx" "$MPR" "$HAM_LOG"; return 0; fi
+  "$B/heavy-lock.sh" ham-check "$B/ham.sh" "$TARGET" mx check "$MPR" > "$HAM_LOG" 2>&1 || rc=$?
+  if grep -q 'The app contains:' "$HAM_LOG" 2> /dev/null; then
+    say "        HAM lists $(open_errors "$HAM_LOG") errors at once, mx check says $(open_errors "$CHECK_LOG") (mx check decides): $HAM_LOG"
+    note "HAM check: $(open_errors "$HAM_LOG") errors, mx check: $(open_errors "$CHECK_LOG"), see $HAM_LOG"
+  else say "        HAM check did not finish (exit $rc), this is not 0 errors: $HAM_LOG"; note "HAM check did not finish (exit $rc), see $HAM_LOG; mx check decides"; HAM_LOG=""; fi
+}
 has_code() { grep -q "\[$1\]" "$CHECK_LOG" 2> /dev/null; }
 # GF-42: MPR v2 (Git, mprcontents/*.mxunit) must stay v2. bin/mprstorage.sh compares the work tree with HEAD; a collapse is undone
 mpr_v2() { [ -n "$(find "$APP/mprcontents" -name '*.mxunit' -print -quit 2> /dev/null)" ]; }
@@ -2676,6 +2712,7 @@ storage_ok() { # storage_ok "what": 0 = format unchanged, else says so, undoes t
   note "$1: $msg"; say "        REFUSED $1: $msg"
   git_app checkout -q -- . ; git_app clean -fdq; return 1
 }
+ham_none_v2() { ! mpr_v2 || ham_none "$1 on an MPR v2 app"; }   # on MPR v1 these repairs are Mendix's own mx, not mxcli
 mxcli_bin() { if [ -n "${MXCLI:-}" ] && [ -x "$MXCLI" ]; then echo "$MXCLI"; else echo "$B/mxcli-container.sh"; fi; }
 update_widgets() { # row 5: mx update-widgets on MPR v1; on MPR v2 it rewrites the project as v1 (GF-42, NR2-14), so mxcli fix widgets
   local rc=0
@@ -2787,6 +2824,7 @@ widget_routes() {
     esac
     grep -qE -- "$pat" "$WORK/widgetroute.txt" || continue
     rm -f "$WORK/widgetroute-done.new"
+    if [ "$pass" = remove ]; then ham_none "removing an unused sample module (mxcli exec)"; else ham_none_v2 "replacing deprecated widgets (mxcli fix widgets)"; fi
     try_fix "$subj" repair-widgetroute CE0463 widgetroute_pass "$pass"
     if [ "$(git_app log -1 --format=%s)" = "repair: $subj" ]; then
       [ ! -f "$WORK/widgetroute-done.new" ] || cat "$WORK/widgetroute-done.new" >> "$WORK/widgetroute-done.txt"
@@ -2888,6 +2926,7 @@ $pjl"
   local f
   for f in "$WORK"/check-*.log; do if [ -e "$f" ]; then CHECK_N=$((CHECK_N + 1)); fi; done
   mxcheck
+  ham_list   # before the first repair: a repair with no HAM version yet can stop the step
   # row 1: literal backslashes in file names (OQL package)
   if [ "$DRY" = 1 ] || [ -n "$(find "$APP" -maxdepth 1 -name '*\\*' -print -quit)" ]; then
     try_fix "backslash paths" repair-row-1 CE0463 python3 "$B/repair/backslash_paths.py" "$APP" --apply
@@ -2895,6 +2934,7 @@ $pjl"
   # row 0: Java 11 setting after a 9 -> 10 convert, and after a 10.0 to 10.6 -> 10.24 convert (CHK-3: the 10.6 project says Java11 too)
   if { [ "$DRY" = 1 ] && { [ "$(major "$SOURCE")" -le 9 ] || { [ "$(major "$SOURCE")" = 10 ] && [ "$(minor "$SOURCE")" -le 6 ]; }; }; } ||
      { [ "$DRY" != 1 ] && has_code CE2513; }; then
+    ham_none "the Java version setting (mxcli alter settings)"
     try_fix "JavaVersion Java21" repair-row-0 CE2513 mxcli_run -p "$MPR" -c "alter settings model JavaVersion = 'Java21'"
   fi
   # row 35: an expression text parameter that kept a source variable (9.24 ignored it, 10 says CE7005)
@@ -2919,7 +2959,9 @@ $pjl"
   if [ -f "$WORK/original.mpr" ]; then
     rm -f "$WORK/modroles.mdl"
     xo "$WORK/modroles.txt" python3 "$B/repair/modroles.py" "$MPR" --original "$WORK/original.mpr" --mdl "$WORK/modroles.mdl" || true
+    if [ "$DRY" != 1 ] && ham_on && ! grep -q '^modroles: [0-9]' "$WORK/modroles.txt"; then ham_none "comparing the module roles of this app, the model file could not be read ($WORK/modroles.txt)"; fi
     if [ "$DRY" != 1 ] && [ -s "$WORK/modroles.mdl" ]; then
+      ham_none "giving user roles the module roles an update added (mxcli exec; the list: $WORK/modroles.mdl)"
       rc=0; xo "$WORK/modroles-exec.out" mxcli_run exec "$WORK/modroles.mdl" -p "$MPR" || rc=$?
       [ "$rc" = 0 ] || note "modroles: exec failed (exit $rc), see $WORK/modroles-exec.out"
       commit_app "repair: map module roles the updates added" repair repair-modroles || note "modroles commit refused and undone (storage format)"
@@ -2950,8 +2992,9 @@ $pjl"
   fi
   [ "$DRY" != 1 ] || widget_routes
   # row 5, row 6
-  if [ "$DRY" = 1 ] || has_code CE0463; then try_fix "update-widgets" repair-row-5 CE0463 update_widgets; fi
+  if [ "$DRY" = 1 ] || has_code CE0463; then ham_none_v2 "the widget refresh (mxcli fix widgets)"; try_fix "update-widgets" repair-row-5 CE0463 update_widgets; fi
   if [ "$DRY" = 1 ] || has_code CE6087; then
+    ham_none_v2 "the design property rename (mxcli fix design-properties)"
     try_dprops "design properties"
   fi
   # row 36: an app theme rule written for the Data Widgets 2 markup (display: block !important on .widget-datagrid .table)
@@ -3006,14 +3049,15 @@ $pjl"
     local brnd=0 bprev
     while [ "$brnd" -lt "${UPG_BUILD_ROUNDS:-2}" ] && [ "$n" != 0 ]; do
       brnd=$((brnd + 1)); bprev=$n
-      if has_code CE0463; then try_fix "update-widgets (round $((brnd + 1)))" repair-row-5 CE0463 update_widgets; fi
-      if has_code CE6087; then try_dprops "design properties (round $((brnd + 1)))"; fi
+      if has_code CE0463; then ham_none_v2 "the widget refresh (mxcli fix widgets)"; try_fix "update-widgets (round $((brnd + 1)))" repair-row-5 CE0463 update_widgets; fi
+      if has_code CE6087; then ham_none_v2 "the design property rename (mxcli fix design-properties)"; try_dprops "design properties (round $((brnd + 1)))"; fi
       mxcheck; n=$(open_errors "$CHECK_LOG")
       if [ "$n" -ge "$bprev" ]; then note "build loop round $((brnd + 1)): $bprev -> $n errors, no progress: stop"; break; fi
       note "build loop round $((brnd + 1)): $bprev -> $n errors"
     done
   fi
   if [ "$DRY" != 1 ] && [ "$n" != 0 ]; then
+    ham_list
     java_wait_nj "The Java item needs your explicit answer: the Java API rewrite was not applied"
     build_owner check "$CHECK_LOG"
     nj_meta_build; nj_add 10 "mx check: $n errors after convert + updates + the fixed repair rows" "Summary file: $CHECK_LOG
@@ -3021,6 +3065,7 @@ Codes: $(grep -oE '^\[error\] *\[C[EW][0-9]+\]' "$CHECK_LOG" | grep -oE 'C[EW][0
 Work the list with steps/repair.md (rows 4, 7-10 and own-document fixes; one commit per fix; checkdiff.py after each)."
     nj_meta info; nj_file 10 "First 20 error lines" "$CHECK_LOG" 20 '^\[error\]'
     grep -q '^\[where\]' "$CHECK_LOG" 2> /dev/null && { nj_meta info; nj_file 10 "Where they are (first 20)" "$CHECK_LOG" 20 '^\[where\]'; }
+    [ -z "$HAM_LOG" ] || { nj_meta info; nj_file 10 "HAM lists $(open_errors "$HAM_LOG") errors at once (first 40); mx check can hide errors behind these $n. Repair the whole list in one round; the codes can differ" "$HAM_LOG" 40 '^\[(error|where)\]'; }
     if has_code CE1613 && grep -q '^  GONE' "$WORK/owngone.out" 2> /dev/null; then
       nj_meta info; nj_file 10 "Own documents use targets the module update dropped (CE1613; steps/repair.md row 28)" "$WORK/owngone.out" 20 '^(OWN|  GONE)'
     fi
@@ -3499,6 +3544,7 @@ apidirect_run() {
 step_apidirect() {
   if [ "$DRY" = 1 ]; then say "+ apidirect.py inventory/prepare/drive/compare: every consumed REST call on a throwaway copy of the old and the new app"; return 0; fi
   apidirect_on || { note "apidirect is off (UPG_APIDIRECT=0, or no original.mpr / stand-in inventory)"; return 0; }
+  ham_none "the direct API test, which adds a test microflow to a copy (mxcli exec; UPG_APIDIRECT=0 leaves the test out)"
   apidirect_run
 }
 step_diff() {
@@ -3734,6 +3780,7 @@ record_runlog() {
 # (or --only triage) re-records on purpose. A run that predates the pin records on its first checked step, and says so.
 mxcli_pin() { # mxcli_pin STEP
   [ "$DRY" != 1 ] || return 0
+  ! ham_on || return 0   # no mxcli runs, so there is no version to hold
   case "$1" in fetch|propose) return 0 ;; esac
   local sf="$WORK/state/mxcli-version" rc=0 reset=0
   if [ "$1" = triage ] && { [ "$FROM" = triage ] || [ "$FROM" = fetch ] || [ "$ONLY" = triage ]; }; then reset=1; fi

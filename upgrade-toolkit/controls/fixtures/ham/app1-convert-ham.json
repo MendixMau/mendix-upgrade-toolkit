@@ -1,0 +1,607 @@
+{
+  "serialization_version": 1,
+  "errors": [
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_TimelineViewer_Timeline_Full'",
+          "element-name": "Accordion 'accordion1'",
+          "element-id": "61db91e8-1947-4709-9843-32b016dcf8d8",
+          "unit-id": "2afbace6-c633-4248-86ad-536803b4cab5"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_TimelineViewer_Timeline_Full'",
+          "element-name": "Container 'container13'",
+          "element-id": "f39b1d52-9e01-4a60-8a4e-4e8dcc79c3d6",
+          "unit-id": "2afbace6-c633-4248-86ad-536803b4cab5"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_TimelineViewer_Timeline_Tasks'",
+          "element-name": "Container 'container13'",
+          "element-id": "14a94d32-455e-41c3-b0c0-d3c10e063e8e",
+          "unit-id": "9b1e99fa-ed99-42b9-9f7b-20c4b8232a07"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_TimelineViewer_Timeline_Tasks'",
+          "element-name": "Accordion 'accordion1'",
+          "element-id": "1fd6c9fc-3511-46da-9f37-77428edecd1d",
+          "unit-id": "9b1e99fa-ed99-42b9-9f7b-20c4b8232a07"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivityRecord_ActivityIcon'",
+          "element-name": "Container 'container17'",
+          "element-id": "0dc3ee65-555e-4e8c-9983-950e1f530909",
+          "unit-id": "66a805ef-867b-49e9-91cb-9e47da42595d"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivityRecord_ActivityIcon'",
+          "element-name": "Container 'container26'",
+          "element-id": "11bc3672-21fb-4d33-b208-3c2f261d0bd3",
+          "unit-id": "66a805ef-867b-49e9-91cb-9e47da42595d"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivityRecord_ActivityIcon'",
+          "element-name": "Container 'container18'",
+          "element-id": "1306bcd3-d802-451b-a0b2-d41647113c1b",
+          "unit-id": "66a805ef-867b-49e9-91cb-9e47da42595d"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivityRecord_ActivityIcon'",
+          "element-name": "Container 'container14'",
+          "element-id": "2dcdaf69-7a2b-45b3-96d9-da047de7390e",
+          "unit-id": "66a805ef-867b-49e9-91cb-9e47da42595d"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivityRecord_ActivityIcon'",
+          "element-name": "Container 'container27'",
+          "element-id": "58a559c6-1575-45a3-adb3-6ad145e1398e",
+          "unit-id": "66a805ef-867b-49e9-91cb-9e47da42595d"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivityRecord_ActivityIcon'",
+          "element-name": "Container 'container16'",
+          "element-id": "5d6cee43-a609-4414-86c7-2b7f304e2ab8",
+          "unit-id": "66a805ef-867b-49e9-91cb-9e47da42595d"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivityRecord_ActivityIcon'",
+          "element-name": "Container 'container25'",
+          "element-id": "6b537a04-aaf9-460e-9a06-3410b80917eb",
+          "unit-id": "66a805ef-867b-49e9-91cb-9e47da42595d"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivityRecord_ActivityIcon'",
+          "element-name": "Container 'container21'",
+          "element-id": "70862fa3-5b8c-4042-a1dd-faf421619525",
+          "unit-id": "66a805ef-867b-49e9-91cb-9e47da42595d"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivityRecord_ActivityIcon'",
+          "element-name": "Container 'container23'",
+          "element-id": "7b517e6b-4f4d-4e30-81ce-0df13aa71c3e",
+          "unit-id": "66a805ef-867b-49e9-91cb-9e47da42595d"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivityRecord_ActivityIcon'",
+          "element-name": "Container 'container20'",
+          "element-id": "7da78015-6dc2-43f6-84ea-b5c036dd989c",
+          "unit-id": "66a805ef-867b-49e9-91cb-9e47da42595d"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivityRecord_ActivityIcon'",
+          "element-name": "Container 'container22'",
+          "element-id": "9456ad04-a363-4821-8c7a-dc7ff4e9c182",
+          "unit-id": "66a805ef-867b-49e9-91cb-9e47da42595d"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivityRecord_ActivityIcon'",
+          "element-name": "Container 'container15'",
+          "element-id": "a023d2c8-3fe9-44c5-a8bb-bdf658fdbf82",
+          "unit-id": "66a805ef-867b-49e9-91cb-9e47da42595d"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivityRecord_ActivityIcon'",
+          "element-name": "Container 'container19'",
+          "element-id": "b9551719-d69b-4537-96b6-8072af703f0a",
+          "unit-id": "66a805ef-867b-49e9-91cb-9e47da42595d"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivityRecord_ActivityIcon'",
+          "element-name": "Container 'container24'",
+          "element-id": "dda2f480-4136-4265-bf77-a7c1fdddb2a3",
+          "unit-id": "66a805ef-867b-49e9-91cb-9e47da42595d"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivityRecord_ActivityIcon'",
+          "element-name": "Container 'container28'",
+          "element-id": "df8864ba-d969-450e-9a89-b4cfe271dd0c",
+          "unit-id": "66a805ef-867b-49e9-91cb-9e47da42595d"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivityRecord_Details'",
+          "element-name": "Container 'container12'",
+          "element-id": "8c90bf03-900a-4ca1-ab82-a5d2ec67c2cd",
+          "unit-id": "da0c1ecb-45b6-41cf-b836-1aaa49a1143f"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivityRecord_Details'",
+          "element-name": "Container 'container10'",
+          "element-id": "a0ae5788-9370-4515-bcc0-02fd1cdd8494",
+          "unit-id": "da0c1ecb-45b6-41cf-b836-1aaa49a1143f"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivityRecord_Details'",
+          "element-name": "Container 'container8'",
+          "element-id": "cd509aac-566c-476d-a0ff-aeac6084614c",
+          "unit-id": "da0c1ecb-45b6-41cf-b836-1aaa49a1143f"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivity_Details_ActivityType'",
+          "element-name": "Container 'container23'",
+          "element-id": "0a9b4a27-16da-46cc-b826-0468a94541c4",
+          "unit-id": "0a9fc268-95bb-424f-8e2a-04f3d5ec3547"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivity_Details_ActivityType'",
+          "element-name": "Container 'container20'",
+          "element-id": "3bf85bcd-83bc-420c-a344-883fe0757720",
+          "unit-id": "0a9fc268-95bb-424f-8e2a-04f3d5ec3547"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivity_Details_ActivityType'",
+          "element-name": "Container 'container27'",
+          "element-id": "41f34bbc-2486-49bb-bff7-e713f52cbc17",
+          "unit-id": "0a9fc268-95bb-424f-8e2a-04f3d5ec3547"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivity_Details_ActivityType'",
+          "element-name": "Container 'container17'",
+          "element-id": "5ce993a8-4533-4499-a084-1998a704fb78",
+          "unit-id": "0a9fc268-95bb-424f-8e2a-04f3d5ec3547"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivity_Details_ActivityType'",
+          "element-name": "Container 'container26'",
+          "element-id": "6df92c2f-1f24-4e50-9fab-bc3de55b4a5b",
+          "unit-id": "0a9fc268-95bb-424f-8e2a-04f3d5ec3547"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivity_Details_ActivityType'",
+          "element-name": "Container 'container21'",
+          "element-id": "854ce510-58a8-46ff-8139-102f053d2828",
+          "unit-id": "0a9fc268-95bb-424f-8e2a-04f3d5ec3547"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivity_Details_ActivityType'",
+          "element-name": "Container 'container28'",
+          "element-id": "8e73267e-b399-4871-8ef8-86aee3e9ba7e",
+          "unit-id": "0a9fc268-95bb-424f-8e2a-04f3d5ec3547"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivity_Details_ActivityType'",
+          "element-name": "Container 'container16'",
+          "element-id": "921c9830-3554-43ca-b49a-d3d08ca106d0",
+          "unit-id": "0a9fc268-95bb-424f-8e2a-04f3d5ec3547"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivity_Details_ActivityType'",
+          "element-name": "Container 'container24'",
+          "element-id": "acfba28c-5414-48b8-abbe-1c20146bee93",
+          "unit-id": "0a9fc268-95bb-424f-8e2a-04f3d5ec3547"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivity_Details_ActivityType'",
+          "element-name": "Container 'container19'",
+          "element-id": "aeda77a6-7743-4764-b938-0a22ade5273b",
+          "unit-id": "0a9fc268-95bb-424f-8e2a-04f3d5ec3547"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivity_Details_ActivityType'",
+          "element-name": "Container 'container25'",
+          "element-id": "d885ff44-b911-4942-8a2d-3df2978b2ecf",
+          "unit-id": "0a9fc268-95bb-424f-8e2a-04f3d5ec3547"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivity_Details_ActivityType'",
+          "element-name": "Container 'container22'",
+          "element-id": "de81a290-4d43-4d2e-b4ec-bccf47b66d42",
+          "unit-id": "0a9fc268-95bb-424f-8e2a-04f3d5ec3547"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivity_Details_ActivityType'",
+          "element-name": "Container 'container18'",
+          "element-id": "e1a56e5a-8614-4df1-94e0-ead5e9b349ef",
+          "unit-id": "0a9fc268-95bb-424f-8e2a-04f3d5ec3547"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivity_Details_ActivityType'",
+          "element-name": "Container 'container14'",
+          "element-id": "f70356bc-72b2-49fe-b081-f41b210e2635",
+          "unit-id": "0a9fc268-95bb-424f-8e2a-04f3d5ec3547"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE0456",
+      "message": "Condition for visibility needs to be updated.",
+      "locations": [
+        {
+          "module-id": "db606c20-3d37-4dc9-821c-39c765fc8324",
+          "module-name": "WorkflowCommons",
+          "document-name": "Snippet 'Snip_WorkflowActivity_Details_ActivityType'",
+          "element-name": "Container 'container15'",
+          "element-id": "ff9e9743-ac14-4414-9855-578b654d70d7",
+          "unit-id": "0a9fc268-95bb-424f-8e2a-04f3d5ec3547"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "The condition lists values old but the attribute now has new; set the condition again with set-widget!'s (visible ...) entry."
+    },
+    {
+      "code": "CE4271",
+      "message": "Version '3.12.0' of the module 'WorkflowCommons' is not compatible with this Mendix version. Visit the Marketplace to check for updates of 'Workflow Commons'.",
+      "locations": [],
+      "can-be-auto-fixed": false,
+      "advice": "Download a compatible version of WorkflowCommons from the Marketplace, then import it with (import-module! \"path/to/module.mpk\")."
+    }
+  ],
+  "warnings": [],
+  "deprecations": [],
+  "total-problems": 38
+}

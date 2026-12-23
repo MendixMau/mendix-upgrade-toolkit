@@ -28,6 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "repair"))
 sys.path.insert(0, HERE)
 from missing_deps import PLATFORM_WIDGETS, norm  # noqa: E402
+import upgcli  # noqa: E402
 
 # what a reader notices when this setting is lost; anything else is said with its key
 SAYS = {"configurationStorageType": "forget the column layout people saved",
@@ -79,7 +80,7 @@ def versions(cid, path, mxcli):
         if path:
             out = open(path, encoding="utf-8").read()
         else:
-            out = subprocess.run(mxcli + ["marketplace", "versions", str(cid)], capture_output=True, text=True, timeout=120).stdout
+            out = subprocess.run(upgcli.market(mxcli) + ["versions", str(cid)], capture_output=True, text=True, timeout=120).stdout
     except (OSError, subprocess.TimeoutExpired):
         return None
     rows = [(m.group(1), m.group(2)) for m in re.finditer(r"^(\d+(?:\.\d+)+)\s+(\d+(?:\.\d+)+)\s", out, re.M)]
@@ -111,7 +112,7 @@ def package(cid, ver, cache, download, mxcli):
     if not os.path.isfile(f) and download:
         os.makedirs(cache, exist_ok=True)
         try:
-            subprocess.run(mxcli + ["marketplace", "download", str(cid), "--version", ver, "-o", f], capture_output=True, text=True, timeout=300)
+            subprocess.run(upgcli.market(mxcli) + ["download", str(cid), "--version", ver, "-o", f], capture_output=True, text=True, timeout=300)
         except (OSError, subprocess.TimeoutExpired):
             pass
     return declared(f) if os.path.isfile(f) else None

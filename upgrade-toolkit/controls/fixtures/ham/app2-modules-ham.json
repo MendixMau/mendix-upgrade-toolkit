@@ -1,0 +1,232 @@
+{
+  "serialization_version": 1,
+  "errors": [
+    {
+      "code": "CE2729",
+      "message": "No read access to attribute 'AppName' in entity 'Atlas_Core.AppInfo' for user role 'Administrator' (with no roles defined in module 'Atlas_Core').",
+      "locations": [
+        {
+          "module-id": "eae08036-466f-456a-bf03-22d4597b5bd2",
+          "module-name": "Atlas_Core",
+          "document-name": "Snippet 'AppInfo'",
+          "element-name": "Text 'text1'",
+          "element-id": "8425fea8-32e5-4f69-8218-76582f2dcad9",
+          "unit-id": "288f5b49-3129-4fbd-90cc-43fc72d17148"
+        },
+        {
+          "module-id": "eae08036-466f-456a-bf03-22d4597b5bd2",
+          "module-name": "Atlas_Core",
+          "document-name": "Domain model",
+          "element-name": "Entity 'Atlas_Core.AppInfo'",
+          "element-id": "c0d5341c-2dc6-48ab-a3d6-bbd94651f41f",
+          "unit-id": "7821bbf4-adad-4e11-a86b-128b28aeb56d"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "Target entity 'Atlas_Core.AppInfo' in module 'Atlas_Core' (user role 'Administrator' holds no module role in 'Atlas_Core'). Either add a module role that already has an access rule: (add-module-roles! 'Administrator '(Atlas_Core.Administrator)) (other roles with rules: Atlas_Core.User), or grant access on 'Atlas_Core.AppInfo' with (grant! 'Atlas_Core.AppInfo '(Module.Role) 'read-only)."
+    },
+    {
+      "code": "CE2729",
+      "message": "No read access to attribute 'AppName' in entity 'Atlas_Core.AppInfo' for user role 'User' (with no roles defined in module 'Atlas_Core').",
+      "locations": [
+        {
+          "module-id": "eae08036-466f-456a-bf03-22d4597b5bd2",
+          "module-name": "Atlas_Core",
+          "document-name": "Snippet 'AppInfo'",
+          "element-name": "Text 'text1'",
+          "element-id": "8425fea8-32e5-4f69-8218-76582f2dcad9",
+          "unit-id": "288f5b49-3129-4fbd-90cc-43fc72d17148"
+        },
+        {
+          "module-id": "eae08036-466f-456a-bf03-22d4597b5bd2",
+          "module-name": "Atlas_Core",
+          "document-name": "Domain model",
+          "element-name": "Entity 'Atlas_Core.AppInfo'",
+          "element-id": "c0d5341c-2dc6-48ab-a3d6-bbd94651f41f",
+          "unit-id": "7821bbf4-adad-4e11-a86b-128b28aeb56d"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "Target entity 'Atlas_Core.AppInfo' in module 'Atlas_Core' (user role 'User' holds no module role in 'Atlas_Core'). Either add a module role that already has an access rule: (add-module-roles! 'User '(Atlas_Core.Administrator)) (other roles with rules: Atlas_Core.User), or grant access on 'Atlas_Core.AppInfo' with (grant! 'Atlas_Core.AppInfo '(Module.Role) 'read-only)."
+    },
+    {
+      "code": "CE2729",
+      "message": "No read access to attribute 'LogoUrl' in entity 'Atlas_Core.AppInfo' for user role 'Administrator' (with no roles defined in module 'Atlas_Core').",
+      "locations": [
+        {
+          "module-id": "eae08036-466f-456a-bf03-22d4597b5bd2",
+          "module-name": "Atlas_Core",
+          "document-name": "Snippet 'AppInfo'",
+          "element-name": "Image 'staticImage1'",
+          "element-id": "c31840bb-2eb3-4963-bc4d-c40295620916",
+          "unit-id": "288f5b49-3129-4fbd-90cc-43fc72d17148"
+        },
+        {
+          "module-id": "eae08036-466f-456a-bf03-22d4597b5bd2",
+          "module-name": "Atlas_Core",
+          "document-name": "Domain model",
+          "element-name": "Entity 'Atlas_Core.AppInfo'",
+          "element-id": "c0d5341c-2dc6-48ab-a3d6-bbd94651f41f",
+          "unit-id": "7821bbf4-adad-4e11-a86b-128b28aeb56d"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "Target entity 'Atlas_Core.AppInfo' in module 'Atlas_Core' (user role 'Administrator' holds no module role in 'Atlas_Core'). Either add a module role that already has an access rule: (add-module-roles! 'Administrator '(Atlas_Core.Administrator)) (other roles with rules: Atlas_Core.User), or grant access on 'Atlas_Core.AppInfo' with (grant! 'Atlas_Core.AppInfo '(Module.Role) 'read-only)."
+    },
+    {
+      "code": "CE2729",
+      "message": "No read access to attribute 'LogoUrl' in entity 'Atlas_Core.AppInfo' for user role 'User' (with no roles defined in module 'Atlas_Core').",
+      "locations": [
+        {
+          "module-id": "eae08036-466f-456a-bf03-22d4597b5bd2",
+          "module-name": "Atlas_Core",
+          "document-name": "Snippet 'AppInfo'",
+          "element-name": "Image 'staticImage1'",
+          "element-id": "c31840bb-2eb3-4963-bc4d-c40295620916",
+          "unit-id": "288f5b49-3129-4fbd-90cc-43fc72d17148"
+        },
+        {
+          "module-id": "eae08036-466f-456a-bf03-22d4597b5bd2",
+          "module-name": "Atlas_Core",
+          "document-name": "Domain model",
+          "element-name": "Entity 'Atlas_Core.AppInfo'",
+          "element-id": "c0d5341c-2dc6-48ab-a3d6-bbd94651f41f",
+          "unit-id": "7821bbf4-adad-4e11-a86b-128b28aeb56d"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "Target entity 'Atlas_Core.AppInfo' in module 'Atlas_Core' (user role 'User' holds no module role in 'Atlas_Core'). Either add a module role that already has an access rule: (add-module-roles! 'User '(Atlas_Core.Administrator)) (other roles with rules: Atlas_Core.User), or grant access on 'Atlas_Core.AppInfo' with (grant! 'Atlas_Core.AppInfo '(Module.Role) 'read-only)."
+    },
+    {
+      "code": "CE2729",
+      "message": "No access to entity 'Atlas_Core.AppInfo' for user role 'Administrator' (with no roles defined in module 'Atlas_Core').",
+      "locations": [
+        {
+          "module-id": "eae08036-466f-456a-bf03-22d4597b5bd2",
+          "module-name": "Atlas_Core",
+          "document-name": "Snippet 'AppInfo'",
+          "element-name": "Data view 'dataView1'",
+          "element-id": "f48ea1a8-5204-489d-a2f4-9b1ddd3a53b3",
+          "unit-id": "288f5b49-3129-4fbd-90cc-43fc72d17148"
+        },
+        {
+          "module-id": "eae08036-466f-456a-bf03-22d4597b5bd2",
+          "module-name": "Atlas_Core",
+          "document-name": "Domain model",
+          "element-name": "Entity 'Atlas_Core.AppInfo'",
+          "element-id": "c0d5341c-2dc6-48ab-a3d6-bbd94651f41f",
+          "unit-id": "7821bbf4-adad-4e11-a86b-128b28aeb56d"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "Target entity 'Atlas_Core.AppInfo' in module 'Atlas_Core' (user role 'Administrator' holds no module role in 'Atlas_Core'). Either add a module role that already has an access rule: (add-module-roles! 'Administrator '(Atlas_Core.Administrator)) (other roles with rules: Atlas_Core.User), or grant access on 'Atlas_Core.AppInfo' with (grant! 'Atlas_Core.AppInfo '(Module.Role) 'read-only)."
+    },
+    {
+      "code": "CE2729",
+      "message": "No access to entity 'Atlas_Core.AppInfo' for user role 'User' (with no roles defined in module 'Atlas_Core').",
+      "locations": [
+        {
+          "module-id": "eae08036-466f-456a-bf03-22d4597b5bd2",
+          "module-name": "Atlas_Core",
+          "document-name": "Snippet 'AppInfo'",
+          "element-name": "Data view 'dataView1'",
+          "element-id": "f48ea1a8-5204-489d-a2f4-9b1ddd3a53b3",
+          "unit-id": "288f5b49-3129-4fbd-90cc-43fc72d17148"
+        },
+        {
+          "module-id": "eae08036-466f-456a-bf03-22d4597b5bd2",
+          "module-name": "Atlas_Core",
+          "document-name": "Domain model",
+          "element-name": "Entity 'Atlas_Core.AppInfo'",
+          "element-id": "c0d5341c-2dc6-48ab-a3d6-bbd94651f41f",
+          "unit-id": "7821bbf4-adad-4e11-a86b-128b28aeb56d"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "Target entity 'Atlas_Core.AppInfo' in module 'Atlas_Core' (user role 'User' holds no module role in 'Atlas_Core'). Either add a module role that already has an access rule: (add-module-roles! 'User '(Atlas_Core.Administrator)) (other roles with rules: Atlas_Core.User), or grant access on 'Atlas_Core.AppInfo' with (grant! 'Atlas_Core.AppInfo '(Module.Role) 'read-only)."
+    },
+    {
+      "code": "CE2729",
+      "message": "No access to nanoflow 'Atlas_Core.GetAppInfo' for user role 'Administrator' (with no roles defined in module 'Atlas_Core').",
+      "locations": [
+        {
+          "module-id": "eae08036-466f-456a-bf03-22d4597b5bd2",
+          "module-name": "Atlas_Core",
+          "document-name": "Snippet 'AppInfo'",
+          "element-name": "Data view 'dataView1'",
+          "element-id": "f48ea1a8-5204-489d-a2f4-9b1ddd3a53b3",
+          "unit-id": "288f5b49-3129-4fbd-90cc-43fc72d17148"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "Grant the missing entity, member, page or microflow access with (grant! ...), (allow! ...) or (add-module-roles! ...)."
+    },
+    {
+      "code": "CE2729",
+      "message": "No access to nanoflow 'Atlas_Core.GetAppInfo' for user role 'User' (with no roles defined in module 'Atlas_Core').",
+      "locations": [
+        {
+          "module-id": "eae08036-466f-456a-bf03-22d4597b5bd2",
+          "module-name": "Atlas_Core",
+          "document-name": "Snippet 'AppInfo'",
+          "element-name": "Data view 'dataView1'",
+          "element-id": "f48ea1a8-5204-489d-a2f4-9b1ddd3a53b3",
+          "unit-id": "288f5b49-3129-4fbd-90cc-43fc72d17148"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "Grant the missing entity, member, page or microflow access with (grant! ...), (allow! ...) or (add-module-roles! ...)."
+    },
+    {
+      "code": "CE2729",
+      "message": "No access to microflow 'Atlas_Core.DS_Account_CurrentUser' for user role 'Administrator' (with no roles defined in module 'Atlas_Core').",
+      "locations": [
+        {
+          "module-id": "eae08036-466f-456a-bf03-22d4597b5bd2",
+          "module-name": "Atlas_Core",
+          "document-name": "Snippet 'LanguageSelectorWidget'",
+          "element-name": "Data view 'dataView1'",
+          "element-id": "85e2e04b-2c56-482f-884e-2f5575a53b5f",
+          "unit-id": "3cf7f2c3-93fd-4a96-a9ee-b83096bdd5b2"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "Allow a module role held by this user role on the microflow with (allow! microflow '(Module.Role)), or assign an allowed module role with (add-module-roles! ...)."
+    },
+    {
+      "code": "CE2729",
+      "message": "No access to microflow 'Atlas_Core.DS_Account_CurrentUser' for user role 'User' (with no roles defined in module 'Atlas_Core').",
+      "locations": [
+        {
+          "module-id": "eae08036-466f-456a-bf03-22d4597b5bd2",
+          "module-name": "Atlas_Core",
+          "document-name": "Snippet 'LanguageSelectorWidget'",
+          "element-name": "Data view 'dataView1'",
+          "element-id": "85e2e04b-2c56-482f-884e-2f5575a53b5f",
+          "unit-id": "3cf7f2c3-93fd-4a96-a9ee-b83096bdd5b2"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "Allow a module role held by this user role on the microflow with (allow! microflow '(Module.Role)), or assign an allowed module role with (add-module-roles! ...)."
+    },
+    {
+      "code": "CE7710",
+      "message": "The selected nanoflow 'FeedbackModule.ACT_Open_Feedback_Modal' no longer exists.",
+      "locations": [
+        {
+          "module-id": "eae08036-466f-456a-bf03-22d4597b5bd2",
+          "module-name": "Atlas_Core",
+          "document-name": "Snippet 'FeedbackWidget'",
+          "element-name": "Call a nanoflow",
+          "element-id": "4aa28e96-16e0-40e2-af70-cc4b507cb66f",
+          "unit-id": "b2bb530a-e715-4970-89ec-a1b866ff0a4d"
+        }
+      ],
+      "can-be-auto-fixed": false,
+      "advice": "Point the reference at an existing nanoflow, such as 'closest': set the property the diagnostic names with (set-properties! element '((property closest)))."
+    }
+  ],
+  "warnings": [],
+  "deprecations": [],
+  "total-problems": 11
+}

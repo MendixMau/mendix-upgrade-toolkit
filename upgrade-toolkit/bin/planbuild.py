@@ -40,8 +40,8 @@ def package(cid, ver, cache, download):
     if not download:
         return None, "package not cached"
     try:
-        import localedits  # imported late: it reads UPG_MXCLI at import
-        if not (os.path.exists(localedits.MXCLI) or shutil.which(localedits.MXCLI)):
+        import localedits, upgcli  # imported late: it reads UPG_MXCLI at import
+        if upgcli.cli() != "ham" and not (os.path.exists(localedits.MXCLI) or shutil.which(localedits.MXCLI)):
             return None, "package not cached and no mxcli to download it"
         _mpr, err, net = localedits.fetch_pkg(cid, ver, cache)
     except Exception as e:  # a plan-time look must never crash the triage
