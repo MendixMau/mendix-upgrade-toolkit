@@ -249,11 +249,13 @@ if [ -s "$ENV_REC" ]; then
     echo "upgrade-pipeline.sh: resume: UPG_INTERVIEW_MODE differs from the run's first launch: this shell $UPG_INTERVIEW_MODE, first launch $_r; this shell's wins"
   fi
   if [ "$(env_rec_get UPG_CLI)" = ham ] && [ "${UPG_CLI:-}" != ham ]; then
-    echo "upgrade-pipeline.sh: this run was started with UPG_CLI=ham; this launch uses mxcli: export UPG_CLI=ham to go on without mxcli"
+    echo "upgrade-pipeline.sh: this run used UPG_CLI=ham before; this launch uses mxcli: export UPG_CLI=ham to go on without mxcli"
   fi
 fi
 env_record() { # the first launch only (an existing record is never rewritten); a dry run records nothing
-  [ "$DRY" != 1 ] && [ ! -s "$ENV_REC" ] || return 0
+  [ "$DRY" != 1 ] || return 0
+  # a run that goes over to HAM later adds that one line, so a relaunch without it says so too
+  if [ -s "$ENV_REC" ]; then [ "${UPG_CLI:-}" != ham ] || grep -qxF 'UPG_CLI=ham' "$ENV_REC" || echo 'UPG_CLI=ham' >> "$ENV_REC"; return 0; fi
   { echo "# the settings this run was first launched with (GH-282); a relaunch reuses DOCKER_HOST and UPG_PYTHON, never the interview mode"
     echo "DOCKER_HOST=${DOCKER_HOST:-}"
     echo "UPG_PYTHON=${UPG_PYTHON:-$(command -v python3 || true)}"
@@ -2712,11 +2714,13 @@ storage_ok() { # storage_ok "what": 0 = format unchanged, else says so, undoes t
   note "$1: $msg"; say "        REFUSED $1: $msg"
   git_app checkout -q -- . ; git_app clean -fdq; return 1
 }
-ham_none_v2() { ! mpr_v2 || ham_none "$1 on an MPR v2 app"; }   # on MPR v1 these repairs are Mendix's own mx, not mxcli
+# ham_code CODE: with UPG_CLI=ham a repair row also runs for a code only HAM sees (field trial, MPR v2: 128 CE0463 in HAM, none in mx check)
+ham_code() { ham_on && [ -n "$HAM_LOG" ] && grep -q "\[$1\]" "$HAM_LOG" 2> /dev/null; }
 mxcli_bin() { if [ -n "${MXCLI:-}" ] && [ -x "$MXCLI" ]; then echo "$MXCLI"; else echo "$B/mxcli-container.sh"; fi; }
 update_widgets() { # row 5: mx update-widgets on MPR v1; on MPR v2 it rewrites the project as v1 (GF-42, NR2-14), so mxcli fix widgets
   local rc=0
-  if mpr_v2; then "$B/heavy-lock.sh" fix-widgets "$(mxcli_bin)" fix widgets -p "$MPR" || rc=$?
+  if mpr_v2 && ham_on; then "$B/heavy-lock.sh" fix-widgets "$B/ham.sh" "$TARGET" update-widgets "$MPR" || rc=$?
+  elif mpr_v2; then "$B/heavy-lock.sh" fix-widgets "$(mxcli_bin)" fix widgets -p "$MPR" || rc=$?
   else heavy update-widgets "$TARGET" mx update-widgets "$MPR" || rc=$?; fi
   [ "$rc" = 0 ] && widgetvalues_note "after update-widgets"
   return $rc
@@ -2747,7 +2751,8 @@ widgetvalues_note() { # widgetvalues_note "after <what>"
   return 0
 }
 try_dprops() { # row 6: the guard around mx rename-design-properties; on MPR v2 the fixer is mxcli fix design-properties (GF-42)
-  if mpr_v2; then try_fix "$1" repair-row-6 CE6087 "$B/repair/design_props_guard.sh" "$APP" "$TARGET" --fixed CE6087 -- "$(mxcli_bin)" fix design-properties -p APP
+  if mpr_v2 && ham_on; then try_fix "$1" repair-row-6 CE6087 "$B/repair/design_props_guard.sh" "$APP" "$TARGET" --fixed CE6087 -- "$B/ham.sh" "$TARGET" rename-design-properties APP
+  elif mpr_v2; then try_fix "$1" repair-row-6 CE6087 "$B/repair/design_props_guard.sh" "$APP" "$TARGET" --fixed CE6087 -- "$(mxcli_bin)" fix design-properties -p APP
   else try_fix "$1" repair-row-6 CE6087 "$B/repair/design_props_guard.sh" "$APP" "$TARGET" --fixed CE6087 -- "$(mxw "$TARGET")" "$TARGET" mx rename-design-properties APP; fi
 }
 try_fix() { # try_fix "subject" RULE CODES cmd...: run a fixer, re-check, keep when checkdiff says not worse, else undo
@@ -2824,7 +2829,7 @@ widget_routes() {
     esac
     grep -qE -- "$pat" "$WORK/widgetroute.txt" || continue
     rm -f "$WORK/widgetroute-done.new"
-    if [ "$pass" = remove ]; then ham_none "removing an unused sample module (mxcli exec)"; else ham_none_v2 "replacing deprecated widgets (mxcli fix widgets)"; fi
+    [ "$pass" != remove ] || ham_none "removing an unused sample module (mxcli exec)"
     try_fix "$subj" repair-widgetroute CE0463 widgetroute_pass "$pass"
     if [ "$(git_app log -1 --format=%s)" = "repair: $subj" ]; then
       [ ! -f "$WORK/widgetroute-done.new" ] || cat "$WORK/widgetroute-done.new" >> "$WORK/widgetroute-done.txt"
@@ -2957,12 +2962,15 @@ $pjl"
   # module roles an update ADDED, mapped by name (WM1: Atlas_Core 4's language selector needs Atlas_Core.User; unmapped,
   # every page on an Atlas layout failed "for security reasons" while mx check stayed clean). Guest role: never granted.
   if [ -f "$WORK/original.mpr" ]; then
-    rm -f "$WORK/modroles.mdl"
-    xo "$WORK/modroles.txt" python3 "$B/repair/modroles.py" "$MPR" --original "$WORK/original.mpr" --mdl "$WORK/modroles.mdl" || true
+    rm -f "$WORK/modroles.mdl" "$WORK/modroles.grants"
+    local mg=(); ! ham_on || mg=(--grants "$WORK/modroles.grants")
+    xo "$WORK/modroles.txt" python3 "$B/repair/modroles.py" "$MPR" --original "$WORK/original.mpr" --mdl "$WORK/modroles.mdl" ${mg[@]+"${mg[@]}"} || true
     if [ "$DRY" != 1 ] && ham_on && ! grep -q '^modroles: [0-9]' "$WORK/modroles.txt"; then ham_none "comparing the module roles of this app, the model file could not be read ($WORK/modroles.txt)"; fi
     if [ "$DRY" != 1 ] && [ -s "$WORK/modroles.mdl" ]; then
-      ham_none "giving user roles the module roles an update added (mxcli exec; the list: $WORK/modroles.mdl)"
-      rc=0; xo "$WORK/modroles-exec.out" mxcli_run exec "$WORK/modroles.mdl" -p "$MPR" || rc=$?
+      rc=0
+      if ham_on; then xo "$WORK/modroles-exec.out" "$B/heavy-lock.sh" grant-roles "$B/ham.sh" "$TARGET" grant-roles "$MPR" "$WORK/modroles.grants" || rc=$?
+        [ "$rc" = 0 ] || { git_app checkout -q -- . ; git_app clean -fdq; }   # half a write is undone; the mxcli route keeps what it did
+      else xo "$WORK/modroles-exec.out" mxcli_run exec "$WORK/modroles.mdl" -p "$MPR" || rc=$?; fi
       [ "$rc" = 0 ] || note "modroles: exec failed (exit $rc), see $WORK/modroles-exec.out"
       commit_app "repair: map module roles the updates added" repair repair-modroles || note "modroles commit refused and undone (storage format)"
     fi
@@ -2992,9 +3000,8 @@ $pjl"
   fi
   [ "$DRY" != 1 ] || widget_routes
   # row 5, row 6
-  if [ "$DRY" = 1 ] || has_code CE0463; then ham_none_v2 "the widget refresh (mxcli fix widgets)"; try_fix "update-widgets" repair-row-5 CE0463 update_widgets; fi
-  if [ "$DRY" = 1 ] || has_code CE6087; then
-    ham_none_v2 "the design property rename (mxcli fix design-properties)"
+  if [ "$DRY" = 1 ] || has_code CE0463 || ham_code CE0463; then try_fix "update-widgets" repair-row-5 CE0463 update_widgets; fi
+  if [ "$DRY" = 1 ] || has_code CE6087 || ham_code CE6087; then
     try_dprops "design properties"
   fi
   # row 36: an app theme rule written for the Data Widgets 2 markup (display: block !important on .widget-datagrid .table)
@@ -3049,15 +3056,17 @@ $pjl"
     local brnd=0 bprev
     while [ "$brnd" -lt "${UPG_BUILD_ROUNDS:-2}" ] && [ "$n" != 0 ]; do
       brnd=$((brnd + 1)); bprev=$n
-      if has_code CE0463; then ham_none_v2 "the widget refresh (mxcli fix widgets)"; try_fix "update-widgets (round $((brnd + 1)))" repair-row-5 CE0463 update_widgets; fi
-      if has_code CE6087; then ham_none_v2 "the design property rename (mxcli fix design-properties)"; try_dprops "design properties (round $((brnd + 1)))"; fi
+      if has_code CE0463; then try_fix "update-widgets (round $((brnd + 1)))" repair-row-5 CE0463 update_widgets; fi
+      if has_code CE6087; then try_dprops "design properties (round $((brnd + 1)))"; fi
       mxcheck; n=$(open_errors "$CHECK_LOG")
       if [ "$n" -ge "$bprev" ]; then note "build loop round $((brnd + 1)): $bprev -> $n errors, no progress: stop"; break; fi
       note "build loop round $((brnd + 1)): $bprev -> $n errors"
     done
   fi
+  ham_list   # the last list: what mx check still hides is said before the build goes on
+  [ "$DRY" = 1 ] || [ "$n" != 0 ] || [ -z "$HAM_LOG" ] || [ "$(open_errors "$HAM_LOG")" = 0 ] ||
+    note "mx check says 0 errors, HAM still lists $(open_errors "$HAM_LOG"): look at them before the sign-off, see $HAM_LOG"
   if [ "$DRY" != 1 ] && [ "$n" != 0 ]; then
-    ham_list
     java_wait_nj "The Java item needs your explicit answer: the Java API rewrite was not applied"
     build_owner check "$CHECK_LOG"
     nj_meta_build; nj_add 10 "mx check: $n errors after convert + updates + the fixed repair rows" "Summary file: $CHECK_LOG
