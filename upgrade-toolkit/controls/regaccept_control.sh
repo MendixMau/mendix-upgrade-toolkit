@@ -34,7 +34,7 @@ diffstep() { dec apply > "$T/apply.out"; rm -f "$W/NEEDS-JUDGMENT.md"
     nj_brain_notes() { cat > /dev/null; }; nj_park() { nj_flush; }; xo() { local o=$1 a=(); shift; while [ $# -gt 0 ]; do a+=("$1"); [ "$1" != --only ] || { a+=(data,journeys); shift; }; shift; done; "${a[@]}" > "$o" 2>&1; }   # no app and no package here: two rungs
     WORK=$W RUN=$T/run SOURCE=10.24.0 TARGET=11.18.0 OLD_MDA="" DRY=0 ONLY="" APP=$T/run/app STEP=diff NJ_TMP=$T/nj NJ_CODE=0 NJ_META=""; : > "$NJ_TMP"; step_diff ) > "$T/step.out" 2>&1; }
 dec() { python3 "$B/decisions.py" "$@" --work "$W"; }
-asked() { dec pending | grep -oE '^(regression|stop):[^ ]*' | sort | tr '\n' ' '; }
+asked() { dec pending | grep -oE '^(regression|stop|data):[^ ]*' | sort | tr '\n' ' '; }
 item() { dec pending | grep -oE "^$1[^ ]*" | head -n 1; }
 yes_() { local i; for i in $(dec pending | grep -oE '^regression:[^ ]*'); do dec add --item "$i" --choice "${2:-accept}" --by "$1" --source chat --reason "the new home page is on purpose"; done; }
 accept_() { if [ "$1" = withdrawn ]; then dec pending | grep -oE '^regression:[^ ]*' > "$T/ids"; yes_ "Ana Jansen" > /dev/null; else dec add --item stop:diff:2 --choice accept --by "Ana Jansen" --source chat --reason "on purpose" > /dev/null; fi; }
@@ -57,6 +57,19 @@ PY
 show() { echo "rung journeys: $(grep -E '^\| [0-9]+ \| journeys ' "$W/gate-summary.md" | cut -d'|' -f4 | tr -d ' ')"; echo "rung data: $(grep -E '^\| [0-9]+ \| data ' "$W/gate-summary.md" | cut -d'|' -f4 | tr -d ' ')"
   [ -z "${DBG:-}" ] || cat "$W/journeys.out" "$W/data.out"
   grep -E '^  (FAIL|INVALID|ACCEPTED|decision)|^journeys: ' "$W/journeys.out"; grep -E '^- (FAIL|PASS\*) db\.' "$W/diff.md"; echo "heal open: $(python3 "$B/heal.py" writes --work "$W" 2> /dev/null | grep -c '^accept|')"; }
+# likely NAME=MD5...: values of that Administration.Account attribute that no known change explains (heal's likely-real)
+likely() { python3 - "$W/after.json" "$@" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+for x in sys.argv[2:]:
+    n, m = x.split("="); d["db"]["attributes"]["Administration.Account." + n]["md5"] = m
+json.dump(d, open(sys.argv[1], "w"))
+PY
+  python3 "$B/diff.py" "$W/before.json" "$W/after.json" --md "$W/heal-pre-diff.md" $([ ! -f "$W/allow.txt" ] || echo --allow "$W/allow.txt") > /dev/null 2>&1
+  python3 "$B/heal.py" plan --work "$W" --round 1 > /dev/null; python3 "$B/heal.py" finalize --work "$W"; }
+FN=data:db.attr.Administration.Account.FullName; EM=data:db.attr.Administration.Account.Email
+rows() { grep -E '^- (FAIL|PASS\*) db\.attr' "$W/diff.md"; }
+yesd() { dec add --item "$1" --choice "${3:-accept}" --by "$2" --source chat --reason "the names were cleaned on purpose" 2>&1; }
 world "$MSG" 2 4990; diffstep
 case $case_ in
   person) yes_ "Ana Jansen" > /dev/null; diffstep; diffstep; show; echo "asked again: $(asked | grep -c regression:)" ;;
@@ -150,5 +163,57 @@ PY
     diffstep; show; echo "asked again: $(asked)" ;;
   stop-same) g=$(dec pending | grep -E '^stop:.*final check has open' | cut -d' ' -f1); dec add --item "$g" --choice accept --by "Ana Jansen" --source chat; diffstep; echo "after the same stop: $(asked)"
     world "$OTHER" 2 12; diffstep; echo "after another failure: $(asked)" ;;
+  likely-real) # two data rows heal calls likely-real: each has its own question; a yes to one leaves the other a failure
+    likely FullName=zz1 Email=zz2; diffstep; echo "asked: $(asked)"; grep -c 'its own question: data:db.attr.Administration.Account' "$W/NEEDS-JUDGMENT.md" | sed 's/^/named at the stop: /'
+    ( cd "$T" && python3 "$B/cockpitpage.py" --work "$W" --out "$T/out.html" > /dev/null ); python3 - "$B" "$W" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import cockpitpage
+for i in cockpitpage.build_model(sys.argv[2])["items"]:
+    if i["id"].startswith("data:"): print("card", i["tech"][0], "/".join(o["key"] for o in i["options"]), "recommended", i.get("rec"))
+PY
+    grep -cE 'data:db.attr.Administration.Account.FullName\.[0-9a-f]{8}' "$T/out.html" | sed 's/^[1-9].*/yes/;s/^/on the page: /'
+    yesd "$(item "$FN")" "agent (auto)" | cut -c1-110; diffstep; echo "after the agent"; rows; yesd "$(item "$FN")" "Ana Jansen"; diffstep; echo "after the person"; rows; echo "asked after: $(asked)"; sed -n '/^Accepted regressions/,/^$/p' "$W/gate-summary.md" ;;
+  likely-real-changed) # the same words ("non-null 3 -> 3") but other values: asked again
+    likely FullName=zz1; diffstep; yesd "$(item "$FN")" "Ana Jansen"; diffstep; rows; a=$(cut -d' ' -f1-9 "$W/allow.txt" | head -n 1); likely FullName=zz9; diffstep; rows; echo "asked: $(asked)"; echo "line: $a" ;;
+  likely-real-fix) likely FullName=zz1; diffstep; yesd "$(item "$FN")" "Ana Jansen"; diffstep; rows; yesd "$FN" "agent (auto)" fix | cut -c1-60; yesd "$FN" "Ben de Wit" fix; diffstep; echo "after fix"; rows; ls "$W" | grep -c '^allow\.txt$' | sed 's/^/accept files left: /' ;;
+  likely-real-old-heal) # a heal.json from before the question existed: finalize fills the row in
+    likely FullName=zz1; diffstep; python3 - "$W/heal.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+for r in d["rows"]: r.pop("detail", None); r.pop("pin", None)
+json.dump(d, open(sys.argv[1], "w"))
+PY
+    python3 "$B/heal.py" finalize --work "$W"; echo "asked: $(asked)" ;;
+  likely-real-not-measured) # a row that was not measured cannot be accepted: it gets no question
+    python3 - "$W/after.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["db"]["entities"]["Administration.Account"] = None; json.dump(d, open(sys.argv[1], "w"))
+PY
+    likely FullName=zz1; diffstep; grep -E '^- INVALID db\.entity' "$W/diff.md"; echo "asked: $(asked)"; yesd data:db.entity.Administration.Account "Ana Jansen" | cut -c1-90 ;;
+  likely-real-short-id) # the person was asked about values A, a rerun gives B: a yes without the hash, or with A's id, is not taken for B
+    likely FullName=zz1; diffstep; a=$(item "$FN"); likely FullName=zz9; diffstep; b=$(item "$FN"); [ -n "$a" ] && [ "$a" != "$b" ] && echo "another question: yes"
+    echo "short id"; yesd "$FN" "Ana Jansen" > "$T/no"; cat "$T/no"; grep -cxF "Full id: $b" "$T/no" | sed 's/^/names the id of now: /'; echo "old id"; yesd "$a" "Ana Jansen"; diffstep; rows
+    echo "full id"; yesd "$b" "Ana Jansen"; diffstep; rows; yesd "$FN" "Ben de Wit" fix; diffstep; echo "after fix"; rows ;;
+  likely-real-back) # accepted, other values, then exactly the accepted values again: the earlier yes counts again
+    likely FullName=zz1; diffstep; yesd "$(item "$FN")" "Ana Jansen"; likely FullName=zz9; diffstep; rows; likely FullName=zz1; diffstep; echo "back"; rows; echo "asked: $(asked)" ;;
+  http-status) # a REST address that went from 200 to 500 without an error text. $2: accepted by a person at its question, or by a line written by hand
+    python3 - "$W/before.json" "$W/after.json" <<'PY'
+import json, sys
+for f, st in zip(sys.argv[1:], (200, 500)):
+    d = json.load(open(f)); d.setdefault("http", {})["/rest/shop/v1/order"] = {"status": st, "bytes": 10}; json.dump(d, open(f, "w"))
+PY
+    likely; diffstep; echo "asked: $(asked)"; heal_() { grep -o 'http[.]/rest/shop.*' "$W/diff.md" | tail -n 1; python3 -c 'import json, sys; print("heal:", *[r["class"] for r in json.load(open(sys.argv[1]))["rows"] if r["id"].startswith("data:http./rest/shop")])' "$W/heal.json"; }
+    if [ "$2" = person ]; then yesd "$(item data:http)" "Ana Jansen"; else echo 'http./rest/shop/v1/order status 200 -> 500* # known' > "$W/allow.txt"; fi
+    diffstep; heal_; echo "asked after: $(asked)"
+    sed -i.bak 's/status 200 -> 500 (accepted/status 200 -> 500  (accepted/' "$W/diff.md"; python3 "$B/heal.py" finalize --work "$W"; echo "a diff.md from before"; heal_ ;;
+  idcheck-approved) # a removal approved in approved.txt, in the words the 11.18 field run had (names replaced): idcheck.py's own JSON row hands it over
+    python3 - "$W" "$2" <<'PY'
+import json, sys
+w = sys.argv[1]; d = json.load(open(w + "/after.json")); del d["db"]["attributes"]["Administration.Account.FullName"]; json.dump(d, open(w + "/after.json", "w"))
+json.dump({"findings": [{"finding": "REMOVED", "kind": "attribute", "name": "Administration.Account.FullName", "module": "Administration", "data": True,
+    "approved": f"approved: owner approved in chat 2026-12-21, relayed by the coordinator ({sys.argv[2]}, source chat): module removal", "pattern": "Administration.Account.FullName"}]}, open(w + "/idcheck.json", "w"))
+PY
+    diffstep; sed -n '/^Accepted regressions/,/^$/p' "$W/gate-summary.md" ;;
   *) echo "unknown case $case_"; exit 2 ;;
 esac

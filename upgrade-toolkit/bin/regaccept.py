@@ -10,7 +10,8 @@ fail: is a hash of the role and every failing check (names and messages; run-spe
 step or with another message is a new question. A line without a person's name (signer.py), or the older wide form
 "journey:act-<page>.* accepted", accepts nothing and is named. Only a journey that PASSed on the old app and FAILs on the new one can be
 accepted: INVALID or not walked never becomes a pass (#392: 32 accepted journeys stayed regressions, nothing read the file).
-A lost data row is accepted in allow.txt, with the row's own detail (data_line), so a bigger loss stays FAIL. A person or an agent can also write
+A lost data row is accepted in allow.txt, with the row's own detail (data_line), so a bigger loss stays FAIL. A changed data row that may be real
+(heal.py likely-real) too, one question per row (data_item); its line ends in " @<8 hex>" (diff.py pin) when the detail does not show the values. A person or an agent can also write
 allow.txt lines by hand (start noise needs that): those count, and the list says when a line carries no person's name."""
 import hashlib
 import os
@@ -24,6 +25,9 @@ FILE = "regression-decisions.txt"
 KEY = re.compile(r"^journey:(\S+) step(\d+|-) fail:([0-9a-f]{12}) (accepted|old-behaviour-wrong)$")
 BY = re.compile(r"(?:^|\s)by (.+?) via (\w+): (.+)$")
 TAG = re.compile(r"\[item:([^\]]+)\]")
+PIN = re.compile(r" @([0-9a-f]{8})$")
+START = re.compile(r" \(also (?:changes|differs) between two old starts.*$")   # what the restart control adds to a row that stays FAIL
+OWNER = re.compile(r"\(by ([^,()]+), source (chat|page)\)")   # how an approved.txt line names who approved a removal
 NOISE = re.compile(r"\(accepted: (?:start noise|platform|test harness):")   # the heal step's own allow lines: no regression
 VOLATILE = ((re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d[:.]\d\d(?:[:.]\d\d)?(?:[.,]\d+)?Z?"), "<time>"),
             (re.compile(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}"), "<guid>"))
@@ -78,6 +82,23 @@ def data_line(check, detail):
     return f"{check} {esc}" if check and esc else None
 
 
+def unpin(pat):
+    """(an accept line without its pin, the pin or None)."""
+    m = PIN.search(pat)
+    return (pat[:m.start()], m.group(1)) if m else (pat, None)
+
+
+def data_family(check):
+    return "data:" + re.sub(r"[^A-Za-z0-9_.-]", "-", check)
+
+
+def data_item(row):
+    """The question id of one likely-real data row, or None when it holds nothing a person can accept (not measured, or no detail). One row, one
+    question. The id ends in a hash of the accept line: another failure of the same check is another question."""
+    w = write_for(row, {}, "accepted") if row.get("class") == "likely-real" and row.get("id", "").startswith("data:") and row.get("detail") else None
+    return f"{data_family(row['check'])}.{hashlib.sha256(w['line'].encode()).hexdigest()[:8]}" if w else None
+
+
 def write_for(row, journeys, verdict):
     """{"file", "line"} that accepts one open heal.json row (a journey, or a data / log row with its detail), or None when nothing can."""
     i = row.get("id", "")
@@ -87,6 +108,7 @@ def write_for(row, journeys, verdict):
         old = re.match(r"(.*): rows or columns of the old data are missing", row.get("evidence", ""))   # a heal.json from before `detail`
         det = row.get("detail") or (old.group(1) if old else "")
         ln, f = data_line(row.get("check") or i.partition(":")[2], det), "allow.txt"
+        ln += f" @{row['pin']}" if ln and row.get("pin") else ""
     return {"file": f, "line": ln} if ln else None
 
 
@@ -153,8 +175,9 @@ def listed(gate_dir):
                 continue
             if f != "diff.md":   # run_journeys.py accepts only a line with a person's name
                 out.append(f"journey {m.group(1)}: {m.group(2).strip()}")
-            elif not NOISE.search(ln) and (lost(m.group(1), m.group(2)) or "[item:regression:" in ln or "[item:stop:" in ln):
-                b = BY.search(m.group(2).split("(accepted: ", 1)[1].rstrip(")"))
+            elif not NOISE.search(ln) and (lost(m.group(1), m.group(2)) or re.search(r"\[item:(?:regression|data|stop):", ln)):
+                why = m.group(2).split("(accepted: ", 1)[1]
+                b = BY.search(why.rstrip(")")) or OWNER.search(why)   # an approved removal: approved.txt says "(by NAME, source chat)"
                 who = "" if b and signer.is_person(b.group(1), b.group(2)) else " | no person's name on this accept"
                 out.append(f"data {m.group(1)}: {m.group(2).strip()}{who}")
     return out

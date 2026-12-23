@@ -13375,6 +13375,7 @@ ctl decisions-import-person-after-update-step-says-so-catch 0 "ATTENTION: the up
 ctl decisions-import-person-same-as-agent-pass 0 "the update step already ran with the agent's answer, and this answer is the same" '^P-1 .* by Ana Jansen via page' '!ATTENTION' -- $CK agent-then-same
 ctl decisions-step-older-person-beats-agent-catch 0 '^S-1: rejected by Ana Jansen via page$' '^S-2: approved by Ana Jansen via page$' -- $CK step-person-older
 ctl decisions-step-older-person-keeps-sign-off-pass 0 '^S-3: approved by Ben de Wit via sign-off$' -- $CK step-person-older
+ctl decisions-step-agent-under-other-id-catch 0 '^S-1: approved by Ana Jansen via chat$' '^after the agent: approved by Ana Jansen via chat$' '^approvals written: 1$' -- $CK step-agent-other-id
 ctl decisions-agent-never-replaces-person-catch 0 "^decisions: not saved: P-1: a person answered, 'o2' by Ana Jansen" '^rc=2$' "^decisions: skipped 'rec' by agent \(auto\) .*an agent never replaces that" '^P-1 .* by Ana Jansen via chat' -- $CK person-then-agent
 ctl decisions-import-same-second-chat-stands-catch 0 "^decisions: skipped 'rec' by Ana Jansen \(\S+\.900Z\) for 'P-1': given in the same second as the answer in chat, 'o2' by Ben de Wit via chat .*the chat answer stands" '^P-1 .* by Ben de Wit via chat' -- $CK same-second
 ctl decisions-add-unknown-item-catch 2 'unknown item' -- $CK add-bad
@@ -14029,6 +14030,21 @@ ctl accept-card-fix-beats-stop-accept-catch 0 '^rung journeys: FAIL$' '^rung dat
 ctl accept-card-fix-names-stop-catch 2 'was not answered on its own card\. Regressions were accepted at stop:diff:2' -- $RAC card-after-stop
 ctl accept-hand-line-still-covers-said-catch 0 'this line in allow\.txt still accepts the same row, remove it too: db\.entity\.Shop\.\* # cleaned by hand' -- $RAC hand-line
 ctl accept-rest-operations-all-named-catch 0 '^a: - PASS\* http.*r5.*r6.*r7.*by Ana Jansen' '^b: - FAIL http.*r6.*r8' -- $RAC contract
+# field run PR1118: a data row heal calls "likely-real" had no way to be accepted. Each such row is its own question; a yes covers that row with those values only
+FNR='db\.attr\.Administration\.Account\.FullName'; EMR='db\.attr\.Administration\.Account\.Email'
+ctl accept-likely-real-own-question-catch 0 "^asked: data:$EMR\.[0-9a-f]{8} data:$FNR\.[0-9a-f]{8} " '^named at the stop: 2$' "^card data:$FNR fix/accept recommended fix$" "^card data:$EMR fix/accept recommended fix$" '^on the page: yes$' "needs a person's own answer" -- $RAC likely-real
+ctl accept-likely-real-one-row-only-catch 0 "^- PASS\* $FNR: values changed .*by Ana Jansen via chat: the names were cleaned on purpose\)$" "^asked after: data:$EMR\.[0-9a-f]{8} regression:" '^Accepted regressions \(1\).*a person accepted each' "!PASS\* $EMR" -- $RAC likely-real
+ctl accept-likely-real-other-values-ask-again-catch 0 "^- PASS\* $FNR" "^- FAIL $FNR" "^asked: data:$FNR\." '^line: .*values changed \(non-null 3 -> 3\) @[0-9a-f]{8} #' -- $RAC likely-real-changed
+ctl accept-likely-real-taken-back-catch 0 "^- PASS\* $FNR" '= fix by Ben de Wit via chat: takes back the accept by Ana Jansen' '^after fix$' "^- FAIL $FNR" '^accept files left: 0$' -- $RAC likely-real-fix
+ctl accept-likely-real-older-heal-json-catch 0 "^asked: data:$FNR\." -- $RAC likely-real-old-heal
+ctl accept-likely-real-id-of-other-values-refused-catch 0 '^another question: yes$' '^short id$' 'not saved: an accept needs the full id' "The row now: $FNR values changed .* @[0-9a-f]{8}$" '^names the id of now: 1$' '^Show the person this row again' '^old id$' "unknown item 'data:$FNR" "^- FAIL $FNR" '^full id$' "^- PASS\\* $FNR" 'takes back the accept by Ana Jansen' '^after fix$' -- $RAC likely-real-short-id
+ctl accept-likely-real-same-values-again-pass 0 "^- FAIL $FNR" '^back$' "^- PASS\\* $FNR" '!^asked:.*data:' -- $RAC likely-real-back
+ctl accept-http-status-by-a-person-catch 0 '^asked: data:http\.-rest-shop-v1-order\.[0-9a-f]{8} ' '^http\./rest/shop/v1/order: status 200 -> 500 \(accepted: \[item:data:http.*by Ana Jansen via chat' '^heal: accepted$' '^a diff.md from before$' '!^asked after:.*data:' '!^heal: likely-real$' -- $RAC http-status person
+ctl accept-http-status-line-by-hand-catch 0 '^http\./rest/shop/v1/order: status 200 -> 500 \(accepted: known\)$' '^heal: accepted$' '^a diff.md from before$' '!^asked after:.*data:' '!^heal: likely-real$' -- $RAC http-status hand
+ctl accept-not-measured-row-no-question-pass 0 '^- INVALID db\.entity\.Administration\.Account' '!^asked:.*data:db\.entity' "unknown item 'data:db\.entity\.Administration\.Account'" -- $RAC likely-real-not-measured
+# the same run: removals its owner approved in approved.txt stood in the list as "no person's name on this accept"; an agent's still does
+ctl accept-list-approved-removal-named-catch 0 '^Accepted regressions \(1\).*a person accepted each in writing' "$FNR: column gone" "!no person's name" -- $RAC idcheck-approved 'by owner'
+ctl accept-list-approved-removal-agent-no-name-pass 0 "$FNR: column gone.*no person's name on this accept" -- $RAC idcheck-approved 'by agent (auto)'
 ctl accept-list-no-name-said-catch 0 '^- PASS\* db\.entity\.Shop\.Order' '^Accepted regressions \(1\).*0 accepted by a person, 1 by an allow\.txt line without' "^- data db\.entity\.Shop\.Order: .*no person's name on this accept\$" '!a person accepted each' -- $RAC names
 ctl accept-regression-close-number-stays-open-catch 0 '^open: accept\|allow\.txt\|db\.entity\.Shop\.Order rows 5000 -> 4$' -- $RAC close-number
 ctl accept-stop-options-say-what-they-cover-catch 0 '^option: accept\|Accept every regression under real-regression as intended\|.*The likely-real rows are not covered' '^option: accept\|Accept a row in writing.*This answer writes nothing by itself\..*allow\.txt yourself' -- $RAC options
@@ -14186,6 +14202,15 @@ CLF="eval \"\$(sed -n '/^cleanup() {/,/^}/p' \${PIPE:-$B/cloud/upgrade-pipeline.
 ctl pipeline-exit4-prints-brief-catch 0 '^REGEN$' '^BRIEF-PRINTED$' -- bash -c "$CLF; ( exit 4 ); cleanup; true"
 ctl pipeline-exit0-no-brief-pass 0 '!BRIEF-PRINTED' '!REGEN' -- bash -c "$CLF; ( exit 0 ); cleanup; true"
 ctl pipeline-exit4-after-stop-file-no-second-brief-pass 0 '!BRIEF-PRINTED' -- bash -c "$CLF; : > $CL4/w/NEEDS-JUDGMENT.md; ( exit 4 ); cleanup; true"
+# field run PR1118: a run stopped with SIGTERM in the middle of a step wrote that step as exit 0, and the issue link said "exit 0 at end of run".
+# The real timing, cleanup and feedback functions; a real kill. A run that ends by itself still says 0.
+SGT=$T/sigterm; mkdir -p $SGT/kill/state $SGT/end/state
+{ awk '/^(now_utc|timing_open|timing_close|app_code|feedback_finish|cleanup)\(\)/{p=1} p; /^}$/||/^now_utc.*}$/{p=0}' ${PIPE:-$B/cloud/upgrade-pipeline.sh}; printf '%s\n' "B=$B; WORK=$SGT/\$1; DRY=0; STEP=update; TIMING_STEP=; UPG_APP_CODE=HV1; APPS_UP=()" 'record_runlog() { :; }' 'trap cleanup EXIT' 'timing_open update' \
+  '[ "$1" = kill ] || { timing_close 0; exit 0; }' 'touch "$WORK/up"' 'while :; do sleep 0.2; done'; } > $SGT/run.sh
+sgt() { local p n=0; env -u UPG_BRAIN bash $SGT/run.sh "$1" > /dev/null 2>&1 & p=$!; if [ "$1" = kill ]; then until [ -f $SGT/kill/up ] || [ $((n += 1)) -gt 100 ]; do sleep 0.1; done; kill -TERM $p; fi; wait $p 2> /dev/null
+  echo "timing: $(tail -n 1 $SGT/$1/state/timing.tsv | cut -f1,4 | tr '\t' ' ')"; [ -f $SGT/$1/state/running ] && echo "still running"; cat $SGT/$1/FEEDBACK-REPORT.md; }
+ctl pipeline-sigterm-step-not-done-catch 0 '^timing: update 143$' '^Exit 143 at update' '!still running' '![Ee]xit 0' '!end of run' -- sgt kill
+ctl pipeline-own-end-still-done-pass 0 '^timing: update 0$' '![Ee]xit 143' -- sgt end
 
 # issue 30, the brief AFTER the failure: the real brief.py and cockpit model on a synthetic work folder (steps done, last timing row exit N, no stop file)
 # the old code said "No step is running right now" and "Nothing to do now"; a failed last attempt is now said, with the log and the rerun

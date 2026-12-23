@@ -404,7 +404,7 @@ gate_open_nj_meta() { # gate_open_nj_meta REGRESSIONS [NEED_A_DECISION NOT_MEASU
     [ -z "${2:-}${3:-}" ] || what="${3:-0} checks could not be measured yet and ${2:-0} still need a yes or no."
     nj_meta person "No regression was found. $what What should we do?" "handoff" "handoff|Hand the open lists to the owner|Nothing is broken for your users; the owner measures or accepts each open row in writing (steps/gate.md)." "accept|Accept a row in writing, with a reason|Allow files in steps/gate.md; only for a change that is intended." "repair|Repair a cause, then rerun the final check|Only if an open row turns out to be a real defect. A repair that changes the model (.mpr, javasource) needs the rerun from the build step (--from build): the final check judges the last build, and refuses a build older than the model."
   else
-    nj_meta person "The final check has open failures. What should we do?" "repair" "repair|Repair the cause, then rerun the gate|A real defect is fixed or handed off, never accepted. After a model change rerun with --from build, not --from diff: the gate judges the last build and refuses one older than the model." "accept|Accept a row in writing, with a reason|Allow files in steps/gate.md; only for a change that is intended. This answer writes nothing by itself. A regression is accepted on its own card, or in the question that lists them all. For any other row, write the line in allow.txt yourself: <check> <detail> # by NAME via chat: reason."
+    nj_meta person "The final check has open failures. What should we do?" "repair" "repair|Repair the cause, then rerun the gate|A real defect is fixed or handed off, never accepted. After a model change rerun with --from build, not --from diff: the gate judges the last build and refuses one older than the model." "accept|Accept a row in writing, with a reason|Allow files in steps/gate.md; only for a change that is intended. This answer writes nothing by itself. A regression is accepted on its own card, or in the question that lists them all; a changed data row that may be real on its own card. For any other row, write the line in allow.txt yourself: <check> <detail> # by NAME via chat: reason."
   fi
 }
 reg_writes() { # after nj_meta: "accept" (and "old") at the stop that names them write one line per open regression, and only a person can give them (#392: accept wrote nothing)
@@ -899,6 +899,8 @@ feedback_finish() { # feedback_finish EXITCODE STEP
 }
 cleanup() {
   local a rc=$? st=${TIMING_STEP:-${STEP:-}}
+  # a kill ends here with status 0 while a step still runs: that step is stopped, not done (field run PR1118: "exit 0 at end of run")
+  [ "$rc" != 0 ] || [ -z "${TIMING_STEP:-}" ] || rc=143
   [ "$rc" != 0 ] || st=""
   timing_close "$rc" || true   # the step that is stopping (exit 4, a judgment stop, an error) gets its row with its own exit code
   # exit 4 (a failed step) and exit 3 (an environment fault: disk full, docker down, mxcli pin) write no stop file: the page must still say
@@ -3580,10 +3582,10 @@ step_diff() {
   if [ -f "$WORK/heal.json" ]; then   # rows that may be a real defect of the upgrade stay open, with options and a recommendation
     python3 "$B/heal.py" finalize --work "$WORK" > /dev/null 2>&1 || true
     local hn; hn=$(python3 "$B/heal.py" nj --work "$WORK" 2> /dev/null || true)
-    local ho=("accept|Accept the change as intended, in writing|A reason per row (steps/heal.md)." "old|The old behaviour was wrong: say so in writing|A reason per row.")
+    local ho=("accept|Accept the change as intended, in writing|This answer writes nothing by itself. A data row is accepted on its own card, or in the chat with the id behind it in the list; any other row with a written line and a reason (steps/heal.md)." "old|The old behaviour was wrong: say so in writing|A reason per row.")
     [ -z "$(python3 "$B/heal.py" writes --work "$WORK" 2> /dev/null || true)" ] || ho=("accept|Accept every regression listed here as intended|Written with your name and reason, for exactly what failed now; another failure or a bigger loss asks again. For one of them, answer its own card."
       "old|The old behaviour was wrong, for every regression listed here|Written with your name and reason, for exactly what failed now.")
-    case "$hn" in *real-regression*"likely-real: "*) ho=("${ho[@]/listed here/under real-regression}"); ho[0]="${ho[0]} The likely-real rows are not covered: each needs its own look (steps/heal.md)." ;; esac
+    case "$hn" in *real-regression*"likely-real: "*) ho=("${ho[@]/listed here/under real-regression}"); ho[0]="${ho[0]} The likely-real rows are not covered: a data row is accepted on its own card, or in the chat with the id behind it in the list; any other row needs its own look (steps/heal.md)." ;; esac
     [ -z "$hn" ] || { nj_meta person "Some checks may be real defects of the upgrade; no automatic fix applies. What should we do?" "fix" "fix|Fix the app, then rerun|The old version passes it, so a person must see why the new one does not." "${ho[@]}"; reg_writes; [ -z "$hn" ] || nj_add 12 "Heal: rows that may be real defects of the upgrade (no automatic fix)" "$hn"; }
   fi
   nj_park

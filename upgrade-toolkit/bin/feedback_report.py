@@ -40,6 +40,7 @@ MEANING = {
     13: "a module plan or a module decision is missing",
     14: "the upgrade proposal awaits sign-off",
     15: "the owner paused the run",
+    143: "stopped from outside while this step ran (a kill, or its terminal or session ended): the step is not done, rerun the same command",
 }
 
 

@@ -472,7 +472,7 @@ def derive(work, model):
                          "upgrade": u, "test": rungs_cell(g, ["smoke", "screens"])}))
 
     # Real regressions and open decisions, one row each, from the decision list
-    stage_of = {"regression": "test", "signoff": "plan", "confirmgroup": "upgrade"}
+    stage_of = {"regression": "test", "data": "test", "signoff": "plan", "confirmgroup": "upgrade"}
     for it in model.get("items", []):
         if it.get("hidden"):
             continue
@@ -506,9 +506,9 @@ def derive(work, model):
             c["s"] = "you" if isopen else "wait"
         name = {"signoff": "Plan sign-off", "confirmgroup": "Changes the agent made"}.get(k, cp.short(it["title"], 70))
         if isopen and not closed_by_gate:
-            c["steps"] = ([it["problem"]] if k == "regression" else []) + ["Pick one option in the decision box below.", "The pipeline applies your answer at its next step."]
+            c["steps"] = ([it["problem"]] if k in ("regression", "data") else []) + ["Pick one option in the decision box below.", "The pipeline applies your answer at its next step."]
         cells_ = {stg: c}
-        if k in ("regression", "judgment") and stg == "test":
+        if k in ("regression", "data", "judgment") and stg == "test":
             cells_["triage"], cells_["plan"] = late_cells(work, [it.get("group") or it["id"].split(":", 1)[-1]])
         rows.append(row(it["id"], name, it.get("meta", ""), "golive" if k == "signoff" else "app", cells_,
                         tech=[it["id"]] + list(it.get("tech") or [])[:6], regression=(k == "regression" and not closed_by_gate)))
@@ -1336,7 +1336,7 @@ def build(work, model):
     items = cp.rj(os.path.join(work, "cockpit-items.json")) or {}
     if not isinstance(items, dict):
         items = {}
-    ids = {f"regression:{i['group']}": i["id"] for i in model.get("items") or [] if i.get("group")}   # the id carries a hash of the failure; words are written for the group
+    ids = {f"regression:{i['group']}": i["id"] for i in model.get("items") or [] if i["kind"] == "regression"}   # the id carries a hash of the failure; words are written for the group
 
     def named(d):
         return {ids.get(k, k): v for k, v in d.items()} if isinstance(d, dict) else d
@@ -2868,7 +2868,7 @@ def cases(work, model=None):
         if isinstance(c, dict):
             out[f] = _embed(work, c)
     for i in (model or {}).get("items") or []:
-        plain = case_id(f"regression:{i['group']}") if i.get("group") else ""
+        plain = case_id(f"{i['kind']}:{i['group']}") if i.get("group") else ""
         if plain in out:   # written for the group, under the id without its content hash
             out[case_id(i["id"])] = out[plain]
         if i.get("kind") == "regression" and case_id(i["id"]) not in out:

@@ -16,7 +16,7 @@ Reads from W (all optional; a missing file only makes that part say "not measure
   change was built), cockpit-items.json (agent-written words per item, see steps/report.md), run-cost.json (optional {"usd": N}), decisions.json (the ledger written by decisions.py).
 
 Effort per item: Large = Complex, Medium, Small = Simple, none = No work.
-Every "Needs you" row has a stable id (P-n, signoff, confirm:Dn, regression:<page or module>.<hash of its failures>, judgment:<id>). The same items are returned by
+Every "Needs you" row has a stable id (P-n, signoff, confirm:Dn, regression:<page or module>.<hash of its failures>, data:<check>.<hash of its failure>, judgment:<id>). The same items are returned by
 build_model() for decisions.py, so the page buttons and the chat path share one list.
 
 The page records decisions through the artifact db capability (claude.use("db"), claude.use("user")); with db null it is read only.
@@ -796,10 +796,10 @@ def build_model(work):
             it["decided"] = None
         # an earlier answer only stands when a person gave it: an agent's "fix" or "repair" records what it does, it does not close the question
         person = lambda r: signer.is_person(r.get("by"), r.get("source"))
-        if it["kind"] == "regression":
+        if it["kind"] in ("regression", "data"):
             if it["decided"] and not person(it["decided"]):
                 it["decided"], it["reopened"] = None, True
-            fam = f"regression:{it['group']}"   # "fix" accepts nothing, so it stands when another path of the group breaks
+            fam = f"{it['kind']}:{it['group']}"   # "fix" accepts nothing, so it stands when another path of the group breaks
             was = [r for r in ledger if re.sub(r"\.[0-9a-f]{8}$", "", str(r.get("item"))) == fam and not r.get("confirms")]
             if not it["decided"] and was and was[-1].get("choice") == "fix" and person(was[-1]):
                 it["decided"] = was[-1]
@@ -820,6 +820,16 @@ def build_model(work):
              "options": [{"key": "fix", "label": "Fix the app", "causes": "The row stays open until the new app passes it."},
                          {"key": "accept", "label": "Accept the change as intended", "causes": says, "writes": acc["accepted"]},
                          {"key": "old-wrong", "label": "The old behaviour was wrong", "causes": says, "writes": acc["old-behaviour-wrong"]}][:3 if sfx else 1]})
+    for x in (heal or {}).get("rows", []):   # a changed data row that may be real: one row, one question, only a person can accept it
+        i = regaccept.data_item(x)
+        if not i:
+            continue
+        add({"id": i, "group": i[len("data:"):-9], "signer": "accept", "kind": "data", "dot": "bad", "title": f"Changed data: {x['check'].split('.', 2)[-1]}", "step": "diff",
+             "meta": "Data differs from the old app, one row", "problem": short(x["evidence"], 300), "tech": [x["id"]], "list": [f"{x['id']}: {x['detail']}"],
+             "rec": "fix", "rec_text": "Nothing explains this difference yet. Look at the values on both apps first; accept it only when you know why it is right.",
+             "options": [{"key": "fix", "label": "Fix the app", "causes": "The row stays open until the new app passes it."},
+                         {"key": "accept", "label": "Accept this row as intended", "writes": [regaccept.write_for(x, {}, "accepted")],
+                          "causes": "The final check counts this one row as accepted (PASS*) with your name and reason, for exactly what differs now; another difference asks again. No other row is covered."}]})
     for j in djo:
         if regs and j.get("step") in ("journeys", "diff", "gate"):
             continue   # folded into the regression rows above
