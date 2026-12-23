@@ -186,6 +186,7 @@ function layoutPick(els, { dialog, within }) {
   const one = (l) => {
     const named = within ? l.map((e) => e.closest(`.mx-name-${within}`)) : [];
     const inList = l.filter((_, i) => named[i]), c = inList.length ? inList : l; // a namesake outside the list is not the one meant
+    if (within && !inList.length && [...document.querySelectorAll(`.mx-name-${within}`)].some((e) => !gone(e))) return -1; // the list is there without it (yet)
     const sameList = inList.length && new Set(named.filter(Boolean)).size === 1 && !c.some((e) => e.parentElement.closest(ROW)); // rows of an unknown kind
     return c.length === 1 || repeats(c) || sameList ? els.indexOf(c[0]) : -1;
   };
@@ -220,6 +221,7 @@ async function layoutWidget(page, a) {
   const no = (why, cannotTell) => Object.assign(new Error(`.mx-name-${a.widget} is a widget of the layout, and ${why}; nothing clicked`), { cannotTell });
   if (!r) throw no(`the page could not be read (${err})`, true);
   if (r.hits > 1) throw no(`${r.hits} shown widgets of the layout have that name: cannot tell which one is meant`, true);
+  if (r.hits) throw no(`the list ${a.within} shows none, only a namesake outside it`, true);
   if (r.blind) throw no(`the page has no layout placeholder: cannot tell the layout's widget from the page's own (${r.blind} shown)`, true);
   throw no(`the layout shows none${r.inPage ? ` (${r.inPage} with that name in the page's own content, not clicked)` : ''}: not visible`, false);
 }

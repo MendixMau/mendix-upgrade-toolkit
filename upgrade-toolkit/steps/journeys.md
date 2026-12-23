@@ -424,8 +424,9 @@ popup). Read only; the work list for a recorded click path.
 **Layout widgets.** A page can hold a widget with the same name as one in its layout (`image2` in the top bar and as hero
 photo). gen_journeys.py marks a click on a layout's own widget `"layout": true`; the runner then takes the match outside
 every page placeholder, on the old and the new side alike; for a button that repeats in the rows of a list, the first row's.
-No match that shows there: FAIL, the layout's widget is not on screen. More than one real namesake there, or no placeholder
-on the page to tell the two apart: INVALID with the reason, nothing was clicked. Journeys made before this mark have to be generated again; nothing to scope by hand. Proof: controls
+No match that shows there: FAIL, the layout's widget is not on screen. More than one real namesake there, only a namesake
+outside the list that the journey names, or no placeholder on the page to tell the two apart: INVALID with the reason,
+nothing was clicked. Journeys made before this mark have to be generated again; nothing to scope by hand. Proof: controls
 `journeys-layout-widget-*`, `gen-layout-click-*`.
 
 ## Generated action journeys (E2E-10): one per action

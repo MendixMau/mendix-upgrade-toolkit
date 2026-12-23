@@ -24,6 +24,7 @@ const DIALOG = `<div class="modal-dialog mx-window" style="position:fixed;top:0;
 const item = (more = '') => `<li class="mx-listview-item"><button class="mx-name-image2">x</button>${more}</li>`;
 const list = (rows, name = 'listView1') => `<div class="mx-listview mx-name-${name}"><ul class="mx-listview-list">${rows}</ul></div>`;
 const bar = (h) => swap(NEW, LOGO, h);
+const LATE = `<script>setTimeout(() => { document.querySelector('.mx-listview-list').innerHTML = ${JSON.stringify(item() + item())}; }, 4000)</script>`;
 const COVER = '<div class="veil" style="position:absolute;inset:0;z-index:5"></div>';
 const gridRow = '<div class="tr" role="row"><div class="td" role="gridcell"><button class="mx-name-image2">x</button></div></div>';
 const OLDPAGE = '<div style="display:none"><div class="mx-placeholder"><div class="mx-placeholder"></div></div></div>'; // a page not on screen
@@ -45,6 +46,8 @@ const CASES = [
   ['a list in each row of a list', bar(list(`<li class="mx-listview-item">${list(item() + item())}</li>`.repeat(2), 'outer')), 'image2', 'PASS', 'clicked in the top bar', 'listView1'],
   ['a list in the layout and a logo with that name', bar(list(item() + item()) + LOGO), 'image2', 'PASS', 'clicked in the top bar', 'listView1'],
   ['a list in the layout, its button is covered', bar(list(item(COVER) + item(COVER))), 'image2', 'FAIL', 'actions completed', 'listView1'],
+  ['the list in the layout is empty, a logo has that name', bar(list('') + LOGO), 'image2', 'INVALID', 'the list listView1 shows none, only a namesake outside it; nothing clicked', 'listView1'],
+  ['the list in the layout gets its rows later, a logo has that name', bar(list('') + LOGO) + LATE, 'image2', 'PASS', 'clicked in the top bar', 'listView1'],
   ['two of that name in one row', bar(list(item('<button class="mx-name-image2">y</button>'))), 'image2', 'INVALID', '2 shown widgets of the layout', 'listView1'],
   ['two lists in the layout', bar(list(item()) + list(item(), 'listView2')), 'image2', 'INVALID', '2 shown widgets of the layout'],
   ['a page not on screen has deeper placeholders', swap(NEW, PH, OLDPAGE + PH), 'image2', 'PASS', 'clicked in the top bar'],
@@ -53,7 +56,7 @@ const CASES = [
 const PAGE = (h) => `<!doctype html><html><head><title>x</title><style>div,img{min-width:24px;min-height:24px;position:relative}</style></head><body>${h}
 <input type="password"><p id="said"></p><script>
 document.addEventListener('click', (e) => { const w = e.target.closest('[class*="mx-name-"]'); if (!w) return;
-  document.getElementById('said').textContent += 'clicked in ' + (e.target.closest('.modal-dialog') ? 'the dialog' : e.target.closest('li + li, .tr + .tr') ? 'a later row' : e.target.closest('.region-topbar') ? 'the top bar' : 'the page') + '. '; }, true);
+  document.getElementById('said').textContent += 'clicked in ' + (e.target.closest('.modal-dialog') ? 'the dialog' : e.target.closest('li + li, .tr + .tr') ? 'a later row' : e.target.matches('.mx-listview ~ img') ? 'the logo beside the list' : e.target.closest('.region-topbar') ? 'the top bar' : 'the page') + '. '; }, true);
 </script></body></html>`;
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'layoutwidget-'));
