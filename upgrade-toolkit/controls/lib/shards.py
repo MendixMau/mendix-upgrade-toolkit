@@ -8,13 +8,15 @@
                                 --shard 1/1 --ran DIR/1 (CI runners differ by up to 1.7 times, so not from a CI run of N parts)
 
 A shard is a run of whole sections ("# --- " headings) in file order, because controls inside a section build on each
-other's files. Shard K runs all setup code up to its last line and only its own controls, then stops, so later shards
+other's files. A section whose controls also read what controls of the section above wrote has a line "# shard: goes with
+the section above" right over its heading: never cut there. Setup code needs no such line, it runs in every shard. Shard K runs all setup code up to its last line and only its own controls, then stops, so later shards
 pay more setup than early ones and get fewer controls. The last shard walks the whole file and records every control
 it meets, its own or not: that list is the set the unsplit run has, and `check` compares the shards with it.
 A new control belongs to the shard of its section. A new section needs no weight: it is estimated from its controls."""
 import collections, os, re, sys
 
 WEIGHTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "shard-weights.tsv")
+TOGETHER = "# shard: goes with the section above"
 PER_CONTROL = 0.2   # seconds, for a section without a recorded weight (the average over the suite)
 
 
@@ -25,13 +27,16 @@ def die(msg):
 
 def sections(suite):
     """[(first line, heading, number of ctl lines)]; section 1 also holds everything above its heading."""
-    out = []
+    out, prev = [], ""
     with open(suite, encoding="utf-8") as f:
         for n, line in enumerate(f, 1):
-            if line.startswith("# --- "):
+            if prev.startswith(TOGETHER) and not line.startswith("# --- "):
+                die(f"line {n - 1}: '{TOGETHER}' belongs right over a section heading")
+            if line.startswith("# --- ") and not (out and prev.startswith(TOGETHER)):
                 out.append([n if out else 1, line[6:].strip(" -\n"), 0])
             elif out and re.match(r"\s*ctl ", line):
                 out[-1][2] += 1
+            prev = line
     return out
 
 

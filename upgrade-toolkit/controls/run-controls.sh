@@ -3798,6 +3798,8 @@ ctl controls-shard-stopped-part-catch 0 '^  shard 1/3: stopped before the end of
 ctl controls-shard-twice-catch 0 '^  EXTRA one-a: ' '^check rc 1$' -- $SC twice $T/shard
 ctl controls-shard-other-split-catch 0 '^  1: not a record of shard 1\.\.3$' '^check rc 1$' -- $SC other-split $T/shard
 ctl controls-shard-failed-control-catch 0 '^shard 3 rc 1$' '^  FAIL five-bad$' '^check rc 1$' -- $SC failed $T/shard
+# A section marked "goes with the section above" is never cut from it (its controls read what controls there wrote)
+ctl controls-shard-together-pass 0 '^2 parts: 3\+1$' '^3 parts rc 2$' -- $SC together $T/shard
 ctl controls-shard-bad-argument-catch 0 '^controls: 3 passed, 0 failed, 0 skipped$' '^refused with exit 2, no control ran: 10 of 10$' -- $SC bad $T/shard
 # The real file cuts into the parts the workflow asks for, and the workflow has as many runners as parts.
 ctl controls-shard-workflow-parts-pass 0 '^runners 8 parts 8 last-line 0$' -- sh -c "w='$TK/../.github/workflows/controls.yml'; n=\$(sed -n 's/^  SHARDS: \([0-9]*\).*/\1/p' \"\$w\"); echo runners \$(sed -n 's/^ *shard: \[\(.*\)\]/\1/p' \"\$w\" | tr ',' '\n' | wc -l | tr -d ' ') parts \$n last-line \$(python3 '$here/lib/shards.py' range \$n/\$n '$here/run-controls.sh' | cut -d' ' -f2)"
@@ -4648,6 +4650,7 @@ ctl pipeline-auto-hard-stop-still-stops-catch 0 'needs judgment \(exit 13\)' '!P
 ctl pipeline-auto-rerun-clears-pass 0 'PASS    gate' '!PARKED' '!parked item' -- bash -c "cp $NJ/ga/kept.txt $NJ/ga/kept-ack.txt; printf '## Studio Pro\n\n| 1 | 11.15 | behaviour | x | not relevant: control fixture |\n' > $NJ/ga/release-impact.md; MXCLI= bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/ga --only gate"
 newapp o11b '1 1.0 Old11Base\n'
 ctl stepupdate-pre1021-baseline-pass 0 'installed Old11Base cannot serve as the local-edit baseline \(range from 10.21.0 to 10.24.99\)' 'committed' '!SKIP' -- bash $B/stepupdate.sh $S/o11b $S/o11b.plan --localedits $LEC --unattended
+# shard: goes with the section above (its controls read files that controls there write)
 # --- GF small pipeline fixes (field run GF): GF-12, 15, 29, 40, 41, 43, 46, 52 ---
 # GF-12: the triage stop and idcheck --xmod say where the targets go when an owner is on the plan too (planorder.py refuses "last" then)
 # behaviour: the triage stop's own nj_file line is cut out of the pipeline (PIPE=<file> runs it against another copy) and run with a stub that prints the title it is given
@@ -8093,6 +8096,7 @@ ctl gate-screens-no-causes-pass 0 '^\[screens\] .*shotdiff\.py' '!--causes' -- g
 ctl gate-dry-run-writes-nothing-pass 0 'no stub log' '!gate-summary' -- sh -c "test ! -e $GI/stub-dry.log && test ! -e $GI/w/gatedry && echo 'no stub log'"
 ctl gate-all-pass 0 'Overall: \*\*PASS\*\*' '\| 1 \| build \| PASS \|' '\| 4 \| data \| PASS\* \|' '\| 5 \| rest \| PASS \|' '\| 11 \| release \| PASS \|' '!FAIL \||INVALID \||\| (build|idcheck|const|data|rest|logdiff|smoke|layout|journeys|screens|release|apis|widgets) \| NOT RUN \|' \
   -- gcase pass GATE_STUB_OUT_diff='INVALID 0 | FAIL 0 | REVIEW 0 | PASS* 3 | PASS 84' WIDGETS_APP=$GI LAYOUT_OLD=$FX/layout/old LAYOUT_NEW=$FX/layout/old
+# shard: goes with the section above (its controls read files that controls there write)
 # --- report words and the progress line (positive-verdict.md; PV-POS-1): the human layer over the unchanged codes ------------
 # 12 rungs, all configured in gcase (rest, apis, widgets with WIDGETS_APP): owed = 12 rungs + owner sign-off = 13
 ctl gate-regression-never-complete-catch 1 'Overall: \*\*FAIL\*\*' 'Progress: [0-9]+ of 13 checks closed' '1 with REGRESSIONS to fix' 'journeys: REGRESSION to fix' '!0 with REGRESSIONS' '!complete' \
@@ -9469,6 +9473,7 @@ ctl gen-actions-fill-file-pass 0 "^\[\{'do': 'upload', 'widget': 'fileManager1',
 ctl pipeline-processes-wired-pass 0 'process_journeys\.py" "\$WORK/processes\.md" --actions "\$WORK/actions\.json" --out-dir "\$WORK/journeys"' \
   -- grep -A5 'gen_journeys\.py" "\$WORK/impact\.json"' $B/cloud/upgrade-pipeline.sh
 # the engine runs the combo verb (journey-verbs.js combo)
+[ -d $T/engine-copy ] || python3 $B/run_journeys.py x --label x --work $T --patch-engine $T/engine-copy > /dev/null 2>&1 # made by a control above, which --only or --shard may skip
 ctl journeys-engine-combo-patch-pass 0 "case 'combo'" 'V\.combo\(page' -- sh -c "grep -h \"case 'combo'\\|V.combo(page\" $T/engine-copy/*.js"
 # --- PR-F26: navigation list items, distinct hop guards, re-login (pipe-19: the Step 3 hop clicked the whole list, ------
 # landed on Step 2, the guard actionButton1 matched Step 2's Discard, Submit ended the session, no later journey signed in)
@@ -11367,6 +11372,7 @@ ctl proposal-kept-after-signoff-keeps-it-pass 0 'signed by Jan Jansen on 2026-10
 ctl proposal-kept-after-signoff-decided-pass 0 'Newmod .*update to the latest version.*accepted with the sign-off of Jan Jansen .*\| CONFIRMED' '!Newmod.*ASSUMED' -- cat $PR/changed/DECISIONS.md
 # an edited module is updated, never recommended to stay behind (cold test WM1: seven "keep old version" cards)
 ctl proposal-edited-module-recommends-update-pass 0 'recommendation: update to the latest version and carry the edits over' '!recommendation: keep old version' -- cat $PR/changed/PROPOSAL.md
+# shard: goes with the section above (its controls read files that controls there write)
 # --- step records written by proposal.py (STEP-RECORDS-PLAN.md sections 3 and 6, slice 2) ---
 # ssum.sh WORK: one line per step: id, topic, alias, approval state, by, source, whether found and proposed are set
 cat > $PR/ssum.sh <<'SH'

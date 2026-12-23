@@ -24,6 +24,12 @@ BODY
 [ "$case" != grown ] || { sedi() { sed "$1" "$2" > "$2.n" && mv "$2.n" "$2"; }
   sedi 's/^# --- three/ctl two-new 0 -- true\n&/' "$S/run-controls.sh"
   sedi 's/^# --- four/# --- a section nobody weighed\nctl new-section 0 -- true\n&/' "$S/run-controls.sh"; }
+# sections two and three both go with one: two pieces are left, one+two+three and four
+[ "$case" != together ] || python3 - "$S/run-controls.sh" <<'PY'
+import sys
+s = open(sys.argv[1]).read()
+open(sys.argv[1], "w").write(s.replace("\n# --- t", "\n# shard: goes with the section above (why)\n# --- t"))
+PY
 run() { bash "$S/run-controls.sh" --fast "$@"; }
 shards() { for k in 1 2 3; do run --shard $k/3 --ran "$D/ran/$k" > "$D/out-$k"; echo "shard $k rc $?"; done; }
 check() { python3 "$S/lib/shards.py" check "$D/ran" 3 "$S/run-controls.sh"; echo "check rc $?"; }
@@ -46,5 +52,6 @@ case $case in
     refused bash "$S/run-controls.sh" --shard 1/3   # without --fast: CI only
     run --shard 1/3 | grep '^controls: '
     echo "refused with exit 2, no control ran: $n of $t" ;;
+  together) echo "2 parts: $(run --shard 1/2 | grep -c '^ok .*two-')+$(run --shard 2/2 | grep -c '^ok .*four-')"; run --shard 1/3 > "$D/out" 2>&1; echo "3 parts rc $?" ;;
   *) echo "no case $case"; exit 2 ;;
 esac

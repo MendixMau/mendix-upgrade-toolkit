@@ -1,99 +1,98 @@
-# bootstrap
-27.4	7.0	gate: data identity (idcheck)
-0.4	0.0	gate: constants (E1 16)
+# Seconds per section of run-controls.sh on a CI runner: its controls, its setup code, its heading. They only decide how
+# even the shards are; a missing or old row never loses a control. New table: run-controls.sh --fast --shard 1/1
+# --ran DIR/1, then lib/shards.py weights DIR run-controls.sh.
+29.1	4.4	gate: data identity (idcheck)
+0.5	0.0	gate: constants (E1 16)
 0.2	0.0	gate: start log beyond ERROR lines (E1 18, E1 24)
-1.9	1.3	gate: data diff (diff.py): System.owner sets (E1 22), NEW_ENDPOINT (E5 F20), narrow allow (E5 F20), contract (E5 F4), log.start (E1 24)
+2.1	1.4	gate: data diff (diff.py): System.owner sets (E1 22), NEW_ENDPOINT (E5 F20), narrow allow (E5 F20), contract (E5 F4), log.start (E1 24)
 0.2	0.0	REST contracts across Swagger 2 (9.x) and OpenAPI 3 (10.x) (E5 F4)
-0.0	0.0	triage: scanner coverage (E5 F1, E1 6)
-4.7	1.3	triage: local edits offline (E5 F2, E1 5, E5 F13)
-31.4	4.3	repair: missing modules and widgets, broken widget packages (E5 F15, E1 17, E5 F22)
-16.2	2.3	repair: superseded userlib jars (E5 F18, E1 17)
+0.1	0.0	triage: scanner coverage (E5 F1, E1 6)
+4.8	1.3	triage: local edits offline (E5 F2, E1 5, E5 F13)
+32.0	5.2	repair: missing modules and widgets, broken widget packages (E5 F15, E1 17, E5 F22)
+18.1	2.4	repair: superseded userlib jars (E5 F18, E1 17)
 0.1	0.0	repair: add-on cache folder case on Linux (LDMS, row 34)
 0.1	0.0	repair: backslash paths (E5 F14, E1 17)
 0.1	0.0	repair: SCSS import case (T2-5, N1-7)
 0.2	0.0	repair: an old Data grid 2 theme rule breaks the Data Widgets 3 grid (cold 9.24 -> 10.24: every cell its own row)
-6.9	1.4	repair: mx check got worse (E5 F16 guard)
+1.8	7.3	repair: mx check got worse (E5 F16 guard)
 0.1	0.0	9 -> 10: final Java action parameters (E5 F19)
-0.6	0.1	removed / changed runtime Java API per call site (javaapi.py, playbooks/java-api.tsv; cold run R18/R30 had no fix)
-3.2	0.1	seed: unique System.User names across specializations (E5 F3)
-2.8	0.8	seed: the publisher's demo data (data-snapshot.zip, HSQLDB) into Postgres (T5-10, T3-11)
-62.0	0.3	smokewalk wait predicates (E5 F9)
-2.3	0.1	safety guards: frozen DB, DB prefix, heavy lock (E1 1, E1 3, E5 F10, E5 F11)
+0.8	0.1	removed / changed runtime Java API per call site (javaapi.py, playbooks/java-api.tsv; cold run R18/R30 had no fix)
+3.7	0.2	seed: unique System.User names across specializations (E5 F3)
+2.0	2.1	seed: the publisher's demo data (data-snapshot.zip, HSQLDB) into Postgres (T5-10, T3-11)
+62.2	0.3	smokewalk wait predicates (E5 F9)
+2.4	0.1	safety guards: frozen DB, DB prefix, heavy lock (E1 1, E1 3, E5 F10, E5 F11)
 5.8	0.1	harness login override for SSO login pages (T2-7, N1-4): detection and replace, no Mendix started
-4.8	0.4	versions and toolset guard (E1 4, E5 F7)
-1.7	0.3	repair: CE1571 call mappings under a protected add-on flow, mxcli's silent no-op (T2-4, T2R3-7)
-96.1	0.1	repair: CE6911 cache-bust tags in theme/web/*.html, also the dojoConfig cacheBust CE6911 misses (T8R-5, T8R2 R-4, G-5)
-19.4	3.6	stepupdate: per-step idcheck, stop on the first finding (E1 0b, E1 15, E1 25)
-43.9	6.9	stepupdate: recognised refusals, --no-baseline fallback, resume and keep (E4 13, E4 16, E4 7, E5b 26, E5b 27, E5b 17)
-42.0	18.7	GF small pipeline fixes (field run GF): GF-12, 15, 29, 40, 41, 43, 46, 52
-1.8	0.0	themecheck: the web theme compiled with Studio Pro's strict Sass, no time limit (LC-7). SKIP without a Sass to run
+4.6	0.4	versions and toolset guard (E1 4, E5 F7)
+1.6	0.3	repair: CE1571 call mappings under a protected add-on flow, mxcli's silent no-op (T2-4, T2R3-7)
+102.8	0.1	repair: CE6911 cache-bust tags in theme/web/*.html, also the dojoConfig cacheBust CE6911 misses (T8R-5, T8R2 R-4, G-5)
+21.2	2.1	stepupdate: per-step idcheck, stop on the first finding (E1 0b, E1 15, E1 25)
+109.0	8.8	stepupdate: recognised refusals, --no-baseline fallback, resume and keep (E4 13, E4 16, E4 7, E5b 26, E5b 27, E5b 17)
+1.6	0.4	themecheck: the web theme compiled with Studio Pro's strict Sass, no time limit (LC-7). SKIP without a Sass to run
 0.5	0.1	changeledger: what left the model, per document, and which decision says why (LC-2, backlog 163)
-41.4	1.6	gate: screenshots old vs new (E4 / E5b: empty dashboard charts passed every other rung)
-3.0	0.2	E2E-9 / E5b-11: the data rung asks the app's Postgres (pgmap.py, pgdata.js), every step records its effect
-13.5	1.2	E2E-11: the coverage line and the rules that keep rung 8's INVALID honest (plan section 3)
-5.7	0.9	E2E-12: fixture_check.py runs every journey's seeds before the run and sorts what answers nothing by its cause
-0.6	0.2	gate: an ADDED behaviour switch is REVIEW, not INFO (E5b-20)
-43.5	5.3	toolset completeness before mxbuild (E4-20, E5b-1) and the mxbuild container flags (E4-4)
-0.8	0.5	impact map: documents keyed by type and name, excluded pages skipped (E5b-18, E4-31)
-6.4	2.8	journeys generator: anonymous roles, layout-safe guards, homes without a menu, unreachable pages (E4-11, E4-12, E5b-6/9/10/11/12/22/24)
+44.2	1.1	gate: screenshots old vs new (E4 / E5b: empty dashboard charts passed every other rung)
+3.3	0.2	E2E-9 / E5b-11: the data rung asks the app's Postgres (pgmap.py, pgdata.js), every step records its effect
+14.0	1.5	E2E-11: the coverage line and the rules that keep rung 8's INVALID honest (plan section 3)
+6.3	1.2	E2E-12: fixture_check.py runs every journey's seeds before the run and sorts what answers nothing by its cause
+0.4	0.5	gate: an ADDED behaviour switch is REVIEW, not INFO (E5b-20)
+29.6	22.1	toolset completeness before mxbuild (E4-20, E5b-1) and the mxbuild container flags (E4-4)
+0.8	0.6	impact map: documents keyed by type and name, excluded pages skipped (E5b-18, E4-31)
+6.5	2.8	journeys generator: anonymous roles, layout-safe guards, homes without a menu, unreachable pages (E4-11, E4-12, E5b-6/9/10/11/12/22/24)
 0.5	0.0	baseline: a fresh database copy per snapshot (E4-21: a probe wrote to the DB, the second snapshot was polluted)
-13.5	2.2	release_impact.py (V31-RI): the release-note rows of a jump, from the brain's version tables
-5.6	3.0	replacement_check.py (B6): deprecated modules and patterns the app holds, whatever their version window
-0.5	0.0	B6-2: brain_mine.py, replacement candidates from the brain's release-note tables (no LLM)
-0.8	1.0	B6-4: dojo_report.py, Dojo to React client per widget package (fixtures/dojo-successors.tsv is a control table)
-1.7	0.4	RD-1: test-readiness scorecard (readiness.py): what triage can tell before any upgrade work
+14.2	1.7	release_impact.py (V31-RI): the release-note rows of a jump, from the brain's version tables
+6.8	2.4	replacement_check.py (B6): deprecated modules and patterns the app holds, whatever their version window
+0.4	0.0	B6-2: brain_mine.py, replacement candidates from the brain's release-note tables (no LLM)
+1.7	0.3	B6-4: dojo_report.py, Dojo to React client per widget package (fixtures/dojo-successors.tsv is a control table)
+2.3	0.2	RD-1: test-readiness scorecard (readiness.py): what triage can tell before any upgrade work
 0.0	0.0	field controls on the E1 / E5 evidence
 0.0	0.0	field controls on the E4 / E5b evidence (screens, constants, toolsets, polluted baseline)
 0.0	0.0	field controls on the E6 / E7 evidence (v3.1)
-3.7	0.1	gate driver (N1-13): bin/gate.sh over stub instruments
-48.5	0.3	report words and the progress line (positive-verdict.md; PV-POS-1): the human layer over the unchanged codes
-4.3	1.4	external APIs (E2E-13, E2E-14): bin/apimock.py and its gate wiring
-17.8	2.7	direct API test (bin/apidirect.py, steps/apis.md): every consumed REST call on the old and the new app
-1.3	0.2	PR-F25: the Purchase Request wizard (pipe-18: 51 of 106 baseline defects had no workflow row to click)
+54.8	0.1	gate driver (N1-13): bin/gate.sh over stub instruments
+4.6	1.6	external APIs (E2E-13, E2E-14): bin/apimock.py and its gate wiring
+18.0	2.6	direct API test (bin/apidirect.py, steps/apis.md): every consumed REST call on the old and the new app
+1.2	0.1	PR-F25: the Purchase Request wizard (pipe-18: 51 of 106 baseline defects had no workflow row to click)
 0.1	0.0	PR-F36: a rerun --from journeys wrote over the previous run's per-journey results before anyone read them
-2.7	1.0	PR-F35: a Pop-up menu's items render only once it is opened (Purchase Request pipe-30: the admin's 7 workflow
+2.6	1.1	PR-F35: a Pop-up menu's items render only once it is opened (Purchase Request pipe-30: the admin's 7 workflow
 0.8	0.0	PR-F26: navigation list items, distinct hop guards, re-login (pipe-19: the Step 3 hop clicked the whole list,
 0.1	0.0	PR-F27: a wizard's Next validates the form even when the action only opens a page (pipe-19: Step1 Next empty,
-2.5	0.6	E2E-16: processes (bin/draft_processes.py, bin/process_journeys.py, run_journeys.py's process line)
+2.3	0.5	E2E-16: processes (bin/draft_processes.py, bin/process_journeys.py, run_journeys.py's process line)
 0.0	0.0	start control: the mandatory quick start of the new app
 0.0	0.0	journey control: the always-on MFA journey must FAIL on a planted fault (EnabledMFA=false)
-1.9	0.0	cost ledger (quality-judgement-plan.md item 4): bin/cost_ledger.py, measurement only
-0.5	0.2	impact actions (quality-judgement-plan.md item 6a, section 3): bin/impact_actions.py over action_inventory.py's reach
-0.6	0.4	access matrix (quality-judgement-plan.md L1b, item 9): bin/access_matrix.py over fixtures/models/access-*.json
-0.4	0.2	vendor access after a vendor update (TC2-20/22/27/32): bin/repair/vendor_access.py over fixtures/models/va-*.json
+1.8	0.0	cost ledger (quality-judgement-plan.md item 4): bin/cost_ledger.py, measurement only
+0.5	0.3	impact actions (quality-judgement-plan.md item 6a, section 3): bin/impact_actions.py over action_inventory.py's reach
+0.5	0.4	access matrix (quality-judgement-plan.md L1b, item 9): bin/access_matrix.py over fixtures/models/access-*.json
+0.4	0.3	vendor access after a vendor update (TC2-20/22/27/32): bin/repair/vendor_access.py over fixtures/models/va-*.json
 0.2	0.2	URL wrapper (TC2 security review, replacements.tsv R4): bin/urlflows.py over fixtures/models/uf-*.json
-1.6	0.1	D2 effect values (quality-judgement-plan.md item 5): bin/effect_values.py compares the VALUES a journey wrote
-1.3	0.1	D2 --model (item 5 follow-up): column classes from the domain model; the name heuristic only without --model
-2.1	0.1	seeded faults (quality plan item 8): controls/lib/mutate_mpr.py applies ONE fault to a copy of an app's model;
-1.4	0.2	Plan 9b: theme clash (bin/theme_clash.py): does the app's own SCSS bind to a name the NEW Atlas Core removed?
-0.1	0.2	PR-C1 (Purchase Request run 4): the one-click "Assign to me" journey opens an UNASSIGNED task. The Task Inbox's first
-0.2	0.0	PR-B7 / PR-B8 (run 3): a pinned popup action right after a click that left the page unknown stays on its page; the
-10.2	2.6	change ledger (trust.md section 3): trailers, appcommit.sh, changelog.py, the gate's Changes line
-89.2	0.0	proposal (trust spec section 2, TR-1): the upgrade proposal a person signs before anything changes
-17.1	1.3	step records written by proposal.py (STEP-RECORDS-PLAN.md sections 3 and 6, slice 2)
-1.9	1.6	MET-1 / MET-2: step timing and the automatic run log. Golden: the REAL gate-summary of the Purchase Request re-run
-0.2	0.1	PRC-4 (Purchase Request run 4): the diff step names the app's git repo in gate.conf (APP_REPO), so gate.sh prints its
+1.5	0.1	D2 effect values (quality-judgement-plan.md item 5): bin/effect_values.py compares the VALUES a journey wrote
+1.2	0.2	D2 --model (item 5 follow-up): column classes from the domain model; the name heuristic only without --model
+2.0	0.1	seeded faults (quality plan item 8): controls/lib/mutate_mpr.py applies ONE fault to a copy of an app's model;
+1.3	0.2	Plan 9b: theme clash (bin/theme_clash.py): does the app's own SCSS bind to a name the NEW Atlas Core removed?
+0.1	0.3	PR-C1 (Purchase Request run 4): the one-click "Assign to me" journey opens an UNASSIGNED task. The Task Inbox's first
+0.2	0.1	PR-B7 / PR-B8 (run 3): a pinned popup action right after a click that left the page unknown stays on its page; the
+12.0	0.6	change ledger (trust.md section 3): trailers, appcommit.sh, changelog.py, the gate's Changes line
+71.6	36.6	proposal (trust spec section 2, TR-1): the upgrade proposal a person signs before anything changes
+2.3	0.8	MET-1 / MET-2: step timing and the automatic run log. Golden: the REAL gate-summary of the Purchase Request re-run
+0.3	0.0	PRC-4 (Purchase Request run 4): the diff step names the app's git repo in gate.conf (APP_REPO), so gate.sh prints its
 0.0	0.1	PRC-6 (Purchase Request run 4): a page widget named like a LAYOUT widget is not generated (the guard `.mx-name-<w>` is
 0.0	0.1	PRC-7 (Purchase Request run 4): gen_journeys.py removes the generated journeys of an earlier run before it writes: an action
 0.1	0.0	PRF-1 (Purchase Request, owner decision D5, 2026-10-19): a confirmed process may fill a conditionally visible field (the
 0.2	0.2	PRF-2 (Purchase Request, owner decision D6): an action shown only for an unassigned task ("Assign to me") of a role with ONE
-28.9	1.9	batch-templates fixes (BT-n; golden input = captured output of the batch runs, controls/fixtures/batch-bt/)
-0.1	0.0	jquery_classify (RA-19 recipe step 1): synthetic fixtures, hand-written (fixtures/jquery/README)
-0.1	0.2	widget_defaults (playbooks/widget-config-defaults.tsv): defaults for properties with no counterpart, recorded in CHANGES.md
-10.9	2.1	mxcli v0.28.0 adoption: one version per run (bin/mxcli_pin.sh), the association refusal (#1502), the target.mpk tool error,
-6.6	2.1	heal (steps/heal.md): bin/heal.py on a synthetic work folder (lib/mkheal.py), one failing row per class, offline
-71.3	0.3	proposal: the Testing plan section (204 / 170 / 34 shape)
-74.5	0.4	cockpit page (bin/cockpitpage.py) and the decision ledger (bin/decisions.py) on fixtures/cockpit (a made-up shop app)
-22.1	0.4	step records (bin/steps.py) on a made-up shop app: the event fold, the refusals, check, the derived status (STEP-RECORDS-PLAN.md sections 2, 4, 6)
-12.5	1.5	LAY: layout rung (bin/layoutdiff.py, layoutwalk.js, geometry.js, gate rung layout, theme_clash dojo-table)
-3.1	0.0	cockpit clarity, round 6: lane B's final findings (fixtures/cockpit/lane-b: captured stop files and a final check, paths replaced)
-96.1	0.1	the next step in one answer (docs/next-step): the terminal brief, issue 20 (open rows with 0 regressions) and issue 21 (an allow line that matches nothing)
-22.2	0.2	cockpit clarity, round 7 (SNOW, issue 25): a decision for a person is the top card, with its choices said in it
+29.4	0.8	batch-templates fixes (BT-n; golden input = captured output of the batch runs, controls/fixtures/batch-bt/)
+0.2	0.0	jquery_classify (RA-19 recipe step 1): synthetic fixtures, hand-written (fixtures/jquery/README)
+0.2	0.0	widget_defaults (playbooks/widget-config-defaults.tsv): defaults for properties with no counterpart, recorded in CHANGES.md
+12.5	0.4	mxcli v0.28.0 adoption: one version per run (bin/mxcli_pin.sh), the association refusal (#1502), the target.mpk tool error,
+6.4	2.1	heal (steps/heal.md): bin/heal.py on a synthetic work folder (lib/mkheal.py), one failing row per class, offline
+71.0	0.2	proposal: the Testing plan section (204 / 170 / 34 shape)
+76.4	0.2	cockpit page (bin/cockpitpage.py) and the decision ledger (bin/decisions.py) on fixtures/cockpit (a made-up shop app)
+22.3	0.1	step records (bin/steps.py) on a made-up shop app: the event fold, the refusals, check, the derived status (STEP-RECORDS-PLAN.md sections 2, 4, 6)
+12.9	1.5	LAY: layout rung (bin/layoutdiff.py, layoutwalk.js, geometry.js, gate rung layout, theme_clash dojo-table)
+3.0	0.0	cockpit clarity, round 6: lane B's final findings (fixtures/cockpit/lane-b: captured stop files and a final check, paths replaced)
+93.8	0.0	the next step in one answer (docs/next-step): the terminal brief, issue 20 (open rows with 0 regressions) and issue 21 (an allow line that matches nothing)
+22.4	0.1	cockpit clarity, round 7 (SNOW, issue 25): a decision for a person is the top card, with its choices said in it
 0.3	0.0	GM-A5: the baseline is frozen only from a clean start (bin/startcheck.py, called by upgrade-pipeline.sh)
 0.0	0.0	GA1: mxcli marketplace diff finds its toolchain at ~/.mxcli/mxbuild/<ver>; a run over shared toolsets never ran setup.sh
-2.1	0.2	GA1: the module-plan stop says "rerun --from triage" and the rerun repeated 15 minutes of mxcli diff. bin/localedits_cache.sh reuses
-13.7	0.1	GF-8, GF-13, GF-14, GF-34 (a field run on macOS): host robustness. bash older than 4.4 is refused (UPG_ASSUME_BASH stands in for
+2.2	0.1	GA1: the module-plan stop says "rerun --from triage" and the rerun repeated 15 minutes of mxcli diff. bin/localedits_cache.sh reuses
+13.8	0.0	GF-8, GF-13, GF-14, GF-34 (a field run on macOS): host robustness. bash older than 4.4 is refused (UPG_ASSUME_BASH stands in for
 5.9	0.2	GF-50 (field run: 573 journeys, ~80 s each, summary.json written only at the end, 93 journeys lost)
 26.0	0.0	SW-15 (field run: 424 of 495 journeys failed at the same first step on the old app and all were walked, about 2 h 15 per side)
-1.5	0.2	GF-51 (field run: 29 rows FAIL that the restart control explained; the control only ran inside heal)
-30.5	1.8	Studio Pro version notes (issue #212, backlog #157): bin/mxnote.sh, the one writer; appcommit.sh and commit_app call it
+1.5	0.3	GF-51 (field run: 29 rows FAIL that the restart control explained; the control only ran inside heal)
+33.5	0.6	Studio Pro version notes (issue #212, backlog #157): bin/mxnote.sh, the one writer; appcommit.sh and commit_app call it
