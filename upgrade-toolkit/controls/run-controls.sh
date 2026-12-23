@@ -3,6 +3,8 @@
 # defect: the tool must flag it) and a PASS case (input without it: the tool must stay quiet).
 #
 #   run-controls.sh [--fast] [--only REGEX]      (or: make test / make fast in this folder)
+#   run-controls.sh --fast --shard K/N [--ran FILE]      only part K of N, for CI: whole sections in file order, cut by
+#              lib/shards.py; FILE records what ran, and `lib/shards.py check` compares the parts with the whole.
 #
 # Three kinds, in this order:
 #   synthetic  fixtures/ (committed, Marketplace and System names only), models built by lib/mkmodel.py
@@ -100,10 +102,15 @@ unset UPG_EXTRA UPG_UPDATE_CMD UPG_CLI
 here=$(cd "$(dirname "$0")" && pwd)
 TK=$(cd "$here/.." && pwd); B=$TK/bin; FX=$here/fixtures; EXP=$here/expected
 LAB=${UPG_LAB:-$HOME/field-lab}
-fast=0; only=""
+fast=0; only=""; shard=""; shard_ran=/dev/null; shard_from=1; shard_to=0
 while [ $# -gt 0 ]; do
-  case "$1" in --fast) fast=1; shift;; --only) only=$2; shift 2;; *) echo "usage: run-controls.sh [--fast] [--only REGEX]"; exit 2;; esac
+  case "$1" in --fast) fast=1; shift;; --only) only=$2; shift 2;; --shard) shard=${2:-none}; shift; shift;; --ran) shard_ran=${2:?--ran needs a file}; shift 2;; *) echo "usage: run-controls.sh [--fast] [--only REGEX] [--shard K/N [--ran FILE]]"; exit 2;; esac
 done
+if [ -n "$shard" ]; then
+  [ $fast = 1 ] && [ -z "$only" ] || { echo "--shard needs --fast and does not go with --only"; exit 2; }
+  shard_lines=$(python3 "$here/lib/shards.py" range "$shard" "$here/run-controls.sh") || exit 2
+  shard_from=${shard_lines% *}; shard_to=${shard_lines#* }
+fi
 # One spelling of the temp folder: TMPDIR ends in '/' on macOS ('/T//' in paths) and /var is /private/var; tools that
 # resolve their paths then never matched the expected ones (gate-config-relative-*, mxrun-*). Fixtures are stamped in UTC:
 # on a +08 machine the archive and timing controls read local time as UTC. Controls never write bytecode under controls/.
@@ -125,12 +132,33 @@ export UPG_COCKPIT_OPEN=0   # a control run never opens browser tabs (the live-c
 export CTLDB=$$
 npass=0; nfail=0; nskip=0; failed=""; skipped=""
 
+# With --shard: is the control NAME at this line of the file ours? One of a later shard ends the run (the last shard, shard_to=0,
+# walks on to the end of the file and so records every control there is). shard_rec writes a record line, lib/shards.py reads it.
+shard_rec() { [ -z "$shard" ] || printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$shard_line" "$shard_began" "${EPOCHREALTIME:-$SECONDS}" >> "$shard_ran"; }
+shard_mine() {
+  [ -n "$shard" ] || return 0
+  shard_line=${BASH_LINENO[$((${#BASH_LINENO[@]} - 2))]}; shard_began=${EPOCHREALTIME:-$SECONDS}
+  if [ $shard_to != 0 ] && [ $shard_line -gt $shard_to ]; then echo; controls_summary; exit; fi
+  [ $shard_line -lt $shard_from ] || return 0
+  shard_rec other "$1"; return 1
+}
+controls_summary() {
+  [ -z "$shard" ] || { printf 'end\n' >> "$shard_ran"; echo "shard $shard: lines $shard_from to ${shard_to/#0/the end}"; }
+  echo "controls: $npass passed, $nfail failed, $nskip skipped"
+  [ -n "$failed" ] && echo "failed:$failed"
+  [ -n "$skipped" ] && echo "skipped:$skipped"
+  [ -z "$shard" ] || [ $nfail = 0 ] || echo "red here but green without --shard? It may need a file that a control in another section writes: see 'Controls and the CI parts' in CONTRIBUTING.md"
+  [ $nfail = 0 ]
+}
+[ -z "$shard" ] || printf 'shard\t%s\t%s\t%s\n' "$shard" "$shard_from" "$shard_to" > "$shard_ran" || exit 2
+
 # ctl NAME EXIT [PATTERN ...] -- CMD ...      PATTERN: egrep regex that must occur; !REGEX must not occur
 ctl() {
   local name=$1 want=$2; shift 2
   local pats=()
   while [ "$1" != "--" ]; do pats+=("$1"); shift; done; shift
   if [ -n "$only" ] && ! echo "$name" | grep -Eq "$only"; then return; fi
+  shard_mine "$name" || return 0
   local out="$T/out/$name.txt" rc ok=1 why=""
   "$@" > "$out" 2>&1; rc=$?
   [ "$rc" = "$want" ] || { ok=0; why="exit $rc, want $want"; }
@@ -147,13 +175,13 @@ ctl() {
       grep -Fq -- "$line" "$out" || { ok=0; why="$why; missing expected line: $line"; }
     done < "$EXP/$name.txt"
   fi
-  if [ $ok = 1 ]; then npass=$((npass + 1)); printf 'ok    %s\n' "$name"
-  else nfail=$((nfail + 1)); failed="$failed $name"; printf 'FAIL  %s (%s)\n' "$name" "${why#; }"; sed 's/^/      | /' "$out" | head -15
+  if [ $ok = 1 ]; then npass=$((npass + 1)); printf 'ok    %s\n' "$name"; shard_rec ok "$name"
+  else nfail=$((nfail + 1)); failed="$failed $name"; printf 'FAIL  %s (%s)\n' "$name" "${why#; }"; sed 's/^/      | /' "$out" | head -15; shard_rec FAIL "$name"
   fi
 }
 # sedi SCRIPT FILE: in-place sed that works on GNU and BSD (macOS) sed, which differ on the -i suffix
 sedi() { sed -i.sedi "$1" "$2" && rm -f "$2.sedi"; }
-skip() { if [ -n "$only" ] && ! echo "$1" | grep -Eq "$only"; then return; fi; nskip=$((nskip + 1)); skipped="$skipped $1"; printf 'SKIP  %s (%s)\n' "$1" "$2"; }
+skip() { if [ -n "$only" ] && ! echo "$1" | grep -Eq "$only"; then return; fi; shard_mine "$1" || return 0; nskip=$((nskip + 1)); skipped="$skipped $1"; printf 'SKIP  %s (%s)\n' "$1" "$2"; shard_rec SKIP "$1"; }
 model() { [ -f "$T/m/$1/App.mpr" ] || python3 "$here/lib/mkmodel.py" "$FX/models/$1.json" "$T/m/$1" > /dev/null || { echo "mkmodel $1 failed"; exit 2; }; echo "$T/m/$1"; }
 
 # model11 NAME [ID]: the same model (NAME-mx11) as the convert to Mendix 11 leaves it, package ids as strings (#390); fixtures/mx11-module-units.json holds real units;
@@ -3760,6 +3788,27 @@ ctl mxrun-proxy-sslcertfile-pass 0 "-v $T/ca\.crt:/etc/upg/ca\.crt:ro" '--networ
 ctl mxrun-noproxy-pass 0 'docker run .* img cmd$' '!HTTPS_PROXY' '!--network' '!/etc/upg/ca\.crt' -- $NOPX zsh $B/mxrun.sh img cmd
 ctl mxrun-remote-proxy-pass 0 '-e HTTPS_PROXY=http://proxy\.example:8080' '!--network host' -- $NOPX HTTPS_PROXY=http://proxy.example:8080 zsh $B/mxrun.sh img cmd
 ctl controls-hermetic-env-pass 0 '^ok +mxrun-noproxy-pass$' ', 0 failed' -- env UPG_EXTRA='--network host -e HTTPS_PROXY=http://proxy.example:8080' UPG_UPDATE_CMD=false bash $here/run-controls.sh --fast --only '^mxrun-noproxy-pass$'
+# CI runs this file in parts (--shard K/N): together they run what one run does, and a control that no part ran is red.
+# A new control needs no entry anywhere, in an old section, in a new one or right above the summary at the end (new-control-joins).
+SC="bash $here/shard_control.sh"
+ctl controls-shard-whole-pass 0 '^controls: 9 of 9 that the last shard met ran exactly once over 3 shards \(8 passed, 0 failed, 1 skipped\)' '^check rc 0$' '^same names and verdicts as unsplit: 9$' '^names written in the file: 6 of 6 have a result, 0 are listed .* 2 places$' '^test time: [0-9]+ s over all shards, setup code not counted; the 9 slowest:$' '^ +[0-9]+\.[0-9] s  one-a$' -- $SC whole $T/shard
+ctl controls-shard-new-control-joins-pass 0 '^controls: 12 of 12 ' '^check rc 0$' '^same names and verdicts as unsplit: 12$' -- $SC grown $T/shard
+ctl controls-shard-lost-control-catch 0 '^controls: 8 of 9 ' '^  LOST two-reads: ' '^check rc 1$' -- $SC lost $T/shard
+# A control behind a condition that is false in every part: no part records it, so only its name in the file shows it (review of #409)
+ctl controls-shard-hidden-control-catch 0 '^unsplit: FAIL four-hidden$' '^controls: 9 of 9 ' '^  NO RESULT four-hidden \(line [0-9]+\): ' '^check rc 1$' '^listed: check rc 0$' -- $SC hidden $T/shard
+# ... also below a <<'PY' in a quoted string that closes with PY": skipping here-documents hid 14 real controls from the check
+ctl controls-shard-hidden-after-quoted-heredoc-catch 0 '^unsplit: FAIL four-hidden$' '^  NO RESULT four-hidden \(line [0-9]+\): ' '^check rc 1$' '^listed: check rc 0$' -- $SC hidden-quoted $T/shard
+ctl controls-shard-stale-list-catch 0 '^  STALE gone: .*no such name' '^  STALE one-a: .*has a result' '!STALE four-hidden' '^  NO REASON four-hidden' '^check rc 1$' -- $SC stale $T/shard
+ctl controls-shard-missing-part-catch 0 '^  shard 2/3: 0 record files, want 1$' '^  LOST two-helped: ' '^  LOST two-reads: ' '!NO RESULT' 'names without a result are not listed' '^check rc 1$' -- $SC lost-shard $T/shard
+ctl controls-shard-stopped-part-catch 0 '^  shard 1/3: stopped before the end of its lines$' '!NO RESULT' '^check rc 1$' -- $SC cut-short $T/shard
+ctl controls-shard-twice-catch 0 '^  EXTRA one-a: ' '^check rc 1$' -- $SC twice $T/shard
+ctl controls-shard-other-split-catch 0 '^  1: not a record of shard 1\.\.3$' '^check rc 1$' -- $SC other-split $T/shard
+ctl controls-shard-failed-control-catch 0 '^shard 3 rc 1$' '^  FAIL five-bad$' 'right over this section.s heading$' '^check rc 1$' -- $SC failed $T/shard
+# A section marked "goes with the section above" is never cut from it (its controls read what controls there wrote)
+ctl controls-shard-together-pass 0 '^2 parts: 3\+1$' '^3 parts rc 2$' -- $SC together $T/shard
+ctl controls-shard-bad-argument-catch 0 '^controls: 3 passed, 0 failed, 0 skipped$' '^refused with exit 2, no control ran: 10 of 10$' -- $SC bad $T/shard
+# The real file cuts into the parts the workflow asks for, and the workflow has as many runners as parts.
+ctl controls-shard-workflow-parts-pass 0 '^runners 4 parts 4 last-line 0$' -- sh -c "w='$TK/../.github/workflows/controls.yml'; n=\$(sed -n 's/^  SHARDS: \([0-9]*\).*/\1/p' \"\$w\"); echo runners \$(sed -n 's/^ *shard: \[\(.*\)\]/\1/p' \"\$w\" | tr ',' '\n' | wc -l | tr -d ' ') parts \$n last-line \$(python3 '$here/lib/shards.py' range \$n/\$n '$here/run-controls.sh' | cut -d' ' -f2)"
 # B4N1-2: the environment of a cloud run (proxy, upg-env.sh's UPG_EXTRA, JAVA_TOOL_OPTIONS) does not reach the controls
 HOSTILE="env HTTPS_PROXY=http://127.0.0.1:3128 https_proxy=http://127.0.0.1:3128 JAVA_TOOL_OPTIONS=-Dhttps.proxyHost=127.0.0.1 UPG_ENV_FILE=$T/env.list"
 ctl mxrun-hostile-env-catch 0 '--network host' '-e HTTPS_PROXY=http://127\.0\.0\.1:3128' '--env-file' -- $HOSTILE UPG_DRYRUN=1 UPG_ROOT=$T zsh $B/mxrun.sh img cmd
@@ -4607,6 +4656,7 @@ ctl pipeline-auto-hard-stop-still-stops-catch 0 'needs judgment \(exit 13\)' '!P
 ctl pipeline-auto-rerun-clears-pass 0 'PASS    gate' '!PARKED' '!parked item' -- bash -c "cp $NJ/ga/kept.txt $NJ/ga/kept-ack.txt; printf '## Studio Pro\n\n| 1 | 11.15 | behaviour | x | not relevant: control fixture |\n' > $NJ/ga/release-impact.md; MXCLI= bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/ga --only gate"
 newapp o11b '1 1.0 Old11Base\n'
 ctl stepupdate-pre1021-baseline-pass 0 'installed Old11Base cannot serve as the local-edit baseline \(range from 10.21.0 to 10.24.99\)' 'committed' '!SKIP' -- bash $B/stepupdate.sh $S/o11b $S/o11b.plan --localedits $LEC --unattended
+# shard: goes with the section above (its controls read files that controls there write)
 # --- GF small pipeline fixes (field run GF): GF-12, 15, 29, 40, 41, 43, 46, 52 ---
 # GF-12: the triage stop and idcheck --xmod say where the targets go when an owner is on the plan too (planorder.py refuses "last" then)
 # behaviour: the triage stop's own nj_file line is cut out of the pipeline (PIPE=<file> runs it against another copy) and run with a stub that prints the title it is given
@@ -8061,6 +8111,7 @@ ctl gate-screens-no-causes-pass 0 '^\[screens\] .*shotdiff\.py' '!--causes' -- g
 ctl gate-dry-run-writes-nothing-pass 0 'no stub log' '!gate-summary' -- sh -c "test ! -e $GI/stub-dry.log && test ! -e $GI/w/gatedry && echo 'no stub log'"
 ctl gate-all-pass 0 'Overall: \*\*PASS\*\*' '\| 1 \| build \| PASS \|' '\| 4 \| data \| PASS\* \|' '\| 5 \| rest \| PASS \|' '\| 11 \| release \| PASS \|' '!FAIL \||INVALID \||\| (build|idcheck|const|data|rest|logdiff|smoke|layout|journeys|screens|release|apis|widgets) \| NOT RUN \|' \
   -- gcase pass GATE_STUB_OUT_diff='INVALID 0 | FAIL 0 | REVIEW 0 | PASS* 3 | PASS 84' WIDGETS_APP=$GI LAYOUT_OLD=$FX/layout/old LAYOUT_NEW=$FX/layout/old
+# shard: goes with the section above (its controls read files that controls there write)
 # --- report words and the progress line (positive-verdict.md; PV-POS-1): the human layer over the unchanged codes ------------
 # 12 rungs, all configured in gcase (rest, apis, widgets with WIDGETS_APP): owed = 12 rungs + owner sign-off = 13
 ctl gate-regression-never-complete-catch 1 'Overall: \*\*FAIL\*\*' 'Progress: [0-9]+ of 13 checks closed' '1 with REGRESSIONS to fix' 'journeys: REGRESSION to fix' '!0 with REGRESSIONS' '!complete' \
@@ -9437,6 +9488,7 @@ ctl gen-actions-fill-file-pass 0 "^\[\{'do': 'upload', 'widget': 'fileManager1',
 ctl pipeline-processes-wired-pass 0 'process_journeys\.py" "\$WORK/processes\.md" --actions "\$WORK/actions\.json" --out-dir "\$WORK/journeys"' \
   -- grep -A5 'gen_journeys\.py" "\$WORK/impact\.json"' $B/cloud/upgrade-pipeline.sh
 # the engine runs the combo verb (journey-verbs.js combo)
+[ -d $T/engine-copy ] || python3 $B/run_journeys.py x --label x --work $T --patch-engine $T/engine-copy > /dev/null 2>&1 # made by a control above, which --only or --shard may skip
 ctl journeys-engine-combo-patch-pass 0 "case 'combo'" 'V\.combo\(page' -- sh -c "grep -h \"case 'combo'\\|V.combo(page\" $T/engine-copy/*.js"
 # --- PR-F26: navigation list items, distinct hop guards, re-login (pipe-19: the Step 3 hop clicked the whole list, ------
 # landed on Step 2, the guard actionButton1 matched Step 2's Discard, Submit ended the session, no later journey signed in)
@@ -11337,6 +11389,7 @@ ctl proposal-kept-after-signoff-keeps-it-pass 0 'signed by Jan Jansen on 2026-10
 ctl proposal-kept-after-signoff-decided-pass 0 'Newmod .*update to the latest version.*accepted with the sign-off of Jan Jansen .*\| CONFIRMED' '!Newmod.*ASSUMED' -- cat $PR/changed/DECISIONS.md
 # an edited module is updated, never recommended to stay behind (cold test WM1: seven "keep old version" cards)
 ctl proposal-edited-module-recommends-update-pass 0 'recommendation: update to the latest version and carry the edits over' '!recommendation: keep old version' -- cat $PR/changed/PROPOSAL.md
+# shard: goes with the section above (its controls read files that controls there write)
 # --- step records written by proposal.py (STEP-RECORDS-PLAN.md sections 3 and 6, slice 2) ---
 # ssum.sh WORK: one line per step: id, topic, alias, approval state, by, source, whether found and proposed are set
 cat > $PR/ssum.sh <<'SH'
@@ -14583,7 +14636,7 @@ ctl pipeline-oldapp-sample-wired-pass 0 '^  oldapp_sample "\$old" "\$roles"' -- 
 ctl pipeline-oldapp-full-report-wired-pass 0 'oldapp_check\.py" judge "\$WORK/e2e-before-picked"' -- sed -n '/^step_journeys() {/,/^}/p' $B/cloud/upgrade-pipeline.sh
 
 # --- UPG_CLI=ham: the Mendix CLI next to mxcli (field pilot, two Marketplace apps 10.24 -> 11.18; fixtures/ham = captured output) -------------
-HM=$T/ham; mkdir -p $HM; : > $HM/App.mpr; HC="bash $here/ham_control.sh"; HP=$B/cloud/upgrade-pipeline.sh
+HM=$T/ham; mkdir -p $HM/app; : > $HM/App.mpr; : > $HM/app/App.mpr; HC="bash $here/ham_control.sh"; HP=$B/cloud/upgrade-pipeline.sh
 printf '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" != -j ] || cp "$HAM_FIX" "$2"; shift; done\nexit $HAM_RC\n' > $HM/mendix; chmod +x $HM/mendix
 ctl ham-check-app2-all-eleven-catch 1 '^\[error\] \[CE7710\] "The selected nanoflow .* no longer exists\."' '^The app contains: 11 errors\.$' '^\[where\] CE2729 Atlas_Core / Snippet .AppInfo.: ' -- env MENDIX_BIN=$HM/mendix HAM_RC=1 HAM_FIX=$FX/ham/app2-modules-ham.json bash $B/ham.sh 11.18.0 mx check $HM/App.mpr
 ctl ham-check-app1-same-count-as-mx-pass 1 '^The app contains: 38 errors\.$' '^\[error\] \[CE4271\] ' -- env MENDIX_BIN=$HM/mendix HAM_RC=1 HAM_FIX=$FX/ham/app1-convert-ham.json bash $B/ham.sh 11.18.0 check $HM/App.mpr
@@ -14610,13 +14663,13 @@ ctl pipeline-ham-stops-before-each-mxcli-repair-catch 0 '^2 the widget refresh$'
 ctl ham-tool-by-hand-not-path-mxcli-catch 0 '/mxcli-container\.sh$' -- env UPG_CLI=ham UPG_MXCLI=/usr/bin/mxcli python3 -c "import sys; sys.path.insert(0, '$B'); import localedits; print(localedits.MXCLI)"
 ctl marketplace-unwritable-folder-catch 0 'cannot write in ' '^exit 2$' '!Traceback' -- python3 $here/marketplace_control.py folder $B $HM/m11
 ctl marketplace-odd-key-catch 0 'MENDIX_PAT holds a character no token has' '^exit 2$' '^api: 0 ' '^leak: none$' -- python3 $here/marketplace_control.py oddkey $B $HM/m12
-mkdir -p $V/pwham4/state; echo 'UPG_CLI=ham' > $V/pwham4/state/env
-ctl pipeline-ham-relaunch-without-it-said-catch 0 'was started with UPG_CLI=ham; this launch uses mxcli' -- env -u UPG_CLI bash $HP --app-dir $V/papp --source 10.24.26.1 --target 11.15.0.1 --work $V/pwham4 --only build --dry-run
-ctl pipeline-ham-relaunch-with-it-quiet-pass 0 '!this launch uses mxcli' -- env UPG_CLI=ham bash $HP --app-dir $V/papp --source 10.24.26.1 --target 11.15.0.1 --work $V/pwham4 --only build --dry-run
-ctl pipeline-ham-typo-stops-run-catch 2 'UPG_CLI=hma: unknown' '!^build ' -- env UPG_CLI=hma bash $HP --app-dir $V/papp --source 10.24.26.1 --target 11.15.0.1 --work $V/pwham0 --only build --dry-run
-ctl pipeline-ham-dry-build-catch 0 'ham\.sh 11\.15\.0\.1 mx check .*/ham-check-[0-9]+\.log' -- env UPG_CLI=ham bash $HP --app-dir $V/papp --source 10.24.26.1 --target 11.15.0.1 --work $V/pwham1 --only build --dry-run
-ctl pipeline-ham-dry-update-stops-catch 0 'STOP here with UPG_CLI=ham: no HAM version yet of: module updates' -- env UPG_CLI=ham bash $HP --app-dir $V/papp --source 10.24.26.1 --target 11.15.0.1 --work $V/pwham2 --only update --dry-run
-ctl pipeline-ham-dry-default-unchanged-pass 0 '!ham\.sh|HAM' -- env -u UPG_CLI bash $HP --app-dir $V/papp --source 10.24.26.1 --target 11.15.0.1 --work $V/pwham3 --only build --dry-run
+mkdir -p $HM/pwham4/state; echo 'UPG_CLI=ham' > $HM/pwham4/state/env
+ctl pipeline-ham-relaunch-without-it-said-catch 0 'was started with UPG_CLI=ham; this launch uses mxcli' -- env -u UPG_CLI bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham4 --only build --dry-run
+ctl pipeline-ham-relaunch-with-it-quiet-pass 0 '!this launch uses mxcli' -- env UPG_CLI=ham bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham4 --only build --dry-run
+ctl pipeline-ham-typo-stops-run-catch 2 'UPG_CLI=hma: unknown' '!^build ' -- env UPG_CLI=hma bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham0 --only build --dry-run
+ctl pipeline-ham-dry-build-catch 0 'ham\.sh 11\.15\.0\.1 mx check .*/ham-check-[0-9]+\.log' -- env UPG_CLI=ham bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham1 --only build --dry-run
+ctl pipeline-ham-dry-update-stops-catch 0 'STOP here with UPG_CLI=ham: no HAM version yet of: module updates' -- env UPG_CLI=ham bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham2 --only update --dry-run
+ctl pipeline-ham-dry-default-unchanged-pass 0 '!ham\.sh|HAM' -- env -u UPG_CLI bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham3 --only build --dry-run
 # every variable a tool takes its mxcli from names the wrapper that refuses, also when an mxcli is on PATH
 ctl pipeline-ham-every-mxcli-is-the-refusal-catch 0 '^MXCLI refuses$' '^UPG_MXCLI refuses$' '^UPG_MXCLI_READ refuses$' -- $HC vars $HP $HM/p7
 # module roles an update added: read from the model file with UPG_CLI=ham; an unreadable model is never "no new roles"
@@ -14655,7 +14708,4 @@ ctl marketplace-no-such-version-catch 0 '7 has no version 9\.9\.9' '^exit 1$' '^
 ctl marketplace-existing-file-kept-pass 0 'already there' '^exit 0$' '^api: 0 ' '^file: other content' -- $MKC kept $B $HM/m10
 
 echo
-echo "controls: $npass passed, $nfail failed, $nskip skipped"
-[ -n "$failed" ] && echo "failed:$failed"
-[ -n "$skipped" ] && echo "skipped:$skipped"
-[ $nfail = 0 ]
+controls_summary
