@@ -9,7 +9,8 @@ lists them. The package's pages cannot be read next to the app's as they are: th
 How: the app is copied to a scratch folder (the app itself is only read), the Mendix CLI saves that copy, and in a second copy it puts
 each package back over its module. Both sides are then written by the same tool in the same Mendix version, on the app's own widgets,
 and every document, entity, association, module role and jar dependency is compared by name, its contents by uicompare.py; styling
-settings too. Not seen: a widget value set back to the widget's own default, and a widget's default text removed.
+settings too. Not seen: a widget's default text removed, the folder a document is in, a note in the domain model, and settings of the
+module itself other than its jar dependencies.
 A 10.x app is compared in the Mendix CLI's oldest 11.x engine: only in the copies.
 
 Output, per module, the fields localedits.py reads from `mxcli marketplace diff --json`, and "ui_checked" as uicompare.check() writes it:
@@ -68,7 +69,7 @@ def kind(t):
     if t in KIND:
         return KIND[t]
     n = t.split("$")[-1]
-    return KIND.get(n) or re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", n.replace("JavaScript", "Javascript")).upper()
+    return KIND.get(n) or re.sub(r"\d", "", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", n.replace("JavaScript", "Javascript"))).upper()   # letters only: stepupdate.sh reads it
 
 
 def elements(model, mod):
@@ -92,6 +93,18 @@ def elements(model, mod):
     return out
 
 
+def setting(v):
+    """The value of a design property: an option, a colour or other free value, or a toggle that is on. Another kind is an error: not compared."""
+    t = str(v.get("$Type")).split("$")[-1]
+    if t == "ToggleDesignPropertyValue":
+        return "on"
+    if t in ("OptionDesignPropertyValue", "CustomDesignPropertyValue"):
+        return str(v["Option"] if t.startswith("Option") else v["Value"])
+    if t == "CompoundDesignPropertyValue":
+        return ""
+    raise ValueError(f"design property value {t}")
+
+
 def styles(x, out):
     """The design properties of every widget in the order of the document, spacing in one notation: older packages say `Spacing top:
     Outer large` where the app says `Spacing: margin-top L`, and `Hide on phone` for `Hide on: Phone`. Needs no path: it is only asked when the documents are otherwise equal."""
@@ -101,12 +114,12 @@ def styles(x, out):
             for d in x["DesignProperties"] or []:
                 if isinstance(d, dict):
                     key, v = str(d.get("Key")).lower(), d.get("Value") or {}
-                    option = str(v["Option"]) if v.get("Option") else "on"   # a toggle has no option
+                    option = setting(v)
                     side, size = re.fullmatch(r"spacing (top|right|bottom|left)", key), option.lower().split(" ")
                     if side and len(size) == 2 and size[0] in ("inner", "outer"):
                         got.add(("spacing", f"{'padding' if size[0] == 'inner' else 'margin'}-{side[1]}", "none" if size[1] == "none" else size[1][:1]))
                     elif isinstance(v.get("Properties"), list):
-                        got |= {(key, str(q.get("Key")).lower(), str((q.get("Value") or {}).get("Option") or "on").lower()) for q in v["Properties"] if isinstance(q, dict)}
+                        got |= {(key, str(q.get("Key")).lower(), setting(q.get("Value") or {}).lower()) for q in v["Properties"] if isinstance(q, dict)}
                     elif re.fullmatch(r"hide on \w+", key):
                         got.add(("hide on", key[8:], option.lower()))
                     else:
@@ -160,7 +173,7 @@ def pointed(d, names):
 
 
 def entity_names(model):
-    return {bytes(e["$ID"]): e["Name"] for _c, _n, d in model.units.values() if d.get("$Type") == "DomainModels$DomainModel"
+    return {bytes(e["$ID"]): f"{model._module_of(u)[0]}.{e['Name']}" for u, (_c, _n, d) in model.units.items() if d.get("$Type") == "DomainModels$DomainModel"
             for e in d.get("Entities") or [] if isinstance(e, dict)}
 
 
@@ -180,9 +193,9 @@ def judge(app, pkg, mod):
         else:
             try:
                 if k[0] in uiedits.UI:
-                    why = uicompare.why(p[k], a[k]) or restyled(p[k], a[k])
+                    why = uicompare.why(p[k], a[k], True) or restyled(p[k], a[k])
                 else:
-                    why = uicompare.why(pointed(p[k], pn), pointed(a[k], an))
+                    why = uicompare.why(pointed(p[k], pn), pointed(a[k], an), True)
             except Exception as e:   # an unexpected shape is "not compared", never "same"
                 r["unknown"].append({"element": n, "reason": f"{type(e).__name__}: {e}"}); r["verified"] = False
                 continue

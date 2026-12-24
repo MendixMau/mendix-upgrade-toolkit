@@ -14750,6 +14750,12 @@ hu() { python3 $here/hamupdate_control.py $1 $B $HM/hu-$1; }
 ctl ham-update-clean-module-pass 0 '^exit 0$' '^app: changed on 2\.0\.0 page says Hello from 2 v1$' '^left in TMP: \[\]$' '!GOT THE KEY' -- hu clean
 ctl ham-update-edited-module-refused-catch 0 'would discard 4 local' '^  PAGE Shop\.Overview$' '^  MICROFLOW Shop\.ACT_Save$' '^  MICROFLOW Shop\.ACT_Own$' '^  CONSTANT Shop\.Limit \(deleted' '^exit 1$' '^app: unchanged' -- hu edited
 ctl ham-update-styling-only-edit-refused-catch 0 'would discard 1 local' '^  PAGE Shop\.Overview$' '^app: unchanged' -- hu style
+for x in 'reset|a widget value set back to its default' 'colour|a colour'; do ctl ham-update-${x%%|*}-only-edit-refused-catch 0 'would discard 1 local' '^  PAGE Shop\.Overview$' '^app: unchanged' -- hu ${x%%|*}; done
+ctl ham-update-yes-to-another-list-refused-catch 0 'would discard 4 local' '^exit 1$' '^app: unchanged' '!^saved list' -- hu force-stale
+# through stepupdate.sh: its routes that force an update over what mx convert wrote, and a --force-ui that came from another question
+for x in deleted files; do ctl ham-update-through-stepupdate-$x-kept-catch 0 'KEPT: Shop stays at the installed version \(local edits refuse' '1 run, 0 committed, 1 kept' '^app: unchanged' -- hu step-$x; done
+ctl pipeline-ham-no-forced-routes-catch 0 '--unattended --no-convert-made --no-fallback' -- env UPG_CLI=ham bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham5 --only update --dry-run
+ctl pipeline-ham-default-keeps-routes-pass 0 '--unattended' '!--no-convert-made' -- env -u UPG_CLI bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham6 --only update --dry-run
 ctl ham-update-accepted-loss-saved-first-catch 0 '^exit 0$' '^app: changed on 2\.0\.0' '^saved list: MICROFLOW Shop\.ACT_Save PAGE Shop\.Overview$' -- hu force
 for x in nopackage nopackage-force ignores crash; do ctl ham-update-not-comparable-$x-refused-catch 0 'could not be compared with its own package 1\.0\.0' 'could not be read, so it cannot be shown' '^exit 1$' '^app: unchanged' -- hu $x; done
 ctl ham-update-module-the-cli-put-in-before-catch 0 '^exit 0$' '^app: changed on 2\.0\.0' '!not put in place' -- hu own-ids
@@ -14759,12 +14765,12 @@ ctl ham-update-mendix-10-app-refused-catch 0 'writes no app below 11' '^exit 64$
 ctl ham-localedits-lists-contents-catch 0 'HAM diff: 2 modified, 1 only in the app, 1 deleted in the app' '^verdict: LISTED' '^microflow ACT_Save: changed in the app$' '^page Overview: changed in the app$' '!NOT COMPARED' -- hu list
 # the pipeline asks a person per module that was not updated, with the list; other reasons are not its question
 hamkept() ( W=$HM/kept; rm -rf $W; mkdir -p $W/app/.stepupdate $W/work
-  printf 'refusing to update: the update would discard 1 local element(s) of Shop\n  PAGE Shop.Overview\nSave them first: --save-edits DIR, then --force\n' > $W/app/.stepupdate/step1-Shop.log
+  printf 'refusing to update: the update would discard 1 local element(s) of Shop\n  PAGE Shop.Overview\nSave them first: --save-edits DIR, then --force once a person accepted list=0a1b2c\n' > $W/app/.stepupdate/step1-Shop.log
   printf 'refusing to update Nano: it could not be compared with its own package 6.0.0: not on the Marketplace\n1 element(s) could not be read, so it cannot be shown that the module is unedited\n' > $W/app/.stepupdate/step2-Nano.log
   printf 'Shop local edits refuse the update\nNano elements could not be read, module not shown unedited\nOther update failed, exit 5\n' > $W/app/.stepupdate/kept.txt
   eval "$(sed -n '/^ham_kept() {/,/^}/p' $HP)"; nj_meta() { echo "ask $1: $2"; shift 3; printf 'option %s\n' "$@"; }; nj_writes() { printf 'writes %s\n' "$@"; }; nj_add() { echo "stop $1: $3"; }; nj_flush() { echo flushed; }
   APP=$W/app; WORK=$W/work; DRY=0; TARGET=11.18.0; set -Eeuo pipefail; ham_kept )
-ctl pipeline-ham-changed-module-asked-catch 0 'Shop was not updated: the app changed it' '^stop 13: refusing to update: the update would discard 1' '^  PAGE Shop\.Overview$' '^writes lose\|force-ui\.txt\|Shop' 'Nano was not updated: it could not be compared' '!writes lose.*Nano|Other' '^flushed$' -- hamkept
+ctl pipeline-ham-changed-module-asked-catch 0 'Shop was not updated: the app changed it' '^stop 13: refusing to update: the update would discard 1' '^  PAGE Shop\.Overview$' '^writes lose\|force-ui\.txt\|Shop' '^writes lose\|ham-accept\.txt\|Shop list=0a1b2c$' 'Nano was not updated: it could not be compared' '!writes lose.*Nano|Other' '^flushed$' -- hamkept
 # marketplace.py: the key goes to the API host only, also over the redirect of a download; a partial or damaged file never gets the package's name
 MKC="python3 $here/marketplace_control.py"
 ctl marketplace-key-stays-on-api-host-catch 0 '^exit 0$' '^api: 4 request\(s\), with the key 4$' '^storage: 1 request\(s\), with the key 0$' '^file: complete \| leftovers: 0$' '^leak: none$' -- $MKC ok $B $HM/m1

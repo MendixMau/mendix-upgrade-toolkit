@@ -54,8 +54,18 @@ def text(s, old_style=False):
     return {"$ID": i("t"), "$Type": "Forms$Text", "Name": "text1", "Caption": s, "Appearance": {"$ID": i("a"), "$Type": "Forms$Appearance", "DesignProperties": [3] + dp}}
 
 
-def docs(caption="Hello", to="end", extra=False, constant=True, old_style=False, size="L"):
-    page = {"$ID": i("page"), "$Type": "Forms$Page", "Name": "Overview", "Widgets": [2, text(caption, old_style)]}
+def widget(value, colour):
+    """A pluggable widget: its type (property mode, default "single") and the value stored for it."""
+    pt = {"$ID": i("pt"), "$Type": "CustomWidgets$WidgetPropertyType", "PropertyKey": "mode", "ValueType": {"$ID": i("vt"), "$Type": "CustomWidgets$WidgetValueType", "DefaultValue": "single"}}
+    return {"$ID": i("w"), "$Type": "CustomWidgets$CustomWidget", "Name": "grid1", "Type": {"$ID": i("wt"), "$Type": "CustomWidgets$CustomWidgetType", "WidgetId": "x.Grid", "ObjectType": {"$ID": i("ot"), "$Type": "CustomWidgets$WidgetObjectType", "PropertyTypes": [2, pt]}},
+            "Object": {"$ID": i("wo"), "$Type": "CustomWidgets$WidgetObject", "TypePointer": i("ot"), "Properties": [2, {"$ID": i("wp"), "$Type": "CustomWidgets$WidgetProperty", "TypePointer": i("pt"),
+                       "Value": {"$ID": i("wv"), "$Type": "CustomWidgets$WidgetValue", "PrimitiveValue": value, "Expression": ""}}]},
+            "Appearance": {"$ID": i("wa"), "$Type": "Forms$Appearance", "DesignProperties": [3, {"$ID": i("wd"), "$Type": "Forms$DesignPropertyValue", "Key": "Colour",
+                           "Value": {"$ID": i("wc"), "$Type": "Forms$CustomDesignPropertyValue", "Value": colour}}]}}
+
+
+def docs(mode="double", colour="#fff", caption="Hello", to="end", extra=False, constant=True, old_style=False, size="L"):
+    page = {"$ID": i("page"), "$Type": "Forms$Page", "Name": "Overview", "Widgets": [2, text(caption, old_style), widget(mode, colour)]}
     if size != "L":
         page["Widgets"][1]["Appearance"]["DesignProperties"][1]["Value"]["Properties"][0]["Value"]["Option"] = size
     flow = {"$ID": i("mf"), "$Type": "Microflows$Microflow", "Name": "ACT_Save", "Objects": [3] + [{"$ID": i(n), "$Type": "Microflows$ActionActivity", "Caption": n} for n in ("start", "check", "end")],
@@ -91,7 +101,7 @@ EDITED = dict(caption="Hello, colleague", to="check", extra=True, constant=False
 shutil.rmtree(T, ignore_errors=True); os.makedirs(f"{T}/cache"); os.makedirs(f"{T}/app")
 open(f"{T}/mendix", "w").write(STUB); os.chmod(f"{T}/mendix", 0o755)
 pack("1.0.0", docs(old_style=True)); pack("2.0.0", docs(caption="Hello from 2"))
-edits = {"clean": {}, "style": {"size": "S"}, "ignores": {}, "nopackage": EDITED, "nopackage-force": EDITED, "label": {}, "crash": {}, "ten": {}, "own-ids": {}, "again": EDITED}.get(case, EDITED)
+edits = {"clean": {}, "style": {"size": "S"}, "reset": {"mode": "single"}, "colour": {"colour": "#f00"}, "step-deleted": {"constant": False}, "step-files": EDITED, "ignores": {}, "nopackage": EDITED, "nopackage-force": EDITED, "label": {}, "crash": {}, "ten": {}, "own-ids": {}, "again": EDITED}.get(case, EDITED)
 app = f"{T}/app/App.mpr"; model(app, "1.0.0", docs(**edits), True, "10.24.0" if case == "ten" else "11.18.0")
 if case.startswith("nopackage"):
     os.remove(f"{T}/cache/77-1.0.0.mpk")
@@ -100,9 +110,21 @@ env = dict(os.environ, MENDIX_BIN=f"{T}/mendix", UPG_CACHE=f"{T}/cache", MENDIX_
 was = hashlib.sha256(open(app, "rb").read()).hexdigest()
 if case == "list":
     cmd = [sys.executable, f"{B}/localedits.py", app, "--ham-diff", "--json", f"{T}/le.json"]
+elif case.startswith("step-"):   # through stepupdate.sh, with a report that calls the module clean and a convert commit: the routes that force an update
+    git = lambda *a: subprocess.run(["git", "-C", f"{T}/app", "-c", "user.name=c", "-c", "user.email=c@c", *a], check=True, capture_output=True)
+    git("init", "-q"); git("config", "user.name", "c"); git("config", "user.email", "c@c"); git("add", "-A"); git("commit", "-qm", "original"); git("commit", "-q", "--allow-empty", "-m", "convert 11.18.0")
+    json.dump([{"name": "Shop", "version": "1.0.0", "compared_with": "1.0.0", "domain": [], "ui": [], "logic": [], "config": [], "files": [], "contents_compared": True,
+                "elements": {"modified": [], "onlyInstalled": [], "unknown": [], "verified": True}}], open(f"{T}/le.json", "w"))
+    open(f"{T}/plan.txt", "w").write("77 2.0.0 Shop\n")
+    env.update(UPG_UPDATE_CMD=f"{sys.executable} {B}/hamupdate.py {{cid}} --to {{version}} --module {{module}} -p {{mpr}}", UPG_LOCK=f"{T}/lock", UPG_ROOT=T)
+    cmd = ["bash", f"{B}/stepupdate.sh", f"{T}/app", f"{T}/plan.txt", "--unattended", "--localedits", f"{T}/le.json"] + (["--force-ui", "Shop", "--saved-edits", f"{T}/saved"] if case == "step-files" else [])
 elif case in ("ten", "label"):
     cmd = ["bash", f"{B}/ham.sh", "2.0.0", "replace-module", app, f"{T}/cache/77-2.0.0.mpk", "Shop", "2.0.0"]
 else:
+    if "force" in case:   # a person accepted the list the refusal printed; "stale": another list than this one
+        ask = subprocess.run([sys.executable, f"{B}/hamupdate.py", "77", "--to", "2.0.0", "--module", "Shop", "-p", app], env=env, capture_output=True, text=True).stdout
+        lid = ask.rsplit("list=", 1)[-1].split()[0] if "list=" in ask else "none"
+        open(f"{T}/accept.txt", "w").write(f"Shop list={'0123456789ab' if case == 'force-stale' else lid}\n"); env["UPG_HAM_ACCEPTED"] = f"{T}/accept.txt"
     cmd = [sys.executable, f"{B}/hamupdate.py", "77", "--to", "1.0.0" if case == "again" else "2.0.0", "--module", "Shop", "-p", app] + (["--save-edits", f"{T}/saved", "--force"] if "force" in case else [])
 if case == "nopackage" or case == "nopackage-force":
     env.pop("MENDIX_PAT")   # no download: the package is simply not there

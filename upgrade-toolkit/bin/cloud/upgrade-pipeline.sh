@@ -2326,11 +2326,13 @@ run_stepupdate() { # run_stepupdate PLAN label
   fi
   [ "$2" != pre-convert ] || ham_none "module updates before the convert (the Mendix CLI writes no app below Mendix 11)"
   if ham_on; then cmd="python3 $(printf %q "$B/hamupdate.py") {cid} --to {version} --module {module} -p {mpr}"; fi
+  # the routes that force an update over what mx convert wrote excuse mxcli's reading; hamupdate.py compares two sides saved by one tool, so every row is real
+  local hs=(); ! ham_on || hs=(--no-convert-made --no-fallback)
   [ -f "$WORK/approved.txt" ] || { [ "$DRY" = 1 ] || printf '# accepted step-idcheck findings: <pattern> # reason\n' > "$WORK/approved.txt"; }
   plan_loss_apply
   # an MPR name with a space broke the unquoted {mpr} in T1, T4, T8: quote it
   if [ -n "$cmd" ] && [[ "$cmd" != *"'{mpr}'"* ]] && [[ "$cmd" != *'"{mpr}"'* ]]; then cmd=${cmd//\{mpr\}/\'\{mpr\}\'}; fi
-  local envs=("UPG_ROOT=$RUN" "UPG_JARS_BY_REPAIR=1")   # AGO1: step_build runs sync-java-dependencies and jardedupe (repair rows 2 and 3)
+  local envs=("UPG_ROOT=$RUN" "UPG_JARS_BY_REPAIR=1" "UPG_HAM_ACCEPTED=$WORK/ham-accept.txt")   # AGO1: step_build runs sync-java-dependencies and jardedupe (repair rows 2 and 3)
   [ -z "$cmd" ] || envs+=("UPG_UPDATE_CMD=$cmd")
   # F1 (Purchase Request 10.24, real run): an edited module the judgment says to update anyway (and replay the edits) was
   # always KEPT, since --unattended keeps every refused module. $WORK/force-ui.txt names them, one per line.
@@ -2393,7 +2395,7 @@ run_stepupdate() { # run_stepupdate PLAN label
   fi
   [ ! -f "$WORK/approved.txt" ] || sc+=(--approved-total "$WORK/approved.txt")
   xo "$WORK/stepupdate-$2.out" env "${envs[@]}" bash "$B/stepupdate.sh" "$APP" "$plan" --approved "$apf" \
-    --baseline "$WORK/original.mpr" --unattended ${fu[@]+"${fu[@]}"} ${au[@]+"${au[@]}"} ${pj[@]+"${pj[@]}"} ${le[@]+"${le[@]}"} ${sc[@]+"${sc[@]}"} || rc=$?
+    --baseline "$WORK/original.mpr" --unattended ${hs[@]+"${hs[@]}"} ${fu[@]+"${fu[@]}"} ${au[@]+"${au[@]}"} ${pj[@]+"${pj[@]}"} ${le[@]+"${le[@]}"} ${sc[@]+"${sc[@]}"} || rc=$?
   [ "$DRY" = 1 ] || cat "$WORK/stepupdate-$2.out" >> "$LOG"
   if [ "$rc" = 4 ] && [ "$DRY" != 1 ]; then stepcheck_stop "$2" || true; fi
   # a batch-end finding is said here, with the cause still near; the stop stays the total idcheck after the routes and replays
@@ -2527,11 +2529,12 @@ PY
 # new version has no HAM version yet. So a person decides per module, with the list: keep the module, or update it and lose the changes.
 ham_kept() {
   [ "$DRY" != 1 ] && [ -s "$APP/.stepupdate/kept.txt" ] || return 0
-  local m rest log list n=0
+  local m rest log list lid n=0
   while read -r m rest; do
     case "$rest" in *"local edits refuse the update"*|*"elements could not be read"*) ;; *) continue ;; esac
     log=$(ls -t "$APP/.stepupdate/"step*-"$m.log" 2> /dev/null | head -1 || true); n=$((n + 1))
     list=$(sed -n '/^refusing to update/,/^Save them first/p' "$log" 2> /dev/null | grep -v '^Save them first' || true)
+    lid=$(sed -n 's/^Save them first.* list=\([0-9a-f]*\)$/\1/p' "$log" 2> /dev/null | tail -1 || true)
     if [[ "$rest" = *"could not be read"* ]]; then
       nj_meta person "$m was not updated: it could not be compared with its own package, so nobody knows which changes of the app an update would lose. What should we do?" \
         "none:only the owner knows whether this module was changed" "keep|Keep $m at its version|Written to step-keep.txt." "studio|A person updates it in Studio Pro|With a compare against the package, then rerun."
@@ -2540,7 +2543,7 @@ ham_kept() {
       nj_meta person "$m was not updated: the app changed it, and an update loses those changes. What should we do?" \
         "none:only the owner knows whether these changes are still wanted" "keep|Keep $m at its version|Written to step-keep.txt; its old version may give errors on Mendix $TARGET." \
         "lose|Update $m and lose the changes listed|They stay in the app's Git history and in saved-edits/$m/changes.json."
-      nj_writes "keep|step-keep.txt|$m # kept for the changes of the app in it" "lose|step-keep.txt|-$m" "lose|force-ui.txt|$m # a person accepted that the listed changes are lost (UPG_CLI=ham)"
+      nj_writes "keep|step-keep.txt|$m # kept for the changes of the app in it" "lose|step-keep.txt|-$m" "lose|force-ui.txt|$m # a person accepted that the listed changes are lost (UPG_CLI=ham)" "lose|ham-accept.txt|$m list=$lid"
     fi
     nj_add 13 "Decision" "${list:-See $log.}"
   done < <(sort "$APP/.stepupdate/kept.txt")
