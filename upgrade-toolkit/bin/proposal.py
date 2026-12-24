@@ -60,6 +60,7 @@ TK = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import signer  # noqa: E402  who counts as a person
 import uiedits  # noqa: E402  which of the screen changes mxcli diff lists are the app's own
+import upgcli  # noqa: E402
 import steps  # noqa: E402  step records (STEP-RECORDS-PLAN.md): the proposal opens one step per item
 
 SIGNED = re.compile(r"^Signed-off:[ \t]+(\S.*?)[ \t]+(\d{4}-\d{2}-\d{2})[ \t]*$")
@@ -338,7 +339,7 @@ class Facts:
             callers = ", ".join(sorted(by))
             self.add3("module", f"needs module {x}",
                       f"the target package of {callers} refers to {x}, which is not in the app and not on the plan: {who}",
-                      f"install {x} from the Marketplace before the update (mxcli marketplace search {x}), add it to the plan | "
+                      f"install {x} from the Marketplace before the update ({upgcli.search_hint(x)}), add it to the plan | "
                       f"hold {callers} at its installed version | hand to a named person",
                       f"install {x} from the Marketplace before the update and add it to the plan",
                       "S", f"every reference to {x} is CE1613 at the build, and the update step cannot add a module")
@@ -604,6 +605,8 @@ class Facts:
                 if st not in ("HIT", "UNKNOWN"):
                     continue
                 ev, pat, rep = col(head, r, "evidence"), col(head, r, "pattern"), col(head, r, "replacement")
+                if upgcli.cli() == "ham":   # it writes no app below Mendix 11: widgets are refreshed after the convert
+                    rep = rep.replace("mx update-widgets on the 10.24 rung", "refreshed by the toolkit after the convert") if rep else rep
                 eff = (col(head, r, "effort") or "M")[:1].upper()
                 eff = eff if eff in "SML" else "M"
                 if self.javaapi_item(rid, st, ev, pat, short):

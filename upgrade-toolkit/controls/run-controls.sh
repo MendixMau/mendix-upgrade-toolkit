@@ -2086,6 +2086,8 @@ ctl replay-hold-undone-catch 0 '^note: replay Mod HELD \(exit 3\)' '^mpr: orig$'
 ctl replay-hold-dirty-tree-stops-catch 13 '^STOP 13: replay of Mod failed \(exit 3\) on a tree that was not clean' '!HELD' -- $RH dirty
 ctl replay-hold-cleared-on-success-pass 0 '^commit: replay: Mod$' '^held: Other exit 1' '!^held: Mod' '^mpr: replayed$' -- $RH ok
 ctl replay-hold-gate-stops-catch 13 '^STOP 13: upgrade complete except held replays' '!gate went through' -- $RH gate
+ctl replay-hold-gate-ham-says-by-hand-catch 13 'ASK: .*Set them again by hand' '!Fix the replay' '!gate went through' -- env META=1 UPG_CLI=ham $RH gate
+ctl replay-hold-gate-mxcli-says-replay-pass 13 'ASK: .*Fix the replay and rerun' '!Set them again by hand' -- env META=1 $RH gate
 ctl replay-hold-gate-ack-pass 0 '^gate went through$' '!^STOP' -- $RH gate-ack
 # #395 review: an ack counts for the module it names only, and changes a person asked to set again hold the gate until a commit or a person closes them
 ctl replay-hold-ack-other-module-catch 13 '^STOP 13: upgrade complete except held replays' '!gate went through' -- $RH gate-ack-other
@@ -4613,6 +4615,10 @@ mkdir -p $NJ/w13; printf '1 1.0 Administration\n' > $NJ/w13/plan.txt
 ctl pipeline-no-plan-pre-catch 0 'needs judgment \(exit 13\)' '--pre-target <source> --pre-out' 'plan-pre.txt missing on a 10.x to 11 run' '!mx convert exit' -- bash -c "MXCLI= bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/w13 --from convert --only convert; cat $NJ/w13/NEEDS-JUDGMENT.md"
 mkdir -p $NJ/w13b; printf '1 1.0 Administration\n' > $NJ/w13b/plan.txt; printf '# nothing before the convert\n' > $NJ/w13b/plan-pre.txt
 ctl pipeline-plan-pre-stated-pass 0 '!plan-pre.txt missing' 'convert' -- bash -c "MXCLI= bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/w13b --from convert --only convert; cat $NJ/w13b/NEEDS-JUDGMENT.md 2>/dev/null; true"
+# UPG_CLI=ham: no plan-pre.txt is asked for, and one with updates in it stops with what to do (the Mendix CLI writes no app below 11)
+mkdir -p $NJ/w13h $NJ/w13i; cp $NJ/w13/plan.txt $NJ/w13h/; cp $NJ/w13/plan.txt $NJ/w13i/; cp $NJ/w13/plan.txt $NJ/w13i/plan-pre.txt; printf '#!/bin/sh\n' > $NJ/mendix; chmod +x $NJ/mendix
+ctl pipeline-ham-no-plan-pre-catch 0 '!plan-pre.txt missing' '!planned before the convert' 'convert' -- bash -c "MXCLI= UPG_CLI=ham MENDIX_BIN=$NJ/mendix bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/w13h --from convert --only convert; cat $NJ/w13h/NEEDS-JUDGMENT.md 2>/dev/null; true"
+ctl pipeline-ham-plan-pre-stops-catch 0 'needs judgment \(exit 13\)' 'module updates are planned before the convert' 'Move the lines of .*plan-pre.txt to .*plan.txt' '!mx convert exit' -- bash -c "MXCLI= UPG_CLI=ham MENDIX_BIN=$NJ/mendix bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/w13i --from convert --only convert; cat $NJ/w13i/NEEDS-JUDGMENT.md"
 # TCB-30: a unit whose $ID is BSON binary subtype 3 (a hand tool's Binary(uuid, 3)) passes mx check on 10.24 but mx convert
 # to 11 fails with "Expected '$ID' as the first property of a storage object". idsubtype.py lists them and sets them to
 # subtype 0 in place; the convert step stops before mx convert while one is left; mxrun.sh does not retry it as a race.
@@ -11011,6 +11017,8 @@ mkw gm12; mkw gm12-unchecked
 python3 $B/absentmods.py $M/gm12-app --plan-file $T/gm12-plan.txt --cache $T/cache-gm12-absent --json $PR/gm12/absentmods.json > /dev/null
 python3 $B/absentmods.py $M/gm12-app --plan-file $T/gm12-plan.txt --cache $T/cache-gm12-none --json $PR/gm12-unchecked/absentmods.json > /dev/null
 bash $PR/prop.sh $PR/gm12 > /dev/null; bash $PR/prop.sh $PR/gm12-unchecked > /dev/null
+mkw gm12-ham; cp $PR/gm12/absentmods.json $PR/gm12-ham/; UPG_CLI=ham bash $PR/prop.sh $PR/gm12-ham > /dev/null
+ctl gm12-proposal-ham-names-no-mxcli-catch 0 'bin/marketplace\.py search MxTokenModule' '!mxcli marketplace' -- bash $PR/sec.sh $PR/gm12-ham 3
 ctl gm12-proposal-section3-item-catch 0 '^- \[P-[0-9]+\] module: needs module MxTokenModule' 'NotifProd 3\.1\.0 -> 4\.1\.0 calls it \(3 refs' 'install MxTokenModule' -- bash $PR/sec.sh $PR/gm12 3
 ctl gm12-proposal-unchecked-not-measured-catch 0 '!needs module' 'absentmods\.py NotifProd 4\.1\.0.*not in the cache' -- sh -c "bash $PR/sec.sh $PR/gm12-unchecked 3; sed -n '/^## 5\\./,/^## 6\\./p' $PR/gm12-unchecked/PROPOSAL.md"
 ctl gm12-proposal-no-file-no-item-pass 0 '!needs module' '!absentmods' -- sh -c "bash $PR/sec.sh $PR/plain 3; cat $PR/plain/PROPOSAL.md"
@@ -12667,6 +12675,13 @@ for k in 1 2; do v=$([ $k = 1 ] && echo 'mxcli version v0.27.0' || echo 'mxcli v
 csetup() { local k=$1; shift; env HOME=$CS/h$k bash $B/cloud/setup.sh --run-dir $CS/run$k --source 10.24.26.1 --target 11.15.0.1 "$@"; }
 ctl cloud-setup-mxcli-old-ref-not-done-catch 3 'check mxcli: NOT done' -- csetup 1 --check --only mxcli
 ctl cloud-setup-mxcli-pinned-ref-done-pass 0 'check mxcli: done' -- csetup 2 --check --only mxcli
+# first whole HAM trial: setup built and signed in an mxcli the run never uses, and failed on it
+mkdir -p $CS/h3 $CS/hbin $CS/run3; printf '#!/bin/sh\n' > $CS/hbin/mendix; chmod +x $CS/hbin/mendix
+hsetup() { env HOME=$CS/h3 "$@" bash $B/cloud/setup.sh --run-dir $CS/run3 --source 10.24.26.1 --target 11.15.0.1 --check --only mxcli,auth,ham; }
+ctl cloud-setup-ham-no-mxcli-catch 0 'needs no mxcli' 'check mxcli: done' 'check auth: done' 'check ham: done' -- hsetup UPG_CLI=ham MENDIX_BIN=$CS/hbin/mendix
+ctl cloud-setup-ham-missing-catch 3 'check ham: NOT done' -- hsetup UPG_CLI=ham MENDIX_BIN=$CS/hbin/none
+ctl cloud-setup-default-still-mxcli-pass 3 'check mxcli: NOT done' 'check auth: NOT done' '!needs no mxcli' -- hsetup UPG_CLI=
+ctl cloud-setup-cli-typo-catch 2 'UPG_CLI=hm: unknown' -- hsetup UPG_CLI=hm
 ctl cloud-setup-mxcli-ref-default-pass 0 'MXCLI_REF=\$\{MXCLI_REF:-78bdfa51a2e0a84b971093ebd7b6b82e7596c950\}' -- grep -F 'MXCLI_REF=${MXCLI_REF:-78bdfa51a2e0a84b971093ebd7b6b82e7596c950}' $B/cloud/setup.sh
 ctl cloud-setup-mxcli-no-head-clone-pass 1 -- grep -E 'git clone .*--depth 1 .*mendixlabs/mxcli' $B/cloud/setup.sh $B/setup-container.sh
 ctl cloud-setup-mxcli-version-stamped-pass 0 'make build VERSION="\$MXCLI_VER"' -- grep -F 'make build VERSION="$MXCLI_VER"' $B/cloud/setup.sh $B/setup-container.sh

@@ -7,13 +7,14 @@
 # Full versions only: 10.24.26.123458 (4 parts). Exception: 11.x without build number (T7 used 11.15.0).
 # --check only reports which steps are done: exit 0 if all done, 3 otherwise. Bad args: exit 2.
 # Steps, in order: symlink zsh pydeps pkgs docker images build cacert mxcli toolsets mxlinks
-#                  playwright journeys auth envsh
+#                  playwright journeys auth ham envsh
 # MXCLI_REF (env, default the commit 78bdfa5; v0.28.0 is blocked, see SETUP.md): the mxcli tag, branch or commit the build step checks out and builds; the binary is stamped
 # with it, `mxcli --version` is logged and must agree. One run uses one mxcli version (bin/mxcli_pin.sh, SETUP.md).
 # Never run 'pkill -f setup.sh' from a shell whose own command line contains that string (T8).
 set -euo pipefail
 
-STEPS=(symlink zsh pydeps pkgs docker images build cacert mxcli toolsets mxlinks playwright journeys auth envsh)
+# UPG_CLI=ham: the run uses the Mendix CLI, so mxcli is neither built nor signed in (steps mxcli and auth count as done); step ham checks that the Mendix CLI is there
+STEPS=(symlink zsh pydeps pkgs docker images build cacert mxcli toolsets mxlinks playwright journeys auth ham envsh)
 CA_BUNDLE=/root/.ccr/ca-bundle.crt
 RUN=""; SOURCE_FULL=""; TARGET_FULL=""; TARGET2_FULL=""
 ONLY=""; SKIP=""; CHECK=0
@@ -63,6 +64,8 @@ check_full --source "$SOURCE_FULL"
 check_full --target "$TARGET_FULL"
 [ -z "$TARGET2_FULL" ] || check_full --target2 "$TARGET2_FULL"
 
+case "${UPG_CLI:-mxcli}" in mxcli|ham) ;; *) die "UPG_CLI=$UPG_CLI: unknown, use mxcli or ham" ;; esac
+ham_on() { [ "${UPG_CLI:-mxcli}" = ham ]; }
 valid_step() { local s; for s in "${STEPS[@]}"; do [ "$s" = "$1" ] && return 0; done; return 1; }
 for s in $(echo "$ONLY,$SKIP" | tr ',' ' '); do valid_step "$s" || die "unknown step '$s' (steps: ${STEPS[*]})"; done
 selected() {
@@ -72,6 +75,7 @@ selected() {
   return 0
 }
 
+ham_on && log "UPG_CLI=ham: this run needs no mxcli, so it is neither built nor signed in"
 mkdir -p "$RUN" ~/Mendix
 RUN=$(cd "$RUN" && pwd)
 REPO=$(cd "$(dirname "$0")/../../.." && pwd)
@@ -231,6 +235,7 @@ mxcli_checkout() {  # the ref (tag, branch or commit) at depth 1 into $MXCLI_SRC
 linux_mxcli_ok() { [ "$(head -c 4 "$1" 2>/dev/null | od -An -c | tr -d ' \n')" = 177ELF ] && LC_ALL=C grep -aqF "$MXCLI_VER" "$1"; }
 host_linux() { [ "$(uname -s)" = Linux ]; }
 chk_mxcli() {
+  ham_on && return 0
   [ -x "$RUN/tools/mxcli-bin/mxcli" ] && [ -L "$MXCLI" ] && [ -e "$MXCLI" ] && [ -L ~/.local/bin/mxcli ] && mxcli_is_ref "$RUN/tools/mxcli-bin/mxcli" &&
     { host_linux || linux_mxcli_ok "$MXCLI"; }
 }
@@ -341,11 +346,16 @@ step_playwright() {
 chk_journeys() { [ -s "$TK/vendor/e2e/journey-runner.js" ]; }
 step_journeys() { log "journey engine missing at $TK/vendor/e2e: this toolkit checkout is incomplete"; return 1; }
 
-chk_auth() { [ -x "$MXCLI" ] && "$MXCLI" auth status >/dev/null 2>&1; }
+chk_auth() { ham_on || { [ -x "$MXCLI" ] && "$MXCLI" auth status >/dev/null 2>&1; }; }
 step_auth() {  # T3/T4/T8: non-interactive login with the PAT
   if [ -z "${MENDIX_PAT:-}" ]; then log "MENDIX_PAT not set: skipping mxcli auth login"; return 0; fi
   retry "$MXCLI" auth login --token "$MENDIX_PAT" >/dev/null 2>&1
 }
+
+# the Mendix CLI is not installed from here (Mendix's own script does it, SETUP.md). Looked up as bin/ham.sh does
+ham_cmd() { local c=${MENDIX_BIN:-}; [ -n "$c" ] || c=$(command -v mendix 2>/dev/null) || c=$HOME/.local/bin/mendix; [ -x "$c" ] && echo "$c"; }
+chk_ham() { ham_on || return 0; ham_cmd >/dev/null; }
+step_ham() { log "UPG_CLI=ham, but no Mendix CLI: install it (SETUP.md, 'Without mxcli') or set MENDIX_BIN"; return 1; }
 
 chk_envsh() { [ -s "$RUN/env.sh" ] && grep -q "SOURCE_FULL=\"$SOURCE_FULL\"" "$RUN/env.sh" &&
   grep -q "TARGET_FULL=\"$TARGET_FULL\"" "$RUN/env.sh" && grep -q "TARGET2_FULL=\"$TARGET2_FULL\"" "$RUN/env.sh"; }
