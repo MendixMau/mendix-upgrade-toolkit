@@ -88,7 +88,10 @@ def main():
         os.makedirs(a.save_edits, exist_ok=True)
         with open(os.path.join(a.save_edits, "changes.json"), "w") as f:
             json.dump({"module": a.module, "from": now["version"], "to": a.to, **r}, f, indent=1)
-    return subprocess.run(["bash", os.path.join(HERE, "ham.sh"), a.to, "replace-module", a.p, new, a.module, a.to]).returncode
+    rc = subprocess.run(["bash", os.path.join(HERE, "ham.sh"), a.to, "replace-module", a.p, new, a.module, a.to]).returncode
+    if rc == 0 and rows:   # stepupdate.sh writes these lines into the commit of the update
+        print("\n".join(f"REPLACED {n}" for n in r["modified"] + r["onlyInstalled"] + [f"{n} (deleted in the app)" for n in r["onlyPackage"]]))
+    return rc
 
 
 if __name__ == "__main__":

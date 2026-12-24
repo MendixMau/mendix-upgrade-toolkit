@@ -832,7 +832,10 @@ PY
   if git -C "$app" diff --cached --quiet; then
     echo "   no change to commit"
   else
-    git -C "$app" commit -qm "step: $mod $ver (stepupdate, idcheck PASS$([ $conv = 1 ] && echo ", $forced"))" -m "$(printf 'Changed-By: toolkit\nUpgrade-Change: module-update stepupdate'; steptrailer module-update)" || { echo "STOP: git commit failed"; exit 2; }
+    # changes of the app a person let go (hamupdate.py): the history has to say which, "idcheck PASS" is about stored data only
+    dropped=$(sed -n 's/^REPLACED //p' "$log"); lost=()
+    [ -z "$dropped" ] || lost=(-m "$(printf 'Changes of the app this update replaced (a person accepted the list; a commit "replay: %s" puts back what a script can):\n%s' "$mod" "$dropped")")
+    git -C "$app" commit -qm "step: $mod $ver (stepupdate, idcheck PASS$([ $conv = 1 ] && echo ", $forced")$([ -z "$dropped" ] || echo ", $(printf '%s\n' "$dropped" | grep -c .) change(s) of the app replaced"))" ${lost[@]+"${lost[@]}"} -m "$(printf 'Changed-By: toolkit\nUpgrade-Change: module-update stepupdate'; steptrailer module-update)" || { echo "STOP: git commit failed"; exit 2; }
     bash "$bin/mxnote.sh" write --app "$app" >&2 || true   # #212: Studio Pro version note on the commit
     echo "   committed $(git -C "$app" rev-parse --short HEAD)"; ncommit=$((ncommit + 1))
     if [ -f "$st/check-prev.log.next" ]; then mv "$st/check-prev.log.next" "$st/check-prev.log"; git -C "$app" rev-parse HEAD > "$st/check-head"; fi

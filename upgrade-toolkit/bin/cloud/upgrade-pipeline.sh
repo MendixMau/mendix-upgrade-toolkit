@@ -2568,25 +2568,28 @@ ham_kept() {
 # left alone, an older update's state would go over today's app. What a script cannot put back, or all of it when the script fails, is held: the gate stops on it (heldreplays.py).
 ham_back() {
   [ "$DRY" != 1 ] && [ -s "$WORK/ham-back.txt" ] || return 0
-  local m c rc to start before list held="$WORK/replay-held.txt"
+  local m c rc to start before list held="$WORK/replay-held.txt" tried="$WORK/ham-back-tried.txt"
   start=$(cat "$WORK/state/rung-start-rev" 2> /dev/null || cat "$WORK/state/original-rev" 2> /dev/null || true); start=${start%%[[:space:]]*}
   [ -z "$start" ] || git_app merge-base --is-ancestor "$start" HEAD 2> /dev/null || start=""
   while read -r m <&3; do
     [[ "$m" =~ ^[A-Za-z0-9_]+$ ]] || continue
     list="$WORK/saved-edits/$m/changes.json"
     [ -s "$list" ] && ! grep -q "^$m " "$APP/.stepupdate/kept.txt" 2> /dev/null || continue   # not updated (yet): its changes are in the app
-    ! grep -q "^$m " "$WORK/replay-held-ack.txt" 2> /dev/null || { note "$m: a person closed its missing changes (replay-held-ack.txt), nothing is put back over that"; continue; }
     to=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("to", ""))' "$list" 2> /dev/null || true); [ -n "$to" ] || continue
-    c=$(git_app log --format='%h %s' ${start:+"$start..HEAD"} 2> /dev/null | awk -v s="step: $m $to (" 'index($0, " " s) == index($0, " ") && c == "" { c = $1 } END { print c }')
+    c=$(git_app log --format='%H %s' ${start:+"$start..HEAD"} 2> /dev/null | awk -v s="step: $m $to (" 'index($0, " " s) == index($0, " ") && c == "" { c = $1 } END { print c }')
     [ -n "$c" ] || { note "$m: no update to $to in this run, so there is nothing to put back"; continue; }
     git_app log --format=%s "$c..HEAD" 2> /dev/null | grep -xF "replay: $m${UPG_PHASE:+ ($UPG_PHASE)}" > /dev/null && continue
+    if grep -qxF "$m $c" "$tried" 2> /dev/null; then   # done for this very update. Only a failure nobody closed is tried again: a person may have set the changes by hand
+      python3 "$B/heldreplays.py" open --work "$WORK" --app "$APP" > "$WORK/.held-open" || true
+      grep -q "^$m held: putting its changes back failed" "$WORK/.held-open" || { note "$m: put back or closed for this update already, nothing is written over it"; continue; }
+    else python3 "$B/heldreplays.py" renew --work "$WORK" --module "$m" >> "$LOG"; fi   # an ack of an earlier update closes nothing of this one
     if [ -f "$held" ]; then grep -v "^$m held: " "$held" > "$held.n" || true; mv "$held.n" "$held"; fi
     [ -z "$(git_app status --porcelain 2> /dev/null)" ] || die4 "the app has uncommitted changes, so putting the changes in $m back could not be undone. Commit or remove them, then rerun"
     before="$WORK/.before-$m"; rm -rf "$before"; mkdir -p "$before"; rc=0
     (cd "$APP" && git archive "$c^" .) | tar -xf - -C "$before" || rc=4
     [ "$rc" != 0 ] || xo "$WORK/ham-back-$m.out" "$B/heavy-lock.sh" put-back python3 "$B/hamback.py" -p "$MPR" --before "$before" --changes "$list" --held "$held" || rc=$?
     rm -rf "$before"
-    if [ "$rc" = 0 ] && [ -z "$(git_app status --porcelain 2> /dev/null)" ]; then note "$m: none of its changes can go back by script, all are for a person ($held)"; continue; fi
+    if [ "$rc" = 0 ] && [ -z "$(git_app status --porcelain 2> /dev/null)" ]; then note "$m: none of its changes can go back by script, all are for a person ($held)"; echo "$m $c" >> "$tried"; continue; fi
     if [ "$rc" = 0 ] && commit_app "replay: $m${UPG_PHASE:+ ($UPG_PHASE)}" replay "replay-$m"; then
       note "$m: $(grep -c '^back: ' "$WORK/ham-back-$m.out" || true) change(s) of the app put back after the update, $(grep -c "^$m held: " "$held" 2> /dev/null || true) for a person (the gate waits for those)"; continue
     fi
@@ -2594,6 +2597,7 @@ ham_back() {
     git_app checkout -q -- . 2> /dev/null || true
     git_app ls-files -z --others --exclude-standard 2> /dev/null | (cd "$APP" && xargs -0 rm -f --)
     printf '%s held: putting its changes back failed (exit %s), so all of them are missing: %s (log: %s)\n' "$m" "$rc" "$list" "$WORK/ham-back-$m.out" >> "$held"
+    grep -qxF "$m $c" "$tried" 2> /dev/null || echo "$m $c" >> "$tried"
     note "$m: putting its changes back failed and was undone, see $WORK/ham-back-$m.out; the gate stops on $held"
   done 3< <(step_keeps "$WORK/ham-back.txt")   # the last line about a module counts, -Module takes it off
 }

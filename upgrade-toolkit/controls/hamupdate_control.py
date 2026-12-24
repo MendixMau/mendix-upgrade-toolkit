@@ -143,13 +143,20 @@ open(f"{T}/mendix", "w").write(STUB); os.chmod(f"{T}/mendix", 0o755)
 K = case == "kinds"
 pack("1.0.0", docs(old_style=True, who="old" if K else "")); pack("2.0.0", docs(caption="Hello from 2", who="new" if K else ""))
 LONG = "The same sixty characters at the start of a text, and more after them "
-edits = {"clean": {}, "style": {"size": "S"}, "reset": {"mode": "single"}, "colour": {"colour": "#f00"}, "kinds": {"who": "app"}, "ids": {"caption": LONG + "one"}, "step-deleted": {"constant": False}, "step-files": EDITED, "ignores": {}, "nopackage": EDITED, "nopackage-force": EDITED, "label": {}, "crash": {}, "ten": {}, "own-ids": {}, "again": EDITED}.get(case, EDITED)
+edits = {"clean": {}, "style": {"size": "S"}, "reset": {"mode": "single"}, "colour": {"colour": "#f00"}, "kinds": {"who": "app"}, "ids": {"caption": LONG + "one"}, "step-deleted": {"constant": False}, "step-files": EDITED, "step-force": EDITED, "ignores": {}, "nopackage": EDITED, "nopackage-force": EDITED, "label": {}, "crash": {}, "ten": {}, "own-ids": {}, "again": EDITED}.get(case, EDITED)
 app = f"{T}/app/App.mpr"; model(app, "1.0.0", docs(**edits), True, "10.24.0" if case == "ten" else "11.18.0")
 if case.startswith("nopackage"):
     os.remove(f"{T}/cache/77-1.0.0.mpk")
 env = dict(os.environ, MENDIX_BIN=f"{T}/mendix", UPG_CACHE=f"{T}/cache", MENDIX_PAT="control-key", UPG_CLI="ham", TMPDIR=T, UPG_RETRY_SLEEP="0", UPG_MARKET_API="https://127.0.0.1:1",
            WRONG=case if case in ("ignores", "label", "crash", "own-ids") else "")
 was = hashlib.sha256(open(app, "rb").read()).hexdigest()
+def accept():
+    if "force" in case or case.startswith("back"):   # a person accepted the list the refusal printed; "stale": another list than this one
+        ask = subprocess.run([sys.executable, f"{B}/hamupdate.py", "77", "--to", "2.0.0", "--module", "Shop", "-p", app], env=env, capture_output=True, text=True).stdout
+        lid = ask.rsplit("list=", 1)[-1].split()[0] if "list=" in ask else "none"
+        open(f"{T}/accept.txt", "w").write(f"Shop list={'0123456789ab' if case == 'force-stale' else lid}\n"); env["UPG_HAM_ACCEPTED"] = f"{T}/accept.txt"
+
+
 if case == "list":
     cmd = [sys.executable, f"{B}/localedits.py", app, "--ham-diff", "--json", f"{T}/le.json"]
 elif case.startswith("step-"):   # through stepupdate.sh, with a report that calls the module clean and a convert commit: the routes that force an update
@@ -159,15 +166,13 @@ elif case.startswith("step-"):   # through stepupdate.sh, with a report that cal
                 "elements": {"modified": [], "onlyInstalled": [], "unknown": [], "verified": True}}], open(f"{T}/le.json", "w"))
     open(f"{T}/plan.txt", "w").write("77 2.0.0 Shop\n")
     env.update(UPG_UPDATE_CMD=f"{sys.executable} {B}/hamupdate.py {{cid}} --to {{version}} --module {{module}} -p {{mpr}}", UPG_LOCK=f"{T}/lock", UPG_ROOT=T)
-    cmd = ["bash", f"{B}/stepupdate.sh", f"{T}/app", f"{T}/plan.txt", "--unattended", "--localedits", f"{T}/le.json"] + (["--force-ui", "Shop", "--saved-edits", f"{T}/saved"] if case == "step-files" else [])
+    accept()
+    cmd = ["bash", f"{B}/stepupdate.sh", f"{T}/app", f"{T}/plan.txt", "--unattended", "--localedits", f"{T}/le.json"] + (["--force-ui", "Shop", "--saved-edits", f"{T}/saved"] if case in ("step-files", "step-force") else [])
 elif case in ("ten", "label"):
     cmd = ["bash", f"{B}/ham.sh", "2.0.0", "replace-module", app, f"{T}/cache/77-2.0.0.mpk", "Shop", "2.0.0"]
 else:
     shutil.copytree(f"{T}/app", f"{T}/before")
-    if "force" in case or case.startswith("back"):   # a person accepted the list the refusal printed; "stale": another list than this one
-        ask = subprocess.run([sys.executable, f"{B}/hamupdate.py", "77", "--to", "2.0.0", "--module", "Shop", "-p", app], env=env, capture_output=True, text=True).stdout
-        lid = ask.rsplit("list=", 1)[-1].split()[0] if "list=" in ask else "none"
-        open(f"{T}/accept.txt", "w").write(f"Shop list={'0123456789ab' if case == 'force-stale' else lid}\n"); env["UPG_HAM_ACCEPTED"] = f"{T}/accept.txt"
+    accept()
     cmd = [sys.executable, f"{B}/hamupdate.py", "77", "--to", "1.0.0" if case == "again" else "2.0.0", "--module", "Shop", "-p", app] + (["--save-edits", f"{T}/saved", "--force"] if "force" in case or case.startswith("back") else [])
 if case == "nopackage" or case == "nopackage-force":
     env.pop("MENDIX_PAT")   # no download: the package is simply not there
@@ -181,6 +186,8 @@ if case == "list":
     e = json.load(open(f"{T}/le.json"))[0]
     print("verdict:", subprocess.run([sys.executable, f"{B}/uiedits.py", f"{T}/le.json", "Shop"], capture_output=True, text=True).stdout.strip())
     print(subprocess.run([sys.executable, f"{B}/uiedits.py", "--changes", f"{T}/le.json", "Shop"], capture_output=True, text=True).stdout)
+if case == "step-force":
+    print("commit:", subprocess.run(["git", "-C", f"{T}/app", "log", "-1", "--format=%B"], capture_output=True, text=True).stdout)
 if case == "ids":   # a second look at the same app, and one after an edit far into the same text
     lid = lambda out: out.rsplit("list=", 1)[-1].split()[0]
     a = lid(p.stdout); b = lid(subprocess.run(cmd, env=env, capture_output=True, text=True).stdout)
