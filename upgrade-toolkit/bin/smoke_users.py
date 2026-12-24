@@ -87,7 +87,9 @@ BEGIN
     -- T37: the entity the app's workflows look for in this role (workflowusers.py): a role without users of one entity gets
     -- it; a role whose users are another entity keeps that one, and the line says its tasks will stay empty
     tgt := {tgt};
-    IF tgt IS NOT NULL AND EXISTS (SELECT 1 FROM "mendixsystem$entity" WHERE entity_name = tgt) THEN
+    IF tgt IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "mendixsystem$entity" WHERE entity_name = tgt) THEN
+      RAISE WARNING 'role %: its workflow tasks go to %, an entity this app no longer has: another entity is used, so the old and the new app can have different test users', r.name, tgt;
+    ELSIF tgt IS NOT NULL THEN
       IF leaf IS NULL THEN
         leaf := tgt;
         RAISE NOTICE 'role %: % is what the workflows of this app give its tasks to', r.name, tgt;

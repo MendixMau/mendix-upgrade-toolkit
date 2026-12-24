@@ -3244,11 +3244,13 @@ ctl smoke-entity-none-pass 0 '^end$' '!--entity' -- $G17 entity $B/cloud/upgrade
 # T37 (11.18 field run): Purchase Request's workflow gives its tasks to MendixSSO.MendixSSOUser; the default test user was an Account, so no task path had data
 model workflow-targets > /dev/null; WFT=$T/m/workflow-targets/App.mpr
 ctl workflow-users-pass 0 '^Night%20Shift=MendixSSO.MendixSSOUser,Viewer=MendixSSO.MendixSSOUser$' 'role Ops: the workflows look for MendixSSO.MendixSSOUser and Partner.PartnerUser: no choice made' '!Clerk' '!Admin' -- python3 $B/workflowusers.py $WFT
-ctl workflow-users-no-workflow-pass 0 '^end$' '!=' -- sh -c "python3 $B/workflowusers.py $(model facts-clean)/App.mpr; echo end"
+ctl workflow-users-no-workflow-pass 0 '^end$' '!=' -- sh -c "python3 $B/workflowusers.py $(model facts-clean)/App.mpr && echo end"
 rm -rf $T/t37w $T/t37o; mkdir -p $T/t37w $T/t37o; cp $WFT $T/t37w/original.mpr; cp $WFT $T/t37o/original.mpr; printf 'Points.Member\n' > $T/t37o/smoke-entity.txt
 ctl smoke-entity-workflow-targets-catch 0 '^--targets Night%20Shift=MendixSSO.MendixSSOUser,Viewer=MendixSSO.MendixSSOUser$' -- env B=$B $G17 entity $B/cloud/upgrade-pipeline.sh $T/t37w
 mkdir -p $T/t37m; cp $WFT $T/t37m/original.mpr; echo '{}' > $T/t37m/smoke-before.json
 ctl smoke-entity-run-under-way-keeps-users-pass 0 '^end$' '!--targets' -- env B=$B STEP=gate $G17 entity $B/cloud/upgrade-pipeline.sh $T/t37m
+ctl smoke-entity-basewalk-rerun-catch 0 '^--targets Night%20Shift=' -- env B=$B STEP=basewalk $G17 entity $B/cloud/upgrade-pipeline.sh $T/t37m
+ctl smoke-entity-note-from-this-run-pass 0 'tail -n "\+\$\(\(LOG_START \+ 1\)\)" "\$LOG"' -- grep -F 'the workflows give its tasks to' $B/cloud/upgrade-pipeline.sh
 ctl smoke-entity-choice-over-targets-pass 0 '^--entity Points.Member$' '!--targets' -- env B=$B $G17 entity $B/cloud/upgrade-pipeline.sh $T/t37o
 ctl smoke-users-bad-targets-catch 2 'bad --targets part' -- python3 $B/smoke_users.py t1_x_jold --ledger $T/smoke-ledger.txt --targets 'Viewer=a;drop'
 ctl smoke-entity-every-call-catch 0 '^0$' '!^[1-9]' -- bash -c "grep -F 'smoke_users.py\" \"\$db\"' $B/cloud/upgrade-pipeline.sh | grep -vc smoke_entity_args || true"
@@ -3308,7 +3310,7 @@ else
   docker exec mig-pg dropdb -U mendix fx_ctl_f28_$CTLDB && docker exec mig-pg createdb -U mendix fx_ctl_f28_$CTLDB \
     && docker exec -i mig-pg psql -q -U mendix -d fx_ctl_f28_$CTLDB -v ON_ERROR_STOP=1 < $FX/smoke-users/per-role.sql > /dev/null
   ctl smoke-users-workflow-target-catch 0 'smoke_viewer -> role Viewer \(MendixSSO\.MendixSSOUser\)' 'smoke_approver -> role Approver \(MendixSSO\.MendixSSOUser\)' \
-    'WARNING: +role Approver: the workflows give its tasks to Partner\.PartnerUser, but its test user is a MendixSSO\.MendixSSOUser' 'smoke_admin -> role Admin \(Administration\.Account\)' '!WARNING: +role (Ops|Admin|Viewer)' \
+    'WARNING: +role Approver: the workflows give its tasks to Partner\.PartnerUser, but its test user is a MendixSSO\.MendixSSOUser' 'smoke_admin -> role Admin \(Administration\.Account\)' 'WARNING: +role Admin: its workflow tasks go to Gone\.User, an entity this app no longer has' '!WARNING: +role (Ops|Viewer)' \
     -- python3 $B/smoke_users.py fx_ctl_f28_$CTLDB --targets Viewer=MendixSSO.MendixSSOUser,Approver=Partner.PartnerUser,Ops=System.User,Admin=Gone.User --apply
   docker exec mig-pg dropdb -U mendix --if-exists fx_ctl_f28_$CTLDB > /dev/null
 fi
