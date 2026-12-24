@@ -16,6 +16,11 @@ model diff to call, so a changed model reads "model changed: N unit file(s)"), a
 for that kind of change). Then the accepted differences (every line of the accept/allow files with its reason), then the
 decisions (DECISIONS.md, steps/decide.md).
 
+A commit made without them can be labelled afterwards with a git note that holds the same two lines (the commit itself stays as it is):
+  git -C APP notes add -m "Changed-By: agent" -m "Upgrade-Change: <kind> <rule-id>" COMMIT
+A note fills in only what the commit does not say itself; the why cell then says "labelled later with a git note".
+Notes stay in the repository they were written in: a fresh clone needs `git fetch origin 'refs/notes/*:refs/notes/*'`.
+
 A commit may also carry `Upgrade-Step: S-n` (appcommit.sh --step, the toolkit's scripts). When the run keeps step records
 (<work>/steps.jsonl), each such commit is handed to `steps.py done` (once per commit), and the table says which step each change
 belongs to; a commit with no step reads "no step" (the toolkit's own rung-start and build-stubs config commits read "housekeeping" instead), and one that names a step the run does not have reads "unknown step S-n".
@@ -55,25 +60,39 @@ def marker(app, since):
     return r.stdout.split()[-1] if r.stdout.split() else ""
 
 
+def trailers(text):
+    """(by, kind, rule, step) of the label lines in a commit body or a git note, "" for what is not there."""
+    by = kind = rule = step = ""
+    for line in text.splitlines():
+        m = re.match(r"^Upgrade-Step:\s*(\S+)\s*$", line)
+        if m:
+            step = m.group(1)
+        m = re.match(r"^Changed-By:\s*(\S+)\s*$", line)
+        if m:
+            by = m.group(1).lower()
+        m = re.match(r"^Upgrade-Change:\s*(\S+)\s+(.+?)\s*$", line)
+        if m:
+            kind, rule = m.group(1), m.group(2)
+    return by, kind, rule, step
+
+
 def commits(app, base):
-    fmt = SEP_C + "%H" + SEP_F + "%aI" + SEP_F + "%s" + SEP_F + "%b"
+    fmt = SEP_C + "%H" + SEP_F + "%aI" + SEP_F + "%s" + SEP_F + "%b" + SEP_F + "%N"
     r = git(app, "log", "--reverse", "--format=" + fmt, f"{base}..HEAD")
     out = []
     for rec in r.stdout.split(SEP_C)[1:]:
-        h, when, subj, body = (rec.split(SEP_F, 3) + [""] * 4)[:4]
-        by = kind = rule = step = ""
-        for line in body.splitlines():
-            m = re.match(r"^Upgrade-Step:\s*(\S+)\s*$", line)
-            if m:
-                step = m.group(1)
-            m = re.match(r"^Changed-By:\s*(\S+)\s*$", line)
-            if m:
-                by = m.group(1).lower()
-            m = re.match(r"^Upgrade-Change:\s*(\S+)\s+(.+?)\s*$", line)
-            if m:
-                kind, rule = m.group(1), m.group(2)
+        h, when, subj, body, note = (rec.split(SEP_F, 4) + [""] * 5)[:5]
+        by, kind, rule, step = trailers(body)
+        nby, nkind, nrule, nstep = trailers(note)   # T38: a label given after the commit; what the commit says itself wins
+        late = False
+        if not (by in BY and kind) and (by in BY or nby in BY) and (kind or nkind):
+            late = True
+            by = by if by in BY else nby
+            kind, rule = (kind, rule) if kind else (nkind, nrule)
+        late = late or bool(nstep and not step)
+        step = step or nstep
         label = by if by in BY and kind else "unlabelled"
-        out.append({"hash": h, "when": when, "subject": subj, "by": label, "kind": kind or "-", "rule": rule or "-", "step": step})
+        out.append({"hash": h, "when": when, "subject": subj, "by": label, "kind": kind or "-", "rule": rule or "-", "step": step, "late": late})
     return out
 
 
@@ -204,11 +223,12 @@ def main():
 
     o = ["# Changes in the app", "", line, "",
          f"Run start (not a change): `{mk}`. Every change after it in the app repo, oldest first. `by`: toolkit, agent and person are "
-         "read from the commit's `Changed-By:` trailer; a commit without both trailers (`Changed-By`, `Upgrade-Change`) is "
+         "read from the commit's `Changed-By:` trailer, or from a git note with the same lines; a commit without both (`Changed-By`, `Upgrade-Change`) is "
          "**unlabelled**: nobody has said who made it or why, so it is never assumed to be the toolkit's.", ""]
     if n["unlabelled"]:
         o += [f"**{n['unlabelled']} unlabelled commit(s) need a decision**: say who made each and why (steps/decide.md), or label it "
-              "(`bin/appcommit.sh` for the next one).", ""]
+              "with a git note (`git notes add -m \"Changed-By: agent\" -m \"Upgrade-Change: <kind> <rule-id>\" <commit>`; "
+              "`bin/appcommit.sh` for the next one).", ""]
     nostep = sum(1 for c in cs if c["step_cell"] == "no step")
     if os.path.isfile(steps.path_of(work)) and nostep:
         o += [f"**{nostep} commit(s) name no step**: the change does not show up under any step. Pass `--step S-n` to `bin/appcommit.sh` "
@@ -217,7 +237,7 @@ def main():
         o += ["| # | when | by | kind | rule | why | what changed | evidence | step |", "|---|---|---|---|---|---|---|---|---|"]
         for i, c in enumerate(cs, 1):
             when = c["when"].replace("T", " ")[:16]
-            o.append(f"| {i} | {cell(when)} | {c['by']} | {cell(c['kind'])} | {cell(c['rule'])} | {cell(c['subject'])} (`{c['hash'][:7]}`) | "
+            o.append(f"| {i} | {cell(when)} | {c['by']} | {cell(c['kind'])} | {cell(c['rule'])} | {cell(c['subject'])} (`{c['hash'][:7]}`){' (labelled later with a git note)' if c['late'] else ''} | "
                      f"{cell(what_changed(files_of(app, c['hash'])))} | {cell(evidence(app, work, c))} | {cell(c['step_cell'])} |")
     else:
         o.append("No change in the app repo since the run start.")
