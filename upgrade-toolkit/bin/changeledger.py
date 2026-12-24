@@ -13,6 +13,9 @@ by its name (Studio Pro keeps names unique per document); a pluggable widget's t
   REMOVED   a document, or a widget of a document that is still there, that is gone in the final model
   RENAMED   a removed document with exactly one added document of the same module and type whose name extends or
             shortens its name (listed, not a removal)
+  MOVED     a message definition collection (Mendix 10, one document) that the conversion to 11 turned into a folder of its name with one
+            document per definition (T27): only when every definition is there, in that folder, with the same content. Else it is REMOVED,
+            and the line names the definition that is missing or different
   REPLACED  same widget name, other type (Static image -> Image, HTML snippet -> Events): counted per type pair
   ADDED     documents only, counted per type
 Who: "update" when the module is a Marketplace module whose version changed (the module update did it), "run" otherwise.
@@ -97,6 +100,38 @@ def explain(qn, lines, widget=""):
     return None
 
 
+MESSAGES = "MessageDefinitions$MessageDefinitionCollection"
+
+
+def same_content(a, b, coll):
+    """Definition a of the collection coll against document b, apart from what the conversion writes itself: ids and the type name. Two settings
+    a document has and a definition had not (Excluded, ExportLevel) are the collection's own."""
+    def bare(x, top=False):
+        if isinstance(x, dict):
+            return {k: bare(v) for k, v in x.items() if k != "$ID" and not (top and k in ("$Type", "Excluded", "ExportLevel"))}
+        return [bare(v) for v in x] if isinstance(x, list) else x
+    return bare(a, True) == bare(b, True) and all(b.get(k) == coll.get(k) for k in ("Excluded", "ExportLevel"))
+
+
+def split_messages(d, new):
+    """(keys of the documents the collection d became, [what is not there]); new = {(qn, type): doc} of the final model."""
+    mod, name = d.qn.split(".", 1)
+    folder = (d.folder + "/" if d.folder else "") + name
+    found, lost = [], []
+    for x in d.data.get("MessageDefinitions") or []:
+        if not isinstance(x, dict):
+            continue   # the list's own type marker
+        key = next((k for k, y in new.items() if k[0] == "%s.%s" % (mod, x.get("Name")) and k[1].startswith("MessageDefinitions$")
+                    and k[1] != MESSAGES and y.folder == folder), None)
+        if key is None:
+            lost.append("%s is missing" % x.get("Name"))
+        elif not same_content(x, new[key].data, d.data):
+            lost.append("%s is different" % x.get("Name"))
+        else:
+            found.append(key)
+    return found, lost
+
+
 def ledger(o, n, lines):
     upd = updated_modules(o, n)
     who = lambda qn: "update" if qn.split(".", 1)[0] in upd else "run"
@@ -105,9 +140,18 @@ def ledger(o, n, lines):
     rows = []   # (kind, who, document, widget, what, why)
     new_docs = set(nd) - set(od)
     for qn, t in sorted(set(od) - set(nd)):
-        if qn in {k[0] for k in nd}:
+        if t != MESSAGES and qn in {k[0] for k in nd}:   # a definition may carry its collection's name: judged below
             continue   # same name, other document type: not a removal
         mod, name = qn.split(".", 1)
+        what = t.split("$", 1)[-1]
+        if t == MESSAGES:
+            found, lost = split_messages(od[(qn, t)], nd)
+            if found and not lost:
+                new_docs -= set(found)
+                rows.append(("MOVED", who(qn), qn, "", "%s -> folder with %d message definition(s), same content" % (what, len(found)), None))
+                continue
+            if lost:
+                what += "; " + ", ".join(lost)
         # a rename keeps module and type and extends or shortens the name (D77: ACT_OnClickSourceEquipment ->
         # ACT_OnClickSourceEquipmentTransfer); only a single candidate counts, two would be a guess
         cand = [q for q, tt in new_docs if tt == t and q.split(".", 1)[0] == mod
@@ -116,7 +160,7 @@ def ledger(o, n, lines):
             new_docs.discard((cand[0], t))
             rows.append(("RENAMED", who(qn), qn, "", "%s -> %s" % (t.split("$", 1)[-1], cand[0]), None))
             continue
-        rows.append(("REMOVED", who(qn), qn, "", t.split("$", 1)[-1], explain(qn, lines) if lines else None))
+        rows.append(("REMOVED", who(qn), qn, "", what, explain(qn, lines) if lines else None))
     pairs = collections.Counter()
     where = collections.defaultdict(set)
     for (qn, t), d in sorted(od.items()):
@@ -148,7 +192,8 @@ def main(argv):
     lines = load_decisions(a.decisions)
     rows, pairs, where, added, upd = ledger(o, n, lines)
     renamed = [r for r in rows if r[0] == "RENAMED"]
-    rows = [r for r in rows if r[0] != "RENAMED"]
+    moved = [r for r in rows if r[0] == "MOVED"]
+    rows = [r for r in rows if r[0] == "REMOVED"]
     run = [r for r in rows if r[1] == "run"]
     unexplained = [r for r in run if lines and not r[5]]
     docs_gone = sum(1 for r in rows if not r[3])
@@ -159,6 +204,8 @@ def main(argv):
     print(head)
     for r in renamed:
         print("  RENAMED  %-6s %s (%s)" % (r[1], r[2], r[4]))
+    for r in moved:
+        print("  MOVED    %-6s %s (%s)" % (r[1], r[2], r[4]))
     for (old, new), c in pairs.most_common():
         print("  REPLACED %4d  %s -> %s (%d documents)" % (c, old, new, len(where[(old, new)])))
     for kind, w, qn, name, what, why in rows:
@@ -188,6 +235,8 @@ def main(argv):
                              why or ("module update" if w == "update" else "**no decision**" if lines else "")))
             if renamed:
                 fh.write("\n## Documents renamed (%d)\n\n" % len(renamed) + "".join("- `%s`: %s\n" % (r[2], r[4]) for r in renamed))
+            if moved:
+                fh.write("\n## Moved by the conversion, nothing lost (%d)\n\n" % len(moved) + "".join("- `%s`: %s\n" % (r[2], r[4]) for r in moved))
             if added:
                 fh.write("\n## Documents added\n\n" + "".join("- %d %s\n" % (c, t) for t, c in added.most_common()))
     return 1 if unexplained else 0
