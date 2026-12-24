@@ -2582,6 +2582,9 @@ ham_back() {
     if grep -qxF "$m $c" "$tried" 2> /dev/null; then   # done for this very update. Only a failure nobody closed is tried again: a person may have set the changes by hand
       python3 "$B/heldreplays.py" open --work "$WORK" --app "$APP" > "$WORK/.held-open" || true
       grep -q "^$m held: putting its changes back failed" "$WORK/.held-open" || { note "$m: put back or closed for this update already, nothing is written over it"; continue; }
+      # not closed yet, but somebody worked on the app since (a commit without the toolkit's trailer): that may be these very changes
+      [ -z "$(git_app log --format=%H --invert-grep --grep='^Changed-By: toolkit' "$c..HEAD" 2> /dev/null)" ] || {
+        note "$m: putting its changes back failed before and somebody changed the app since, so it is not tried again; close its line in $WORK/replay-held-ack.txt"; continue; }
     else python3 "$B/heldreplays.py" renew --work "$WORK" --module "$m" >> "$LOG"; fi   # an ack of an earlier update closes nothing of this one
     if [ -f "$held" ]; then grep -v "^$m held: " "$held" > "$held.n" || true; mv "$held.n" "$held"; fi
     [ -z "$(git_app status --porcelain 2> /dev/null)" ] || die4 "the app has uncommitted changes, so putting the changes in $m back could not be undone. Commit or remove them, then rerun"
