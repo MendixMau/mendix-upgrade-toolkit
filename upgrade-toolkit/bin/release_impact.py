@@ -113,9 +113,10 @@ module versions without reading what changed, and E5b looked for a Java 11 error
   --out        default release-impact.md. A rerun keeps the handled entries of rows it finds again. An entry whose row is gone
                (the brain reworded it, T2F-4) is listed under "Entries that matched no row", kept until the row returns, and
                counted in the output. With --auto a rerun also says how many human entries auto would have decided and which
-               differ in kind (T2F-3); the header counts auto, kept and open (T2F-5).
+               differ in kind (T2F-3); the header counts auto, kept from a person (signed), open, and written without a person's name (T2F-5, T39).
   --check      exit 1 while any row has no "handled: <evidence path or commit>" or "not relevant: <reason>" entry
-               ("handled (...)" and "handled - ..." count too, T5-20). Prints auto, human and open counts. A "later (auto):"
+               ("handled (...)" and "handled - ..." count too, T5-20). Prints auto, human and open counts: human
+               is only an entry that ends with "(confirmed by <a person's name>)"; the others are "written without a person's name". A "later (auto):"
                row (the go-live environment checklist) is not open; it is counted on its own line.
 
 Exit (generate): 0 = written, every source covered; 2 = something not covered (an UNKNOWN module, a plan line without
@@ -126,6 +127,9 @@ Read only on the brain: it never writes there.
 """
 import argparse, json, os, re, sys
 from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import signer   # who counts as a person
 
 DEFAULT_TYPES = ["breaking", "removal", "requirement", "deprecation"]
 # Module rows also carry migration-step by default (QW-1): "Replace snippet X with Y" is the publisher telling the app
@@ -138,6 +142,17 @@ HANDLED = re.compile(r"^(handled|not relevant)(?:\s+for\s+[^:()]{1,60}?)?\s*(?::
 AUTO = re.compile(r"^(not relevant|handled|later) \(auto\):", re.I)
 # --evidence: a row about the deployment environment, for a person before go-live (not open, not closed)
 LATER = re.compile(r"^later \(auto\):", re.I)
+# T39: an entry counts as a person's only when it is signed with a person's name, "... (confirmed by Pat Lee)" at its end
+# (bin/signer.py says what a name is). Agents fill most rows, so an entry without a signature is never called a person's.
+SIGNED = re.compile(r"\(confirmed by ([^()]{1,80})\)\s*$", re.I)
+
+
+def signed(entry):
+    """True when a person confirmed this entry by name."""
+    m = SIGNED.search(entry or "")
+    return bool(m) and signer.is_name(m.group(1)) and not re.search(r"\bASSUMED\b", entry)
+
+
 # Closure rule (QJ-2, steps/triage.md step 10). A removed setting or a flipped default changes behaviour exactly where
 # the setting was NOT set: the app ran with the old default. So on such a row a "not relevant" that rests only on the
 # setting being absent is unsound and the row stays open. Sound: the source version already had the new default (cite
@@ -1514,12 +1529,12 @@ def generate(a):
     L.append("")
     n = 0
     counts = {}
-    nauto = nhuman = nlater = 0
+    nauto = nhuman = nunsigned = nlater = 0
 
     open_rows, later_rows, evid = [], [], {}
 
     def row(section, cols):
-        nonlocal n, nauto, nhuman, nlater
+        nonlocal n, nauto, nhuman, nunsigned, nlater
         n += 1
         key = (section, cols[0], cols[3] if section == "Studio Pro" else cols[2])
         h = keep.get(key, "")
@@ -1527,7 +1542,7 @@ def generate(a):
             used.add(key)
         if a.auto:
             rule = auto_rule(section, cols, facts, lo, hi) or ""
-            if not h or AUTO.match(h):  # auto entries are recomputed; a human entry stays
+            if not h or AUTO.match(h):  # auto entries are recomputed; a written entry stays
                 h = rule
                 if not h and ev is not None and section != "Not covered":
                     kind, what = evidence_rule(section, cols, facts, ev)
@@ -1542,7 +1557,9 @@ def generate(a):
                     nauto += bool(h)
             elif rule:
                 would.append((n, cols[0], h, rule))
-        nhuman += bool(h) and not AUTO.match(h) and bool(HANDLED.match(h))
+        if h and not AUTO.match(h) and HANDLED.match(h):
+            nhuman += signed(h)
+            nunsigned += not signed(h)
         if not HANDLED.match(h or "") and not LATER.match(h or "") and section != "Not covered":
             open_rows.append((n, cols[0], section, cols))
         return f"| {n} | " + " | ".join(esc(c) for c in cols) + f" | {esc(h)} |"
@@ -1660,8 +1677,9 @@ def generate(a):
         L[hdr_ix:hdr_ix + 2] = [
             "`not relevant (auto): <rule>: <fact>` entries were written by --auto from the facts "
             + ", ".join(f"`{f}`" for f in fact_files) + ": replace one with your own entry",
-            f"when the fact is wrong for that row (a human entry is never overwritten). This run: {nauto} auto, "
-            f"{nhuman} kept from a person, {n - nauto - nhuman - nlater} open"
+            f"when the fact is wrong for that row (a written entry is never overwritten). This run: {nauto} auto, "
+            f"{nhuman} kept from a person, {n - nauto - nhuman - nunsigned - nlater} open"
+            + (f", {nunsigned} written without a person's name" if nunsigned else "")
             + (f", {nlater} in the go-live environment checklist." if nlater else ".")]
     out.write_text("\n".join(L) + "\n")
     print(f"release-impact: Studio Pro {len(srows)} rows (" + (", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "none") +
@@ -1675,10 +1693,10 @@ def generate(a):
         print(f"orphan entries: {len(lost_entries)} handled entries matched no row (listed under '{ORPHAN_HEAD}' in {out})")
     if would:
         differ = [w for w in would if not w[2].lower().startswith("not relevant")]
-        print(f"auto would also decide {len(would)} rows that carry a human entry; {len(differ)} of them differ in kind "
-              "(auto says not relevant, the person says handled)")
+        print(f"auto would also decide {len(would)} rows that carry a written entry; {len(differ)} of them differ in kind "
+              "(auto says not relevant, the entry says handled)")
         for num, ver, h, rule in differ[:10]:
-            print(f"  row {num} ({ver}): human `{h[:70]}` vs {rule[:110]}")
+            print(f"  row {num} ({ver}): written `{h[:70]}` vs {rule[:110]}")
     for mname, why in unknown:
         print(f"UNKNOWN {mname}: {why}")
     for g in gaps:
@@ -1691,7 +1709,7 @@ def check(path):
     if not p.exists():
         print(f"release_impact: no file {p}", file=sys.stderr)
         return 2
-    section, open_rows, unsound, blocked, total, nauto, reviewed, rejected = "", [], [], [], 0, 0, [], []
+    section, open_rows, unsound, blocked, total, nauto, nhuman, reviewed, rejected = "", [], [], [], 0, 0, 0, [], []
     nlater = 0
     for line in p.read_text(errors="replace").splitlines():
         if line.startswith("## "):
@@ -1717,6 +1735,8 @@ def check(path):
                 unsound.append(label)
             elif AUTO.match(c[-1]):
                 nauto += 1
+            elif signed(c[-1]):
+                nhuman += 1
     if total == 0 and "No row of these types" not in p.read_text(errors="replace"):
         print(f"release_impact: {p} holds no release-impact rows", file=sys.stderr)
         return 2
@@ -1735,7 +1755,11 @@ def check(path):
     if reviewed:
         print("REVIEW-MARKED (handled, flagged for a human; the check does not fail on them, the report must list them): "
               + ", ".join(reviewed[:12]) + (f" and {len(reviewed) - 12} more" if len(reviewed) > 12 else ""))
-    print(f"auto: {nauto}, human: {total - len(open_rows) - nauto - nlater}, open: {len(open_rows)}")
+    print(f"auto: {nauto}, human: {nhuman}, open: {len(open_rows)}")
+    unsigned = total - len(open_rows) - nauto - nlater - nhuman
+    if unsigned:
+        print(f"written without a person's name: {unsigned} (by the agent, or nobody signed; a person who agrees ends the entry "
+              "with `(confirmed by <first and last name>)`; never sign for somebody else)")
     if blocked:
         print(f"blocked: {len(blocked)} (finding written), untouched: {len(open_rows) - len(blocked) - len(unsound)}, "
               f"unsound: {len(unsound)}")

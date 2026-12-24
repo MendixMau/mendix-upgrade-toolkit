@@ -233,7 +233,8 @@ The brain's practice and pitfall notes are shown for you: every stop in `$W/NEED
    has no content id in the new one; the old one's is used, T6R-4), but it does not give the Studio Pro jump:
    `--from`/`--to` are still required (the error prints the versions the two .mpr files hold). Then open `$BR/baseline/versions/modules/<slug>.md` for every
    module on the plan and read the rows of the jump, improvements included, before you fix the target version. Each
-   row gets `handled: <evidence path or commit>` or `not relevant: <reason>` in its last column as the run goes on;
+   row gets `handled: <evidence path or commit>` or `not relevant: <reason>` in its last column as the run goes on
+   (it counts as a person's only when it ends with `(confirmed by <their name>)`, written after they said so);
    a rerun keeps those entries. The gate needs `release_impact.py --check $W/release-impact.md` clean.
    GM-38: a Java removal row the original Java still names closes right after a green target build, in a normal full run: step_build runs `python3 $B/release_impact.py --close-proved $W/release-impact.md --final-dir <app> --build-log $W/build-<target>.log` (only when both exist; the log must be newer than the app's .java and .mpr). It re-evaluates only that rule on the existing rows: an empty-entry row whose symbols are gone from the final javasource gets `handled (auto): java-removal-proved-by-build`; every `handled:` entry, every other row and every other triage output stays as it was, and a failure only warns. A triage rerun after a build (`--only triage`) passes the same args to `release_impact.py --auto`, but it reruns the whole of step_triage against the converted app (jarclash-before, versions.txt, localedits, facts rewritten), so prefer the step_build call. The gate runs `--check` only; it closes nothing.
    Exit 2 with `rows for <to> not in brain (newest <x>)`: the brain table is older than the target; read the
