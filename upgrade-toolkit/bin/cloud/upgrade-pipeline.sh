@@ -2326,11 +2326,13 @@ run_stepupdate() { # run_stepupdate PLAN label
   fi
   [ "$2" != pre-convert ] || ham_none "module updates before the convert (the Mendix CLI writes no app below Mendix 11)"
   if ham_on; then cmd="python3 $(printf %q "$B/hamupdate.py") {cid} --to {version} --module {module} -p {mpr}"; fi
+  # the routes that force an update over what mx convert wrote excuse mxcli's reading; hamupdate.py compares two sides saved by one tool, so every row is real
+  local hs=(); ! ham_on || hs=(--no-convert-made --no-fallback)
   [ -f "$WORK/approved.txt" ] || { [ "$DRY" = 1 ] || printf '# accepted step-idcheck findings: <pattern> # reason\n' > "$WORK/approved.txt"; }
   plan_loss_apply
   # an MPR name with a space broke the unquoted {mpr} in T1, T4, T8: quote it
   if [ -n "$cmd" ] && [[ "$cmd" != *"'{mpr}'"* ]] && [[ "$cmd" != *'"{mpr}"'* ]]; then cmd=${cmd//\{mpr\}/\'\{mpr\}\'}; fi
-  local envs=("UPG_ROOT=$RUN" "UPG_JARS_BY_REPAIR=1")   # AGO1: step_build runs sync-java-dependencies and jardedupe (repair rows 2 and 3)
+  local envs=("UPG_ROOT=$RUN" "UPG_JARS_BY_REPAIR=1" "UPG_HAM_ACCEPTED=$WORK/ham-accept.txt")   # AGO1: step_build runs sync-java-dependencies and jardedupe (repair rows 2 and 3)
   [ -z "$cmd" ] || envs+=("UPG_UPDATE_CMD=$cmd")
   # F1 (Purchase Request 10.24, real run): an edited module the judgment says to update anyway (and replay the edits) was
   # always KEPT, since --unattended keeps every refused module. $WORK/force-ui.txt names them, one per line.
@@ -2393,7 +2395,7 @@ run_stepupdate() { # run_stepupdate PLAN label
   fi
   [ ! -f "$WORK/approved.txt" ] || sc+=(--approved-total "$WORK/approved.txt")
   xo "$WORK/stepupdate-$2.out" env "${envs[@]}" bash "$B/stepupdate.sh" "$APP" "$plan" --approved "$apf" \
-    --baseline "$WORK/original.mpr" --unattended ${fu[@]+"${fu[@]}"} ${au[@]+"${au[@]}"} ${pj[@]+"${pj[@]}"} ${le[@]+"${le[@]}"} ${sc[@]+"${sc[@]}"} || rc=$?
+    --baseline "$WORK/original.mpr" --unattended ${hs[@]+"${hs[@]}"} ${fu[@]+"${fu[@]}"} ${au[@]+"${au[@]}"} ${pj[@]+"${pj[@]}"} ${le[@]+"${le[@]}"} ${sc[@]+"${sc[@]}"} || rc=$?
   [ "$DRY" = 1 ] || cat "$WORK/stepupdate-$2.out" >> "$LOG"
   if [ "$rc" = 4 ] && [ "$DRY" != 1 ]; then stepcheck_stop "$2" || true; fi
   # a batch-end finding is said here, with the cause still near; the stop stays the total idcheck after the routes and replays
@@ -2527,11 +2529,12 @@ PY
 # which says per change whether a script can put it back: update and put back, keep the module, or update it and lose the changes.
 ham_kept() {
   [ "$DRY" != 1 ] && [ -s "$APP/.stepupdate/kept.txt" ] || return 0
-  local m rest log list n=0
+  local m rest log list lid n=0
   while read -r m rest; do
     case "$rest" in *"local edits refuse the update"*|*"elements could not be read"*) ;; *) continue ;; esac
     log=$(ls -t "$APP/.stepupdate/"step*-"$m.log" 2> /dev/null | head -1 || true); n=$((n + 1))
     list=$(sed -n '/^refusing to update/,/^Save them first/p' "$log" 2> /dev/null | grep -v '^Save them first' || true)
+    lid=$(sed -n 's/^Save them first.* list=\([0-9a-f]*\)$/\1/p' "$log" 2> /dev/null | tail -1 || true)
     if [[ "$rest" = *"could not be read"* ]]; then
       nj_meta person "$m was not updated: it could not be compared with its own package, so nobody knows which changes of the app an update would lose. What should we do?" \
         "none:only the owner knows whether this module was changed" "keep|Keep $m at its version|Written to step-keep.txt." "studio|A person updates it in Studio Pro|With a compare against the package, then rerun."
@@ -2541,8 +2544,9 @@ ham_kept() {
         "none:only the owner knows whether these changes are still wanted" \
         "back|Update $m and put the changes back|$(grep -c '(can go back by script)' <<< "$list" || true) by script, $(grep -c '(for a person: ' <<< "$list" || true) for a person to set again; the gate waits for those." "keep|Keep $m at its version|Written to step-keep.txt; its old version may give errors on Mendix $TARGET." \
         "lose|Update $m and lose the changes listed|They stay in the app's Git history and in saved-edits/$m/changes.json."
-      nj_writes "back|step-keep.txt|-$m" "back|force-ui.txt|$m # a person chose: update, then put the changes back (UPG_CLI=ham)" "back|ham-back.txt|$m" \
-        "keep|step-keep.txt|$m # kept for the changes of the app in it" "lose|step-keep.txt|-$m" "lose|force-ui.txt|$m # a person accepted that the listed changes are lost (UPG_CLI=ham)"
+      nj_writes "back|step-keep.txt|-$m" "back|force-ui.txt|$m # a person chose: update, then put the changes back (UPG_CLI=ham)" "back|ham-accept.txt|$m list=$lid" "back|ham-back.txt|$m" \
+        "keep|step-keep.txt|$m # kept for the changes of the app in it" \
+        "lose|step-keep.txt|-$m" "lose|force-ui.txt|$m # a person accepted that the listed changes are lost (UPG_CLI=ham)" "lose|ham-accept.txt|$m list=$lid" "lose|ham-back.txt|-$m"
     fi
     nj_add 13 "Decision" "${list:-See $log.}"
   done < <(sort "$APP/.stepupdate/kept.txt")
@@ -2553,8 +2557,8 @@ ham_kept() {
 # ("replay: <Module>"). What a script cannot put back, or all of it when the script fails, is held: the gate stops on it (heldreplays.py).
 ham_back() {
   [ "$DRY" != 1 ] && [ -s "$WORK/ham-back.txt" ] || return 0
-  local m rest c rc before list held="$WORK/replay-held.txt"
-  while read -r m rest <&3; do
+  local m c rc before list held="$WORK/replay-held.txt"
+  while read -r m <&3; do
     [[ "$m" =~ ^[A-Za-z0-9_]+$ ]] || continue
     list="$WORK/saved-edits/$m/changes.json"
     c=$(git_app log --format='%h %s' 2> /dev/null | awk -v s="step: $m " 'index($0, " " s) == index($0, " ") && c == "" { c = $1 } END { print c }')
@@ -2574,7 +2578,7 @@ ham_back() {
     git_app ls-files -z --others --exclude-standard 2> /dev/null | (cd "$APP" && xargs -0 rm -f --)
     printf '%s held: putting its changes back failed (exit %s), so all of them are missing: %s (log: %s)\n' "$m" "$rc" "$list" "$WORK/ham-back-$m.out" >> "$held"
     note "$m: putting its changes back failed and was undone, see $WORK/ham-back-$m.out; the gate stops on $held"
-  done 3< <(awk 'NF && $1 !~ /^#/ && !s[$1]++' "$WORK/ham-back.txt")
+  done 3< <(step_keeps "$WORK/ham-back.txt")   # the last line about a module counts, -Module takes it off
 }
 
 # route_kept (cold test WM1): a module the update refused is not kept at its old version by default. editroute.py routes each one

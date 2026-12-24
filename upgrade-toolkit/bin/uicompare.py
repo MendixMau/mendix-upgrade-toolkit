@@ -93,7 +93,9 @@ def meaning(x, types):
     return x
 
 
-def differ(pkg, app, path, out):
+def differ(pkg, app, path, out, reset=False):
+    """reset: also list a widget value that is the widget's own default in the app and something else in the package. Off for a package read
+    as it is, where an older widget version has other defaults; on when both sides were saved by the same tool on the same widgets."""
     if type(pkg) is not type(app):
         if not (path.endswith("/TextTemplate") and app is None and not texts(pkg)):
             out.append((path, pkg, app))
@@ -103,9 +105,11 @@ def differ(pkg, app, path, out):
             if k == "TextTemplate" and app.get(k, GONE) is None and pkg.get("default text"):
                 continue
             if default and k in ("PrimitiveValue", "Expression"):
-                continue
+                said = [x.get("PrimitiveValue") or x.get("Expression") or "" for x in (pkg, app)]   # a newer widget keeps the same value in the other field
+                if not reset or said[0] in ("", said[1]):   # not set in the package: the widget filled it in
+                    continue
             if k in pkg and k in app:
-                differ(pkg[k], app[k], f"{path}/{k}", out)
+                differ(pkg[k], app[k], f"{path}/{k}", out, reset)
             elif path.endswith("/props"):
                 if k in app and holds(app[k]):
                     out.append((f"{path}/{k}", GONE, holds(app[k])))
@@ -116,15 +120,15 @@ def differ(pkg, app, path, out):
             out.append((path, f"{len(pkg)} items", f"{len(app)} items"))
         else:
             for i, (p, a) in enumerate(zip(pkg, app)):
-                differ(p, a, f"{path}[{i}]", out)
+                differ(p, a, f"{path}[{i}]", out, reset)
     elif pkg != app:
         out.append((path, pkg, app))
     return out
 
 
-def why(pkg, app):
+def why(pkg, app, reset=False):
     """None when two stored documents mean the same, else the first difference in words."""
-    rows = differ(*(meaning(d, prop_types(d, {})) for d in (pkg, app)), "", [])
+    rows = differ(*(meaning(d, prop_types(d, {})) for d in (pkg, app)), "", [], reset)
     if not rows:
         return None
     p, a, b = rows[0]

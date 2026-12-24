@@ -7,14 +7,16 @@ gave broken pages in the field pilot, so it is never used. stepupdate.sh calls t
   hamupdate.py <content id> --to VERSION --module NAME -p App.mpr [--save-edits DIR --force]
 
 1. The module as it is now is compared with the package of its installed version (hamdiff.py, in scratch copies).
-   A change of the app: refused, with the list and, per change, whether hamback.py can put it into the new version. Not comparable, for any reason: refused. Nothing is written in both cases.
-2. --save-edits DIR --force: the list goes to DIR/changes.json and the update goes on. For a person who read the list; the changes are gone
-   from the app then, and stay in its Git history. Without a list that could be made, --force is refused too.
+   A change of the app: refused, with the list and, per change, whether hamback.py can put it into the new version.
+   Not comparable, for any reason: refused. Nothing is written in both cases.
+2. --save-edits DIR --force: the list goes to DIR/changes.json and the update goes on, but only over the very list a person accepted: a line
+   "<Module> list=<id>" in the file UPG_HAM_ACCEPTED names (the pipeline's ham-accept.txt), with the id the refusal printed. Another list
+   since, a yes to something else, or a module that cannot be compared: refused as well. The changes stay in the app's Git history.
 3. ham.sh replace-module puts the new package in and checks that the app says the new version afterwards.
 The refusals use the words of `mxcli marketplace update`, which stepupdate.sh reads. The files of the module are its own check there.
 Env: UPG_CACHE (packages), MENDIX_PAT for a download. Exit: 0 updated, 1 refused, 2 usage, 4 a write did not finish: undo it, 127 no Mendix CLI.
 """
-import argparse, json, os, subprocess, sys
+import argparse, hashlib, json, os, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -29,6 +31,14 @@ def package(cid, version):
     if err or not os.path.isfile(f):
         raise hamdiff.Stop(f"package {cid} {version} is not there: " + ("; ".join(err or ["no .mpk file in the cache"])) + (f" ({net})" if net else ""))
     return f
+
+
+def accepted(mod, lid):
+    try:
+        with open(os.environ.get("UPG_HAM_ACCEPTED") or os.devnull, encoding="utf-8") as f:
+            return any(ln.split()[:2] == [mod, f"list={lid}"] for ln in f)
+    except OSError:
+        return False
 
 
 def refuse(mod, why):
@@ -67,9 +77,11 @@ def main():
         return refuse(a.module, f"{len(r['unknown'])} element(s) not compared, such as {r['unknown'][0]['element']} ({r['unknown'][0]['reason']})")
     back = {x["element"] for x in r.get("back", [])}
     rows = [f"{n} ({'can go back by script' if n in back else 'for a person: ' + r['hold'][n]})" for n in r["modified"] + r["onlyInstalled"] + r["onlyPackage"]]
-    if rows and not a.force:
+    # what changed is part of the list, not only where: another edit of the same page is another list
+    lid = hashlib.sha256(json.dumps([now["version"], a.to, rows, r["ui_checked"]["different"]], sort_keys=True).encode()).hexdigest()[:12]
+    if rows and not (a.force and accepted(a.module, lid)):
         print(f"refusing to update: the update would discard {len(rows)} local element(s) of {a.module}\n" + "\n".join(f"  {n}" for n in rows)
-              + "\nSave them first: --save-edits DIR, then --force")
+              + f"\nSave them first: --save-edits DIR, then --force once a person accepted list={lid}")
         return 1
     if a.save_edits:
         os.makedirs(a.save_edits, exist_ok=True)
