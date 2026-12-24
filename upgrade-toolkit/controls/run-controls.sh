@@ -2087,6 +2087,7 @@ ctl replay-hold-dirty-tree-stops-catch 13 '^STOP 13: replay of Mod failed \(exit
 ctl replay-hold-cleared-on-success-pass 0 '^commit: replay: Mod$' '^held: Other exit 1' '!^held: Mod' '^mpr: replayed$' -- $RH ok
 ctl replay-hold-gate-stops-catch 13 '^STOP 13: upgrade complete except held replays' '!gate went through' -- $RH gate
 ctl replay-hold-gate-ham-says-by-hand-catch 13 'ASK: .*Set them again by hand' '!Fix the replay' '!gate went through' -- env META=1 UPG_CLI=ham $RH gate
+ctl replay-hold-gate-ham-failed-is-tried-again-pass 0 'rerun --from update, as long as nobody changed the app since: do that first' -- grep -F 'putting its changes back failed' $B/cloud/upgrade-pipeline.sh
 ctl replay-hold-gate-mxcli-says-replay-pass 13 'ASK: .*Fix the replay and rerun' '!Set them again by hand' -- env META=1 $RH gate
 ctl replay-hold-gate-ack-pass 0 '^gate went through$' '!^STOP' -- $RH gate-ack
 # #395 review: an ack counts for the module it names only, and changes a person asked to set again hold the gate until a commit or a person closes them
@@ -2462,6 +2463,7 @@ printf '%s\n' '# plan' '111 2.0.2 OldBuilt' '222 4.1.0 NewBuilt' > $PB/plan-mixe
 printf '%s\n' '222 4.1.0 NewBuilt' > $PB/plan-new.txt
 printf '%s\n' '333 1.0.0 NotCached' '222 4.1.0 NewBuilt' > $PB/plan-nocache.txt
 ctl planbuild-old-build-dropped-catch 1 '^DROPPED OldBuilt 2\.0\.2: built with 10\.5\.0\.50001, 11 needs >= 10\.21' '^KEEP NewBuilt 4\.1\.0' '1 kept, 1 dropped, 0 not checked' -- python3 $B/planbuild.py $PB/plan-mixed.txt --target 11.12.2 --cache $PB/cache --no-download
+ctl planbuild-ham-not-before-the-convert-catch 1 '^DROPPED OldBuilt .*take a later version, or it stays out' '!plan-pre' -- env UPG_CLI=ham python3 $B/planbuild.py $PB/plan-mixed.txt --target 11.12.2 --cache $PB/cache --no-download
 ctl planbuild-new-build-kept-pass 0 '^KEEP NewBuilt 4\.1\.0: built with 10\.24\.26\.123458' '!DROPPED' '!NOT CHECKED' -- python3 $B/planbuild.py $PB/plan-new.txt --target 11.12.2 --cache $PB/cache --no-download
 ctl planbuild-mpk-unavailable-not-checked-catch 3 '^NOT CHECKED NotCached 1\.0\.0: package not cached: build version unknown' 'not checked is not a pass' '^KEEP NewBuilt' '!DROPPED' -- python3 $B/planbuild.py $PB/plan-nocache.txt --target 11.12.2 --cache $PB/cache --no-download
 ctl planbuild-target-10-nothing-checked-pass 0 'below 11' '!DROPPED' -- python3 $B/planbuild.py $PB/plan-mixed.txt --target 10.24.1 --cache $PB/cache --no-download
@@ -4618,7 +4620,7 @@ ctl pipeline-plan-pre-stated-pass 0 '!plan-pre.txt missing' 'convert' -- bash -c
 # UPG_CLI=ham: no plan-pre.txt is asked for, and one with updates in it stops with what to do (the Mendix CLI writes no app below 11)
 mkdir -p $NJ/w13h $NJ/w13i; cp $NJ/w13/plan.txt $NJ/w13h/; cp $NJ/w13/plan.txt $NJ/w13i/; cp $NJ/w13/plan.txt $NJ/w13i/plan-pre.txt; printf '#!/bin/sh\n' > $NJ/mendix; chmod +x $NJ/mendix
 ctl pipeline-ham-no-plan-pre-catch 0 '!plan-pre.txt missing' '!planned before the convert' 'convert' -- bash -c "MXCLI= UPG_CLI=ham MENDIX_BIN=$NJ/mendix bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/w13h --from convert --only convert; cat $NJ/w13h/NEEDS-JUDGMENT.md 2>/dev/null; true"
-ctl pipeline-ham-plan-pre-stops-catch 0 'needs judgment \(exit 13\)' 'module updates are planned before the convert' 'Move the lines of .*plan-pre.txt to .*plan.txt' '!mx convert exit' -- bash -c "MXCLI= UPG_CLI=ham MENDIX_BIN=$NJ/mendix bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/w13i --from convert --only convert; cat $NJ/w13i/NEEDS-JUDGMENT.md"
+ctl pipeline-ham-plan-pre-stops-catch 0 'needs judgment \(exit 13\)' 'module updates are planned before the convert' 'planbuild.py' 'Move the lines of .*plan-pre.txt to .*plan.txt' '!mx convert exit' -- bash -c "MXCLI= UPG_CLI=ham MENDIX_BIN=$NJ/mendix bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/w13i --from convert --only convert; cat $NJ/w13i/NEEDS-JUDGMENT.md"
 # TCB-30: a unit whose $ID is BSON binary subtype 3 (a hand tool's Binary(uuid, 3)) passes mx check on 10.24 but mx convert
 # to 11 fails with "Expected '$ID' as the first property of a storage object". idsubtype.py lists them and sets them to
 # subtype 0 in place; the convert step stops before mx convert while one is left; mxrun.sh does not retry it as a race.
@@ -13399,6 +13401,8 @@ ctl resume-starts-cockpit-once-catch 0 '^cockpit: server started at http://127\.
 ctl controls-tmpdir-no-double-slash-pass 0 '^joins 0$' -- sh -c "grep -hcE 'T=[$][{]TMPDIR:-/tmp[}]/' '$here'/*.sh | awk '{n+=\$1} END {print \"joins \" n}'"
 ctl cockpit-up-stale-pid-starts-server-catch 0 '^line: started$' '^port replaced: yes$' '^status answers: True$' '^unrelated pid untouched: yes$' '^pid file is the server: yes$' -- $CK up-stale-pid
 # doctor.sh: a dead docker socket is a FAIL with its fix, never a pass; a missing toolset names the version
+ctl doctor-ham-no-mxcli-pass 1 'ok    mendix-cli' 'ok    login' '!FAIL  mxcli' -- env UPG_CLI=ham MENDIX_BIN=/bin/sh MENDIX_PAT=x DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh
+ctl doctor-ham-missing-catch 1 'FAIL  mendix-cli' 'FAIL  login' -- env -u MENDIX_PAT UPG_CLI=ham MENDIX_BIN=$T/none DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh
 ctl doctor-docker-down-catch 1 'FAIL  docker' 'fix: ' 'doctor: [1-9][0-9]* FAIL' -- env DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh
 ctl doctor-toolset-missing-catch 1 'FAIL  toolset     9\.24\.99\.1: no .*/mxbuild-9\.24\.99\.1' -- env DOCKER_HOST=unix://$T/no.sock UPG_TOOLS=$T bash $B/doctor.sh 9.24.99.1
 # doctor.sh with podman: the pipeline calls `docker`, so podman alone must FAIL with the shim hint; a docker that answers passes.
