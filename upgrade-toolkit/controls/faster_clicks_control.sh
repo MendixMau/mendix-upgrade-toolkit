@@ -130,6 +130,8 @@ PY
     # every setting the walk reads, also one nobody listed by name, and a file edited in place
     for v in SETTLE_STUCK_MS SETTLE_LAZY_OFF WIDGETRENDER_TIMEOUT_MS UPG_EFFECT_IGNORE UPG_SOMETHING_NEW XMX; do export $v=7; go "set-$v"; unset $v; go back > /dev/null; done
     echo a > "$T/login.html"; export UPG_LOGIN_OVERRIDE=$T/login.html; go override; go override-same; echo b > "$T/login.html"; go override-edited; unset UPG_LOGIN_OVERRIDE; go back > /dev/null
+    # the test broker is on: its token decides whether a user with a stored token gets in
+    nats_on() { true; }; go broker > /dev/null; go broker-same; export UPG_NATS_WS_TOKEN=t; go broker-token; unset UPG_NATS_WS_TOKEN; nats_on() { false; }; go back > /dev/null
     ENTITY="--entity M.User"; go entity; ENTITY=""; go back > /dev/null
     export UPG_INTERVIEW_MODE=auto UPG_RUNTIME_LOG_CMD="docker logs x"; go other-launch; unset UPG_INTERVIEW_MODE UPG_RUNTIME_LOG_CMD
     UPG_JOURNEYS_REUSE_OLD=0; go off; unset UPG_JOURNEYS_REUSE_OLD

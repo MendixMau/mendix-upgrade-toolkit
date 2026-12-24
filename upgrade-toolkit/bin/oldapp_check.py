@@ -414,7 +414,7 @@ def file_sha(p):
 # Settings the walk's tools read from the environment (settle.js, run_journeys.py, runapp.py, the engine). By family, not by a list of names: a
 # setting somebody adds later counts too, and one too many only walks the old app again. Left out: what differs per launch or names no setting of the walk
 SETTING = re.compile(r"^(UPG_|SETTLE_|DEMO_|BROWSER_|PW_|PLAYWRIGHT_|FALLBACK_|OTEL_|LC_)|^WIDGETRENDER|^(HEADED|SLOWMO|TOOLKIT_E2E|XMX|RT_IMAGE|READY_SELECTORS|CONST_OVERRIDES|JAEGER_URL|TZ|LANG)$")
-NOT_THE_WALK = re.compile(r"^UPG_(JOURNEYS_REUSE_OLD|INTERVIEW_MODE|RUNTIME_LOG_CMD|BROWSER_SPKI|NATS_\w+|APIMOCK_PORT|PROGRESS_\w+|PACE_FILE|MXCLI\w*)$")
+NOT_THE_WALK = re.compile(r"^UPG_(JOURNEYS_REUSE_OLD|INTERVIEW_MODE|RUNTIME_LOG_CMD|BROWSER_SPKI|APIMOCK_PORT|PROGRESS_\w+|PACE_FILE|MXCLI\w*)$")
 
 
 def env_settings():
