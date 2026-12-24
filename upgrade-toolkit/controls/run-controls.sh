@@ -7292,6 +7292,11 @@ ctl release-impact-check-variants-pass 0 '2 of 2 rows handled or not relevant, 0
 # T39 (11.18 field run): 62 of the agent's own entries were reported as "human". Only an entry that ends with a person's name counts as one
 sed -E 's/^(\| 1 \|.*\|) +\|$/\1 handled: ev\/build.log (confirmed by Pat Lee) |/; s/^(\| 2 \|.*\|) +\|$/\1 handled: ev\/build.log (ASSUMED by the agent) |/' $RI/a.md > $RI/a-signed.md
 ctl release-impact-human-is-signed-pass 0 '^auto: 0, human: 1, open: 0$' "^written without a person's name: 1 " -- python3 $B/release_impact.py --check $RI/a-signed.md
+ctl release-impact-human-needs-a-full-name-catch 0 '^no: mxbuild, the build log, evidence/build.log, journey 12, unit test, Unit Test, the developer, Pat, Upgrade Agent$' '^yes: Pat Lee, Anna van der Berg, José Ortíz, Pat Lee, 2026-12-24, 王伟$' -- python3 -c "
+import sys; sys.path.insert(0,'$B'); import release_impact as r
+s = lambda ns: ', '.join(n for n in ns if r.signed('handled: x (confirmed by ' + n + ')'))
+no = ['mxbuild', 'the build log', 'evidence/build.log', 'journey 12', 'unit test', 'Unit Test', 'the developer', 'Pat', 'Upgrade Agent']
+print('no: ' + ', '.join(n for n in no if n not in s(no).split(', '))); print('yes: ' + s(['Pat Lee', 'Anna van der Berg', 'José Ortíz', 'Pat Lee, 2026-12-24', '王伟']))"
 sed -E 's/^(\| 1 \|.*\|) +\|$/\1 handled: ev\/build.log (confirmed by the upgrade agent) |/; s/^(\| 2 \|.*\|) +\|$/\1 not relevant: ASSUMED (confirmed by Pat Lee) |/' $RI/a.md > $RI/a-agent.md
 ctl release-impact-human-not-an-agent-catch 0 '^auto: 0, human: 0, open: 0$' "^written without a person's name: 2 " -- python3 $B/release_impact.py --check $RI/a-agent.md
 # review of PR 10: an empty "handled ()" or "handled - -" is no entry
@@ -10279,7 +10284,7 @@ ctl changelog-partial-trailer-catch 0 '^Changes: 5 \(toolkit 2, agent 1, person 
 # T38 (11.18 field run): a hand commit labelled afterwards with a git note is labelled; a note never changes what the commit says itself, and half a note is no label
 git clone -q $CL/lg $CL/lgnote; git -C $CL/lgnote notes add -m "Changed-By: agent" -m "Upgrade-Change: repair repair-row-7" HEAD
 git -C $CL/lgnote notes add -m "Changed-By: toolkit" -m "Upgrade-Change: config other" HEAD~1
-ctl changelog-note-labels-pass 0 '^Changes: 5 \(toolkit 2, agent 2, person 1, unlabelled 0\)$' '\| agent \| repair \| repair-row-7 \(labelled later, git note\) \| quick fix by hand' '\| person \| config \| decision S-1 \|' -- sh -c "python3 $B/changelog.py --app $CL/lgnote --work $CL/wnote; cat $CL/wnote/CHANGES.md"
+ctl changelog-note-labels-pass 0 '^Changes: 5 \(toolkit 2, agent 2, person 1, unlabelled 0\)$' '\| agent \| repair \| repair-row-7 \| quick fix by hand \(`[0-9a-f]+`\) \(labelled later with a git note\)' '\| person \| config \| decision S-1 \|' -- sh -c "python3 $B/changelog.py --app $CL/lgnote --work $CL/wnote; cat $CL/wnote/CHANGES.md"
 git -C $CL/lgnote notes add -f -m "Changed-By: agent" HEAD
 ctl changelog-half-note-catch 0 '^Changes: 5 \(toolkit 2, agent 1, person 1, unlabelled 1\)$' -- python3 $B/changelog.py --app $CL/lgnote --work $CL/wnote2
 ctl changelog-since-pass 0 '^Changes: 2 \(toolkit 0, agent 1, person 1, unlabelled 0\)$' -- python3 $B/changelog.py --app $CL/lgok --work $CL/ws --since HEAD~2

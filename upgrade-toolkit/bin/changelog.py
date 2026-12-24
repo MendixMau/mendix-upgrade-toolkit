@@ -18,7 +18,8 @@ decisions (DECISIONS.md, steps/decide.md).
 
 A commit made without them can be labelled afterwards with a git note that holds the same two lines (the commit itself stays as it is):
   git -C APP notes add -m "Changed-By: agent" -m "Upgrade-Change: <kind> <rule-id>" COMMIT
-A note fills in only what the commit does not say itself; the rule cell then reads "(labelled later, git note)".
+A note fills in only what the commit does not say itself; the why cell then says "labelled later with a git note".
+Notes stay in the repository they were written in: a fresh clone needs `git fetch origin 'refs/notes/*:refs/notes/*'`.
 
 A commit may also carry `Upgrade-Step: S-n` (appcommit.sh --step, the toolkit's scripts). When the run keeps step records
 (<work>/steps.jsonl), each such commit is handed to `steps.py done` (once per commit), and the table says which step each change
@@ -88,11 +89,10 @@ def commits(app, base):
             late = True
             by = by if by in BY else nby
             kind, rule = (kind, rule) if kind else (nkind, nrule)
+        late = late or bool(nstep and not step)
         step = step or nstep
         label = by if by in BY and kind else "unlabelled"
-        if late:
-            rule += " (labelled later, git note)"
-        out.append({"hash": h, "when": when, "subject": subj, "by": label, "kind": kind or "-", "rule": rule or "-", "step": step})
+        out.append({"hash": h, "when": when, "subject": subj, "by": label, "kind": kind or "-", "rule": rule or "-", "step": step, "late": late})
     return out
 
 
@@ -237,7 +237,7 @@ def main():
         o += ["| # | when | by | kind | rule | why | what changed | evidence | step |", "|---|---|---|---|---|---|---|---|---|"]
         for i, c in enumerate(cs, 1):
             when = c["when"].replace("T", " ")[:16]
-            o.append(f"| {i} | {cell(when)} | {c['by']} | {cell(c['kind'])} | {cell(c['rule'])} | {cell(c['subject'])} (`{c['hash'][:7]}`) | "
+            o.append(f"| {i} | {cell(when)} | {c['by']} | {cell(c['kind'])} | {cell(c['rule'])} | {cell(c['subject'])} (`{c['hash'][:7]}`){' (labelled later with a git note)' if c['late'] else ''} | "
                      f"{cell(what_changed(files_of(app, c['hash'])))} | {cell(evidence(app, work, c))} | {cell(c['step_cell'])} |")
     else:
         o.append("No change in the app repo since the run start.")

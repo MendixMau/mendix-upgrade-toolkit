@@ -147,10 +147,24 @@ LATER = re.compile(r"^later \(auto\):", re.I)
 SIGNED = re.compile(r"\(confirmed by ([^()]{1,80})\)\s*$", re.I)
 
 
+# free text stands in the brackets, so more than signer.is_name is asked: "mxbuild", "the build log", "Unit Test" are no signature
+NOT_A_PERSON = re.compile(r"\b(build|log|unit|developer|journey|evidence|release|notes?|owner|customer|team|manager|scan|gate|report|facts?|check|mxbuild|studio|docs?|documentation|marketplace)\b", re.I)
+
+
+def full_name(text):
+    """A first and a last name, both with a capital (a script without capitals: one word will do)."""
+    words = text.split()
+    if not signer.is_name(text) or re.search(r"[\d/\\_:=@]", text) or NOT_A_PERSON.search(text):
+        return False
+    if all(c.lower() == c.upper() for c in text if c.isalpha()):
+        return True
+    return len(words) >= 2 and all(w[0].isalpha() and w[0] != w[0].lower() for w in (words[0], words[-1]))
+
+
 def signed(entry):
     """True when a person confirmed this entry by name."""
     m = SIGNED.search(entry or "")
-    return bool(m) and signer.is_name(m.group(1)) and not re.search(r"\bASSUMED\b", entry)
+    return bool(m) and full_name(m.group(1).split(",")[0]) and not re.search(r"\bASSUMED\b", entry)
 
 
 # Closure rule (QJ-2, steps/triage.md step 10). A removed setting or a flipped default changes behaviour exactly where
