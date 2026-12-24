@@ -122,6 +122,15 @@ def differ(pkg, app, path, out):
     return out
 
 
+def why(pkg, app):
+    """None when two stored documents mean the same, else the first difference in words."""
+    rows = differ(*(meaning(d, prop_types(d, {})) for d in (pkg, app)), "", [])
+    if not rows:
+        return None
+    p, a, b = rows[0]
+    return f"{p.split('/')[-1]}: {str(a)[:60]!r} in the package, {str(b)[:60]!r} in the app" + (f" (and {len(rows) - 1} more)" if rows[1:] else "")
+
+
 def check(app_model, pkg_model, mod, elements):
     res = {"different": {}, "same": [], "unknown": {}}
     docs = [{(d.type, d.qn): d.data for d in m.all_docs if d.module == mod} for m in (app_model, pkg_model)]
@@ -134,13 +143,12 @@ def check(app_model, pkg_model, mod, elements):
             res["unknown"][n] = "not found in the " + ("app" if app is None else "package")
         else:
             try:
-                rows = differ(*(meaning(d, prop_types(d, {})) for d in (pkg, app)), "", [])
+                diff = why(pkg, app)
             except Exception as e:   # an unexpected shape is "not compared", never "same"
                 res["unknown"][n] = f"{type(e).__name__}: {e}"
                 continue
-            if rows:
-                p, a, b = rows[0]
-                res["different"][n] = f"{p.split('/')[-1]}: {str(a)[:60]!r} in the package, {str(b)[:60]!r} in the app" + (f" (and {len(rows) - 1} more)" if rows[1:] else "")
+            if diff:
+                res["different"][n] = diff
             else:
                 res["same"].append(n)
     return res

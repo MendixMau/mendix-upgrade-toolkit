@@ -134,7 +134,9 @@ with 0.9.0-beta). Any other value stops the run. Install it with Mendix's own sc
 | Build step, error list | works: `<work>/ham-check-<n>.log` lists every error at once; `mx check` still decides (`bin/ham.sh`) |
 | Repairs in the build step: widget refresh, renamed design properties, module roles an update added | works, also for errors only HAM sees; the app keeps its storage format, MPR v1 or v2 (`bin/ham.sh`) |
 | Convert, old and new build | Mendix's own `mx` and `mxbuild`, not mxcli. HAM's convert gave the same result in more time; its build makes a package the start scripts do not read |
-| Model catalog, list of local edits, module updates, putting edits back, removing an unused sample module, the Java setting of a 10.x target, direct API test | no HAM version yet: the run stops there, names the step and exits 3 |
+| Triage: list of local edits | works, in scratch copies, about 80 s for 8 modules (`bin/hamdiff.py`, `localedits.py --ham-diff`). No model catalog, so no endpoints list |
+| Module updates after the convert | works: an unchanged module is replaced by the new version. One the app changed, or one that cannot be compared with its own package, is not touched: the run stops and asks per module, with the list (`bin/hamupdate.py`) |
+| Module updates before the convert, putting edits back, removing an unused sample module, the Java setting of a 10.x target, direct API test | no HAM version yet: the run stops there, names the step and exits 3 |
 
 A repair is kept when `mx check` gets no worse. For an error only HAM shows, `mx check` cannot see whether the repair helped: read HAM's count before and
 after in the run notes. It never uses mxcli instead. Until the rest is there, use it on a run that mxcli has brought to the build step:

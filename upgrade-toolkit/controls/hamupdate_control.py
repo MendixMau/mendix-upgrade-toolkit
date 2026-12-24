@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""hamupdate_control.py CASE BIN TMP: hamdiff.py, hamupdate.py and ham.sh replace-module on a small app, with a stand-in `mendix`.
+
+The stand-in does what the field pilot saw the real one do: it saves any app as MPR v2, refuses a write to an app it never saved, a package
+gets new ids, the version is stamped only when the script says so, and nothing is said about what the replace drops. WRONG names what it does
+wrong. The small app holds shapes of the two pilot apps: a page, a microflow with a flow, an entity, a constant.
+"""
+import hashlib, json, os, shutil, sqlite3, subprocess, sys, uuid, zipfile
+
+import bson
+
+case, B, T = sys.argv[1], os.path.abspath(sys.argv[2]), os.path.abspath(sys.argv[3])
+STUB = '''#!/usr/bin/env python3
+import os, re, shutil, sqlite3, sys, uuid, zipfile, bson
+mpr = sys.argv[3]; app = os.path.dirname(mpr); v2 = os.path.join(app, "mprcontents"); wrong = os.environ.get("WRONG", "")
+if os.environ.get("MENDIX_PAT"): print("GOT THE KEY")
+if sys.argv[1] == "legacy": shutil.rmtree(v2); sys.exit(0)
+src = open(sys.argv[4]).read(); m = re.search(r'import-module! "([^"]+)" (?:\\'|\\(quote )replace', src)
+if m and not os.path.isdir(v2): print("MML5012 save once to convert this project"); sys.exit(64)
+os.makedirs(v2, exist_ok=True); open(v2 + "/a.mxunit", "w").close()
+if not m or wrong == "ignores": sys.exit(0)
+if wrong == "crash": print("(error MML9999 no)"); sys.exit(64)
+mod = re.search(r"\\(as \\|(\\w+)\\|\\)", src)[1]; ver = re.search(r'version "([^"]+)"', src)
+z = zipfile.ZipFile(m[1]); tmp = v2 + "/p.mpr"; open(tmp, "wb").write(z.read("project.mpr"))
+con, pk = sqlite3.connect(mpr), sqlite3.connect(tmp)
+read = lambda c: [(bytes(u), bytes(p) if p else b"", bson.decode(d)) for u, p, d in c.execute("select UnitID, ContainerID, Contents from Unit")]
+root = next(u for u, _, d in read(con) if d.get("Name") == mod)
+new = {}
+fresh = lambda i: new.setdefault(bytes(i), uuid.uuid4().bytes)
+def swap(x):
+    if isinstance(x, dict): return {k: swap(v) for k, v in x.items()}
+    if isinstance(x, list): return [swap(v) for v in x]
+    return fresh(x) if isinstance(x, bytes) and len(x) == 16 else x
+con.execute("delete from Unit where ContainerID=?", (root,))
+for u, p, d in read(pk):
+    if d["$Type"] == "Projects$ModuleImpl": proot = u
+for u, p, d in read(pk):
+    if p == proot: con.execute("insert into Unit values (?,?,?,?)", (fresh(u), root, "Documents", bson.encode(swap(d))))
+if ver and wrong != "label":
+    d = next(d for u, _, d in read(con) if u == root); d["AppStoreVersion"] = ver[1]
+    con.execute("update Unit set Contents=? where UnitID=?", (bson.encode(d), root))
+con.commit(); os.remove(tmp)
+'''
+
+
+def i(n):
+    return uuid.uuid5(uuid.NAMESPACE_OID, str(n)).bytes
+
+
+def text(s, old_style=False):
+    dp = ([{"$ID": i("d1"), "$Type": "Forms$DesignPropertyValue", "Key": "Spacing top", "Value": {"$ID": i("v1"), "$Type": "Forms$OptionDesignPropertyValue", "Option": "Outer large"}}] if old_style else
+          [{"$ID": i("d2"), "$Type": "Forms$DesignPropertyValue", "Key": "Spacing", "Value": {"$ID": i("v2"), "$Type": "Forms$CompoundDesignPropertyValue", "Properties": [
+              {"$ID": i("q"), "$Type": "Forms$DesignPropertyValue", "Key": "margin-top", "Value": {"$ID": i("v3"), "$Type": "Forms$OptionDesignPropertyValue", "Option": "L"}}]}}])
+    return {"$ID": i("t"), "$Type": "Forms$Text", "Name": "text1", "Caption": s, "Appearance": {"$ID": i("a"), "$Type": "Forms$Appearance", "DesignProperties": [3] + dp}}
+
+
+def docs(caption="Hello", to="end", extra=False, constant=True, old_style=False, size="L"):
+    page = {"$ID": i("page"), "$Type": "Forms$Page", "Name": "Overview", "Widgets": [2, text(caption, old_style)]}
+    if size != "L":
+        page["Widgets"][1]["Appearance"]["DesignProperties"][1]["Value"]["Properties"][0]["Value"]["Option"] = size
+    flow = {"$ID": i("mf"), "$Type": "Microflows$Microflow", "Name": "ACT_Save", "Objects": [3] + [{"$ID": i(n), "$Type": "Microflows$ActionActivity", "Caption": n} for n in ("start", "check", "end")],
+            "Flows": [3, {"$ID": i("f"), "$Type": "Microflows$SequenceFlow", "OriginPointer": i("start"), "DestinationPointer": i(to)}]}
+    out = [page, flow, {"$ID": i("dm"), "$Type": "DomainModels$DomainModel", "Entities": [3, {"$ID": i("e"), "$Type": "DomainModels$EntityImpl", "Name": "Account", "Location": "1;1", "Attributes": [3]}], "Associations": [3]}]
+    if constant:
+        out.append({"$ID": i("c"), "$Type": "Constants$Constant", "Name": "Limit", "DefaultValue": "5", "Type": {"$ID": i("ct"), "$Type": "DataTypes$IntegerType"}})
+    if extra:
+        out.append({"$ID": i("own"), "$Type": "Microflows$Microflow", "Name": "ACT_Own", "Objects": [3], "Flows": [3]})
+    return out
+
+
+def model(path, version, ds, installed, mendix="11.18.0"):
+    if os.path.exists(path):
+        os.remove(path)
+    con = sqlite3.connect(path); con.execute("create table Unit (UnitID blob, ContainerID blob, ContainmentName text, Contents blob)")
+    con.execute("create table _MetaData (_ProductVersion text)"); con.execute("insert into _MetaData values (?)", (mendix,))
+    add = lambda u, c, n, d: con.execute("insert into Unit values (?,?,?,?)", (u, c, n, bson.encode(d)))
+    add(i("proj"), None, "", {"$ID": i("proj"), "$Type": "Projects$Project"})
+    add(i("mod"), i("proj"), "Modules", {"$ID": i("mod"), "$Type": "Projects$ModuleImpl", "Name": "Shop", "FromAppStore": installed, "AppStoreVersion": version, "AppStorePackageIdString": "77"})
+    for d in ds:
+        add(d["$ID"], i("mod"), "Documents", d)
+    con.commit(); con.close()
+
+
+def pack(version, ds):
+    model(f"{T}/project.mpr", version, ds, False)
+    with zipfile.ZipFile(f"{T}/cache/77-{version}.mpk", "w") as z:
+        z.write(f"{T}/project.mpr", "project.mpr")
+
+
+EDITED = dict(caption="Hello, colleague", to="check", extra=True, constant=False)
+shutil.rmtree(T, ignore_errors=True); os.makedirs(f"{T}/cache"); os.makedirs(f"{T}/app")
+open(f"{T}/mendix", "w").write(STUB); os.chmod(f"{T}/mendix", 0o755)
+pack("1.0.0", docs(old_style=True)); pack("2.0.0", docs(caption="Hello from 2"))
+edits = {"clean": {}, "style": {"size": "S"}, "ignores": {}, "nopackage": EDITED, "nopackage-force": EDITED, "label": {}, "crash": {}, "ten": {}}.get(case, EDITED)
+app = f"{T}/app/App.mpr"; model(app, "1.0.0", docs(**edits), True, "10.24.0" if case == "ten" else "11.18.0")
+if case.startswith("nopackage"):
+    os.remove(f"{T}/cache/77-1.0.0.mpk")
+env = dict(os.environ, MENDIX_BIN=f"{T}/mendix", UPG_CACHE=f"{T}/cache", MENDIX_PAT="control-key", UPG_CLI="ham", TMPDIR=T, UPG_RETRY_SLEEP="0", UPG_MARKET_API="https://127.0.0.1:1",
+           WRONG=case if case in ("ignores", "label", "crash") else "")
+was = hashlib.sha256(open(app, "rb").read()).hexdigest()
+if case == "list":
+    cmd = [sys.executable, f"{B}/localedits.py", app, "--ham-diff", "--json", f"{T}/le.json"]
+elif case in ("ten", "label"):
+    cmd = ["bash", f"{B}/ham.sh", "2.0.0", "replace-module", app, f"{T}/cache/77-2.0.0.mpk", "Shop", "2.0.0"]
+else:
+    cmd = [sys.executable, f"{B}/hamupdate.py", "77", "--to", "2.0.0", "--module", "Shop", "-p", app] + (["--save-edits", f"{T}/saved", "--force"] if "force" in case else [])
+if case == "nopackage" or case == "nopackage-force":
+    env.pop("MENDIX_PAT")   # no download: the package is simply not there
+p = subprocess.run(cmd, env=env, capture_output=True, text=True); print(p.stdout + p.stderr); print("exit", p.returncode)
+con = sqlite3.connect(app); us = [bson.decode(d) for d, in con.execute("select Contents from Unit")]
+print("app:", "unchanged" if hashlib.sha256(open(app, "rb").read()).hexdigest() == was else "changed", "on", next(d["AppStoreVersion"] for d in us if d.get("Name") == "Shop"),
+      "page says", next(d["Widgets"][1]["Caption"] for d in us if d["$Type"] == "Forms$Page"), "v2" if os.path.isdir(f"{T}/app/mprcontents") else "v1")
+if os.path.exists(f"{T}/saved/changes.json"):
+    print("saved list:", *json.load(open(f"{T}/saved/changes.json"))["modified"])
+if case == "list":
+    e = json.load(open(f"{T}/le.json"))[0]
+    print("verdict:", subprocess.run([sys.executable, f"{B}/uiedits.py", f"{T}/le.json", "Shop"], capture_output=True, text=True).stdout.strip())
+    print(subprocess.run([sys.executable, f"{B}/uiedits.py", "--changes", f"{T}/le.json", "Shop"], capture_output=True, text=True).stdout)
+print("left in TMP:", [x for x in os.listdir(T) if x.startswith(("ham.", "hamdiff."))])

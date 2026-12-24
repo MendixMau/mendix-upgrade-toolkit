@@ -29,7 +29,7 @@ head=$(git -C "$app" rev-parse HEAD 2>/dev/null) || head=""
 here=$(cd "$(dirname "$0")" && pwd)
 stamp=$({ echo "$head"; git -C "$app" diff HEAD 2>/dev/null | sha256sum
           (cd "$app" && git ls-files -o --exclude-standard -z 2>/dev/null | sort -z | xargs -0 sha256sum 2>/dev/null)
-          cat "$here/localedits.py" "$here/uicompare.py" "$here/uiedits.py" 2>/dev/null | sha256sum
+          cat "$here/localedits.py" "$here/uicompare.py" "$here/uiedits.py" "$here/hamdiff.py" 2>/dev/null | sha256sum
           [ $# -eq 0 ] || printf '%s\n' "$@"
           cat "$work/state/mxcli-version" 2>/dev/null; } | sha256sum | cut -c1-16)
 st="$work/state/localedits.stamp"; rcf="$work/state/localedits.rc"
