@@ -51,6 +51,8 @@ def main():
     now = next((m for m in localedits.modules(a.p) if m["name"] == a.module), None)
     if not now:
         print(f"hamupdate: {a.module} is no Marketplace module of this app", file=sys.stderr); return 2
+    if now["version"] == a.to:   # a rerun
+        print(f"hamupdate: {a.module} is on {a.to} already, nothing changed"); return 0
     try:
         new = package(a.cid, a.to)
     except hamdiff.Stop as e:

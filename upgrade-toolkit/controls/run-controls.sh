@@ -14752,6 +14752,8 @@ ctl ham-update-edited-module-refused-catch 0 'would discard 4 local' '^  PAGE Sh
 ctl ham-update-styling-only-edit-refused-catch 0 'would discard 1 local' '^  PAGE Shop\.Overview$' '^app: unchanged' -- hu style
 ctl ham-update-accepted-loss-saved-first-catch 0 '^exit 0$' '^app: changed on 2\.0\.0' '^saved list: MICROFLOW Shop\.ACT_Save PAGE Shop\.Overview$' -- hu force
 for x in nopackage nopackage-force ignores crash; do ctl ham-update-not-comparable-$x-refused-catch 0 'could not be compared with its own package 1\.0\.0' 'could not be read, so it cannot be shown' '^exit 1$' '^app: unchanged' -- hu $x; done
+ctl ham-update-module-the-cli-put-in-before-catch 0 '^exit 0$' '^app: changed on 2\.0\.0' '!not put in place' -- hu own-ids
+ctl ham-update-rerun-same-version-pass 0 'is on 1\.0\.0 already' '^exit 0$' '^app: unchanged' -- hu again
 ctl ham-update-old-version-label-catch 0 'does not say that Shop is on 2\.0\.0' '^exit 4$' -- hu label
 ctl ham-update-mendix-10-app-refused-catch 0 'writes no app below 11' '^exit 64$' '^app: unchanged' -- hu ten
 ctl ham-localedits-lists-contents-catch 0 'HAM diff: 2 modified, 1 only in the app, 1 deleted in the app' '^verdict: LISTED' '^microflow ACT_Save: changed in the app$' '^page Overview: changed in the app$' '!NOT COMPARED' -- hu list

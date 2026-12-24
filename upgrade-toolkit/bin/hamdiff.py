@@ -29,6 +29,7 @@ import uiedits  # noqa: E402
 
 LEAVE = {".git", ".mendix-cache", ".mxcli", ".stepupdate", "deployment", "releases", "node_modules"}
 KIND = {"DocumentTemplate": "DOCUMENT_TEMPLATE", "MenuDocument": "MENU", "Images$ImageCollection": "IMAGE_COLLECTION"}
+STAMP = "0.0.0-hamdiff"
 IDLE = 600   # seconds one Mendix CLI call may take
 
 
@@ -167,9 +168,6 @@ def judge(app, pkg, mod):
     a, p = elements(app, mod), elements(pkg, mod)
     if not p:
         raise Stop(f"the package holds nothing under the name {mod}")
-    ids = [{bytes(d["$ID"]) for d in e.values()} for e in (a, p)]
-    if ids[0] and ids[0] <= ids[1]:   # a package gets new ids: the same ones mean the app's module was compared with itself
-        raise Stop("the package was not put in place of the module")
     r = {"modified": [], "onlyInstalled": [], "onlyPackage": [], "unknown": [], "verified": True}
     c = {"different": {}, "same": [], "unknown": {}}
     an, pn = entity_names(app), entity_names(pkg)
@@ -220,14 +218,18 @@ def compare(mpr, packages):
                     raise Stop("the app has no module of this name")
                 if not os.path.isfile(mpk):
                     raise Stop(f"no package {os.path.basename(mpk)}")
-                script(tool, os.path.join(theirs, name), f"(import-module! {quote(os.path.abspath(mpk))} 'replace '(as |{mod}|))", t)
+                script(tool, os.path.join(theirs, name), f"(import-module! {quote(os.path.abspath(mpk))} 'replace '(as |{mod}|) '(marketplace (version \"{STAMP}\")))", t)
             except Stop as e:
                 res[mod] = {"error": str(e)}
         try:
             pkg = mprmodel.Model.load(os.path.join(theirs, name))
         except SystemExit as e:
             raise Stop(f"the copy with the packages could not be read: {e}")
+        # the ids prove nothing: a module the Mendix CLI put in before has the ids of its package. So the import stamps a version of its own
+        put = {m["Name"] for _c, _n, m in pkg.units.values() if m.get("AppStoreVersion") == STAMP}
         for mod in packages:
+            if mod not in res and mod not in put:
+                res[mod] = {"error": "the package was not put in place of the module"}
             if mod not in res:
                 try:
                     res[mod] = judge(app, pkg, mod)

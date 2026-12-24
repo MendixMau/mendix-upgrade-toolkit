@@ -26,7 +26,7 @@ con, pk = sqlite3.connect(mpr), sqlite3.connect(tmp)
 read = lambda c: [(bytes(u), bytes(p) if p else b"", bson.decode(d)) for u, p, d in c.execute("select UnitID, ContainerID, Contents from Unit")]
 root = next(u for u, _, d in read(con) if d.get("Name") == mod)
 new = {}
-fresh = lambda i: new.setdefault(bytes(i), uuid.uuid4().bytes)
+fresh = lambda i: new.setdefault(bytes(i), bytes(i) if wrong == "own-ids" else uuid.uuid4().bytes)   # own-ids: the module came from this package
 def swap(x):
     if isinstance(x, dict): return {k: swap(v) for k, v in x.items()}
     if isinstance(x, list): return [swap(v) for v in x]
@@ -91,19 +91,19 @@ EDITED = dict(caption="Hello, colleague", to="check", extra=True, constant=False
 shutil.rmtree(T, ignore_errors=True); os.makedirs(f"{T}/cache"); os.makedirs(f"{T}/app")
 open(f"{T}/mendix", "w").write(STUB); os.chmod(f"{T}/mendix", 0o755)
 pack("1.0.0", docs(old_style=True)); pack("2.0.0", docs(caption="Hello from 2"))
-edits = {"clean": {}, "style": {"size": "S"}, "ignores": {}, "nopackage": EDITED, "nopackage-force": EDITED, "label": {}, "crash": {}, "ten": {}}.get(case, EDITED)
+edits = {"clean": {}, "style": {"size": "S"}, "ignores": {}, "nopackage": EDITED, "nopackage-force": EDITED, "label": {}, "crash": {}, "ten": {}, "own-ids": {}, "again": EDITED}.get(case, EDITED)
 app = f"{T}/app/App.mpr"; model(app, "1.0.0", docs(**edits), True, "10.24.0" if case == "ten" else "11.18.0")
 if case.startswith("nopackage"):
     os.remove(f"{T}/cache/77-1.0.0.mpk")
 env = dict(os.environ, MENDIX_BIN=f"{T}/mendix", UPG_CACHE=f"{T}/cache", MENDIX_PAT="control-key", UPG_CLI="ham", TMPDIR=T, UPG_RETRY_SLEEP="0", UPG_MARKET_API="https://127.0.0.1:1",
-           WRONG=case if case in ("ignores", "label", "crash") else "")
+           WRONG=case if case in ("ignores", "label", "crash", "own-ids") else "")
 was = hashlib.sha256(open(app, "rb").read()).hexdigest()
 if case == "list":
     cmd = [sys.executable, f"{B}/localedits.py", app, "--ham-diff", "--json", f"{T}/le.json"]
 elif case in ("ten", "label"):
     cmd = ["bash", f"{B}/ham.sh", "2.0.0", "replace-module", app, f"{T}/cache/77-2.0.0.mpk", "Shop", "2.0.0"]
 else:
-    cmd = [sys.executable, f"{B}/hamupdate.py", "77", "--to", "2.0.0", "--module", "Shop", "-p", app] + (["--save-edits", f"{T}/saved", "--force"] if "force" in case else [])
+    cmd = [sys.executable, f"{B}/hamupdate.py", "77", "--to", "1.0.0" if case == "again" else "2.0.0", "--module", "Shop", "-p", app] + (["--save-edits", f"{T}/saved", "--force"] if "force" in case else [])
 if case == "nopackage" or case == "nopackage-force":
     env.pop("MENDIX_PAT")   # no download: the package is simply not there
 p = subprocess.run(cmd, env=env, capture_output=True, text=True); print(p.stdout + p.stderr); print("exit", p.returncode)
