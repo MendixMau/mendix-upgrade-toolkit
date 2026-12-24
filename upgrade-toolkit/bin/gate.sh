@@ -397,23 +397,27 @@ has_pos() { # WORD FILE: WORD occurs with a count above zero ("3 WORD", "WORD 3"
 # fail_all_baseline FILE: the journeys summary counts N FAIL and every per-item FAIL line is tagged BASELINE DEFECT (it
 # failed on the old app too, evidence or not): those FAILs are no regression of the upgrade but a decision for the owner
 # (field run: two journeys failing the same way on old and new, without an evidence line, read as "1 regression").
+# T34 (11.18 field run): 6 FAILs tagged BASELINE NOT WALKED (the old app was never walked on them) read as "1 with REGRESSIONS".
+# With fail_all_baseline FILE "DEFECT|NOT WALKED" both tags count; only human_of asks that, never journeys_noted (PASS*).
 fail_all_baseline() {
-  awk '/^journeys: / { if (match($0, /[0-9]+ FAIL/)) n = substr($0, RSTART, RLENGTH) + 0 }
-       /^[[:space:]]+FAIL[[:space:]]/ { if (/BASELINE DEFECT/) b++; else u++ }
+  awk -v tag="BASELINE (${2:-DEFECT})" '/^journeys: / { if (match($0, /[0-9]+ FAIL/)) n = substr($0, RSTART, RLENGTH) + 0 }
+       /^[[:space:]]+FAIL[[:space:]]/ { if ($0 ~ tag) b++; else u++ }
        END { exit !(n > 0 && u == 0 && n <= b) }' "$1" 2>/dev/null
 }
 human_of() {
-  local r=$1 s=$2 f="$G/$1.out" w fb=1
+  local r=$1 s=$2 f="$G/$1.out" w fb=1 nw=1
   case $s in
     PASS|'PASS*') echo closed;;
     EXCEPT) echo standin;;
     FAIL)
       fail_all_baseline "$f" && fb=0
+      [ $fb = 0 ] || ! fail_all_baseline "$f" "DEFECT|NOT WALKED" || { fb=0; nw=0; }
       for w in REGRESSION FAIL START_FAILED NEW_ERROR GUID_CHANGED; do
         [ $w = FAIL ] && [ $fb = 0 ] && continue
         has_pos $w "$f" && { echo regression; return; }
       done
-      if has_pos REVIEW "$f" || [ $fb = 0 ]; then echo decision; else echo regression; fi;;
+      if [ $nw = 0 ] && ! has_pos REVIEW "$f"; then echo unmeasured   # nobody knows yet whether the old app does it
+      elif has_pos REVIEW "$f" || [ $fb = 0 ]; then echo decision; else echo regression; fi;;
     INVALID) # screens: one unpaired shot makes the rung INVALID, but the REVIEW pairs beside it (a changed screen) still
       # wait on a person; "not measured yet" hid a broken Data grid 2 on a cold run
       if { [ $r = release ] && grep -Eq 'open: [1-9]' "$f" 2>/dev/null; } || { [ $r = widgets ] && grep -q 'UNRENDERED' "$f" 2>/dev/null; } \
@@ -613,17 +617,20 @@ nowed=1; nreg=0; ndec=0; nmeas=0; REPORT_LINES=""
 for r in $RUNGS; do
   eval "s=\$ST_$r; l=\$LN_$r"; h=$(human_of $r "$s")
   case $h in none) continue;; esac
-  nowed=$((nowed + 1))
+  nowed=$((nowed + 1)); nwn=""
+  if [ "$r" = journeys ] && [ -f "$G/journeys.out" ]; then
+    n=$(grep -cE '^[[:space:]]+FAIL[[:space:]].*BASELINE NOT WALKED' "$G/journeys.out"); [ "$n" = 0 ] || nwn="; $n failing journey(s) were never run on the old app (BASELINE NOT WALKED): not known whether the upgrade broke them; repair their first step or use --no-entry-probe, and run them there"
+  fi
   case $h in
     regression) nreg=$((nreg + 1)); why="worked on the old app, not on the new one"
       # GH-252: a smoke REGRESSION that is only a runtime-log ERROR the old app never logged (every REGRESSION line says so)
       if [ "$r" = smoke ] && [ -f "$G/smoke.out" ] && grep -q '^  REGRESSION' "$G/smoke.out" && ! grep '^  REGRESSION' "$G/smoke.out" | grep -vq 'runtime-log'; then
         why="runtime-log ERROR only on the new app (the old app never logged it at any step; read the line in $G/smoke.out)"; fi
-      REPORT_LINES="$REPORT_LINES$r: REGRESSION to fix: $l; $why
+      REPORT_LINES="$REPORT_LINES$r: REGRESSION to fix: $l; $why$nwn
 ";;
-    decision) ndec=$((ndec + 1)); REPORT_LINES="$REPORT_LINES$r: needs a decision: $l (steps/decide.md, or the accept file named in the rung's report)
+    decision) ndec=$((ndec + 1)); REPORT_LINES="$REPORT_LINES$r: needs a decision: $l (steps/decide.md, or the accept file named in the rung's report)$nwn
 ";;
-    unmeasured) nmeas=$((nmeas + 1)); REPORT_LINES="$REPORT_LINES$r: not measured yet: $l
+    unmeasured) nmeas=$((nmeas + 1)); REPORT_LINES="$REPORT_LINES$r: not measured yet: $l$nwn
 ";;
     standin) REPORT_LINES="$REPORT_LINES$r: verified except the items that need the excluded system: $l
 ";;
@@ -763,7 +770,7 @@ mkdir -p "$G" 2>/dev/null
     echo "Real-system behaviour was NOT checked. This is a conditional PASS: run the gate again against the vendors' test systems before go-live."
     printf '%s\n' "$SI_ITEMS" | sed 's/^/- /'; echo
   fi
-  echo "Report words: PASS = verified; PASS* = verified with accepted differences; FAIL = REGRESSION to fix only when something that passed on the old app fails on the new one, needs a decision when only REVIEW lines are open; INVALID / NOT RUN = not measured yet (or needs a decision when a human item is open)."
+  echo "Report words: PASS = verified; PASS* = verified with accepted differences; FAIL = REGRESSION to fix only when something that passed on the old app fails on the new one, needs a decision when only REVIEW lines are open, not measured yet when all that fails was never run on the old app; INVALID / NOT RUN = not measured yet (or needs a decision when a human item is open)."
   if [ -n "$REPORT_LINES" ]; then echo; echo "Not closed, in report words (REGRESSIONS first):"; printf '%s' "$REPORT_LINES" | grep '^[^:]*: REGRESSION' | sed 's/^/- /'; printf '%s' "$REPORT_LINES" | grep -v '^[^:]*: REGRESSION' | sed 's/^/- /'; echo; fi
   echo "PASS* = accepted in writing (allow or accept file; each reason is in the rung's report). FAIL = an open FAIL or REVIEW."
   echo "INVALID = the rung could not judge (instrument rc 2, journeys rc 3, timeout, failed PRE command); it blocks DONE and is never PASS."
