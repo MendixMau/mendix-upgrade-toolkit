@@ -674,15 +674,42 @@ def task_list_hosts(doc):
     return {x.get("host") for x in doc.get("actions", []) if x.get("action") == "open-task"}
 
 
-def assign_to_me_dead(x, role, users, hosts=None):
-    """True when x only renders for an unassigned task and the role has exactly one user: its tasks arrive assigned.
-    hosts (task_list_hosts): when given, only a button reached through a participant's task list counts. PRF-2, Purchase
-    Request: the Administrator's "Assign to user" (Snip_UserTaskView_Details.actionButton10) sits on the workflow admin
-    pages, which list every task, assigned or not; it PASSED on the old app and must not be called dead."""
-    if not (bool(users) and unassigned_only(x) and role_users(users, role) == 1):
-        return False
-    return hosts is None or x.get("host") in hosts or any(
-        h.get("page") in hosts or h.get("on") in hosts for h in x.get("path") or [])
+def open_without_assign(doc, h, role):
+    """The path hop of another button on the page of h that opens a task without assigning it, from a list that is not the user's own tasks; an
+    action list that does not say whether it assigns gives None there, not False. None = there is no such button for role."""
+    for sib in doc.get("actions", []):
+        last = (sib.get("path") or [{}])[-1]
+        if (sib.get("action") == "open-task" and sib.get("host") == h.get("on") and sib["id"] != h.get("id") and not sib.get("todo")
+                and last.get("click") and last.get("id") == sib["id"] and not last.get("assigned_to_me") and not last.get("assigns_on_open")
+                and (role in (sib.get("roles") or []) or role == sib.get("path_role"))):
+            return last
+    return None
+
+
+def assign_to_me_dead(x, role, users, doc):
+    """Why x, which only renders for an unassigned task ("Assign to me"), can never show for role; "" when it can.
+    T35 (11.18 field run, seen on 10.24 and 11.18): the approver opens an unassigned task from the inbox, the client assigns it (AssignOnOpen of
+    the open-task action, 0 -> 1 assignee) and the button is not on the page, for one user or ten. The rule before counted users: with one, a
+    task would arrive assigned; that holds only when the user task assigns a single target itself (AutoAssignSingleTargetUser).
+    doc is actions.json: a hop's "assigns_on_open" and "task_auto_assign" (action_inventory.py; missing in an older file = unknown: then one user
+    still means dead). Only a button reached through a participant's task list counts: the Administrator's "Assign to user" on the workflow
+    admin pages is not a participant's, it PASSED on the old app and must not be called dead (PRF-2)."""
+    if not unassigned_only(x):
+        return ""
+    hosts, path = task_list_hosts(doc), x.get("path") or []
+    if x.get("host") not in hosts and not any(h.get("page") in hosts or h.get("on") in hosts for h in path):
+        return ""
+    if path and path[-1].get("id") == x.get("id") and path[-1].get("assigned_to_me"):   # Purchase Request TaskInbox, "My Tasks"
+        return f"it sits in {path[-1].get('within') or 'a list'}, which holds only the tasks assigned to the user"
+    opens = [h for h in path if h.get("action") == "open-task" and h.get("id") != x.get("id")]
+    if opens and opens[-1].get("assigns_on_open"):
+        if not open_without_assign(doc, opens[-1], role):   # else there is a way, and unassigned_route takes it
+            return f"opening the task from {opens[-1].get('on')} assigns it to the user who opens it (AssignOnOpen of {opens[-1].get('click')})"
+        return ""
+    if doc.get("task_auto_assign") is not False and role_users(users, role) == 1:
+        return f"role {role} has 1 user, so its tasks " + ("arrive assigned (AutoAssignSingleTargetUser)" if doc.get("task_auto_assign") else
+                                                          "may arrive assigned (the action list does not say: rerun action_inventory.py)")
+    return ""
 
 
 # PR-P4: action_inventory.py "scope": the first three wipe or reseed shared data (run_journeys.py DESTRUCTIVE_SCOPES)
@@ -1021,7 +1048,6 @@ class ActionGen:
     def __init__(self, doc, have, data_rung, model=None, users=None):
         self.doc, self.have, self.data_rung, self.model = doc, have, data_rung, model
         self.users = users   # PRF-2 (D6): users.json, to know which roles have exactly one user; None = no such judgement
-        self.task_hosts = task_list_hosts(doc)
         self.by_id = {x["id"]: x for x in doc.get("actions", [])}
         # T29: every hop that clicks a layout's widget says so (also a hop on the way to another action): journey-verbs.js
         # layoutWidget then clicks the layout's own, not a namesake on the page
@@ -1171,10 +1197,9 @@ class ActionGen:
             return ["no-click-path"], "no click path recorded"
         if role not in self.have:
             return ["no-user"], f"no test user for role {role}, the role the click path is walked as"
-        if assign_to_me_dead(x, role, self.users, self.task_hosts):
-            return ["assign-to-me-dead"], (f"PRF-2: shown only if Assignees = empty, and role {role} has 1 user, so its tasks arrive "
-                                           "assigned and the button never renders (WorkflowCommons assigns a task with one target user "
-                                           "at creation): not a defect of the app, no route in this fixture; a 2nd user for the role makes it reachable")
+        dead = assign_to_me_dead(x, role, self.users, self.doc)
+        if dead:
+            return ["assign-to-me-dead"], f"PRF-2: shown only if Assignees = empty, and {dead}: the button never renders there, not a defect of the app"
         e = path[0]
         if e.get("via") == "login":
             return ["login-entry"], "the path starts at the login page: needs an anonymous journey, write it by hand"
@@ -1222,22 +1247,18 @@ class ActionGen:
         path = x["path"]
         if not unassigned_only(x) or x.get("action") == "open-task":
             return path, None
-        if path and path[-1].get("assigned_to_me"):   # the button itself sits in a list of the user's own tasks
-            return path, {"route": f"{path[-1].get('click')} sits in {path[-1].get('within') or 'a list'}, which holds only the "
-                                   "tasks assigned to the user (XPath Assignees = current user): shown only if Assignees = "
-                                   "empty, so it can never render there"}
         for i, h in enumerate(path):
-            if h.get("action") != "open-task" or not h.get("assigned_to_me"):
+            if h.get("action") != "open-task" or not (h.get("assigned_to_me") or h.get("assigns_on_open")):
                 continue
-            role = x.get("path_role")
-            for sib in self.doc.get("actions", []):
-                last = (sib.get("path") or [{}])[-1]
-                if (sib.get("action") == "open-task" and sib.get("host") == h.get("on") and sib["id"] != h.get("id")
-                        and not sib.get("todo") and last.get("click") and last.get("id") == sib["id"]
-                        and not last.get("assigned_to_me") and (role in (sib.get("roles") or []) or role == sib.get("path_role"))):
-                    return path[:i] + [dict(last)] + path[i + 1:], {
-                        "route": f"{h.get('click')} lists only the tasks assigned to the user (XPath Assignees = current user); "
-                                 f"{last['click']} ({last.get('within') or 'list'}) can hold an unassigned one: took it"}
+            last = open_without_assign(self.doc, h, x.get("path_role"))
+            if last:
+                why = ("lists only the tasks assigned to the user (XPath Assignees = current user)" if h.get("assigned_to_me") else
+                       "assigns the task it opens (AssignOnOpen)")
+                return path[:i] + [dict(last)] + path[i + 1:], {
+                    "route": f"{h.get('click')} {why}; {last['click']} ({last.get('within') or 'list'}) can "
+                             + ("hold an unassigned one" if h.get("assigned_to_me") else "open one and leave it unassigned") + ": took it"}
+            if not h.get("assigned_to_me"):
+                continue
             return path, {"route": f"{h.get('click')} lists only the tasks assigned to the user and no other open-task action "
                                    f"on {h.get('on')} lists unassigned ones: the button has no route (shown only if Assignees = empty)"}
         return path, None
@@ -1438,7 +1459,7 @@ def main():
     ap.add_argument("--roles-with-users", help="comma list; journeys only for roles that have a test user")
     ap.add_argument("--mfa-probe-role", help="ordinary role to log in as before the MFA sign-in (default: first non-admin role with users)")
     ap.add_argument("--users", help="users.json (role -> one user object, or a list): an action shown only for an UNASSIGNED task "
-                    "(\"Assign to me\") of a role with exactly one user can never render; it is listed as todo assign-to-me-dead (PRF-2)")
+                    "(\"Assign to me\") that opening the task or a single target user makes impossible can never render; it is listed as todo assign-to-me-dead (PRF-2)")
     ap.add_argument("--standin", action="store_true", help="an action whose only todo is external-call gets a journey: the run serves apimock.py "
                     "for the old and the new app (same answers), so the call is not a gap. Used by the heal step; the gate still never PASSes on a stand-in")
     ap.add_argument("--data-rung", action="store_true", help="keep the create-save data rung (+1 and own-row checks; run_journeys needs --psql / UPG_PSQL, E2E-9)")
