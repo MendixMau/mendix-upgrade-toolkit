@@ -1789,7 +1789,7 @@ note() { echo "NOTE: $*"; }
 mpr_v2() { return 1; }
 mxcli_bin() { echo mxcli; }
 heavy() { [ "${HRC:-0}" = 0 ] || return "$HRC"; local n=${NEWS[$PASS]:-=}; [ "$n" = = ] || cp "$n/App.mpr" "$MPR"; return 0; }
-eval "$(sed -n '/^update_widgets() {/,/^}/p; /^wv_note() {/,/^}/p; /^widgetvalues_note() {/,/^}/p' "$PIPE")"
+eval "$(sed -n '/^ham_on() {/p; /^update_widgets() {/,/^}/p; /^wv_note() {/,/^}/p; /^widgetvalues_note() {/,/^}/p' "$PIPE")"
 for i in "${!NEWS[@]}"; do PASS=$i; echo "--- pass $((i + 1))"; update_widgets; echo "rc=$?"; done
 UWEOF
 UW() { local n=$1; shift; bash $WVD/uw.sh $B $B/cloud/upgrade-pipeline.sh $WVD/w-$n "$@"; }
@@ -1850,7 +1850,7 @@ project_version() { echo 11.12.7; }
 nj_meta() { :; }; nj_add() { :; }; nj_flush() { :; }
 cp "$BASE" "$WORK/original.mpr"
 export UPG_NO_STEPCHECK=1 UPG_UPDATE_CMD="cp $NEW/App.mpr {mpr}"
-eval "$(sed -n '/^xo() {/,/^}/p; /^quoted() {/,/^}/p; /^run_stepupdate() {/,/^}/p' "$PIPE")"
+eval "$(sed -n '/^xo() {/,/^}/p; /^quoted() {/,/^}/p; /^ham_on() {/p; /^ham_none() {/,/^}/p; /^run_stepupdate() {/,/^}/p' "$PIPE")"
 run_stepupdate "$PLAN" post-convert; echo "rc=$?"
 RSEOF
 RS() { local n=$1 app=$2 new=$3 base=$4 bd=${5:-$B}; wv_app rs-$n $app; bash $WVD/rs.sh $bd $B/cloud/upgrade-pipeline.sh $WVD/rw-$n $WVD/rs-$n $WVD/plan.txt $new $base; }
@@ -1903,7 +1903,7 @@ ctl widgetroute-no-route-file-catch 1 'cannot read the routes file' -- $WRP $(mo
 # the pipeline (build row 37): replace and remove in the test build, each its own repair, then one OK per item; B undoes it
 cat > $WR/pipe.sh <<SH
 rm -rf $WR/p; mkdir -p $WR/p/w; cp -R $(model widgetroute) $WR/p/app
-eval "\$(sed -n '/^widgetroute_pass() {/,/^widget_routes_ok() {/p' $B/cloud/upgrade-pipeline.sh | sed '\$d')"
+eval "\$(sed -n '/^ham_on() {/p;/^ham_none() {/,/^}/p;/^widgetroute_pass() {/,/^widget_routes_ok() {/p' $B/cloud/upgrade-pipeline.sh | sed '\$d')"
 eval "\$(sed -n '/^widget_routes_ok() {/,/^}/p' $B/cloud/upgrade-pipeline.sh)"
 try_fix() { local s=\$1; shift 3; "\$@" > /dev/null && SUBJ="repair: \$s" && echo "commit: repair: \$s"; }
 git_app() { case "\$*" in "log -1 --format=%s") echo "\$SUBJ" ;; "log --format=%H %s") printf 'h2 repair: unused sample module removed (widgetroute)\nh1 repair: deprecated widgets replaced (widgetroute)\n' ;; revert*) echo "git revert \$3" >> \$WORK/reverts ;; esac; }
@@ -2757,6 +2757,11 @@ ctl guard-fixed-cascade-pass 0 '^CASCADE' 'applied' -- env UPG_GUARD_MX=$T/fakem
 ctl guard-fixed-cascade-applied 0 '^fixed$' -- cat $G/app/marker.txt
 echo original > $G/app/marker.txt; rm -f $G/app/fixed.txt
 ctl guard-fixed-wrong-class-catch 1 'CE0066 is not gone' 'REFUSED' -- env UPG_GUARD_MX=$T/fakemx.sh zsh $B/repair/design_props_guard.sh $G/app 10.24.16 --fixed CE0066 -- bash -c "echo $FX/check/after-worse.log > fixed.txt; echo fixed > marker.txt" APP
+# the Mendix CLI leaves its cache in the copy: that alone is no fix, and it never lands in the app (review of #413); both copy routes
+for r in 0 1; do rm -rf $T/gmc; mkdir -p $T/gmc/app; cp -R $G/app/. $T/gmc/app/; rm -f $T/gmc/app/fixed.txt $T/gmc/app/marker.txt
+  ctl guard-tool-cache-is-no-fix-catch-$r 1 '^NO-OP' '!^applied' -- env UPG_GUARD_NO_RSYNC=${r#0} UPG_GUARD_MX=$T/fakemx.sh zsh $B/repair/design_props_guard.sh $T/gmc/app 10.24.16 -- bash -c "mkdir -p .mendix-cache; echo x > .mendix-cache/c" APP
+  mkdir -p $T/gmc/app/.mendix-cache; echo own > $T/gmc/app/.mendix-cache/mine
+  ctl guard-tool-cache-not-copied-catch-$r 0 '^applied' '^\.mendix-cache: mine$' '^marker$' -- bash -c "env UPG_GUARD_NO_RSYNC=${r#0} UPG_GUARD_MX=$T/fakemx.sh zsh $B/repair/design_props_guard.sh $T/gmc/app 10.24.16 -- bash -c 'mkdir -p .mendix-cache; echo x > .mendix-cache/c; echo $FX/check/after-better.log > fixed.txt; echo fixed > marker.txt' APP; echo .mendix-cache: \$(ls $T/gmc/app/.mendix-cache); [ -f $T/gmc/app/marker.txt ] && echo marker"; done
 ctl guard-fixed-usage-catch 2 'usage: design_props_guard.sh' -- zsh $B/repair/design_props_guard.sh $G/app 10.24.16 --fixed -- true
 # T1-19, T2-8, T4-4, T5-11: no rsync, or a failed copy back, is exit 2 and never "applied"
 echo original > $G/app/marker.txt; rm -f $G/app/fixed.txt
@@ -3935,7 +3940,7 @@ ctl mprstorage-collapse-catch 1 '^STORAGE FORMAT CHANGED: App\.mpr was an MPR v2
 ctl mprstorage-v2-unchanged-pass 0 '!STORAGE' -- bash $B/mprstorage.sh guard $F42/v2
 ctl mprstorage-v1-unchanged-pass 0 '!STORAGE' -- bash $B/mprstorage.sh guard $F42/v1
 # the pipeline's own try_fix and commit_app: the fixer collapses the model, the check log says 123 -> 2 errors (what was committed in the field)
-F42F="eval \"\$(sed -n '/^mpr_v2() {/p; /^storage_ok() {/,/^}/p; /^try_fix() {/,/^}/p; /^commit_app() {/,/^}/p; /^git_app() {/p; /^mxcli_bin() {/p; /^update_widgets() {/,/^}/p; /^try_dprops() {/,/^}/p' \${PIPE:-$B/cloud/upgrade-pipeline.sh})\"; x() { \"\$@\"; }; note() { echo \"NOTE \$*\"; }; say() { echo \"\$*\"; }; open_errors() { sed -n 's/.*contains: \\([0-9]*\\) errors.*/\\1/p' \$1; }; steps_t=1"
+F42F="eval \"\$(sed -n '/^ham_on() {/p; /^mpr_v2() {/p; /^storage_ok() {/,/^}/p; /^try_fix() {/,/^}/p; /^commit_app() {/,/^}/p; /^git_app() {/p; /^mxcli_bin() {/p; /^update_widgets() {/,/^}/p; /^try_dprops() {/,/^}/p' \${PIPE:-$B/cloud/upgrade-pipeline.sh})\"; x() { \"\$@\"; }; note() { echo \"NOTE \$*\"; }; say() { echo \"\$*\"; }; open_errors() { sed -n 's/.*contains: \\([0-9]*\\) errors.*/\\1/p' \$1; }; steps_t=1"
 printf '[error] [CE0463] x\nThe app contains: 123 errors.\n' > $F42/before.log; printf 'The app contains: 2 errors.\n' > $F42/after.log
 F42E="B=$B DRY=0 WORK=$F42/w LOG=$F42/w/log.txt APP=$F42/v2t; mxcheck() { CHECK_LOG=$F42/after.log; }"
 rm -rf $F42/v2t; cp -R $F42/v2 $F42/v2t
@@ -14327,7 +14332,7 @@ ctl gf34-bounded-real-137-pass 0 '^rc=137$' -- env BOUNDED_FORCE= bash -c "bash 
 # the pipeline's preflight (cut out of the script): a docker that never answers stops the run with the cause named, after a line that says
 # what it waits on
 GFD=$T/gfdocker; mkdir -p $GFD; printf '#!/bin/sh\nsleep 8\n' > $GFD/docker; chmod +x $GFD/docker
-GFPF="say() { echo \"\$*\"; }; need_tool() { :; }; need_path() { :; }; eval \"\$(sed -n '/^preflight() {/,/^}/p' $GFP)\"; DRY=0; ONLY=''; APP_ZIP=''; SOURCE=1; TARGET=2; TARGET2=''; UPG_TOOLS=$T; B=$B; preflight"
+GFPF="say() { echo \"\$*\"; }; need_tool() { :; }; need_path() { :; }; eval \"\$(sed -n '/^ham_on() {/p;/^preflight() {/,/^}/p' $GFP)\"; DRY=0; ONLY=''; APP_ZIP=''; SOURCE=1; TARGET=2; TARGET2=''; UPG_TOOLS=$T; B=$B; preflight"
 ctl gf34-preflight-hung-docker-stops-catch 3 'waiting on: docker info' 'docker CLI hangs|the docker CLI hangs' 'DOCKER_CONFIG' 'cli-plugins' -- env PATH=$GFD:$PATH UPG_DOCKER_PROBE_SECS=1 bash -c "$GFPF"
 mkdir -p $T/gfdocker-ok; printf '#!/bin/sh\nexit 0\n' > $T/gfdocker-ok/docker; chmod +x $T/gfdocker-ok/docker
 ctl gf34-preflight-answering-docker-pass 0 'waiting on: docker info' '!hangs' '!not running' -- env PATH=$T/gfdocker-ok:$PATH UPG_DOCKER_PROBE_SECS=5 bash -c "$GFPF"
@@ -14658,17 +14663,22 @@ ctl pipeline-ham-lists-all-at-once-catch 0 'HAM lists 11 errors at once, mx chec
 ctl pipeline-ham-crash-said-catch 0 'HAM check did not finish \(exit 4\), this is not 0 errors' '^log: $' '!HAM lists' -- $HC crash $HP $HM/p2
 ctl pipeline-ham-off-by-default-pass 0 '^calls: 0$' '^went on$' '!HAM|NOTE' -- $HC default $HP $HM/p3
 ctl pipeline-ham-stop-names-step-catch 3 'STOP in step .build. \(exit 3\).*no HAM version yet of: module updates\. mxcli was not used instead' '!went on' -- $HC stop $HP $HM/p4
-ctl pipeline-ham-v1-repair-is-mx-pass 0 '^went on$' -- $HC v1 $HP $HM/p5
-ctl pipeline-ham-v2-repair-stops-catch 3 'the widget refresh on an MPR v2 app' '!went on' -- $HC v2 $HP $HM/p6
+ctl pipeline-ham-v1-repair-is-mx-pass 0 '^runs mx update-widgets 11\.18\.0 mx update-widgets ' '^fix .*mx10\.sh 11\.18\.0 mx rename-design-properties APP$' '!mxcli|ham\.sh' -- $HC v1 $HP $HM/p5
+ctl pipeline-ham-v2-repair-is-ham-catch 0 '^runs .*/ham\.sh 11\.18\.0 update-widgets ' '^settings compared$' '^fix .*/ham\.sh 11\.18\.0 rename-design-properties APP$' '!mxcli' -- $HC v2 $HP $HM/p6
+ctl pipeline-ham-off-v2-repair-is-mxcli-pass 0 '^runs .*mxcli-container\.sh fix widgets -p ' '^fix .*mxcli-container\.sh fix design-properties -p APP$' '!ham\.sh' -- $HC v2-mxcli $HP $HM/p6b
+ctl pipeline-ham-code-only-ham-sees-catch 0 '^seen$' '^other not$' '^off in default mode$' -- $HC code $HP $HM/p8
+ctl pipeline-ham-hidden-errors-said-catch 0 'NOTE: mx check says 0 errors, HAM still lists 128' '^end$' -- $HC left $HP $HM/p9
 HRC="$(sed -n '/^quoted() {/p;/^rerun_cmd() {/,/^}/p' $HP)"
 ctl pipeline-ham-rerun-line-keeps-ham-catch 0 '^env UPG_CLI=ham /p\.sh --work /w --from build$' '^/p\.sh --work /w --from build$' -- bash -c "$HRC"'
 SELF=/p.sh; STEP=build; ARGS_ORIG=(--work /w); WORK=/w; unset UPG_ALLOW_BAD_PATCH; UPG_CLI=ham; rerun_cmd; echo; unset UPG_CLI; rerun_cmd; echo'
-ctl pipeline-ham-stops-before-each-mxcli-repair-catch 0 '^2 the widget refresh$' '^2 the design property rename$' '^1 the Java version setting$' '^1 giving user roles$' '^1 removing an unused sample module$' '^1 replacing deprecated widgets$' '^2 module updates$' '^1 putting model edits back$' '^1 the direct API test$' '^1 the model catalog$' -- bash -c "sed 's/^ *#.*//' $HP | grep -oE 'ham_none(_v2)? \"(the widget refresh|the design property rename|the Java version setting|giving user roles|removing an unused sample module|replacing deprecated widgets|module updates|putting model edits back|the direct API test|the model catalog)' | sed 's/.*\"//' | sort | uniq -c | sed 's/^ *//'"
+ctl pipeline-ham-stops-before-each-mxcli-repair-catch 0 '^1 the Java version setting$' '^1 removing an unused sample module$' '^2 module updates$' '^1 putting model edits back$' '^1 the direct API test$' '^1 the model catalog$' -- bash -c "sed 's/^ *#.*//' $HP | grep -oE 'ham_none \"(the Java version setting|removing an unused sample module|module updates|putting model edits back|the direct API test|the model catalog)' | sed 's/.*\"//' | sort | uniq -c | sed 's/^ *//'"
 ctl ham-tool-by-hand-not-path-mxcli-catch 0 '/mxcli-container\.sh$' -- env UPG_CLI=ham UPG_MXCLI=/usr/bin/mxcli python3 -c "import sys; sys.path.insert(0, '$B'); import localedits; print(localedits.MXCLI)"
 ctl marketplace-unwritable-folder-catch 0 'cannot write in ' '^exit 2$' '!Traceback' -- python3 $here/marketplace_control.py folder $B $HM/m11
 ctl marketplace-odd-key-catch 0 'MENDIX_PAT holds a character no token has' '^exit 2$' '^api: 0 ' '^leak: none$' -- python3 $here/marketplace_control.py oddkey $B $HM/m12
 mkdir -p $HM/pwham4/state; echo 'UPG_CLI=ham' > $HM/pwham4/state/env
-ctl pipeline-ham-relaunch-without-it-said-catch 0 'was started with UPG_CLI=ham; this launch uses mxcli' -- env -u UPG_CLI bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham4 --only build --dry-run
+ctl pipeline-ham-relaunch-without-it-said-catch 0 'this run used UPG_CLI=ham before; this launch uses mxcli' -- env -u UPG_CLI bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham4 --only build --dry-run
+envrec() { ENV_REC=$HM/envrec; printf 'DOCKER_HOST=\nUPG_INTERVIEW_MODE=\n' > $ENV_REC; eval "$(sed -n '/^env_record() {/,/^}/p' $HP)"; DRY=0; UPG_CLI=mxcli; env_record; echo "mxcli: $(grep -c UPG_CLI $ENV_REC)"; UPG_CLI=ham; env_record; env_record; echo "ham: $(grep -c '^UPG_CLI=ham$' $ENV_REC)"; }
+ctl pipeline-ham-taken-up-later-recorded-catch 0 '^mxcli: 0$' '^ham: 1$' -- envrec
 ctl pipeline-ham-relaunch-with-it-quiet-pass 0 '!this launch uses mxcli' -- env UPG_CLI=ham bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham4 --only build --dry-run
 ctl pipeline-ham-typo-stops-run-catch 2 'UPG_CLI=hma: unknown' '!^build ' -- env UPG_CLI=hma bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham0 --only build --dry-run
 ctl pipeline-ham-dry-build-catch 0 'ham\.sh 11\.15\.0\.1 mx check .*/ham-check-[0-9]+\.log' -- env UPG_CLI=ham bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham1 --only build --dry-run
@@ -14695,6 +14705,47 @@ PY
 git -C $HR/app init -q; git -C $HR/app -c user.name=c -c user.email=c@c commit -q --allow-empty -m "step: Atlas_Core 4.8.0 (stepupdate)"
 ctl ham-modroles-from-model-file-catch 0 '^GRANT Atlas_Core\.Administrator -> user role Boss ' '^GRANT Atlas_Core\.User -> user role Staff ' '^GUEST Atlas_Core\.User: the guest role Visitor' '^modroles: 2 grant' '!user role Visitor \(' -- env UPG_CLI=ham python3 $B/repair/modroles.py $HR/app/App.mpr --original $HR/original.mpr --mxcli false
 ctl ham-modroles-unreadable-is-not-none-catch 2 'roles NOT compared' '!^modroles: 0' -- env UPG_CLI=ham python3 $B/repair/modroles.py $HR/empty.mpr --original $HR/original.mpr --mxcli false
+ctl ham-modroles-grants-file-catch 0 '^Boss[[:space:]]Atlas_Core\.Administrator$' '^Staff[[:space:]]Atlas_Core\.User$' '!Visitor' -- bash -c "UPG_CLI=ham python3 $B/repair/modroles.py $HR/app/App.mpr --original $HR/original.mpr --mxcli false --grants $HR/g.txt > /dev/null; cat $HR/g.txt"
+# ham.sh writes: a stub mendix that, like the real one, saves an app as MPR v2; HAM_BAD names what goes wrong
+cat > $HR/mendix <<'SH'
+#!/bin/bash
+echo "mendix $*" >> "$HAM_CALLS"; [ -z "${MENDIX_PAT:-}" ] || echo "got the key" >> "$HAM_CALLS"
+app=$(dirname "$3"); [ "$2" != apply-mpr-format-v1 ] || { [ "${HAM_BAD:-}" = stays-v2 ] || rm -rf "$app/mprcontents"; exit 0; }
+[ "${HAM_BAD:-}" != fails ] || exit 64
+[ "$1" != script ] || [ -d "$app/mprcontents" ] || { grep -q 'save!' "$4" && ! grep -q add-module-roles "$4"; } || { echo "MML5012 Save once to convert this project"; exit 64; }   # as the real one
+mkdir -p "$app/mprcontents"; : > "$app/mprcontents/a.mxunit"
+[ "$1" = script ] && [ "${HAM_BAD:-}" != no-role ] && grep -q add-module-roles "$4" || exit 0
+python3 - "$3" "$4" <<'PY'
+import re, sqlite3, sys, bson
+new = {m[1]: re.findall(r"\|([^|]+)\|", m[2]) for m in re.finditer(r"roles! '\|([^|]+)\| '\(([^)]*)\)", open(sys.argv[2]).read())}
+con = sqlite3.connect(sys.argv[1])
+for uid, b in con.execute("select UnitID, Contents from Unit").fetchall():
+    d = bson.decode(b)
+    if d["$Type"] == "Security$ProjectSecurity":
+        for r in d["UserRoles"][1:]: r["ModuleRoles"] += new.get(r["Name"], [])
+        con.execute("update Unit set Contents=? where UnitID=?", (bson.encode(d), uid))
+con.commit()
+PY
+SH
+chmod +x $HR/mendix; printf 'Boss\tAtlas_Core.Administrator\nStaff\tAtlas_Core.User\n' > $HR/grants.txt
+hamw() { local n=$1 bad=$2 v=$3; shift 3; rm -rf $HR/$n; cp -R $HR/app $HR/$n; [ $v = v1 ] || { mkdir -p $HR/$n/mprcontents; : > $HR/$n/mprcontents/a.mxunit; }
+  MENDIX_PAT=control-key HAM_BAD=$bad HAM_CALLS=$HR/$n.calls MENDIX_BIN=$HR/mendix bash $B/ham.sh 11.18.0 "$1" $HR/$n/App.mpr "${@:2}"; echo "rc $?"
+  [ -d $HR/$n/mprcontents ] && echo "now v2" || echo "now v1"; cat $HR/$n.calls; cat $HR/$n/.git/info/exclude; }
+ctl ham-grant-roles-v1-stays-v1-catch 0 '^rc 0$' '^now v1$' 'apply-mpr-format-v1' '^\.mendix-cache/$' 'grant-roles done \(MPR v1\)' '!got the key' -- hamw w1 "" v1 grant-roles $HR/grants.txt
+ctl ham-grant-roles-v2-stays-v2-pass 0 '^rc 0$' '^now v2$' '!apply-mpr-format-v1' -- hamw w2 "" v2 grant-roles $HR/grants.txt
+ctl ham-grant-roles-not-in-model-catch 0 '^rc 4$' 'not in the model: Atlas_Core\.Administrator -> Boss, Atlas_Core\.User -> Staff' -- hamw w3 no-role v2 grant-roles $HR/grants.txt
+ctl ham-grant-roles-script-fails-catch 0 '^rc 4$' 'did not finish: the script failed \(exit 64\)' -- hamw w4 fails v2 grant-roles $HR/grants.txt
+ctl ham-widgets-v1-stays-v1-catch 0 '^rc 0$' '^now v1$' 'legacy update-widgets' -- hamw w5 "" v1 update-widgets
+ctl ham-widgets-format-not-put-back-catch 0 '^rc 4$' 'storage format went from MPR v1 to v2' -- hamw w6 stays-v2 v1 update-widgets
+# a failed grant is undone, and a v1 app a killed run left as v2 is refused at the next commit (only with UPG_CLI=ham)
+HU=$HR/undo; mkdir -p $HU/app; cp $HR/app/App.mpr $HU/app/; git -C $HU/app init -q; git -C $HU/app add -A; git -C $HU/app -c user.name=c -c user.email=c@c commit -qm original
+hamundo() { eval "ham_on() { :; }; xo() { shift; echo junk >> $HU/app/App.mpr; mkdir -p $HU/app/mprcontents; : > $HU/app/mprcontents/a.mxunit; return 4; }; git_app() { git -C $HU/app \"\$@\"; }; note() { echo \"NOTE \$*\"; }; commit_app() { :; }; WORK=$HU; TARGET=11.18.0; MPR=$HU/app/App.mpr; f() { local rc; $(sed -n '/^      if ham_on; then xo "\$WORK\/modroles-exec.out"/,/modroles: exec failed/p' $HP); }"; f; echo "changed files: $(git -C $HU/app status --porcelain | wc -l | tr -d ' ')"; }
+ctl pipeline-ham-failed-grant-undone-catch 0 'NOTE modroles: exec failed \(exit 4\)' '^changed files: 0$' -- hamundo
+mkdir -p $HU/app/mprcontents; : > $HU/app/mprcontents/a.mxunit
+ctl ham-v1-left-as-v2-refused-catch 1 'was an MPR v1 project and is now MPR v2' -- env UPG_CLI=ham bash $B/mprstorage.sh guard $HU/app
+ctl ham-v1-to-v2-default-as-before-pass 0 '!STORAGE' -- env -u UPG_CLI bash $B/mprstorage.sh guard $HU/app
+printf 'Boss|) (delete-everything!\tAtlas_Core.User\n' > $HR/bad.txt
+ctl ham-grants-odd-name-refused-catch 2 'not a grant' '!delete-everything!.*roles!' -- python3 $B/hamgrants.py script $HR/bad.txt
 ctl ham-mxcli-wrapper-refuses-catch 64 "REFUSED, UPG_CLI=ham and 'mxcli exec'" -- env UPG_CLI=ham zsh $B/mxcli-container.sh exec x.mdl
 ctl ham-mxcli-wrapper-default-pass 2 'no Linux mxcli at' '!REFUSED' -- env -u UPG_CLI -u UPG_MXCLI UPG_TOOLS=$HM/notools UPG_ROOT=$HM zsh $B/mxcli-container.sh exec x.mdl
 ctl ham-localedits-diff-refused-catch 2 'has no HAM version yet, nothing was compared' -- env UPG_CLI=ham python3 $B/localedits.py $M/base/App.mpr --module Administration --mxcli-diff

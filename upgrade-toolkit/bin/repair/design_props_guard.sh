@@ -20,6 +20,7 @@
 #   exit 0, and the app was unchanged): rsync -a --delete when rsync is there, else cp -a plus a delete pass (said in the
 #   "applied" line). Either way the exit code is tested and the app is compared with the copy (diff -rq, .git left out):
 #   any failure or difference is "APPLY FAILED", exit 1, never "applied". UPG_GUARD_NO_RSYNC=1 forces the cp route.
+# .mendix-cache/ (a tool's own cache, 91 MB from the Mendix CLI) is no part of the app: not compared, not copied back.
 # NO-OP (B4T2-7): the fixer exited 0 but the copy is identical to the app (diff -rq, .git left out): nothing to apply,
 #   exit 1, never "applied".
 # Loader flake (FM-2): a check whose output is a model loader exception ("Object reference not set", "Collection was of a
@@ -31,15 +32,15 @@
 here=${0:A:h:h}
 copyback() {  # the copy over the app as rsync -a --delete --exclude .git would; sets how
   if [[ -z ${UPG_GUARD_NO_RSYNC:-} ]] && command -v rsync > /dev/null; then
-    how=rsync; rsync -a --delete --exclude .git $g/copy/ $app/; return
+    how=rsync; rsync -a --delete --exclude .git --exclude /.mendix-cache $g/copy/ $app/; return
   fi
   how="cp fallback, rsync not found"; local f rel e
-  find $app -mindepth 1 -path $app/.git -prune -o -print | while IFS= read -r f; do   # delete pass
+  find $app -mindepth 1 \( -path $app/.git -o -path $app/.mendix-cache \) -prune -o -print | while IFS= read -r f; do   # delete pass
     rel=${f#$app/}
     [[ -e $f || -L $f ]] || continue                          # inside a folder removed just before
     [[ -e $g/copy/$rel || -L $g/copy/$rel ]] || rm -rf -- $f || return 1
   done || return 1
-  for e in $g/copy/*(DN); do [[ ${e:t} == .git ]] && continue; cp -a $e $app/ || return 1; done
+  for e in $g/copy/*(DN); do [[ ${e:t} == (.git|.mendix-cache) ]] && continue; cp -a $e $app/ || return 1; done
 }
 usage="usage: design_props_guard.sh <app dir> <ver> [--fixed CODES] -- <fixer...>"
 app=${1:?$usage}; ver=${2:?$usage}; shift 2; fixed=()
@@ -76,13 +77,13 @@ if [[ $brc == 139 || $arc == 139 || $frc == 139 ]]; then
   exit 1
 fi
 python3 $here/checkdiff.py $g/check-before.log $g/check-after.log $fixed | tee $g/checkdiff.txt; rc=${pipestatus[1]}
-if [[ $rc == 0 && $frc == 0 ]] && command -v diff > /dev/null && diff -rq -x .git $g/copy $app > /dev/null 2>&1; then
+if [[ $rc == 0 && $frc == 0 ]] && command -v diff > /dev/null && diff -rq -x .git -x .mendix-cache $g/copy $app > /dev/null 2>&1; then
   echo "NO-OP: the fixer exited 0 but the copy is identical to the app; nothing applied (fixer log: $g/fixer.log)"; exit 1
 fi
 if [[ $rc == 0 && $frc == 0 ]]; then
   how=""; copyback; crc=$?
   if [[ $crc == 0 ]] && command -v diff > /dev/null; then
-    diff -rq -x .git $g/copy $app > $g/apply-diff.txt 2>&1; crc=$?
+    diff -rq -x .git -x .mendix-cache $g/copy $app > $g/apply-diff.txt 2>&1; crc=$?
   fi
   if [[ $crc != 0 ]]; then
     echo "APPLY FAILED: copying the fixed copy back ($how) failed or left differences (rc $crc; $g/apply-diff.txt)."

@@ -198,7 +198,7 @@ def context(r, m, why, gs, held_roles, seen, users=None):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("mpr"); ap.add_argument("--original", required=True)
-    ap.add_argument("--mdl"); ap.add_argument("--mxcli", default=os.environ.get("UPG_MXCLI_READ", "mxcli"))
+    ap.add_argument("--mdl"); ap.add_argument("--grants", help="the same grants as 'user role<TAB>Module.Role' lines (bin/ham.sh grant-roles)"); ap.add_argument("--mxcli", default=os.environ.get("UPG_MXCLI_READ", "mxcli"))
     a = ap.parse_args()
     if upgcli.cli() == "ham":
         (now, users, guest), orig = file_roles(a.mpr), file_roles(a.original)[0]
@@ -240,6 +240,9 @@ def main():
     if grants and a.mdl:
         with open(a.mdl, "w") as f:
             f.write("mdl 1;\n" + "".join(f"ALTER USER ROLE {u} ADD MODULE ROLES ({r});\n" for u, r in grants))
+    if grants and a.grants:
+        with open(a.grants, "w") as f:
+            f.write("".join(f"{u}\t{r}\n" for u, r in grants))
     print(f"modroles: {len(grants)} grant(s), {len(unmatched)} unmatched new module role(s)")
     return 0
 
