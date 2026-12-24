@@ -103,13 +103,14 @@ def explain(qn, lines, widget=""):
 MESSAGES = "MessageDefinitions$MessageDefinitionCollection"
 
 
-def same_content(a, b):
-    """Two definitions apart from what the conversion writes itself: ids, the type name of the definition, and two settings a document has."""
+def same_content(a, b, coll):
+    """Definition a of the collection coll against document b, apart from what the conversion writes itself: ids and the type name. Two settings
+    a document has and a definition had not (Excluded, ExportLevel) are the collection's own."""
     def bare(x, top=False):
         if isinstance(x, dict):
             return {k: bare(v) for k, v in x.items() if k != "$ID" and not (top and k in ("$Type", "Excluded", "ExportLevel"))}
         return [bare(v) for v in x] if isinstance(x, list) else x
-    return bare(a, True) == bare(b, True)
+    return bare(a, True) == bare(b, True) and all(b.get(k) == coll.get(k) for k in ("Excluded", "ExportLevel"))
 
 
 def split_messages(d, new):
@@ -124,7 +125,7 @@ def split_messages(d, new):
                     and k[1] != MESSAGES and y.folder == folder), None)
         if key is None:
             lost.append("%s is missing" % x.get("Name"))
-        elif not same_content(x, new[key].data):
+        elif not same_content(x, new[key].data, d.data):
             lost.append("%s is different" % x.get("Name"))
         else:
             found.append(key)
@@ -139,7 +140,7 @@ def ledger(o, n, lines):
     rows = []   # (kind, who, document, widget, what, why)
     new_docs = set(nd) - set(od)
     for qn, t in sorted(set(od) - set(nd)):
-        if qn in {k[0] for k in nd}:
+        if t != MESSAGES and qn in {k[0] for k in nd}:   # a definition may carry its collection's name: judged below
             continue   # same name, other document type: not a removal
         mod, name = qn.split(".", 1)
         what = t.split("$", 1)[-1]
@@ -149,7 +150,7 @@ def ledger(o, n, lines):
                 new_docs -= set(found)
                 rows.append(("MOVED", who(qn), qn, "", "%s -> folder with %d message definition(s), same content" % (what, len(found)), None))
                 continue
-            if found or any(x.endswith("different") for x in lost):
+            if lost:
                 what += "; " + ", ".join(lost)
         # a rename keeps module and type and extends or shortens the name (D77: ACT_OnClickSourceEquipment ->
         # ACT_OnClickSourceEquipmentTransfer); only a single candidate counts, two would be a guess

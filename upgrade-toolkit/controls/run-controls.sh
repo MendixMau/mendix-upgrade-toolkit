@@ -5410,9 +5410,22 @@ s = json.load(open('$FX/models/message-definitions-new.json')); docs = s['module
 if what == 'missing': docs.pop(0)
 elif what == 'field': docs[0]['data']['ExposedEntity']['Children'].pop()
 elif what == 'elsewhere': docs[0]['folder'] = 'Other'
+elif what == 'excluded': docs[0]['excluded'] = True
 json.dump(s, open('$T/md-' + what + '.json', 'w'))" "$1"; python3 $here/lib/mkmodel.py $T/md-$1.json $T/m/md-$1 > /dev/null; echo $T/m/md-$1; }
 ctl changeledger-message-definitions-moved-catch 0 '^  MOVED +run +MendixSSO\.AppRolesMessages \(MessageDefinitionCollection -> folder with 1 message' '^  MOVED +run +MendixSSO\.TokenRefreshMessageDefinitions ' ' 0 documents removed, .* 0 documents added' 'PASS: every removal' '!UNEXPLAINED' -- python3 $B/changeledger.py $MDO $MDN --decisions $CLD/decisions-part.md
-for x in missing field elsewhere; do ctl changeledger-message-definition-$x-unexplained-catch 1 'REMOVED +run +MendixSSO\.AppRolesMessages \(MessageDefinitionCollection.*UNEXPLAINED' 'MOVED +run +MendixSSO\.TokenRefresh' 'FAIL: 1 removal' -- python3 $B/changeledger.py $MDO $(mdv $x) --decisions $CLD/decisions-part.md; done
+for x in missing=missing field=different elsewhere=missing excluded=different; do w=${x#*=}; x=${x%=*}; ctl changeledger-message-definition-$x-unexplained-catch 1 "REMOVED +run +MendixSSO\.AppRolesMessages \(MessageDefinitionCollection; AppRolesResponse is $w\) UNEXPLAINED" 'MOVED +run +MendixSSO\.TokenRefresh' 'FAIL: 1 removal' -- python3 $B/changeledger.py $MDO $(mdv $x) --decisions $CLD/decisions-part.md; done
+# a collection that holds a definition of its own name: that one is there, the other is lost
+python3 - $FX/models/message-definitions $T <<'PYEOF'
+import copy, json, sys
+o, n = (json.load(open(sys.argv[1] + "-" + x + ".json")) for x in ("old", "new"))
+c = o["modules"][0]["docs"][0]; ds = c["data"]["MessageDefinitions"]; twin = copy.deepcopy(ds[1]); twin["Name"] = c["name"]; ds.append(twin)
+t = copy.deepcopy(n["modules"][0]["docs"][0]); t["name"] = c["name"]
+n["modules"][0]["docs"].append(t); json.dump(o, open(sys.argv[2] + "/md-twin-old.json", "w")); json.dump(n, open(sys.argv[2] + "/md-twin-new.json", "w"))
+n["modules"][0]["docs"].pop(0); json.dump(n, open(sys.argv[2] + "/md-twin-lost.json", "w"))
+PYEOF
+for x in old new lost; do python3 $here/lib/mkmodel.py $T/md-twin-$x.json $T/m/md-twin-$x > /dev/null; done
+ctl changeledger-message-definition-own-name-moved-pass 0 'MOVED +run +MendixSSO\.AppRolesMessages .*folder with 2 message' '!REMOVED' -- python3 $B/changeledger.py $T/m/md-twin-old $T/m/md-twin-new --decisions $CLD/decisions-part.md
+ctl changeledger-message-definition-own-name-lost-catch 1 'REMOVED +run +MendixSSO\.AppRolesMessages \(MessageDefinitionCollection; AppRolesResponse is missing\) UNEXPLAINED' -- python3 $B/changeledger.py $T/m/md-twin-old $T/m/md-twin-lost --decisions $CLD/decisions-part.md
 ctl changeledger-same-pass 0 '0 documents removed, 0 widgets removed, 0 widgets replaced, 0 documents added' 'PASS: every removal' \
     -- python3 $B/changeledger.py $LO $LO --decisions $CLD/decisions-part.md
 ctl changeledger-missing-input-error 2 'does not exist' -- python3 $B/changeledger.py $LO $T/nowhere
