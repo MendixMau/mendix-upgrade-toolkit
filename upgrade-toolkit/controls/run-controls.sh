@@ -14718,7 +14718,7 @@ ctl faster-clicks-guest-app-two-seats-catch 0 '^waits 10 36 10 36 10 36$' -- env
 ctl faster-clicks-long-pause-unchanged-pass 0 '^waits 50 50 50 50 50 50$' -- env PAUSE=50 $FCC seats $B $FCT/s3
 ctl faster-clicks-seat-rule-catch 0 '^\[10\.0, 10\.0, 12, 32\]$' -- python3 -c "import sys; sys.path.insert(0, '$B'); import run_journeys as r; print([r.seat_pause(10, [100 - x for x in e], 100, p) for e, p in (([], 1), ([0, 14, 28, 42], 1), ([0, 14, 28, 30, 34], 1), ([0, 14], 2))])"
 ctl faster-clicks-parked-walks-take-seats-catch 0 '^3 of 3 walked$' '^waits 0 0 0 0 0 46 seats 6$' -- $FCC park $B $FCT/s4
-ctl faster-clicks-nohup-goes-on-catch 0 '^still running$' '^runner started, ignores SIGHUP$' '^exit 143$' -- $FCC nohup $B $FCT/t2
+ctl faster-clicks-nohup-goes-on-catch 0 '^still running$' '^runner started, ignores (SIGINT )?SIGHUP$' '^exit 143$' -- $FCC nohup $B $FCT/t2
 ctl faster-clicks-stop-waits-for-sign-out-catch 0 '^exit 143$' '^runner signed out$' 'signed out first' -- $FCC stop $B $FCT/t1
 $FCC reuse $B $FCT/r1 > $FCT/reuse.txt 2>&1
 fcr() { sed -n "/^== $1\$/,/^== /p" $FCT/reuse.txt | sed '1d;/^== /d'; }

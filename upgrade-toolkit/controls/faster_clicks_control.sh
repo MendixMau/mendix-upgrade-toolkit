@@ -74,7 +74,7 @@ start = real()
 R.time.sleep = lambda s: (waits.append(round(s)), now.__setitem__(0, now[0] + s)); R.time.time = lambda: start + now[0]
 R.park_specs = lambda g: [{"process": "P", "after": "j1", "n": 3, "legs": ["j0", "j1"]}]
 (T / "eng").mkdir(); ended = []
-a = argparse.Namespace(gen_dir=str(T / "gen"), login_path="/", port=1, admin_port=1, admin_pass="x")
+a = argparse.Namespace(gen_dir=str(T / "gen"), login_path="/", port=1, admin_port=1, admin_pass="x", pause=10)
 print(R.park(a, T / "gen/journeys", {"Admin": {"user": "u", "pass": "p"}}, T / "eng", {}, T / "w", "r", ended, 1)["walks"])
 print("waits", *waits, "seats", len(ended))
 PY

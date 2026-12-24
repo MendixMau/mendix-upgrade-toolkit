@@ -564,7 +564,7 @@ def park(a, jdir, users, eng, pgenv, out, run_id, ended, per):
                 env = runner_env(a, role, cred, f.parent, pgenv, out / "park-pgdata.log")
                 if (eng / "artifacts").exists():
                     shutil.rmtree(eng / "artifacts")
-                time.sleep(seat_pause(0, ended, time.time(), per))
+                time.sleep(seat_pause(0, ended, time.time(), per) if a.pause else 0)   # --pause 0: a licensed runtime, no seats to wait for
                 p = subprocess.run(["node", str(eng / "journey-runner.js"), str(run / f.name)], env=env, cwd=str(eng),
                                    capture_output=True, text=True)
                 ended.append(time.time())
