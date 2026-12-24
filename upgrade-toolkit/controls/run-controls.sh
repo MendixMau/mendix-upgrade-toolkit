@@ -14912,6 +14912,10 @@ ctl faster-clicks-same-day-reuse-catch 0 'old app result reused, walked on 20' '
 ctl faster-clicks-reuse-after-heal-untouched-catch 0 'result reused' '^healed rows left: 0$' '^a\.png$' '!OLD APP STARTED' -- fcr healed
 for x in 'database|the test data' 'app|the old app' 'users|the test users' 'paths|the click paths' 'yesterday|the day \(walked on 2020-01-01' 'teamcenter|the pause between batches' 'browser|the browser and runtime settings'; do
   ctl faster-clicks-changed-${x%%|*}-walks-catch 0 "changed since the stored walk: ${x#*|}" '^OLD APP STARTED$' '!result reused' -- fcr ${x%%|*}; done
+for x in set-SETTLE_STUCK_MS set-SETTLE_LAZY_OFF set-WIDGETRENDER_TIMEOUT_MS set-UPG_EFFECT_IGNORE set-UPG_SOMETHING_NEW set-XMX override-edited; do
+  ctl faster-clicks-$x-walks-catch 0 'changed since the stored walk: the browser and runtime settings' '^OLD APP STARTED$' '!result reused' -- fcr $x; done
+ctl faster-clicks-entity-walks-catch 0 'changed since the stored walk: the test users' '^OLD APP STARTED$' -- fcr entity
+for x in override-same other-launch; do ctl faster-clicks-$x-reused-pass 0 'result reused' '!OLD APP STARTED' -- fcr $x; done
 ctl faster-clicks-killed-while-storing-walks-catch 0 '^OLD APP STARTED$' 'for a rerun today: kept$' '!result reused' -- fcr after-kill
 ctl faster-clicks-reuse-says-old-exit-catch 0 'result reused' 'before-picked journeys on the old app exit 1' '!OLD APP STARTED' -- fcr failing-again
 ctl faster-clicks-teamcenter-keeps-50-pass 0 '^walked: pause 50$' -- fcr teamcenter

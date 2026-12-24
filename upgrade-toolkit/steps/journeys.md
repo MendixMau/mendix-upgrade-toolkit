@@ -568,7 +568,7 @@ python3 $B/run_journeys.py $W/journeys --label before-picked ... --resume
 - **Pause.** 10 s between batches (it was 50). `run_journeys.py` waits longer by itself when short batches would leave no free session on a trial
   runtime. 50 s stays for an app with the Teamcenter connector. `UPG_JOURNEYS_PAUSE=N` sets another value.
 - **The old app's walk is used again** on a rerun on the same calendar day, when the old app, the frozen database, test data, users, settings,
-  stand-in APIs, click paths, action list, cap, pause and walker files are all the same. The `journeys:` line then ends with `(old app result reused, walked on
+  stand-in APIs, click paths, action list, cap, pause, walker files and every setting of the walk in the environment (`UPG_*`, `SETTLE_*`, the browser's; a file one names with its content) are all the same. The `journeys:` line then ends with `(old app result reused, walked on
   <date and time>)`, also in the gate. A walk that was cut off, missed a role or ran past midnight is never used again, and never one with
   `UPG_JOURNEYS_BUDGET_MIN`. An untouched copy is kept in `$W/journeys-old-walk/`, because the heal step writes into `e2e-before-picked`.
   `UPG_JOURNEYS_REUSE_OLD=0` always walks the old app, and does not store that walk either: the next run without it walks once more.

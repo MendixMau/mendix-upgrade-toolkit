@@ -105,7 +105,7 @@ PY
     eval "$(sed -n '/^journey_pause() {/,/^}/p;/^oldapp_inputs() {/,/^}/p' "$P")"
     eval "old_half() { local rc=0 db; $(sed -n '/^step_journeys() {/,/^}/p' "$P" | sed -n '/^  fixtures_start$/,/^  \[ "\$rc" = 0 \] || note "before-picked/p')
     }"
-    docker() { cat "$T/frozen"; }; nats_on() { false; }; login_path() { echo /login.html; }; smoke_entity_args() { :; }; fixtures_start() { :; }; fresh_name() { echo x; }
+    docker() { cat "$T/frozen"; }; nats_on() { false; }; login_path() { echo /login.html; }; smoke_entity_args() { echo "${ENTITY:-}"; }; fixtures_start() { :; }; fresh_name() { echo x; }
     for f in copy_db fixture_db fixture_users_db app_down mark_used drop_copy_if must; do eval "$f() { :; }"; done
     app_up() { echo "OLD APP STARTED"; }; psql_str() { :; }; say() { :; }; note() { echo "NOTE $*"; }; die4() { echo "DIE $*"; exit 4; }; quoted() { :; }
     journeys_resume() { return "$6"; }
@@ -127,6 +127,11 @@ PY
     echo z >> "$W/old.mda"; (cp() { case "${!#}" in */journeys-old-walk/*) mkdir -p "${!#}"; echo '{}' > "${!#}/summary.json"; exit 9 ;; *) command cp "$@" ;; esac; }; go killed); go after-kill
     echo z >> "$W/old.mda"; XRC=1; go failing; XRC=0; go failing-again
     export DEMO_SPEED=slow; go browser; unset DEMO_SPEED; go browser-back
+    # every setting the walk reads, also one nobody listed by name, and a file edited in place
+    for v in SETTLE_STUCK_MS SETTLE_LAZY_OFF WIDGETRENDER_TIMEOUT_MS UPG_EFFECT_IGNORE UPG_SOMETHING_NEW XMX; do export $v=7; go "set-$v"; unset $v; go back > /dev/null; done
+    echo a > "$T/login.html"; export UPG_LOGIN_OVERRIDE=$T/login.html; go override; go override-same; echo b > "$T/login.html"; go override-edited; unset UPG_LOGIN_OVERRIDE; go back > /dev/null
+    ENTITY="--entity M.User"; go entity; ENTITY=""; go back > /dev/null
+    export UPG_INTERVIEW_MODE=auto UPG_RUNTIME_LOG_CMD="docker logs x"; go other-launch; unset UPG_INTERVIEW_MODE UPG_RUNTIME_LOG_CMD
     UPG_JOURNEYS_REUSE_OLD=0; go off; unset UPG_JOURNEYS_REUSE_OLD
     UPG_JOURNEYS_BUDGET_MIN=5; go budget; unset UPG_JOURNEYS_BUDGET_MIN
     echo y >> "$W/old.mda"; SUMMARY='{"partial": true, "journeys": {"j0": {}}}'; go unfinished; go unfinished-again

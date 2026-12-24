@@ -61,7 +61,7 @@ one (steps/baseline.md, test data route c), so it is never sent to a test-setup 
 Exit: 0 = the old app can be judged (or the sample is too small to say: a line says so), 5 = walk the next look, 3 = CANNOT JUDGE (stop: the journeys rung
 would be INVALID whatever the upgrade does), 4 = ENTRY BROKEN (stop), 2 = the summary could not be read. Writes --md and --json when given.
 """
-import argparse, collections, hashlib, json, math, re, sys, time
+import argparse, collections, hashlib, json, math, os, re, sys, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -411,12 +411,29 @@ def file_sha(p):
     return sha(p.read_bytes()) if p.is_file() else "absent"
 
 
+# Settings the walk's tools read from the environment (settle.js, run_journeys.py, runapp.py, the engine). By family, not by a list of names: a
+# setting somebody adds later counts too, and one too many only walks the old app again. Left out: what differs per launch or names no setting of the walk
+SETTING = re.compile(r"^(UPG_|SETTLE_|DEMO_|BROWSER_|PW_|PLAYWRIGHT_|FALLBACK_|OTEL_|LC_)|^WIDGETRENDER|^(HEADED|SLOWMO|TOOLKIT_E2E|XMX|RT_IMAGE|READY_SELECTORS|CONST_OVERRIDES|JAEGER_URL|TZ|LANG)$")
+NOT_THE_WALK = re.compile(r"^UPG_(JOURNEYS_REUSE_OLD|INTERVIEW_MODE|RUNTIME_LOG_CMD|BROWSER_SPKI|NATS_\w+|APIMOCK_PORT|PROGRESS_\w+|PACE_FILE|MXCLI\w*)$")
+
+
+def env_settings():
+    """NAME=value of every such setting; a value that names files (UPG_LOGIN_OVERRIDE, CONST_OVERRIDES, UPG_HARNESS_FILE) with their content."""
+    out = []
+    for k, v in sorted(os.environ.items()):
+        if v and SETTING.search(k) and not NOT_THE_WALK.search(k):
+            files = [p for p in dict.fromkeys([v, *re.split(r"[,\s]+", v)]) if 0 < len(p) < 1000 and "\n" not in p and os.path.isfile(p)]
+            out += [f"{k}={v}"] + [f"{k} {file_sha(p)}" for p in files]
+    return out
+
+
 def inputs(a):
     """{plain name: hash}. Several parts may share one name ("the test data")."""
     parts = collections.defaultdict(list)
     if a.whole:   # every path of the journeys step: the hash the gate itself compares between the old and the new walk (E2E-11)
         import run_journeys as rj
         parts["the click paths"].append((rj.journey_set(a.gen) or {}).get("sha256") or f"unreadable {time.time()}")
+        parts["the browser and runtime settings"] += env_settings()
     else:
         plan = json.load(open(a.plan))
         files = gen_files(a.gen)

@@ -1996,8 +1996,7 @@ oldapp_inputs() { # oldapp_inputs OLD_MDA ROLES PLAN STORE [GEN]: with GEN (and 
   local which=(--plan "$3" --gen "$WORK/journeys-pre")
   if [ -n "${5:-}" ]; then
     which=(--whole --gen "$5")
-    q+=(--file "the action list=$WORK/actions.json" --text "the cap on the paths=max ${UPG_JOURNEYS_MAX:-}" --text "the pause between batches=$(journey_pause)"
-      --text "the browser and runtime settings=$(for f in DEMO_SPEED BROWSER_CHANNEL PW_EXECUTABLE UPG_BROWSER_STORAGE UPG_LOGIN_OVERRIDE UPG_HARNESS_FILE RT_IMAGE; do printf '%s=%s;' "$f" "${!f:-}"; done)")
+    q+=(--file "the action list=$WORK/actions.json" --text "the cap on the paths=max ${UPG_JOURNEYS_MAX:-}" --text "the pause between batches=$(journey_pause)")
   fi
   python3 "$B/oldapp_check.py" inputs "${which[@]}" --store "$4" --file "the old app=$1" --text "the old app=$SOURCE" \
     --text "the test data=$dump" --file "the test users=$WORK/users.json" --text "the test users=$2 $(login_path)${ent:+ $ent}" "${q[@]}"
