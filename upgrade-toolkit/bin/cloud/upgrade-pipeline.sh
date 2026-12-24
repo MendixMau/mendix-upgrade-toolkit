@@ -1068,7 +1068,12 @@ smoke_mf() {
 smoke_entity_args() {
   local e=${UPG_SMOKE_ENTITY:-}
   [ -n "$e" ] || e=$(head -n1 "$WORK/smoke-entity.txt" 2> /dev/null | tr -d ' \r\t') || true
-  [ -z "$e" ] || echo "--entity $e"
+  [ -z "$e" ] || { echo "--entity $e"; return 0; }
+  # T37: nothing chosen: per role, the entity the app's workflows look for (read once from the original model, so old and new get the same users)
+  # a run whose old app was walked before this existed keeps its users: only basewalk, which walks the old app again, starts it on such a run
+  [ -f "$WORK/smoke-targets.txt" ] || [ ! -f "$WORK/original.mpr" ] || { [ "${STEP:-}" != basewalk ] && [ -f "$WORK/smoke-before.json" ]; } || python3 "$B/workflowusers.py" "$WORK/original.mpr" > "$WORK/smoke-targets.txt" 2>> "${LOG:-/dev/stderr}" || rm -f "$WORK/smoke-targets.txt"
+  e=$(head -n1 "$WORK/smoke-targets.txt" 2> /dev/null) || true
+  [ -z "$e" ] || echo "--targets $e"
 }
 # GF-21: the roles that get a smoke user are the roles of the smoke-walk plan AND the roles the impact map makes journeys
 # for (roles_all PLAN IMPACT): two sources gave "no test user for this role" for the ones only the impact map knew.
@@ -1796,6 +1801,7 @@ step_basewalk() {
   copy_db "$X_FROZEN" "$db"; setup_sql_db "$db"
   app_up oldwalk "$old" "$SOURCE" "$db" || die4 "old app did not start for the smoke walk (log: $LOG)"
   must python3 "$B/smoke_users.py" "$db" $(smoke_entity_args) --roles "$roles" --apply
+  while IFS= read -r t; do note "$t"; done < <(tail -n "+$((LOG_START + 1))" "$LOG" 2> /dev/null | sed -n 's/^.*WARNING: *\(role .*: the workflows give its tasks to .*\)$/\1/p' | sort -u)
   fixture_users_db "$db"
   rc=0; x node "$B/smokewalk.js" --plan "$WORK/plan.json" --url "http://localhost:$APP_PORT" "${UARGS[@]}" $(smoke_mf) --login-path "$(login_path)" \
     --out "$WORK/smoke-before.json" --shots "$WORK/smoke-before-shots" || rc=$?
@@ -1964,7 +1970,8 @@ oldapp_judge() { # oldapp_judge PLAN LOOK: judge what is walked so far (exit 5 =
 }
 oldapp_inputs() { # oldapp_inputs OLD_MDA ROLES PLAN STORE: SAME ..., CHANGED <what> or NEW; everything the walk's result depends on
   # the frozen database by its content: it can be filled again under the same name. A dump that fails is never "the same"
-  local q=() f dump
+  local q=() f dump ent
+  ent=$(smoke_entity_args 2> /dev/null) || ent=""   # T37: other user entities are other test users
   dump=$(docker exec "$PGC" sh -c '{ pg_dump -U mendix "$1" || echo "failed $(date) $$"; } | grep -v "^.\(un\)\{0,1\}restrict " | sha256sum' _ "$X_FROZEN" 2> /dev/null) || dump="failed $(date) $$"
   for f in test-setup.sql test-setup-users.sql; do q+=(--file "the test data=$WORK/$f"); done
   [ ! -d "$WORK/demo-files" ] || q+=(--dir "the test data=$WORK/demo-files")
@@ -1976,7 +1983,7 @@ oldapp_inputs() { # oldapp_inputs OLD_MDA ROLES PLAN STORE: SAME ..., CHANGED <w
     [ ! -d "$WORK/apimock-recorded" ] || q+=(--dir "the stand-in APIs=$WORK/apimock-recorded")
   fi
   python3 "$B/oldapp_check.py" inputs --plan "$3" --gen "$WORK/journeys-pre" --store "$4" --file "the old app=$1" --text "the old app=$SOURCE" \
-    --text "the test data=$dump" --file "the test users=$WORK/users.json" --text "the test users=$2 $(login_path)" "${q[@]}"
+    --text "the test data=$dump" --file "the test users=$WORK/users.json" --text "the test users=$2 $(login_path)${ent:+ $ent}" "${q[@]}"
 }
 
 # propose (trust spec section 2): nothing in the app model changes before a person signs $WORK/PROPOSAL.md.

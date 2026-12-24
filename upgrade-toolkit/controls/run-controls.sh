@@ -3241,6 +3241,18 @@ mkdir -p $T/gf17w; printf 'Points.Member\n' > $T/gf17w/smoke-entity.txt
 ctl smoke-entity-env-catch 0 '^--entity Other.Acct$' -- $G17 entity $B/cloud/upgrade-pipeline.sh $T/gf17w Other.Acct
 ctl smoke-entity-file-catch 0 '^--entity Points.Member$' -- $G17 entity $B/cloud/upgrade-pipeline.sh $T/gf17w
 ctl smoke-entity-none-pass 0 '^end$' '!--entity' -- $G17 entity $B/cloud/upgrade-pipeline.sh $T/gf17-none
+# T37 (11.18 field run): Purchase Request's workflow gives its tasks to MendixSSO.MendixSSOUser; the default test user was an Account, so no task path had data
+model workflow-targets > /dev/null; WFT=$T/m/workflow-targets/App.mpr
+ctl workflow-users-pass 0 '^Night%20Shift=MendixSSO.MendixSSOUser,Viewer=MendixSSO.MendixSSOUser$' 'role Ops: the workflows look for MendixSSO.MendixSSOUser and Partner.PartnerUser: no choice made' '!Clerk' '!Admin' -- python3 $B/workflowusers.py $WFT
+ctl workflow-users-no-workflow-pass 0 '^end$' '!=' -- sh -c "python3 $B/workflowusers.py $(model facts-clean)/App.mpr && echo end"
+rm -rf $T/t37w $T/t37o; mkdir -p $T/t37w $T/t37o; cp $WFT $T/t37w/original.mpr; cp $WFT $T/t37o/original.mpr; printf 'Points.Member\n' > $T/t37o/smoke-entity.txt
+ctl smoke-entity-workflow-targets-catch 0 '^--targets Night%20Shift=MendixSSO.MendixSSOUser,Viewer=MendixSSO.MendixSSOUser$' -- env B=$B $G17 entity $B/cloud/upgrade-pipeline.sh $T/t37w
+mkdir -p $T/t37m; cp $WFT $T/t37m/original.mpr; echo '{}' > $T/t37m/smoke-before.json
+ctl smoke-entity-run-under-way-keeps-users-pass 0 '^end$' '!--targets' -- env B=$B STEP=gate $G17 entity $B/cloud/upgrade-pipeline.sh $T/t37m
+ctl smoke-entity-basewalk-rerun-catch 0 '^--targets Night%20Shift=' -- env B=$B STEP=basewalk $G17 entity $B/cloud/upgrade-pipeline.sh $T/t37m
+ctl smoke-entity-note-from-this-run-pass 0 'tail -n "\+\$\(\(LOG_START \+ 1\)\)" "\$LOG"' -- grep -F 'the workflows give its tasks to' $B/cloud/upgrade-pipeline.sh
+ctl smoke-entity-choice-over-targets-pass 0 '^--entity Points.Member$' '!--targets' -- env B=$B $G17 entity $B/cloud/upgrade-pipeline.sh $T/t37o
+ctl smoke-users-bad-targets-catch 2 'bad --targets part' -- python3 $B/smoke_users.py t1_x_jold --ledger $T/smoke-ledger.txt --targets 'Viewer=a;drop'
 ctl smoke-entity-every-call-catch 0 '^0$' '!^[1-9]' -- bash -c "grep -F 'smoke_users.py\" \"\$db\"' $B/cloud/upgrade-pipeline.sh | grep -vc smoke_entity_args || true"
 # GF-21: one role list for the smoke users and for the journeys: plan roles and impact-map roles, minus the guest
 ctl smoke-roles-union-catch 0 '^Administrator,User,Approver,ApiUser$' -- $G17 roles $B/cloud/upgrade-pipeline.sh $FX/seed/gf17-plan.json $FX/seed/gf17-impact.json
@@ -3280,7 +3292,7 @@ else
   docker exec mig-pg dropdb -U mendix --if-exists fx_ctl_gm30_$CTLDB > /dev/null
 fi
 if [ $fast = 1 ]; then skip smoke-users-per-role-pass "--fast"
-elif [ -n "$only" ] && ! printf '%s\n' smoke-users-per-role-pass smoke-users-shared-roles-catch smoke-users-sole-target-pass | grep -Eq "$only"; then :
+elif [ -n "$only" ] && ! printf '%s\n' smoke-users-per-role-pass smoke-users-shared-roles-catch smoke-users-sole-target-pass smoke-users-workflow-target-catch | grep -Eq "$only"; then :
 elif ! docker ps --format '{{.Names}}' 2>/dev/null | grep -qx mig-pg || ! python3 -c "import bcrypt" 2> /dev/null; then
   skip smoke-users-per-role-pass "no running mig-pg or no python bcrypt"
 else
@@ -3294,6 +3306,12 @@ else
   ctl smoke-users-sole-target-pass 0 'sole target: role Approver taken from 2 other' 'smoke_approver took 2 domain link\(s\) of user id 14' 'sole target: role Admin taken from 3 other' \
     'holders Admin=smoke_admin,Approver=smoke_approver,Ops=smoke_ops,Viewer=smoke_viewer$' \
     -- sh -c "python3 $B/smoke_users.py fx_ctl_f28_$CTLDB --sole-target --apply && $(declare -f holders); holders"
+  # T37: Viewer has no users: the workflow's entity; Approver's own users are another entity: kept, and said; System.User above it or an entity this database lacks: nothing said
+  docker exec mig-pg dropdb -U mendix fx_ctl_f28_$CTLDB && docker exec mig-pg createdb -U mendix fx_ctl_f28_$CTLDB \
+    && docker exec -i mig-pg psql -q -U mendix -d fx_ctl_f28_$CTLDB -v ON_ERROR_STOP=1 < $FX/smoke-users/per-role.sql > /dev/null
+  ctl smoke-users-workflow-target-catch 0 'smoke_viewer -> role Viewer \(MendixSSO\.MendixSSOUser\)' 'smoke_approver -> role Approver \(MendixSSO\.MendixSSOUser\)' \
+    'WARNING: +role Approver: the workflows give its tasks to Partner\.PartnerUser, but its test user is a MendixSSO\.MendixSSOUser' 'smoke_admin -> role Admin \(Administration\.Account\)' 'WARNING: +role Admin: its workflow tasks go to Gone\.User, an entity this app no longer has' '!WARNING: +role (Ops|Viewer)' \
+    -- python3 $B/smoke_users.py fx_ctl_f28_$CTLDB --targets Viewer=MendixSSO.MendixSSOUser,Approver=Partner.PartnerUser,Ops=System.User,Admin=Gone.User --apply
   docker exec mig-pg dropdb -U mendix --if-exists fx_ctl_f28_$CTLDB > /dev/null
 fi
 # PR-F33: the park fixture assigns a waiting task whose only target is one user to that user, and nothing else (a
@@ -12676,6 +12694,11 @@ ctl heal-unknown-log-line-stays-open-catch 0 'Something_else_changed => likely-r
 python3 $here/lib/mkheal.py $HL/h3 && sed -i.bak 's/^- PASS Shop.Other: same$/- REVIEW log.start.NEW_WARNING: WARNING Configuration: Using derived value for ClusterManagerActionInterval (# ms) based on SessionTimeout\n&/' $HL/h3/diff.md \
   && python3 $B/heal.py plan --work $HL/h3 --round 1 > $HL/plan3.out 2>&1
 ctl heal-cluster-interval-harness-line-pass 0 '^WARNING Configuration: Using derived value for ClusterManagerActionInterval\* # test harness: .*SessionTimeout' -- cat $HL/h3/heal-log-allow.txt
+# T36 (11.18 field run): 11.18 words the keep-alive line differently and the signature is cut before "SessionTimeout"; the line is a real 11.18.0 start's, through logdiff.py's own sig()
+ka=$(python3 -c "import sys; sys.path.insert(0,'$B'); import logdiff; print(logdiff.sig('WARNING', 'Configuration', 'Using derived value for SessionManagement.SessionKeepAliveUpdate.Interval (4666 ms) based on ClusterManager.ActionInterval, as the default would exceed the maximum of half of the ClusterManagerActionInterval or exceed SessionTimeout.'))")
+python3 $here/lib/mkheal.py $HL/h4 && python3 -I -c "import sys; p=sys.argv[1]; s=open(p).read(); open(p,'w').write(s.replace('- PASS Shop.Other: same\n', '- REVIEW log.start.NEW_WARNING: '+sys.argv[2]+'\n- PASS Shop.Other: same\n', 1))" $HL/h4/diff.md "$ka" \
+  && python3 $B/heal.py plan --work $HL/h4 --round 1 > $HL/plan4.out 2>&1
+ctl heal-keepalive-1118-harness-line-catch 0 '^WARNING Configuration: Using derived value for SessionManagement\.SessionKeepAliveUpdate\.Interval\* # test harness: .*SessionTimeout' '!Something else' -- cat $HL/h4/heal-log-allow.txt
 # cold WM1 + cold rfq (10.24 -> 11): the runtime fails a queued run of the dropped System action MigrateOldFiles once on
 # the first start over the copied database (log.new_error FAIL, open in auto mode); accepted at 1x, a repeat stays open
 mig="ERROR TaskQueue: Failed to execute task 'ClusterManagement-MigrateOldFiles()' from task queue 'System.ScheduledEventsQueue'."

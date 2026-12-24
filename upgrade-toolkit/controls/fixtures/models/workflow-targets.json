@@ -1,0 +1,239 @@
+{
+ "modules": [
+  {
+   "name": "Shop",
+   "module_roles": [
+    "User"
+   ],
+   "docs": [
+    {
+     "type": "Microflows$Microflow",
+     "name": "Find_Viewer",
+     "data": {
+      "ObjectCollection": {
+       "$Type": "Microflows$MicroflowObjectCollection",
+       "Objects": [
+        3,
+        {
+         "$Type": "Microflows$ActionActivity",
+         "Action": {
+          "$Type": "Microflows$RetrieveAction",
+          "RetrieveSource": {
+           "$Type": "Microflows$DatabaseRetrieveSource",
+           "Entity": "MendixSSO.MendixSSOUser",
+           "XpathConstraint": "[System.UserRoles = '[%UserRole_Viewer%]']"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "type": "Microflows$Microflow",
+     "name": "Find_Night",
+     "data": {
+      "ObjectCollection": {
+       "$Type": "Microflows$MicroflowObjectCollection",
+       "Objects": [
+        3,
+        {
+         "$Type": "Microflows$ActionActivity",
+         "Action": {
+          "$Type": "Microflows$RetrieveAction",
+          "RetrieveSource": {
+           "$Type": "Microflows$DatabaseRetrieveSource",
+           "Entity": "MendixSSO.MendixSSOUser",
+           "XpathConstraint": "[System.UserRoles = '[%UserRole_Night Shift%]']"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "type": "Microflows$Microflow",
+     "name": "Find_Any",
+     "data": {
+      "ObjectCollection": {
+       "$Type": "Microflows$MicroflowObjectCollection",
+       "Objects": [
+        3,
+        {
+         "$Type": "Microflows$ActionActivity",
+         "Action": {
+          "$Type": "Microflows$RetrieveAction",
+          "RetrieveSource": {
+           "$Type": "Microflows$DatabaseRetrieveSource",
+           "Entity": "System.User",
+           "XpathConstraint": "[System.UserRoles = '[%UserRole_Clerk%]']"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "type": "Microflows$Microflow",
+     "name": "Find_NoRole",
+     "data": {
+      "ObjectCollection": {
+       "$Type": "Microflows$MicroflowObjectCollection",
+       "Objects": [
+        3,
+        {
+         "$Type": "Microflows$ActionActivity",
+         "Action": {
+          "$Type": "Microflows$RetrieveAction",
+          "RetrieveSource": {
+           "$Type": "Microflows$DatabaseRetrieveSource",
+           "Entity": "MendixSSO.MendixSSOUser",
+           "XpathConstraint": ""
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "type": "Microflows$Microflow",
+     "name": "Find_OpsA",
+     "data": {
+      "ObjectCollection": {
+       "$Type": "Microflows$MicroflowObjectCollection",
+       "Objects": [
+        3,
+        {
+         "$Type": "Microflows$ActionActivity",
+         "Action": {
+          "$Type": "Microflows$RetrieveAction",
+          "RetrieveSource": {
+           "$Type": "Microflows$DatabaseRetrieveSource",
+           "Entity": "MendixSSO.MendixSSOUser",
+           "XpathConstraint": "[System.UserRoles = '[%UserRole_Ops%]']"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "type": "Microflows$Microflow",
+     "name": "Find_OpsB",
+     "data": {
+      "ObjectCollection": {
+       "$Type": "Microflows$MicroflowObjectCollection",
+       "Objects": [
+        3,
+        {
+         "$Type": "Microflows$ActionActivity",
+         "Action": {
+          "$Type": "Microflows$RetrieveAction",
+          "RetrieveSource": {
+           "$Type": "Microflows$DatabaseRetrieveSource",
+           "Entity": "Partner.PartnerUser",
+           "XpathConstraint": "[System.UserRoles = '[%UserRole_Ops%]']"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "type": "Microflows$Microflow",
+     "name": "Not_Targeting",
+     "data": {
+      "ObjectCollection": {
+       "$Type": "Microflows$MicroflowObjectCollection",
+       "Objects": [
+        3,
+        {
+         "$Type": "Microflows$ActionActivity",
+         "Action": {
+          "$Type": "Microflows$RetrieveAction",
+          "RetrieveSource": {
+           "$Type": "Microflows$DatabaseRetrieveSource",
+           "Entity": "Partner.PartnerUser",
+           "XpathConstraint": "[System.UserRoles = '[%UserRole_Admin%]']"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "type": "Workflows$Workflow",
+     "name": "Order",
+     "data": {
+      "Flow": {
+       "$Type": "Workflows$Flow",
+       "Activities": [
+        3,
+        {
+         "$Type": "Workflows$SingleUserTaskActivity",
+         "Name": "t1",
+         "AutoAssignSingleTargetUser": false,
+         "UserSource": {
+          "$Type": "Workflows$MicroflowBasedUserSource",
+          "Microflow": "Shop.Find_Viewer"
+         }
+        },
+        {
+         "$Type": "Workflows$SingleUserTaskActivity",
+         "Name": "t2",
+         "AutoAssignSingleTargetUser": true,
+         "UserSource": {
+          "$Type": "Workflows$MicroflowUserTargeting",
+          "Microflow": "Shop.Find_Night"
+         }
+        },
+        {
+         "$Type": "Workflows$SingleUserTaskActivity",
+         "Name": "t3",
+         "AutoAssignSingleTargetUser": false,
+         "UserSource": {
+          "$Type": "Workflows$MicroflowUserTargeting",
+          "Microflow": "Shop.Find_Any"
+         }
+        },
+        {
+         "$Type": "Workflows$SingleUserTaskActivity",
+         "Name": "t4",
+         "AutoAssignSingleTargetUser": false,
+         "UserSource": {
+          "$Type": "Workflows$MicroflowUserTargeting",
+          "Microflow": "Shop.Find_NoRole"
+         }
+        },
+        {
+         "$Type": "Workflows$SingleUserTaskActivity",
+         "Name": "t5",
+         "AutoAssignSingleTargetUser": false,
+         "UserSource": {
+          "$Type": "Workflows$MicroflowUserTargeting",
+          "Microflow": "Shop.Find_OpsA"
+         }
+        },
+        {
+         "$Type": "Workflows$SingleUserTaskActivity",
+         "Name": "t6",
+         "AutoAssignSingleTargetUser": false,
+         "UserSource": {
+          "$Type": "Workflows$MicroflowUserTargeting",
+          "Microflow": "Shop.Find_OpsB"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -8,6 +8,7 @@ seed-snapshot-postgres	the SKIP name for a machine without Postgres; CI has it a
 smoke-users-spec-defaults-row-pass	needs the running mig-pg database and a run without --fast; CI skips the first control of its block by name
 smoke-users-shared-roles-catch	needs the running mig-pg database and a run without --fast; CI skips the first control of its block by name
 smoke-users-sole-target-pass	needs the running mig-pg database and a run without --fast; CI skips the first control of its block by name
+smoke-users-workflow-target-catch	needs the running mig-pg database and a run without --fast; CI skips the first control of its block by name
 journeys-park-assign-again-pass	needs the running mig-pg database and a run without --fast; CI skips the first control of its block by name
 journeys-park-keep-pg-pass	needs the running mig-pg database and a run without --fast; CI skips the first control of its block by name
 journeys-park-keep-pg-again-pass	needs the running mig-pg database and a run without --fast; CI skips the first control of its block by name
