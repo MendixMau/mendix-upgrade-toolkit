@@ -1696,8 +1696,7 @@ def never_on_old(gs):
 
 
 def paths_say(n):
-    return (f"{n} user {'path fails' if n == 1 else 'paths fail'} on the new app and {'was' if n == 1 else 'were'} never run on the old one: "
-            "not known yet whether the upgrade broke them")
+    return f"{n} user {'path fails' if n == 1 else 'paths fail'} on the new app; the old app never ran {'it' if n == 1 else 'them'}, so the cause is not known"
 
 
 def rung1_say(work, gs):
@@ -1867,10 +1866,10 @@ def brief(work, model, rows, g, tl):
             unmeasured = "The old app is recorded as the reference. The new app is tested against it after the conversion."
         else:
             unmeasured = "The tests run in the Test step, which has not started."
-    elif unm and never_on_old(gs) and not dec:   # the journeys check did run: it failed, and only the old app's side is missing
-        rest = unm - 1
+    elif never_on_old(gs):   # the journeys check did run: it failed, and only the old app's side is missing
+        rest = unm - (1 if re.search(r"^- journeys: not measured yet: ", gs, re.M) else 0)   # beside a real regression it is not in that count
         unmeasured = ("The user paths have no result from the old app to compare with."
-                      + (f" {rest} other {'check has' if rest == 1 else 'checks have'} not run yet." if rest else ""))
+                      + (f" {rest} other {'check has' if rest == 1 else 'checks have'} not run yet." if rest > 0 else ""))
     elif unm:
         unmeasured = f"{unm} {'check has' if unm == 1 else 'checks have'} not run yet. That is not a failure: nobody knows yet."
     else:

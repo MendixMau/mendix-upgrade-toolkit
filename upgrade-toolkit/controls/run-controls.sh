@@ -14025,8 +14025,9 @@ ctl term-brief-printed-at-stops-pass 0 '^nj_flush: 1$' '^park_finish: 1$' '^main
 # issue 20 (TBUD): 0 regressions says so and recommends handing the open rows over; any other count keeps "repair"
 ctl gate-open-zero-regressions-catch 0 'No regression was found\. 57 checks could not be measured yet and 4 still need a yes or no' 'We recommend: Hand the open lists to the owner' '!Repair the cause' -- $CK gate-open-0
 ctl gate-open-never-run-on-old-catch 0 '6 user path\(s\) fail on the new app, and the old app never ran them' 'We recommend: Run these paths on the old app first' '!Nothing is broken' '!No regression was found' -- $CK gate-open-nw
-ctl cockpit-never-run-on-old-not-fine-catch 0 '6 user paths fail on the new app and were never run on the old one: not known yet' 'no result from the old app' '!Nothing found broken' '!That is not a failure' '!check has not run' -- $CK nw-gate
-ctl cockpit-never-run-on-old-beside-screens-catch 0 '6 user paths fail on the new app and were never run on the old one: .* 3 screens changed' '!Nothing' -- $CK nw-screens
+ctl cockpit-never-run-on-old-not-fine-catch 0 '6 user paths fail on the new app; the old app never ran them, so the cause is not known' 'no result from the old app' '!Nothing found broken' '!That is not a failure' '!check has not run' -- $CK nw-gate
+ctl cockpit-never-run-on-old-beside-screens-catch 0 '6 user paths fail on the new app; the old app never ran them' '3 screens changed' 'no result from the old app' '!Nothing' '!That is not a failure' '!check has not run' -- $CK nw-screens
+ctl cockpit-never-run-on-old-beside-regression-catch 0 '^1 thing worked on the old app' 'no result from the old app' '1 other check has not run yet' '!That is not a failure' -- $CK nw-regr
 ctl cockpit-never-run-on-old-first-rung-catch 0 '^On Mendix 10\.24\.0: 6 user paths fail on the new app' '!nothing broke' -- $CK nw-rung1
 ctl gate-open-regressions-repair-pass 0 'The final check has open failures' 'We recommend: Repair the cause' '!No regression was found' -- $CK gate-open-3
 ctl gate-open-no-count-repair-pass 0 'The final check has open failures' 'We recommend: Repair the cause' -- $CK gate-open-none

@@ -118,10 +118,11 @@ case $case_ in
   lb-stuck-new-cause) W=$T/lb/work; for k in 1 2; do njrun build 10 "$(printf '\n## mxbuild failed (exit 1, 7 ERROR at lines) (exit 10)\n\nowner: agent\n\nSummary file: build.log\nCE0463 in the widget\n')"; done
             njrun build 10 "$(printf '\n## mxbuild failed (exit 1, 7 ERROR at lines) (exit 10)\n\nowner: agent\n\nSummary file: build.log\nOut of memory\n')"; ck >/dev/null && brief_text | sed -n '1p;/^Do this/,/^Who/p' ;;
   lb-stuck-person) W=$T/lb/work; for k in 1 2 3; do njrun afterwalk 12 "$(sections_of psop-afterwalk-stop.md)"; done; ck >/dev/null && brief_text | sed -n '1p;/^Do this/,/^Who/p' ;;
-  nw-gate|nw-screens|nw-rung1) # the final check with 6 paths that never ran on the old app (T34), alone, beside changed screens, and as the first rung of two
+  nw-gate|nw-screens|nw-regr|nw-rung1) # the final check with 6 paths that never ran on the old app (T34), alone, beside changed screens, beside a real regression, and as the first rung of two
         nwg() { printf 'Overall: **FAIL** (exit 1): 3 PASS.\nProgress: 3 of 5 checks closed (60%%). 0 with REGRESSIONS to fix, %s not measured yet.\n\n| # | rung | verdict | rc | one line |\n|---|---|---|---|---|\n%s\n- journeys: not measured yet: journeys: 52 PASS, 6 FAIL; 6 failing journey(s) were never run on the old app (BASELINE NOT WALKED): x\n' "$1" "${2:-}"; }
         case "$1" in nw-gate) W=$T/lb/work; mkdir -p "$W"; nwg "0 need a decision, 1" > "$W/gate-summary.md" ;;
           nw-screens) W=$T/lb/work; mkdir -p "$W"; nwg "1 need a decision, 1" "$(grep '^| 10 | screens' "$LB/chk-gate-summary.md")" > "$W/gate-summary.md" ;;
+          nw-regr) W=$T/lb/work; mkdir -p "$W"; nwg "0 need a decision, 1" | sed 's/ 0 with REGRESSIONS/ 1 with REGRESSIONS/; s/^- journeys: not measured yet: /- journeys: REGRESSION: /' > "$W/gate-summary.md" ;;
           nw-rung1) r2w; nwg "0 need a decision, 1" > "$W/../gate-summary.md" ;; esac
         ck >/dev/null && brief_text | sed -n '/^Broken/,/^Do this/p' ;;
   lb-screens) W=$T/lb/work; mkdir -p "$W"; cp "$LB/chk-gate-summary.md" "$W/gate-summary.md"; ck >/dev/null && brief_text | sed -n '/^Broken/,/^Not measured/p' ;;
