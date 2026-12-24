@@ -1789,7 +1789,7 @@ note() { echo "NOTE: $*"; }
 mpr_v2() { return 1; }
 mxcli_bin() { echo mxcli; }
 heavy() { [ "${HRC:-0}" = 0 ] || return "$HRC"; local n=${NEWS[$PASS]:-=}; [ "$n" = = ] || cp "$n/App.mpr" "$MPR"; return 0; }
-eval "$(sed -n '/^update_widgets() {/,/^}/p; /^wv_note() {/,/^}/p; /^widgetvalues_note() {/,/^}/p' "$PIPE")"
+eval "$(sed -n '/^ham_on() {/p; /^update_widgets() {/,/^}/p; /^wv_note() {/,/^}/p; /^widgetvalues_note() {/,/^}/p' "$PIPE")"
 for i in "${!NEWS[@]}"; do PASS=$i; echo "--- pass $((i + 1))"; update_widgets; echo "rc=$?"; done
 UWEOF
 UW() { local n=$1; shift; bash $WVD/uw.sh $B $B/cloud/upgrade-pipeline.sh $WVD/w-$n "$@"; }
@@ -2757,6 +2757,11 @@ ctl guard-fixed-cascade-pass 0 '^CASCADE' 'applied' -- env UPG_GUARD_MX=$T/fakem
 ctl guard-fixed-cascade-applied 0 '^fixed$' -- cat $G/app/marker.txt
 echo original > $G/app/marker.txt; rm -f $G/app/fixed.txt
 ctl guard-fixed-wrong-class-catch 1 'CE0066 is not gone' 'REFUSED' -- env UPG_GUARD_MX=$T/fakemx.sh zsh $B/repair/design_props_guard.sh $G/app 10.24.16 --fixed CE0066 -- bash -c "echo $FX/check/after-worse.log > fixed.txt; echo fixed > marker.txt" APP
+# the Mendix CLI leaves its cache in the copy: that alone is no fix, and it never lands in the app (review of #413); both copy routes
+for r in 0 1; do rm -rf $T/gmc; mkdir -p $T/gmc/app; cp -R $G/app/. $T/gmc/app/; rm -f $T/gmc/app/fixed.txt $T/gmc/app/marker.txt
+  ctl guard-tool-cache-is-no-fix-catch-$r 1 '^NO-OP' '!^applied' -- env UPG_GUARD_NO_RSYNC=${r#0} UPG_GUARD_MX=$T/fakemx.sh zsh $B/repair/design_props_guard.sh $T/gmc/app 10.24.16 -- bash -c "mkdir -p .mendix-cache; echo x > .mendix-cache/c" APP
+  mkdir -p $T/gmc/app/.mendix-cache; echo own > $T/gmc/app/.mendix-cache/mine
+  ctl guard-tool-cache-not-copied-catch-$r 0 '^applied' '^\.mendix-cache: mine$' '^marker$' -- bash -c "env UPG_GUARD_NO_RSYNC=${r#0} UPG_GUARD_MX=$T/fakemx.sh zsh $B/repair/design_props_guard.sh $T/gmc/app 10.24.16 -- bash -c 'mkdir -p .mendix-cache; echo x > .mendix-cache/c; echo $FX/check/after-better.log > fixed.txt; echo fixed > marker.txt' APP; echo .mendix-cache: \$(ls $T/gmc/app/.mendix-cache); [ -f $T/gmc/app/marker.txt ] && echo marker"; done
 ctl guard-fixed-usage-catch 2 'usage: design_props_guard.sh' -- zsh $B/repair/design_props_guard.sh $G/app 10.24.16 --fixed -- true
 # T1-19, T2-8, T4-4, T5-11: no rsync, or a failed copy back, is exit 2 and never "applied"
 echo original > $G/app/marker.txt; rm -f $G/app/fixed.txt
@@ -3935,7 +3940,7 @@ ctl mprstorage-collapse-catch 1 '^STORAGE FORMAT CHANGED: App\.mpr was an MPR v2
 ctl mprstorage-v2-unchanged-pass 0 '!STORAGE' -- bash $B/mprstorage.sh guard $F42/v2
 ctl mprstorage-v1-unchanged-pass 0 '!STORAGE' -- bash $B/mprstorage.sh guard $F42/v1
 # the pipeline's own try_fix and commit_app: the fixer collapses the model, the check log says 123 -> 2 errors (what was committed in the field)
-F42F="eval \"\$(sed -n '/^mpr_v2() {/p; /^storage_ok() {/,/^}/p; /^try_fix() {/,/^}/p; /^commit_app() {/,/^}/p; /^git_app() {/p; /^mxcli_bin() {/p; /^update_widgets() {/,/^}/p; /^try_dprops() {/,/^}/p' \${PIPE:-$B/cloud/upgrade-pipeline.sh})\"; x() { \"\$@\"; }; note() { echo \"NOTE \$*\"; }; say() { echo \"\$*\"; }; open_errors() { sed -n 's/.*contains: \\([0-9]*\\) errors.*/\\1/p' \$1; }; steps_t=1"
+F42F="eval \"\$(sed -n '/^ham_on() {/p; /^mpr_v2() {/p; /^storage_ok() {/,/^}/p; /^try_fix() {/,/^}/p; /^commit_app() {/,/^}/p; /^git_app() {/p; /^mxcli_bin() {/p; /^update_widgets() {/,/^}/p; /^try_dprops() {/,/^}/p' \${PIPE:-$B/cloud/upgrade-pipeline.sh})\"; x() { \"\$@\"; }; note() { echo \"NOTE \$*\"; }; say() { echo \"\$*\"; }; open_errors() { sed -n 's/.*contains: \\([0-9]*\\) errors.*/\\1/p' \$1; }; steps_t=1"
 printf '[error] [CE0463] x\nThe app contains: 123 errors.\n' > $F42/before.log; printf 'The app contains: 2 errors.\n' > $F42/after.log
 F42E="B=$B DRY=0 WORK=$F42/w LOG=$F42/w/log.txt APP=$F42/v2t; mxcheck() { CHECK_LOG=$F42/after.log; }"
 rm -rf $F42/v2t; cp -R $F42/v2 $F42/v2t
@@ -14703,6 +14708,7 @@ cat > $HR/mendix <<'SH'
 echo "mendix $*" >> "$HAM_CALLS"; [ -z "${MENDIX_PAT:-}" ] || echo "got the key" >> "$HAM_CALLS"
 app=$(dirname "$3"); [ "$2" != apply-mpr-format-v1 ] || { [ "${HAM_BAD:-}" = stays-v2 ] || rm -rf "$app/mprcontents"; exit 0; }
 [ "${HAM_BAD:-}" != fails ] || exit 64
+[ "$1" != script ] || [ -d "$app/mprcontents" ] || ! grep -q add-module-roles "$4" || { echo "MML5012 Save once to convert this project"; exit 64; }   # as the real one
 mkdir -p "$app/mprcontents"; : > "$app/mprcontents/a.mxunit"
 [ "$1" = script ] && [ "${HAM_BAD:-}" != no-role ] && grep -q add-module-roles "$4" || exit 0
 python3 - "$3" "$4" <<'PY'
@@ -14727,6 +14733,13 @@ ctl ham-grant-roles-not-in-model-catch 0 '^rc 4$' 'not in the model: Atlas_Core\
 ctl ham-grant-roles-script-fails-catch 0 '^rc 4$' 'did not finish: the script failed \(exit 64\)' -- hamw w4 fails v2 grant-roles $HR/grants.txt
 ctl ham-widgets-v1-stays-v1-catch 0 '^rc 0$' '^now v1$' 'legacy update-widgets' -- hamw w5 "" v1 update-widgets
 ctl ham-widgets-format-not-put-back-catch 0 '^rc 4$' 'storage format went from MPR v1 to v2' -- hamw w6 stays-v2 v1 update-widgets
+# a failed grant is undone, and a v1 app a killed run left as v2 is refused at the next commit (only with UPG_CLI=ham)
+HU=$HR/undo; mkdir -p $HU/app; cp $HR/app/App.mpr $HU/app/; git -C $HU/app init -q; git -C $HU/app add -A; git -C $HU/app -c user.name=c -c user.email=c@c commit -qm original
+hamundo() { eval "ham_on() { :; }; xo() { shift; echo junk >> $HU/app/App.mpr; mkdir -p $HU/app/mprcontents; : > $HU/app/mprcontents/a.mxunit; return 4; }; git_app() { git -C $HU/app \"\$@\"; }; note() { echo \"NOTE \$*\"; }; commit_app() { :; }; WORK=$HU; TARGET=11.18.0; MPR=$HU/app/App.mpr; f() { local rc; $(sed -n '/^      if ham_on; then xo "\$WORK\/modroles-exec.out"/,/modroles: exec failed/p' $HP); }"; f; echo "changed files: $(git -C $HU/app status --porcelain | wc -l | tr -d ' ')"; }
+ctl pipeline-ham-failed-grant-undone-catch 0 'NOTE modroles: exec failed \(exit 4\)' '^changed files: 0$' -- hamundo
+mkdir -p $HU/app/mprcontents; : > $HU/app/mprcontents/a.mxunit
+ctl ham-v1-left-as-v2-refused-catch 1 'was an MPR v1 project and is now MPR v2' -- env UPG_CLI=ham bash $B/mprstorage.sh guard $HU/app
+ctl ham-v1-to-v2-default-as-before-pass 0 '!STORAGE' -- env -u UPG_CLI bash $B/mprstorage.sh guard $HU/app
 printf 'Boss|) (delete-everything!\tAtlas_Core.User\n' > $HR/bad.txt
 ctl ham-grants-odd-name-refused-catch 2 'not a grant' '!delete-everything!.*roles!' -- python3 $B/hamgrants.py script $HR/bad.txt
 ctl ham-mxcli-wrapper-refuses-catch 64 "REFUSED, UPG_CLI=ham and 'mxcli exec'" -- env UPG_CLI=ham zsh $B/mxcli-container.sh exec x.mdl

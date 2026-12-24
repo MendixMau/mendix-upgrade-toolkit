@@ -136,7 +136,8 @@ with 0.9.0-beta). Any other value stops the run. Install it with Mendix's own sc
 | Convert, old and new build | Mendix's own `mx` and `mxbuild`, not mxcli. HAM's convert gave the same result in more time; its build makes a package the start scripts do not read |
 | Model catalog, list of local edits, module updates, putting edits back, removing an unused sample module, the Java setting of a 10.x target, direct API test | no HAM version yet: the run stops there, names the step and exits 3 |
 
-It never uses mxcli instead. Until the rest is there, use it on a run that mxcli has brought to the build step:
+A repair is kept when `mx check` gets no worse. For an error only HAM shows, `mx check` cannot see whether the repair helped: read HAM's count before and
+after in the run notes. It never uses mxcli instead. Until the rest is there, use it on a run that mxcli has brought to the build step:
 `UPG_CLI=ham upgrade-pipeline.sh ... --only build`. `bin/marketplace.py versions|download|search` works on its own, for any run.
 
 ## The mxcli version
