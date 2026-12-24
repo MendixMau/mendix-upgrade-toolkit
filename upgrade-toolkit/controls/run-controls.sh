@@ -8228,6 +8228,19 @@ ctl gate-journey-fsm-shape-noted-pass 0 '\| journeys \| PASS\* \| 3 \| noted, no
 JOUTN=$'journeys: 5 PASS, 0 FAIL, 0 INVALID, 95 PASS* (baseline defect)\n  coverage INVALID: instrument not measuring: 95 of 100 actions fail on the baseline (95% > 30%)\nverdict: INVALID only (exit 3)'
 ctl gate-journey-not-measuring-stays-invalid-catch 2 '\| journeys \| INVALID \| 3 \|' '!noted, not a failure' -- gcase jnm GATE_STUB_RC_run_journeys=3 GATE_STUB_OUT_run_journeys="$JOUTN"
 ctl gate-journey-untagged-fail-regression-catch 1 'journeys: REGRESSION to fix' -- gcase jbu GATE_STUB_RC_run_journeys=1 GATE_STUB_OUT_run_journeys="$JOUTU"
+# T34 (11.18 field run): FAILs the old app was never walked on are not measured, no regression; never PASS*, and one real FAIL or REGRESSION beside them wins
+JOUTW=$'journeys: 52 PASS, 2 FAIL, 36 INVALID, 88 SKIPPED\n  FAIL    act-a-User  x [BASELINE NOT WALKED (blocked at its entry step on the old app)]\n  FAIL    act-b-User  x [BASELINE NOT WALKED (blocked at its entry step on the old app)]'
+ctl gate-journey-not-walked-not-regression-catch 1 'journeys: not measured yet: .*2 failing journey\(s\) were never run on the old app' '0 with REGRESSIONS to fix, 0 need a decision, 1 not measured yet' '\| journeys \| FAIL \|' '!noted, not a failure' -- gcase jnw GATE_STUB_RC_run_journeys=1 GATE_STUB_OUT_run_journeys="$JOUTW" WIDGETS_APP=$GI
+ctl gate-journey-not-walked-with-review-decision-catch 1 'journeys: needs a decision: .*2 failing journey\(s\) were never run on the old app' '0 with REGRESSIONS to fix, 1 need a decision' -- gcase jnwr GATE_STUB_RC_run_journeys=1 GATE_STUB_OUT_run_journeys="$JOUTW"$'\nscreens: 9 PASS, 0 PASS*, 3 REVIEW, 0 INVALID' WIDGETS_APP=$GI
+ctl gate-journey-not-walked-beside-defect-catch 1 'journeys: not measured yet: .*; 2 failing journey\(s\) were never run' '0 with REGRESSIONS to fix' '!noted, not a failure' -- gcase jnwd GATE_STUB_RC_run_journeys=1 GATE_STUB_OUT_run_journeys="${JOUTW/2 FAIL/3 FAIL}"$'\n  FAIL    act-p-User  x [BASELINE DEFECT (before FAIL): no evidence]' WIDGETS_APP=$GI
+# the final check's stop reads that count from the summary the gate wrote (the pipeline's own lines); a summary without it says 0
+nwstop() { WORK=$1; gate_open_nj_meta() { echo "asked with: $*"; }; eval "f() { $(sed -n '/^    local nw; nw=/,/^    gate_open_nj_meta /p' $B/cloud/upgrade-pipeline.sh | sed 's/; nj_file 12 .*//'); }"; f; }
+gcase jnws GATE_STUB_RC_run_journeys=1 GATE_STUB_OUT_run_journeys="$JOUTW" WIDGETS_APP=$GI > /dev/null 2>&1; gcase jnwo GATE_STUB_RC_logdiff=1 WIDGETS_APP=$GI > /dev/null 2>&1
+ctl pipeline-gate-stop-counts-never-run-catch 0 '^asked with: 0 0 1 2$' -- nwstop $GI/w/gatejnws
+ctl pipeline-gate-stop-no-summary-still-asks-catch 0 '^asked with: *$' -- bash -Eeuo pipefail -c "trap 'echo CRASHED; exit 4' ERR; $(declare -f nwstop); B=$B; mkdir -p $T/nosum; nwstop $T/nosum"
+ctl pipeline-gate-stop-no-never-run-pass 0 '^asked with: 1 0 0 0$' -- nwstop $GI/w/gatejnwo
+ctl gate-journey-not-walked-plus-untagged-regression-pass 1 'journeys: REGRESSION to fix' '1 with REGRESSIONS to fix' -- gcase jnwu GATE_STUB_RC_run_journeys=1 GATE_STUB_OUT_run_journeys="${JOUTW/2 FAIL/3 FAIL}"$'\n  FAIL    act-c-User  y [REGRESSION]' WIDGETS_APP=$GI
+ctl gate-journey-not-walked-uncounted-fail-regression-pass 1 'journeys: REGRESSION to fix' -- gcase jnwc GATE_STUB_RC_run_journeys=1 GATE_STUB_OUT_run_journeys="${JOUTW/2 FAIL/3 FAIL}" WIDGETS_APP=$GI
 # the config file: relative paths resolve against the config's own folder, so a worker's cwd cannot break them
 printf 'WORK=w\nLABEL=cf\nBEFORE_JSON=before.json\nAFTER_JSON=after.json\n' > "$GI/gate.conf"
 ctl gate-config-relative-pass 0 "\[data\] .*diff\.py $GI/before\.json $GI/after\.json" -- sh -c "cd / && UPG_GATE_BIN=$GB UPG_PYTHON=python3 bash $B/gate.sh --config $GI/gate.conf --dry-run"
@@ -14016,6 +14029,11 @@ ctl term-brief-flag-pass 0 'rc=0' 'same text as brief.py' -- $CK term-brief-cli
 ctl term-brief-printed-at-stops-pass 0 '^nj_flush: 1$' '^park_finish: 1$' '^main: [12]$' -- $CK term-brief-at-stops
 # issue 20 (TBUD): 0 regressions says so and recommends handing the open rows over; any other count keeps "repair"
 ctl gate-open-zero-regressions-catch 0 'No regression was found\. 57 checks could not be measured yet and 4 still need a yes or no' 'We recommend: Hand the open lists to the owner' '!Repair the cause' -- $CK gate-open-0
+ctl gate-open-never-run-on-old-catch 0 '6 user path\(s\) fail on the new app, and the old app never ran them' 'We recommend: Run these paths on the old app first' '!Nothing is broken' '!No regression was found' -- $CK gate-open-nw
+ctl cockpit-never-run-on-old-not-fine-catch 0 '6 user paths fail on the new app; the old app never ran them, so the cause is not known' 'no result from the old app' '!Nothing found broken' '!That is not a failure' '!check has not run' -- $CK nw-gate
+ctl cockpit-never-run-on-old-beside-screens-catch 0 '6 user paths fail on the new app; the old app never ran them' '3 screens changed' 'no result from the old app' '!Nothing' '!That is not a failure' '!check has not run' -- $CK nw-screens
+ctl cockpit-never-run-on-old-beside-regression-catch 0 '^1 thing worked on the old app' 'no result from the old app' '1 other check has not run yet' '!That is not a failure' -- $CK nw-regr
+ctl cockpit-never-run-on-old-first-rung-catch 0 '^On Mendix 10\.24\.0: 6 user paths fail on the new app' '!nothing broke' -- $CK nw-rung1
 ctl gate-open-regressions-repair-pass 0 'The final check has open failures' 'We recommend: Repair the cause' '!No regression was found' -- $CK gate-open-3
 ctl gate-open-no-count-repair-pass 0 'The final check has open failures' 'We recommend: Repair the cause' -- $CK gate-open-none
 
