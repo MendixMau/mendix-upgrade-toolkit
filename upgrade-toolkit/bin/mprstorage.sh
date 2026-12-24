@@ -1,6 +1,6 @@
 #!/bin/bash
 # mprstorage.sh guard <app dir>: has the working tree changed the project's STORAGE FORMAT since HEAD? (GF-42)
-#   exit 0  same format (or an MPR v1 project: nothing to lose)
+#   exit 0  same format (or an MPR v1 project: nothing to lose; with UPG_CLI=ham v1 that became v2 is exit 1 too)
 #   exit 1  COLLAPSED: HEAD holds mprcontents/*.mxunit units (MPR v2) and the working tree holds none, or the tree's .mpr is now
 #           a v1 file. v1 is decided by the same test bin/mprmodel.py uses: a v1 .mpr keeps unit contents in Unit.Contents (some
 #           non-null), a v2 .mpr keeps none. When the .mpr cannot be read as SQLite (an LFS pointer, no python3 sqlite) the old
@@ -22,6 +22,11 @@ case $cmd in
   sig) echo "units=$units_now mpr_bytes=$size_now";;
   guard)
     units_head=$(git -C "$app" ls-tree -r --name-only HEAD -- mprcontents 2> /dev/null | grep -c '\.mxunit$' || true)
+    # UPG_CLI=ham: the Mendix CLI saves every app as v2, and bin/ham.sh writes a v1 app back. A run killed in between leaves v2 behind.
+    if [ "${units_head:-0}" -eq 0 ] && [ "${UPG_CLI:-}" = ham ] && [ "$units_now" -gt 0 ] && git -C "$app" cat-file -e "HEAD:./$name" 2> /dev/null; then
+      echo "STORAGE FORMAT CHANGED: $name was an MPR v1 project and is now MPR v2 ($units_now mprcontents units): a repair through the Mendix CLI was cut off before it wrote v1 back. Refused and undone; rerun the step."
+      exit 1
+    fi
     [ "${units_head:-0}" -gt 0 ] || exit 0
     size_head=$(git -C "$app" cat-file -s "HEAD:$name" 2> /dev/null || echo 0)
     # deterministic format of the tree's .mpr: v1 (Unit.Contents holds data), v2 (none), or unknown (not readable as SQLite)
@@ -39,7 +44,7 @@ PY
 )
     [ -n "$fmt_now" ] || fmt_now=unknown
     if [ "$units_now" -eq 0 ]; then
-      echo "STORAGE FORMAT CHANGED: $name was an MPR v2 project ($units_head mprcontents units) and is now a single-file MPR v1 (0 units, $size_now bytes); a repair tool rewrote it. Refused and undone. On MPR v2 use mxcli fix widgets / fix design-properties, never mx update-widgets / mx rename-design-properties (steps/repair.md row 5)."
+      echo "STORAGE FORMAT CHANGED: $name was an MPR v2 project ($units_head mprcontents units) and is now a single-file MPR v1 (0 units, $size_now bytes); a repair tool rewrote it. Refused and undone. On MPR v2 use mxcli fix widgets / fix design-properties (or bin/ham.sh with UPG_CLI=ham), never mx update-widgets / mx rename-design-properties (steps/repair.md row 5)."
       exit 1
     fi
     if [ "$fmt_now" = v1 ]; then
