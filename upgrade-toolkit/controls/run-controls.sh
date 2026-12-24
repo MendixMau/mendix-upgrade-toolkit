@@ -8232,6 +8232,7 @@ ctl gate-journey-not-walked-beside-defect-catch 1 'journeys: not measured yet: .
 nwstop() { WORK=$1; gate_open_nj_meta() { echo "asked with: $*"; }; eval "f() { $(sed -n '/^    local nw; nw=/,/^    gate_open_nj_meta /p' $B/cloud/upgrade-pipeline.sh | sed 's/; nj_file 12 .*//'); }"; f; }
 gcase jnws GATE_STUB_RC_run_journeys=1 GATE_STUB_OUT_run_journeys="$JOUTW" WIDGETS_APP=$GI > /dev/null 2>&1; gcase jnwo GATE_STUB_RC_logdiff=1 WIDGETS_APP=$GI > /dev/null 2>&1
 ctl pipeline-gate-stop-counts-never-run-catch 0 '^asked with: 0 0 1 2$' -- nwstop $GI/w/gatejnws
+ctl pipeline-gate-stop-no-summary-still-asks-catch 0 '^asked with: *$' -- bash -Eeuo pipefail -c "trap 'echo CRASHED; exit 4' ERR; $(declare -f nwstop); B=$B; mkdir -p $T/nosum; nwstop $T/nosum"
 ctl pipeline-gate-stop-no-never-run-pass 0 '^asked with: 1 0 0 0$' -- nwstop $GI/w/gatejnwo
 ctl gate-journey-not-walked-plus-untagged-regression-pass 1 'journeys: REGRESSION to fix' '1 with REGRESSIONS to fix' -- gcase jnwu GATE_STUB_RC_run_journeys=1 GATE_STUB_OUT_run_journeys="${JOUTW/2 FAIL/3 FAIL}"$'\n  FAIL    act-c-User  y [REGRESSION]' WIDGETS_APP=$GI
 ctl gate-journey-not-walked-uncounted-fail-regression-pass 1 'journeys: REGRESSION to fix' -- gcase jnwc GATE_STUB_RC_run_journeys=1 GATE_STUB_OUT_run_journeys="${JOUTW/2 FAIL/3 FAIL}" WIDGETS_APP=$GI
@@ -14024,6 +14025,9 @@ ctl term-brief-printed-at-stops-pass 0 '^nj_flush: 1$' '^park_finish: 1$' '^main
 # issue 20 (TBUD): 0 regressions says so and recommends handing the open rows over; any other count keeps "repair"
 ctl gate-open-zero-regressions-catch 0 'No regression was found\. 57 checks could not be measured yet and 4 still need a yes or no' 'We recommend: Hand the open lists to the owner' '!Repair the cause' -- $CK gate-open-0
 ctl gate-open-never-run-on-old-catch 0 '6 user path\(s\) fail on the new app, and the old app never ran them' 'We recommend: Run these paths on the old app first' '!Nothing is broken' '!No regression was found' -- $CK gate-open-nw
+ctl cockpit-never-run-on-old-not-fine-catch 0 '6 user paths fail on the new app and were never run on the old one: not known yet' 'no result from the old app' '!Nothing found broken' '!That is not a failure' '!check has not run' -- $CK nw-gate
+ctl cockpit-never-run-on-old-beside-screens-catch 0 '6 user paths fail on the new app and were never run on the old one: .* 3 screens changed' '!Nothing' -- $CK nw-screens
+ctl cockpit-never-run-on-old-first-rung-catch 0 '^On Mendix 10\.24\.0: 6 user paths fail on the new app' '!nothing broke' -- $CK nw-rung1
 ctl gate-open-regressions-repair-pass 0 'The final check has open failures' 'We recommend: Repair the cause' '!No regression was found' -- $CK gate-open-3
 ctl gate-open-no-count-repair-pass 0 'The final check has open failures' 'We recommend: Repair the cause' -- $CK gate-open-none
 
