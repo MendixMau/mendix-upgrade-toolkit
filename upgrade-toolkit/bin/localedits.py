@@ -9,7 +9,7 @@ Three layers:
   1. Domain model (always, fast): the app's module vs the published package of the INSTALLED version
      (downloaded with `mxcli marketplace download`, cached). Compared by name, because installs do not keep
      the package GUIDs. Finds added / removed / changed entities, attributes, associations.
-  2. All element kinds (optional, --mxcli-diff, about 1 to 2 min per module): `mxcli marketplace diff --json`,
+  2. All element kinds (optional; with UPG_CLI=ham --ham-diff, see hamdiff.py; else --mxcli-diff, about 1 to 2 min per module): `mxcli marketplace diff --json`,
      which describes every element (pages, microflows, layouts...) on both sides. It needs the mxbuild of the
      project's exact Mendix version; for 10.x on macOS run it in the amd64 container (see --mxcli-cmd).
      A module it cannot diff (package made before 9.18, version not downloadable or not published) is UNKNOWN and
@@ -45,7 +45,7 @@ Three layers:
 Usage:
   localedits.py <project.mpr|dir> [--module NAME ...] [--files-only] [--cache DIR] [--json out.json] [--md out.md]
                 [--cid NAME=ID ...] [--proxy NAME=VERSION ...] [--installed NAME=VERSION ...]
-                [--mxcli-diff] [--mxcli-cmd "prefix"] [--mxcli-project PATH-as-seen-by-prefix]
+                [--ham-diff] [--mxcli-diff] [--mxcli-cmd "prefix"] [--mxcli-project PATH-as-seen-by-prefix]
 Exit: 0 no RED and every module judged, 1 RED edits found, 2 incomplete (a module UNKNOWN, no RED) or error.
 
 Env: UPG_CLI=ham downloads with marketplace.py instead of mxcli (bin/upgcli.py). UPG_MXCLI (default the mxcli on PATH, else ~/.local/bin/mxcli), UPG_CACHE (default ~/.cache/upgrade-toolkit/mpk; packages are cached as
@@ -428,6 +428,20 @@ def mxcli_diff(m, args):
         return None, " | ".join(tail[-2:]) or f"rc={r.returncode}", net
 
 
+def ham_diff(mods, cids, proxies, args):
+    """{module: result of hamdiff.py} of every module with a package; one opening of the app for all of them."""
+    import hamdiff
+    want = {}
+    for m in mods:
+        cid, v = int(cids.get(m["name"], m["cid"] or 0)), proxies.get(m["name"], m["version"])
+        if cid and not fetch_pkg(cid, v, args.cache)[1] and os.path.exists(f := os.path.join(args.cache, f"{cid}-{v}.mpk")):
+            want[m["name"]] = f
+    try:
+        return hamdiff.compare(args.mpr, want) if want else {}
+    except hamdiff.Stop as e:
+        return {n: {"error": str(e)} for n in want}
+
+
 def files_only(args, mods, cids, proxies, app_dir):
     """--files-only: the files layer alone. Exit 0 clean, 1 edited, 2 not comparable (never 'clean')."""
     out, bad, edited = [], False, False
@@ -471,6 +485,7 @@ def main():
     ap.add_argument("--json"); ap.add_argument("--md")
     ap.add_argument("--files-only", action="store_true", help="only the files layer (themesource, javascriptsource, Java user code)")
     ap.add_argument("--mxcli-diff", action="store_true")
+    ap.add_argument("--ham-diff", action="store_true", help="UPG_CLI=ham: layer 2 with the Mendix CLI (hamdiff.py) instead of mxcli")
     ap.add_argument("--mxcli-cmd", help='command prefix for mxcli, e.g. "$RUN/tools/mxcli10.sh" for the 10.x container')
     ap.add_argument("--mxcli-project", help="project path as the prefixed command sees it (container mount)")
     args = ap.parse_args()
@@ -507,8 +522,10 @@ def main():
     need = [m for m in mods if (m["cid"] or m["name"] in cids)
             and not cached(cids.get(m["name"], m["cid"]), proxies.get(m["name"], m["version"]), args.cache)]
     if args.mxcli_diff and upgcli.cli() == "ham":
-        print("localedits: --mxcli-diff needs mxcli and UPG_CLI=ham is set: the comparison of element contents has no HAM version yet, "
-              "nothing was compared", file=sys.stderr); sys.exit(2)
+        print("localedits: --mxcli-diff needs mxcli and UPG_CLI=ham is set: use --ham-diff. "
+              "Nothing was compared", file=sys.stderr); sys.exit(2)
+    if args.ham_diff and upgcli.cli() != "ham":
+        print("localedits: --ham-diff needs UPG_CLI=ham, nothing was compared", file=sys.stderr); sys.exit(2)
     if (need or (args.mxcli_diff and not args.mxcli_cmd)) and not can_fetch():
         print(f"localedits: mxcli not found at {MXCLI} (set UPG_MXCLI, or prepare {args.cache}); needed for "
               + (", ".join(m["name"] for m in need) or "--mxcli-diff"), file=sys.stderr)
@@ -532,14 +549,16 @@ def main():
     unknown_el, partial, force_ui, network, netdiff = [], [], [], {}, {}
     files_total, files_unknown, config_total, jars_unverified = 0, [], 0, []
     have_mxcli = bool(args.mxcli_cmd) or (os.path.isfile(MXCLI) and os.access(MXCLI, os.X_OK)) or bool(shutil.which(MXCLI))
-    not_compared = "no mxcli" if not have_mxcli else "--mxcli-diff not given"
+    not_compared = "--ham-diff not given" if upgcli.cli() == "ham" else "no mxcli" if not have_mxcli else "--mxcli-diff not given"
+    contents, tool = args.mxcli_diff or args.ham_diff, "HAM diff" if args.ham_diff else "mxcli diff"
+    ham = ham_diff(mods, cids, proxies, args) if args.ham_diff else {}
     for m in mods:
         if m["name"] in cids:
             m["cid"] = int(cids[m["name"]])
         entry = dict(m)
         against = proxies.get(m["name"], m["version"])
         entry["compared_with"] = against
-        entry["contents_compared"] = bool(args.mxcli_diff)
+        entry["contents_compared"] = bool(contents)
         if not m["cid"]:
             pkg_mpr, err, net = None, [f"content id {m['cid']!r} in the MPR: give --cid {m['name']}=<id>"], False
         else:
@@ -569,6 +588,14 @@ def main():
                 entry["ui_checked"] = uicompare.check(app_model, pkg_model, m["name"], j)
             if net2:
                 netdiff[m["name"]] = net2
+        elif args.ham_diff:
+            j = ham.get(m["name"]) or {"error": "; ".join(err or ["no .mpk of this version in the cache"])}
+            entry["elements_error"] = j.get("error")
+            entry["elements"] = None if j.get("error") else {k: v for k, v in j.items() if k != "ui_checked"}
+            if entry["elements"]:   # both sides were saved by the same tool, so every row is a real difference (uicompare.py)
+                entry["ui_checked"] = j["ui_checked"]
+                if m["name"] in jars_unverified:   # the saved package has the module settings its own file lacks: jar rows are in the list
+                    jars_unverified.remove(m["name"]); entry["jars_verified"] = True
         red = [x for x in (entry["domain"] or []) if x["data"]]
         red_total += len(red)
         ui = entry.get("ui") or []
@@ -579,7 +606,7 @@ def main():
         elif red:
             status = f"RED {len(red)}"
         elif entry["domain"]:
-            status = "edited (no storage change" + ("" if args.mxcli_diff else "; microflow contents not compared: --mxcli-diff") + ")"
+            status = "edited (no storage change" + ("" if contents else "; microflow contents not compared: --mxcli-diff") + ")"
         else:
             status = "domain model unchanged"
         logic = entry.get("logic") or []
@@ -598,12 +625,12 @@ def main():
         if logic:
             status += f" | LOGIC edits {len(logic)} (documents added or deleted locally: keep the module or replay)"
         el, ui_only, logic_mod = "", bool(ui), []
-        if args.mxcli_diff:
+        if contents:
             j = entry.get("elements")
             if j:
                 mod_ = j.get("modified") or []; unk = j.get("unknown") or []; only = j.get("onlyInstalled") or []
                 jars = [x for x in only if str(x).startswith("JAR_DEPENDENCY")]
-                el = f" | mxcli diff: {len(mod_)} modified"
+                el = f" | {tool}: {len(mod_)} modified"
                 if j.get("verified") is False:
                     el += f", verified=false ({len(unk)} elements not describable)"; partial.append(m["name"]); ui_only = True
                 if (same := (entry.get("ui_checked") or {}).get("same")):
@@ -612,6 +639,8 @@ def main():
                     el += f", jar-only edits ({len(jars)} JAR_DEPENDENCY)"; ui_only = True
                 elif only:
                     el += f", {len(only)} only in the app"
+                if j.get("onlyPackage"):
+                    el += f", {len(j['onlyPackage'])} deleted in the app"
                 if mod_:
                     ui_only = True
                 # a modified microflow / nanoflow / Java or JavaScript action / workflow / rule is logic: the module
@@ -620,9 +649,9 @@ def main():
                 if logic_mod:
                     el += f", {len(logic_mod)} of them logic (microflow, nanoflow, action, workflow, rule: keep the module or replay)"
             elif m["name"] in netdiff:
-                el = f" | mxcli diff: NETWORK ({netdiff[m['name']]} after {len(backoff())} retries, rerun)"
+                el = f" | {tool}: NETWORK ({netdiff[m['name']]} after {len(backoff())} retries, rerun)"
             else:
-                el = f" | mxcli diff: UNKNOWN ({classify_error(entry['elements_error'])})"; unknown_el.append(m["name"])
+                el = f" | {tool}: UNKNOWN ({classify_error(entry['elements_error'])})"; unknown_el.append(m["name"])
         if (ui_only or any(x["kind"] != "java" for x in files)) and not red and not logic and not logic_mod \
                 and not any(x["kind"] == "java" for x in files):
             force_ui.append(m["name"])
@@ -636,7 +665,7 @@ def main():
             status += " | jar dependencies not verified (no ModuleSettings unit read)"
         elif entry.get("jars_verified") == "one side unread":
             status += " | jar dependencies not verified (one side unread)"
-        if not args.mxcli_diff and entry["domain"] is not None:
+        if not contents and entry["domain"] is not None:
             el = f" | element contents NOT compared ({not_compared}): microflows, pages and layouts may differ"
         lines.append(f"## {m['name']} {m['version']} (content {m['cid']}): {status}{el}{px}")
         for x in entry["domain"] or []:
@@ -650,24 +679,28 @@ def main():
             lines.append(f"  logic {x['change']:8} {x['kind']:11} {x['name']}  {x['detail']}")
         for e in (entry.get("elements") or {}).get("modified") or []:
             lines.append(f"  elem modified: {e}")
+        for e in (entry.get("elements") or {}).get("onlyInstalled") or [] if args.ham_diff else []:
+            lines.append(f"  elem made in the app: {e}")
+        for e in (entry.get("elements") or {}).get("onlyPackage") or []:
+            lines.append(f"  elem deleted in the app: {e}")
         for e in (entry.get("elements") or {}).get("unknown") or []:
             lines.append(f"  elem UNKNOWN: {e}")
         report.append(entry)
     unknown = sorted(set([e["name"] for e in report if e["domain"] is None and e["name"] not in network] + unknown_el + files_unknown))
     nets = sorted(set(network) | set(netdiff))
     lines += ["", f"modules: {len(mods)}, RED data-bearing edits: {red_total}, UNKNOWN (not judged): {len(unknown)}"
-              + (f" {unknown}: use `mxcli marketplace diff` or a Studio Pro compare; UNKNOWN is never 'no edits'" if unknown else "")
+              + (f" {unknown}: use {'' if args.ham_diff else '`mxcli marketplace diff` or '}a Studio Pro compare; UNKNOWN is never 'no edits'" if unknown else "")
               + f", NETWORK (not judged, transient): {len(nets)}",
               *([f"NETWORK {nets}: a download kept failing on the network after retries; not a verdict on the package.",
                  "rerun: localedits.py " + shlex.quote(args.mpr) + "".join(f" --module {shlex.quote(n)}" for n in nets)
                  + "".join(f" --proxy {shlex.quote(k)}={shlex.quote(v)}" for k, v in proxies.items() if k in nets)
                  + "".join(f" --cid {shlex.quote(k)}={shlex.quote(v)}" for k, v in cids.items() if k in nets)
-                 + (" --mxcli-diff" if args.mxcli_diff else "")] if nets else []),
+                 + (" --mxcli-diff" if args.mxcli_diff else " --ham-diff" if args.ham_diff else "")] if nets else []),
               f"LOGIC edits (documents added or deleted, contents not compared): {sum(len(e.get('logic') or []) for e in report)}",
               f"FILES edits (themesource, javascriptsource, Java user code; exit 1): {files_total}",
               f"CONFIG edits (constant defaults, jar dependencies; exit 1): {config_total}",
               *([f"CONTENTS NOT COMPARED ({not_compared}): microflow, nanoflow, page and layout contents were not judged; "
-                 "'domain model unchanged' says nothing about them. Run with --mxcli-diff."] if not args.mxcli_diff else []),
+                 "'domain model unchanged' says nothing about them. Run with --mxcli-diff."] if not contents else []),
               *([f"JAR DEPENDENCIES NOT VERIFIED (no ModuleSettings unit read, or one side unread): {jars_unverified}: this is not 'no jars'; "
                  "run --mxcli-diff (JAR_DEPENDENCY rows) or compare in Studio Pro."] if jars_unverified else []),
               f"UI edits (pages, layouts): {sum(len(e.get('ui') or []) for e in report)}"

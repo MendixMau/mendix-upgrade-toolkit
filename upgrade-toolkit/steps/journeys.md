@@ -17,6 +17,9 @@ when an MFA module is present one user who HAS an MFA type AND an ordinary user 
 login looks the same as a refused-by-MFA login, and the MFA journey passes for the wrong reason; E2E-6).
 Set passwords (`{BCrypt}` plus a `$2a$10$` hash) on the DB copy AFTER the app started: in DTAP mode D the runtime
 re-syncs demo users at start. `smoke_users.py <db> --roles <Role,...> --apply` does the per-role users.
+   A workflow app: its targeting microflows decide who gets a task (Purchase Request retrieves `MendixSSO.MendixSSOUser` per role). The pipeline
+   reads that with `workflowusers.py original.mpr` into `$W/smoke-targets.txt` and makes the test users of such a role that entity; a note
+   "the workflows give its tasks to X, but its test user is a Y" means that role's task paths stay empty: set `UPG_SMOKE_ENTITY`, or write X in `$W/smoke-entity.txt`.
 
 Journey databases (the one naming rule; T1-27, T2-15, T6-16): every journey run gets its own `createdb -T X_frozen
 <name>` copy. smoke_users.py accepts a copy whose name starts with `fx_` or contains `_copy` / `_smoke`
@@ -348,7 +351,8 @@ caused by each journey's own missing widget (row buttons on an empty grid) looks
 counts toward a shared entry; it can only give a false INVALID, never a false PASS. Check the probe journeys' screenshots,
 and use `--no-entry-probe` to walk them. The report prints `entry probe: ... time saved
 about N min` (measured seconds per walked journey on this run). Compare: if only the old app's entry is broken, the new app is
-walked in full and its journeys read "BASELINE NOT WALKED" when they fail (neither a regression nor a defect); if only the new
+walked in full and its journeys read "BASELINE NOT WALKED" when they fail (neither a regression nor a defect; when nothing
+else is wrong the gate says "not measured yet", and "needs a decision" when a REVIEW is open too; it stays FAIL); if only the new
 app's entry is broken, the rung says INVALID with "likely a regression". Limit: only the first step is shared-probed, and a
 baseline defect evidenced with `--baseline-evidence` needs the baseline walked with `--no-entry-probe`.
 
@@ -567,7 +571,7 @@ python3 $B/run_journeys.py $W/journeys --label before-picked ... --resume
   stand-in APIs, click paths, action list, cap, pause and walker files are all the same. The `journeys:` line then ends with `(old app result reused, walked on
   <date and time>)`, also in the gate. A walk that was cut off, missed a role or ran past midnight is never used again, and never one with
   `UPG_JOURNEYS_BUDGET_MIN`. An untouched copy is kept in `$W/journeys-old-walk/`, because the heal step writes into `e2e-before-picked`.
-  `UPG_JOURNEYS_REUSE_OLD=0` always walks the old app.
+  `UPG_JOURNEYS_REUSE_OLD=0` always walks the old app, and does not store that walk either: the next run without it walks once more.
 - **A stopped run signs out.** On Ctrl-C or a kill the runner ends the test user's session and closes the browser (20 s at most), so the next
   run is not refused for the session limit.
 

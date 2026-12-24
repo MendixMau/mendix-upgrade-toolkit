@@ -229,7 +229,7 @@ subst() {  # subst TEMPLATE KEY VALUE: every {KEY} (also '{KEY}' and "{KEY}") be
   printf '%s' "$out$s"
 }
 # TOOL ERROR: the update command cannot work at all; NETWORK: worth a retry. Read from ONE attempt's output.
-TOOL_ERR='accepts [0-9]+ arg\(s\), received [0-9]+|x509: |certificate signed by unknown authority|tls: failed to verify certificate|no credential for profile|command not found|proxyconnect tcp|Cannot connect to the Docker daemon|^mxcli-container\.sh: |^docker: |open package [a-z]+\.mpk: open [^ ]+: no such file or directory'
+TOOL_ERR='accepts [0-9]+ arg\(s\), received [0-9]+|x509: |certificate signed by unknown authority|tls: failed to verify certificate|no credential for profile|command not found|proxyconnect tcp|Cannot connect to the Docker daemon|^mxcli-container\.sh: |^hamupdate: no Mendix CLI|^docker: |open package [a-z]+\.mpk: open [^ ]+: no such file or directory'
 # field report CR1: after laptop sleep the VM had no network ("dial tcp ...: connect: network is unreachable"); that matched
 # nothing here, so the module was KEPT as "update failed, exit 1" and came back as a widget-skew question two layers later
 TRANSIENT='TLS handshake timeout|i/o timeout|connection reset|HTTP 5[0-9][0-9]|HTTP 429|Too Many Requests|network is unreachable|no route to host|no such host|Temporary failure in name resolution'
@@ -832,7 +832,10 @@ PY
   if git -C "$app" diff --cached --quiet; then
     echo "   no change to commit"
   else
-    git -C "$app" commit -qm "step: $mod $ver (stepupdate, idcheck PASS$([ $conv = 1 ] && echo ", $forced"))" -m "$(printf 'Changed-By: toolkit\nUpgrade-Change: module-update stepupdate'; steptrailer module-update)" || { echo "STOP: git commit failed"; exit 2; }
+    # changes of the app a person let go (hamupdate.py): the history has to say which, "idcheck PASS" is about stored data only
+    dropped=$(sed -n 's/^REPLACED //p' "$log"); lost=()
+    [ -z "$dropped" ] || lost=(-m "$(printf 'Changes of the app this update replaced (a person accepted the list; a commit "replay: %s" puts back what a script can):\n%s' "$mod" "$dropped")")
+    git -C "$app" commit -qm "step: $mod $ver (stepupdate, idcheck PASS$([ $conv = 1 ] && echo ", $forced")$([ -z "$dropped" ] || echo ", $(printf '%s\n' "$dropped" | grep -c .) change(s) of the app replaced"))" ${lost[@]+"${lost[@]}"} -m "$(printf 'Changed-By: toolkit\nUpgrade-Change: module-update stepupdate'; steptrailer module-update)" || { echo "STOP: git commit failed"; exit 2; }
     bash "$bin/mxnote.sh" write --app "$app" >&2 || true   # #212: Studio Pro version note on the commit
     echo "   committed $(git -C "$app" rev-parse --short HEAD)"; ncommit=$((ncommit + 1))
     if [ -f "$st/check-prev.log.next" ]; then mv "$st/check-prev.log.next" "$st/check-prev.log"; git -C "$app" rev-parse HEAD > "$st/check-head"; fi

@@ -489,7 +489,7 @@ def cmd_keep_walk(a):
     if why:
         print(f"not kept: {why}")
         return 0
-    d = {"inputs": json.load(open(a.store + ".new")), "day": today, "when": time.strftime("%Y-%m-%d %H:%M")}
+    d = {"inputs": json.load(open(a.store + ".new")), "day": today, "when": time.strftime("%Y-%m-%d %H:%M %Z")}
     Path(a.store).write_text(json.dumps(d, indent=1) + "\n")
     print("kept")
     return 0

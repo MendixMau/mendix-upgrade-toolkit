@@ -90,6 +90,14 @@ if have "$PY"; then
   echo "$out" | grep WARNING | sed 's/^toolcheck: //' | while IFS= read -r l; do printf 'WARN  %-11s %s\n' host-tools "$l"; done
 else fail python "no $PY" "install python3, or set UPG_PYTHON"; fi
 
+# UPG_CLI=ham: the Mendix CLI instead of mxcli, and the Marketplace key only from MENDIX_PAT (bin/marketplace.py)
+if [ "${UPG_CLI:-}" = ham ]; then
+  hb=${MENDIX_BIN:-$(command -v mendix 2> /dev/null || true)}; [ -n "$hb" ] || hb=$HOME/.local/bin/mendix
+  if [ -x "$hb" ]; then ok mendix-cli "$hb (UPG_CLI=ham: no mxcli needed)"
+  else fail mendix-cli "UPG_CLI=ham and no Mendix CLI (MENDIX_BIN, mendix on PATH, or ~/.local/bin/mendix)" "install it (SETUP.md, 'Without mxcli')"; fi
+  if [ -n "${MENDIX_PAT:-}" ]; then ok login "Marketplace token from MENDIX_PAT (not shown)"
+  else fail login "no MENDIX_PAT: module updates cannot download" "export MENDIX_PAT=<personal access token>"; fi
+else
 # mxcli: the binary the run uses and the login
 mx=""; [ -n "$TOOLS" ] && [ -e "$TOOLS/mxcli-linux" ] && mx=$TOOLS/mxcli-linux
 if [ -n "$mx" ]; then ok mxcli "run binary $mx ($(bash "$B/mxcli_pin.sh" show "$mx" 2> /dev/null | head -1 | cut -d" " -f1))"
@@ -102,6 +110,7 @@ if [ -n "${MENDIX_PAT:-}" ] && [ -s "$HOME/.mxcli/auth.json" ]; then
 elif [ -n "${MENDIX_PAT:-}" ]; then ok login "Marketplace token from MENDIX_PAT (not shown)"
 elif [ -s "$HOME/.mxcli/auth.json" ]; then ok login "Marketplace token from ~/.mxcli/auth.json (not shown)"
 else fail login "no MENDIX_PAT and no ~/.mxcli/auth.json: module updates (marketplace update) cannot download" "export MENDIX_PAT=<personal access token> and rerun setup (step auth)"; fi
+fi
 
 # container runtime: docker OR podman. Podman is docker-CLI compatible (same `info`,
 # `image inspect` syntax), so every check below runs through $RT instead of a hardcoded

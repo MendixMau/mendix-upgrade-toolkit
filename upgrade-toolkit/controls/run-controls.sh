@@ -2086,6 +2086,9 @@ ctl replay-hold-undone-catch 0 '^note: replay Mod HELD \(exit 3\)' '^mpr: orig$'
 ctl replay-hold-dirty-tree-stops-catch 13 '^STOP 13: replay of Mod failed \(exit 3\) on a tree that was not clean' '!HELD' -- $RH dirty
 ctl replay-hold-cleared-on-success-pass 0 '^commit: replay: Mod$' '^held: Other exit 1' '!^held: Mod' '^mpr: replayed$' -- $RH ok
 ctl replay-hold-gate-stops-catch 13 '^STOP 13: upgrade complete except held replays' '!gate went through' -- $RH gate
+ctl replay-hold-gate-ham-says-by-hand-catch 13 'ASK: .*Set them again by hand' '!Fix the replay' '!gate went through' -- env META=1 UPG_CLI=ham $RH gate
+ctl replay-hold-gate-ham-failed-is-tried-again-pass 0 'rerun --from update, as long as nobody changed the app since: do that first' -- grep -F 'putting its changes back failed' $B/cloud/upgrade-pipeline.sh
+ctl replay-hold-gate-mxcli-says-replay-pass 13 'ASK: .*Fix the replay and rerun' '!Set them again by hand' -- env META=1 $RH gate
 ctl replay-hold-gate-ack-pass 0 '^gate went through$' '!^STOP' -- $RH gate-ack
 # #395 review: an ack counts for the module it names only, and changes a person asked to set again hold the gate until a commit or a person closes them
 ctl replay-hold-ack-other-module-catch 13 '^STOP 13: upgrade complete except held replays' '!gate went through' -- $RH gate-ack-other
@@ -2460,6 +2463,7 @@ printf '%s\n' '# plan' '111 2.0.2 OldBuilt' '222 4.1.0 NewBuilt' > $PB/plan-mixe
 printf '%s\n' '222 4.1.0 NewBuilt' > $PB/plan-new.txt
 printf '%s\n' '333 1.0.0 NotCached' '222 4.1.0 NewBuilt' > $PB/plan-nocache.txt
 ctl planbuild-old-build-dropped-catch 1 '^DROPPED OldBuilt 2\.0\.2: built with 10\.5\.0\.50001, 11 needs >= 10\.21' '^KEEP NewBuilt 4\.1\.0' '1 kept, 1 dropped, 0 not checked' -- python3 $B/planbuild.py $PB/plan-mixed.txt --target 11.12.2 --cache $PB/cache --no-download
+ctl planbuild-ham-not-before-the-convert-catch 1 '^DROPPED OldBuilt .*take a later version, or it stays out' '!plan-pre' -- env UPG_CLI=ham python3 $B/planbuild.py $PB/plan-mixed.txt --target 11.12.2 --cache $PB/cache --no-download
 ctl planbuild-new-build-kept-pass 0 '^KEEP NewBuilt 4\.1\.0: built with 10\.24\.26\.123458' '!DROPPED' '!NOT CHECKED' -- python3 $B/planbuild.py $PB/plan-new.txt --target 11.12.2 --cache $PB/cache --no-download
 ctl planbuild-mpk-unavailable-not-checked-catch 3 '^NOT CHECKED NotCached 1\.0\.0: package not cached: build version unknown' 'not checked is not a pass' '^KEEP NewBuilt' '!DROPPED' -- python3 $B/planbuild.py $PB/plan-nocache.txt --target 11.12.2 --cache $PB/cache --no-download
 ctl planbuild-target-10-nothing-checked-pass 0 'below 11' '!DROPPED' -- python3 $B/planbuild.py $PB/plan-mixed.txt --target 10.24.1 --cache $PB/cache --no-download
@@ -3241,6 +3245,18 @@ mkdir -p $T/gf17w; printf 'Points.Member\n' > $T/gf17w/smoke-entity.txt
 ctl smoke-entity-env-catch 0 '^--entity Other.Acct$' -- $G17 entity $B/cloud/upgrade-pipeline.sh $T/gf17w Other.Acct
 ctl smoke-entity-file-catch 0 '^--entity Points.Member$' -- $G17 entity $B/cloud/upgrade-pipeline.sh $T/gf17w
 ctl smoke-entity-none-pass 0 '^end$' '!--entity' -- $G17 entity $B/cloud/upgrade-pipeline.sh $T/gf17-none
+# T37 (11.18 field run): Purchase Request's workflow gives its tasks to MendixSSO.MendixSSOUser; the default test user was an Account, so no task path had data
+model workflow-targets > /dev/null; WFT=$T/m/workflow-targets/App.mpr
+ctl workflow-users-pass 0 '^Night%20Shift=MendixSSO.MendixSSOUser,Viewer=MendixSSO.MendixSSOUser$' 'role Ops: the workflows look for MendixSSO.MendixSSOUser and Partner.PartnerUser: no choice made' '!Clerk' '!Admin' -- python3 $B/workflowusers.py $WFT
+ctl workflow-users-no-workflow-pass 0 '^end$' '!=' -- sh -c "python3 $B/workflowusers.py $(model facts-clean)/App.mpr && echo end"
+rm -rf $T/t37w $T/t37o; mkdir -p $T/t37w $T/t37o; cp $WFT $T/t37w/original.mpr; cp $WFT $T/t37o/original.mpr; printf 'Points.Member\n' > $T/t37o/smoke-entity.txt
+ctl smoke-entity-workflow-targets-catch 0 '^--targets Night%20Shift=MendixSSO.MendixSSOUser,Viewer=MendixSSO.MendixSSOUser$' -- env B=$B $G17 entity $B/cloud/upgrade-pipeline.sh $T/t37w
+mkdir -p $T/t37m; cp $WFT $T/t37m/original.mpr; echo '{}' > $T/t37m/smoke-before.json
+ctl smoke-entity-run-under-way-keeps-users-pass 0 '^end$' '!--targets' -- env B=$B STEP=gate $G17 entity $B/cloud/upgrade-pipeline.sh $T/t37m
+ctl smoke-entity-basewalk-rerun-catch 0 '^--targets Night%20Shift=' -- env B=$B STEP=basewalk $G17 entity $B/cloud/upgrade-pipeline.sh $T/t37m
+ctl smoke-entity-note-from-this-run-pass 0 'tail -n "\+\$\(\(LOG_START \+ 1\)\)" "\$LOG"' -- grep -F 'the workflows give its tasks to' $B/cloud/upgrade-pipeline.sh
+ctl smoke-entity-choice-over-targets-pass 0 '^--entity Points.Member$' '!--targets' -- env B=$B $G17 entity $B/cloud/upgrade-pipeline.sh $T/t37o
+ctl smoke-users-bad-targets-catch 2 'bad --targets part' -- python3 $B/smoke_users.py t1_x_jold --ledger $T/smoke-ledger.txt --targets 'Viewer=a;drop'
 ctl smoke-entity-every-call-catch 0 '^0$' '!^[1-9]' -- bash -c "grep -F 'smoke_users.py\" \"\$db\"' $B/cloud/upgrade-pipeline.sh | grep -vc smoke_entity_args || true"
 # GF-21: one role list for the smoke users and for the journeys: plan roles and impact-map roles, minus the guest
 ctl smoke-roles-union-catch 0 '^Administrator,User,Approver,ApiUser$' -- $G17 roles $B/cloud/upgrade-pipeline.sh $FX/seed/gf17-plan.json $FX/seed/gf17-impact.json
@@ -3280,7 +3296,7 @@ else
   docker exec mig-pg dropdb -U mendix --if-exists fx_ctl_gm30_$CTLDB > /dev/null
 fi
 if [ $fast = 1 ]; then skip smoke-users-per-role-pass "--fast"
-elif [ -n "$only" ] && ! printf '%s\n' smoke-users-per-role-pass smoke-users-shared-roles-catch smoke-users-sole-target-pass | grep -Eq "$only"; then :
+elif [ -n "$only" ] && ! printf '%s\n' smoke-users-per-role-pass smoke-users-shared-roles-catch smoke-users-sole-target-pass smoke-users-workflow-target-catch | grep -Eq "$only"; then :
 elif ! docker ps --format '{{.Names}}' 2>/dev/null | grep -qx mig-pg || ! python3 -c "import bcrypt" 2> /dev/null; then
   skip smoke-users-per-role-pass "no running mig-pg or no python bcrypt"
 else
@@ -3294,6 +3310,12 @@ else
   ctl smoke-users-sole-target-pass 0 'sole target: role Approver taken from 2 other' 'smoke_approver took 2 domain link\(s\) of user id 14' 'sole target: role Admin taken from 3 other' \
     'holders Admin=smoke_admin,Approver=smoke_approver,Ops=smoke_ops,Viewer=smoke_viewer$' \
     -- sh -c "python3 $B/smoke_users.py fx_ctl_f28_$CTLDB --sole-target --apply && $(declare -f holders); holders"
+  # T37: Viewer has no users: the workflow's entity; Approver's own users are another entity: kept, and said; System.User above it or an entity this database lacks: nothing said
+  docker exec mig-pg dropdb -U mendix fx_ctl_f28_$CTLDB && docker exec mig-pg createdb -U mendix fx_ctl_f28_$CTLDB \
+    && docker exec -i mig-pg psql -q -U mendix -d fx_ctl_f28_$CTLDB -v ON_ERROR_STOP=1 < $FX/smoke-users/per-role.sql > /dev/null
+  ctl smoke-users-workflow-target-catch 0 'smoke_viewer -> role Viewer \(MendixSSO\.MendixSSOUser\)' 'smoke_approver -> role Approver \(MendixSSO\.MendixSSOUser\)' \
+    'WARNING: +role Approver: the workflows give its tasks to Partner\.PartnerUser, but its test user is a MendixSSO\.MendixSSOUser' 'smoke_admin -> role Admin \(Administration\.Account\)' 'WARNING: +role Admin: its workflow tasks go to Gone\.User, an entity this app no longer has' '!WARNING: +role (Ops|Viewer)' \
+    -- python3 $B/smoke_users.py fx_ctl_f28_$CTLDB --targets Viewer=MendixSSO.MendixSSOUser,Approver=Partner.PartnerUser,Ops=System.User,Admin=Gone.User --apply
   docker exec mig-pg dropdb -U mendix --if-exists fx_ctl_f28_$CTLDB > /dev/null
 fi
 # PR-F33: the park fixture assigns a waiting task whose only target is one user to that user, and nothing else (a
@@ -3805,7 +3827,7 @@ ctl controls-shard-hidden-control-catch 0 '^unsplit: FAIL four-hidden$' '^contro
 ctl controls-shard-hidden-after-quoted-heredoc-catch 0 '^unsplit: FAIL four-hidden$' '^  NO RESULT four-hidden \(line [0-9]+\): ' '^check rc 1$' '^listed: check rc 0$' -- $SC hidden-quoted $T/shard
 ctl controls-shard-stale-list-catch 0 '^  STALE gone: .*no such name' '^  STALE one-a: .*has a result' '!STALE four-hidden' '^  NO REASON four-hidden' '^check rc 1$' -- $SC stale $T/shard
 ctl controls-shard-missing-part-catch 0 '^  shard 2/3: 0 record files, want 1$' '^  LOST two-helped: ' '^  LOST two-reads: ' '!NO RESULT' 'names without a result are not listed' '^check rc 1$' -- $SC lost-shard $T/shard
-ctl controls-shard-stopped-part-catch 0 '^  shard 1/3: stopped before the end of its lines$' '!NO RESULT' '^check rc 1$' -- $SC cut-short $T/shard
+ctl controls-shard-stopped-part-catch 0 '^  shard 1/3: stopped before the end of its lines$' 'names without a result are not listed, as a shard is missing or did not finish' '^check rc 1$' -- $SC cut-short $T/shard
 ctl controls-shard-twice-catch 0 '^  EXTRA one-a: ' '^check rc 1$' -- $SC twice $T/shard
 ctl controls-shard-other-split-catch 0 '^  1: not a record of shard 1\.\.3$' '^check rc 1$' -- $SC other-split $T/shard
 ctl controls-shard-failed-control-catch 0 '^shard 3 rc 1$' '^  FAIL five-bad$' 'right over this section.s heading$' '^check rc 1$' -- $SC failed $T/shard
@@ -4595,6 +4617,10 @@ mkdir -p $NJ/w13; printf '1 1.0 Administration\n' > $NJ/w13/plan.txt
 ctl pipeline-no-plan-pre-catch 0 'needs judgment \(exit 13\)' '--pre-target <source> --pre-out' 'plan-pre.txt missing on a 10.x to 11 run' '!mx convert exit' -- bash -c "MXCLI= bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/w13 --from convert --only convert; cat $NJ/w13/NEEDS-JUDGMENT.md"
 mkdir -p $NJ/w13b; printf '1 1.0 Administration\n' > $NJ/w13b/plan.txt; printf '# nothing before the convert\n' > $NJ/w13b/plan-pre.txt
 ctl pipeline-plan-pre-stated-pass 0 '!plan-pre.txt missing' 'convert' -- bash -c "MXCLI= bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/w13b --from convert --only convert; cat $NJ/w13b/NEEDS-JUDGMENT.md 2>/dev/null; true"
+# UPG_CLI=ham: no plan-pre.txt is asked for, and one with updates in it stops with what to do (the Mendix CLI writes no app below 11)
+mkdir -p $NJ/w13h $NJ/w13i; cp $NJ/w13/plan.txt $NJ/w13h/; cp $NJ/w13/plan.txt $NJ/w13i/; cp $NJ/w13/plan.txt $NJ/w13i/plan-pre.txt; printf '#!/bin/sh\n' > $NJ/mendix; chmod +x $NJ/mendix
+ctl pipeline-ham-no-plan-pre-catch 0 '!plan-pre.txt missing' '!planned before the convert' 'convert' -- bash -c "MXCLI= UPG_CLI=ham MENDIX_BIN=$NJ/mendix bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/w13h --from convert --only convert; cat $NJ/w13h/NEEDS-JUDGMENT.md 2>/dev/null; true"
+ctl pipeline-ham-plan-pre-stops-catch 0 'needs judgment \(exit 13\)' 'module updates are planned before the convert' 'planbuild.py' 'Move the lines of .*plan-pre.txt to .*plan.txt' '!mx convert exit' -- bash -c "MXCLI= UPG_CLI=ham MENDIX_BIN=$NJ/mendix bash $B/cloud/upgrade-pipeline.sh --app-dir $NJ/app --source 10.24.26.1 --target 11.15.0.1 --work $NJ/w13i --from convert --only convert; cat $NJ/w13i/NEEDS-JUDGMENT.md"
 # TCB-30: a unit whose $ID is BSON binary subtype 3 (a hand tool's Binary(uuid, 3)) passes mx check on 10.24 but mx convert
 # to 11 fails with "Expected '$ID' as the first property of a storage object". idsubtype.py lists them and sets them to
 # subtype 0 in place; the convert step stops before mx convert while one is left; mxrun.sh does not retry it as a race.
@@ -7159,7 +7185,7 @@ ctl release-impact-r370-types-override-says-pass 0 '\(--types given: exactly the
 # review of #371: a brain with no releasenotes/ beside it (a company brain from brainpath.py) reads the toolkit's own
 # sp-changes.jsonl; the fixture's Send email row is the real 11.18.0 wording, so it matches there. An isolated copy of the
 # script (no toolkit jsonl at parents[2]) keeps the "none:" header tested.
-mkdir -p $RI/r370-nojsonl $RI/r370-iso/x/bin && cp -R $RR/brain $RI/r370-nojsonl/ && cp $B/release_impact.py $B/brainpath.py $RI/r370-iso/x/bin/
+mkdir -p $RI/r370-nojsonl $RI/r370-iso/x/bin && cp -R $RR/brain $RI/r370-nojsonl/ && cp $B/release_impact.py $B/signer.py $B/brainpath.py $RI/r370-iso/x/bin/
 ctl release-impact-r370-toolkit-jsonl-catch 0 'Studio Pro 4 rows' 'flags from the toolkit.s releasenotes/sp-changes\.jsonl \(none next to the brain\)' '\| 11\.18\.0 \| fix \| security \| Existing Send email actions .*Check server identity Yes' '^## STOP' '!Fixture unrelated fix' -- sh -c "python3 $B/release_impact.py --brain $RI/r370-nojsonl/brain --from 11.16.1 --to 11.18.0 --out $RI/r370k.md && cat $RI/r370k.md"
 ctl release-impact-r370-no-jsonl-pass 0 'Studio Pro 3 rows' 'upgrade_relevant \(none: no \.\./releasenotes/sp-changes\.jsonl next to the brain and no releasenotes/sp-changes\.jsonl in the toolkit\)' '^## STOP' '!Check server identity' -- sh -c "python3 $RI/r370-iso/x/bin/release_impact.py --brain $RI/r370-nojsonl/brain --from 11.16.1 --to 11.18.0 --out $RI/r370n.md && cat $RI/r370n.md"
 ctl release-impact-empty-pass 0 'Studio Pro 0 rows \(none\), modules 0 rows, not covered 0' -- python3 $B/release_impact.py --brain $RB --from 10.24.16 --to 10.24.16 --out $RI/e.md
@@ -7231,8 +7257,8 @@ sed 's/"postgresql"/"yugabyte"/' $RF/facts-auto.json > $RI/facts-yb.json
 ctl release-impact-auto-unknown-vendor-catch 1 '^OPEN Studio Pro row 2: 10\.0\.0 removal Dropped support for MariaDB' '^OPEN Studio Pro row 3: 10\.0\.0 removal Dropped support for PostgreSQL 11' -- sh -c "python3 $B/release_impact.py --brain $RA --from 9.24.2 --to 10.8.0 --auto --facts $RI/facts-yb.json --out $RI/auto-yb.md >/dev/null; python3 $B/release_impact.py --check $RI/auto-yb.md"
 ctl release-impact-auto-needs-facts-catch 1 'auto needs facts' '--facts-from-mpr app/<App>\.mpr --db-vendor postgresql --db-version 16 --runtime-os linux --facts-out facts\.json' --  python3 $B/release_impact.py --brain $RA --from 9.24.2 --to 10.8.0 --auto --out $RI/auto-nf.md
 # a human line always wins over an auto line on rerun; an auto line is recomputed (here: the facts now say OData is used)
-[ -f $RI/auto.md ] && sed -E 's/^(\| 2 \|.*\|) not relevant \(auto\)[^|]*\|$/\1 handled: evidence\/diff.md row 12 (MariaDB checked by hand) |/' $RI/auto.md > $RI/auto-human.md
-ctl release-impact-auto-human-wins-pass 1 '\| 2 \|.*\| handled: evidence/diff\.md row 12 \(MariaDB checked by hand\) \|' '^OPEN Studio Pro row 8: 10\.2\.0 breaking Published OData' '^auto: 10, human: 1, open: 14$' -- sh -c "python3 $B/release_impact.py --brain $RA --from 9.24.2 --to 10.8.0 --plan $RF/plan-auto.txt --auto --facts $RF/facts-odata-used.json --out $RI/auto-human.md >/dev/null; cat $RI/auto-human.md; python3 $B/release_impact.py --check $RI/auto-human.md"
+[ -f $RI/auto.md ] && sed -E 's/^(\| 2 \|.*\|) not relevant \(auto\)[^|]*\|$/\1 handled: evidence\/diff.md row 12 (MariaDB checked by hand) (confirmed by Pat Lee) |/' $RI/auto.md > $RI/auto-human.md
+ctl release-impact-auto-human-wins-pass 1 '\| 2 \|.*\| handled: evidence/diff\.md row 12 \(MariaDB checked by hand\) \(confirmed by Pat Lee\) \|' '^OPEN Studio Pro row 8: 10\.2\.0 breaking Published OData' '^auto: 10, human: 1, open: 14$' -- sh -c "python3 $B/release_impact.py --brain $RA --from 9.24.2 --to 10.8.0 --plan $RF/plan-auto.txt --auto --facts $RF/facts-odata-used.json --out $RI/auto-human.md >/dev/null; cat $RI/auto-human.md; python3 $B/release_impact.py --check $RI/auto-human.md"
 # T3F-11: OData consumed through a Marketplace connector (SAPODataConnector) is no consumed-OData document: the built-in
 # count says 0. A connector reference count > 0 keeps the consumed-OData row open; both 0 closes it; the key missing is unknown
 cp -R $RA $RI/brain-odc; echo '| 10.5.0 | Mar 5 | deprecation | odata-rest | Fixture consumed OData now sends a changed Accept header. | consumed OData | [notes](https://docs.mendix.com/releasenotes/studio-pro/10.5/) |' >> $RI/brain-odc/baseline/versions/studio-pro-upgrade-10.md
@@ -7288,7 +7314,17 @@ import sqlite3; c=sqlite3.connect('$OC/.mxcli/catalog.db'); c.execute('delete fr
 fi
 # T5-20: "handled (...)" and "handled - ..." are entries; a bare "handled" is not
 [ -f $RI/a.md ] && sed -E 's/^(\| 1 \|.*\|) +\|$/\1 handled (RISK accepted, evidence\/build.log) |/; s/^(\| 2 \|.*\|) +\|$/\1 handled - commit abc1234 |/' $RI/a.md > $RI/a-variants.md
-ctl release-impact-check-variants-pass 0 '2 of 2 rows handled or not relevant, 0 open' '^auto: 0, human: 2, open: 0$' -- python3 $B/release_impact.py --check $RI/a-variants.md
+ctl release-impact-check-variants-pass 0 '2 of 2 rows handled or not relevant, 0 open' '^auto: 0, human: 0, open: 0$' "^written without a person's name: 2 " -- python3 $B/release_impact.py --check $RI/a-variants.md
+# T39 (11.18 field run): 62 of the agent's own entries were reported as "human". Only an entry that ends with a person's name counts as one
+sed -E 's/^(\| 1 \|.*\|) +\|$/\1 handled: ev\/build.log (confirmed by Pat Lee) |/; s/^(\| 2 \|.*\|) +\|$/\1 handled: ev\/build.log (ASSUMED by the agent) |/' $RI/a.md > $RI/a-signed.md
+ctl release-impact-human-is-signed-pass 0 '^auto: 0, human: 1, open: 0$' "^written without a person's name: 1 " -- python3 $B/release_impact.py --check $RI/a-signed.md
+ctl release-impact-human-needs-a-full-name-catch 0 '^no: mxbuild, the build log, evidence/build.log, journey 12, unit test, Unit Test, the developer, Pat, Upgrade Agent$' '^yes: Pat Lee, Anna van der Berg, José Ortíz, Pat Lee, 2026-12-24, 王伟$' -- python3 -c "
+import sys; sys.path.insert(0,'$B'); import release_impact as r
+s = lambda ns: ', '.join(n for n in ns if r.signed('handled: x (confirmed by ' + n + ')'))
+no = ['mxbuild', 'the build log', 'evidence/build.log', 'journey 12', 'unit test', 'Unit Test', 'the developer', 'Pat', 'Upgrade Agent']
+print('no: ' + ', '.join(n for n in no if n not in s(no).split(', '))); print('yes: ' + s(['Pat Lee', 'Anna van der Berg', 'José Ortíz', 'Pat Lee, 2026-12-24', '王伟']))"
+sed -E 's/^(\| 1 \|.*\|) +\|$/\1 handled: ev\/build.log (confirmed by the upgrade agent) |/; s/^(\| 2 \|.*\|) +\|$/\1 not relevant: ASSUMED (confirmed by Pat Lee) |/' $RI/a.md > $RI/a-agent.md
+ctl release-impact-human-not-an-agent-catch 0 '^auto: 0, human: 0, open: 0$' "^written without a person's name: 2 " -- python3 $B/release_impact.py --check $RI/a-agent.md
 # review of PR 10: an empty "handled ()" or "handled - -" is no entry
 [ -f $RI/a.md ] && sed -E 's/^(\| 1 \|.*\|) +\|$/\1 handled () |/; s/^(\| 2 \|.*\|) +\|$/\1 handled - - |/' $RI/a.md > $RI/a-empty.md
 ctl release-impact-check-empty-variant-catch 1 '0 of 2 rows handled or not relevant, 2 open' -- python3 $B/release_impact.py --check $RI/a-empty.md
@@ -7554,10 +7590,10 @@ cp -r $RN $RI/brain-n19b; sedi 's/Intel-based Macs are no longer supported/Intel
 [ -f $RI/n19.md ] && sed -E 's/^(\| 4 \|.*\|) +\|$/\1 handled: evidence\/mac.md (arm64 checked) |/' $RI/n19.md > $RI/n19h.md
 ctl release-impact-orphan-catch 0 'orphan entries: 1 handled entries matched no row' '^## Entries that matched no row \(1\)' '\| o1 \| Studio Pro \| 11\.6\.8 \| Studio Pro on macOS now runs natively on Apple Silicon \(arm64\)\. Intel-based Macs are no longer supported\. \| handled: evidence/mac\.md' -- sh -c "python3 $B/release_impact.py --brain $RI/brain-n19b --from 11.6.3 --to 11.12.3 --auto --facts $RF/facts-n19.json --out $RI/n19h.md; cat $RI/n19h.md"
 ctl release-impact-orphan-check-pass 1 '^auto: 10, human: 0, open: 2$' '!OPEN .*o1' -- python3 $B/release_impact.py --check $RI/n19h.md
-ctl release-impact-orphan-returns-pass 0 '\| 4 \| 11\.6\.8 \| breaking .*\| handled: evidence/mac\.md \(arm64 checked\) \|' '!Entries that matched no row' 'This run: 10 auto, 1 kept from a person, 1 open\.' -- sh -c "$RIN --auto --facts $RF/facts-n19.json --out $RI/n19h.md >/dev/null; cat $RI/n19h.md"
+ctl release-impact-orphan-returns-pass 0 '\| 4 \| 11\.6\.8 \| breaking .*\| handled: evidence/mac\.md \(arm64 checked\) \|' '!Entries that matched no row' 'This run: 10 auto, 0 kept from a person, 1 open, 1 written without a person.s name\.' -- sh -c "$RIN --auto --facts $RF/facts-n19.json --out $RI/n19h.md >/dev/null; cat $RI/n19h.md"
 # T2F-3, T2F-5: a human entry where auto would also decide is counted, and a differing kind is listed
 sed -E 's/^(\| 1 \|.*\|) not relevant \(auto\)[^|]*\|$/\1 handled: evidence\/dotnet.md |/; s/^(\| 3 \|.*\|) not relevant \(auto\)[^|]*\|$/\1 not relevant: own words |/' $RI/n19.md > $RI/n19w.md
-ctl release-impact-would-auto-catch 0 'auto would also decide 2 rows that carry a human entry; 1 of them differ in kind \(auto says not relevant, the person says handled\)' 'row 1 \(11\.6\.5\): human `handled: evidence/dotnet\.md` vs not relevant \(auto\): dotnet-ide-host' 'This run: 8 auto, 2 kept from a person, 2 open\.' '!row 3 \(11\.6\.7\): human' -- sh -c "$RIN --auto --facts $RF/facts-n19.json --out $RI/n19w.md; cat $RI/n19w.md"
+ctl release-impact-would-auto-catch 0 'auto would also decide 2 rows that carry a written entry; 1 of them differ in kind \(auto says not relevant, the entry says handled\)' 'row 1 \(11\.6\.5\): written `handled: evidence/dotnet\.md` vs not relevant \(auto\): dotnet-ide-host' 'This run: 8 auto, 0 kept from a person, 2 open, 2 written without a person.s name\.' '!row 3 \(11\.6\.7\): written' -- sh -c "$RIN --auto --facts $RF/facts-n19.json --out $RI/n19w.md; cat $RI/n19w.md"
 ctl release-impact-would-auto-quiet-pass 0 '!auto would also decide' -- sh -c "$RIN --auto --facts $RF/facts-n19.json --out $RI/n19q.md"
 # Cold test (owner's rule: only real decisions reach a person; 190 open rows, each with a recommendation, still drowned him).
 # --evidence: a row stays open only when the app's own modules use what it names (evidence cited); environment rows are one
@@ -8228,6 +8264,19 @@ ctl gate-journey-fsm-shape-noted-pass 0 '\| journeys \| PASS\* \| 3 \| noted, no
 JOUTN=$'journeys: 5 PASS, 0 FAIL, 0 INVALID, 95 PASS* (baseline defect)\n  coverage INVALID: instrument not measuring: 95 of 100 actions fail on the baseline (95% > 30%)\nverdict: INVALID only (exit 3)'
 ctl gate-journey-not-measuring-stays-invalid-catch 2 '\| journeys \| INVALID \| 3 \|' '!noted, not a failure' -- gcase jnm GATE_STUB_RC_run_journeys=3 GATE_STUB_OUT_run_journeys="$JOUTN"
 ctl gate-journey-untagged-fail-regression-catch 1 'journeys: REGRESSION to fix' -- gcase jbu GATE_STUB_RC_run_journeys=1 GATE_STUB_OUT_run_journeys="$JOUTU"
+# T34 (11.18 field run): FAILs the old app was never walked on are not measured, no regression; never PASS*, and one real FAIL or REGRESSION beside them wins
+JOUTW=$'journeys: 52 PASS, 2 FAIL, 36 INVALID, 88 SKIPPED\n  FAIL    act-a-User  x [BASELINE NOT WALKED (blocked at its entry step on the old app)]\n  FAIL    act-b-User  x [BASELINE NOT WALKED (blocked at its entry step on the old app)]'
+ctl gate-journey-not-walked-not-regression-catch 1 'journeys: not measured yet: .*2 failing journey\(s\) were never run on the old app' '0 with REGRESSIONS to fix, 0 need a decision, 1 not measured yet' '\| journeys \| FAIL \|' '!noted, not a failure' -- gcase jnw GATE_STUB_RC_run_journeys=1 GATE_STUB_OUT_run_journeys="$JOUTW" WIDGETS_APP=$GI
+ctl gate-journey-not-walked-with-review-decision-catch 1 'journeys: needs a decision: .*2 failing journey\(s\) were never run on the old app' '0 with REGRESSIONS to fix, 1 need a decision' -- gcase jnwr GATE_STUB_RC_run_journeys=1 GATE_STUB_OUT_run_journeys="$JOUTW"$'\nscreens: 9 PASS, 0 PASS*, 3 REVIEW, 0 INVALID' WIDGETS_APP=$GI
+ctl gate-journey-not-walked-beside-defect-catch 1 'journeys: not measured yet: .*; 2 failing journey\(s\) were never run' '0 with REGRESSIONS to fix' '!noted, not a failure' -- gcase jnwd GATE_STUB_RC_run_journeys=1 GATE_STUB_OUT_run_journeys="${JOUTW/2 FAIL/3 FAIL}"$'\n  FAIL    act-p-User  x [BASELINE DEFECT (before FAIL): no evidence]' WIDGETS_APP=$GI
+# the final check's stop reads that count from the summary the gate wrote (the pipeline's own lines); a summary without it says 0
+nwstop() { WORK=$1; gate_open_nj_meta() { echo "asked with: $*"; }; eval "f() { $(sed -n '/^    local nw; nw=/,/^    gate_open_nj_meta /p' $B/cloud/upgrade-pipeline.sh | sed 's/; nj_file 12 .*//'); }"; f; }
+gcase jnws GATE_STUB_RC_run_journeys=1 GATE_STUB_OUT_run_journeys="$JOUTW" WIDGETS_APP=$GI > /dev/null 2>&1; gcase jnwo GATE_STUB_RC_logdiff=1 WIDGETS_APP=$GI > /dev/null 2>&1
+ctl pipeline-gate-stop-counts-never-run-catch 0 '^asked with: 0 0 1 2$' -- nwstop $GI/w/gatejnws
+ctl pipeline-gate-stop-no-summary-still-asks-catch 0 '^asked with: *$' -- bash -Eeuo pipefail -c "trap 'echo CRASHED; exit 4' ERR; $(declare -f nwstop); B=$B; mkdir -p $T/nosum; nwstop $T/nosum"
+ctl pipeline-gate-stop-no-never-run-pass 0 '^asked with: 1 0 0 0$' -- nwstop $GI/w/gatejnwo
+ctl gate-journey-not-walked-plus-untagged-regression-pass 1 'journeys: REGRESSION to fix' '1 with REGRESSIONS to fix' -- gcase jnwu GATE_STUB_RC_run_journeys=1 GATE_STUB_OUT_run_journeys="${JOUTW/2 FAIL/3 FAIL}"$'\n  FAIL    act-c-User  y [REGRESSION]' WIDGETS_APP=$GI
+ctl gate-journey-not-walked-uncounted-fail-regression-pass 1 'journeys: REGRESSION to fix' -- gcase jnwc GATE_STUB_RC_run_journeys=1 GATE_STUB_OUT_run_journeys="${JOUTW/2 FAIL/3 FAIL}" WIDGETS_APP=$GI
 # the config file: relative paths resolve against the config's own folder, so a worker's cwd cannot break them
 printf 'WORK=w\nLABEL=cf\nBEFORE_JSON=before.json\nAFTER_JSON=after.json\n' > "$GI/gate.conf"
 ctl gate-config-relative-pass 0 "\[data\] .*diff\.py $GI/before\.json $GI/after\.json" -- sh -c "cd / && UPG_GATE_BIN=$GB UPG_PYTHON=python3 bash $B/gate.sh --config $GI/gate.conf --dry-run"
@@ -10262,6 +10311,12 @@ ctl changelog-decisions-pass 0 '## Decisions' 'S-1 \| modules: Viewer3D \| modul
 # a commit with only one of the two trailers is not labelled
 git clone -q $CL/lgok $CL/lgpart; git -C $CL/lgpart commit -q --allow-empty -m "half labelled" -m "Changed-By: toolkit"
 ctl changelog-partial-trailer-catch 0 '^Changes: 5 \(toolkit 2, agent 1, person 1, unlabelled 1\)$' -- python3 $B/changelog.py --app $CL/lgpart --work $CL/wp
+# T38 (11.18 field run): a hand commit labelled afterwards with a git note is labelled; a note never changes what the commit says itself, and half a note is no label
+git clone -q $CL/lg $CL/lgnote; git -C $CL/lgnote notes add -m "Changed-By: agent" -m "Upgrade-Change: repair repair-row-7" HEAD
+git -C $CL/lgnote notes add -m "Changed-By: toolkit" -m "Upgrade-Change: config other" HEAD~1
+ctl changelog-note-labels-pass 0 '^Changes: 5 \(toolkit 2, agent 2, person 1, unlabelled 0\)$' '\| agent \| repair \| repair-row-7 \| quick fix by hand \(`[0-9a-f]+`\) \(labelled later with a git note\)' '\| person \| config \| decision S-1 \|' -- sh -c "python3 $B/changelog.py --app $CL/lgnote --work $CL/wnote; cat $CL/wnote/CHANGES.md"
+git -C $CL/lgnote notes add -f -m "Changed-By: agent" HEAD
+ctl changelog-half-note-catch 0 '^Changes: 5 \(toolkit 2, agent 1, person 1, unlabelled 1\)$' -- python3 $B/changelog.py --app $CL/lgnote --work $CL/wnote2
 ctl changelog-since-pass 0 '^Changes: 2 \(toolkit 0, agent 1, person 1, unlabelled 0\)$' -- python3 $B/changelog.py --app $CL/lgok --work $CL/ws --since HEAD~2
 ctl changelog-not-git-invalid 2 'is not a git repository' -- python3 $B/changelog.py --app $CL/w --work $CL/wn
 # appcommit.sh: explicit paths only
@@ -10968,6 +11023,8 @@ mkw gm12; mkw gm12-unchecked
 python3 $B/absentmods.py $M/gm12-app --plan-file $T/gm12-plan.txt --cache $T/cache-gm12-absent --json $PR/gm12/absentmods.json > /dev/null
 python3 $B/absentmods.py $M/gm12-app --plan-file $T/gm12-plan.txt --cache $T/cache-gm12-none --json $PR/gm12-unchecked/absentmods.json > /dev/null
 bash $PR/prop.sh $PR/gm12 > /dev/null; bash $PR/prop.sh $PR/gm12-unchecked > /dev/null
+mkw gm12-ham; cp $PR/gm12/absentmods.json $PR/gm12-ham/; UPG_CLI=ham bash $PR/prop.sh $PR/gm12-ham > /dev/null
+ctl gm12-proposal-ham-names-no-mxcli-catch 0 'bin/marketplace\.py search MxTokenModule' '!mxcli marketplace' -- bash $PR/sec.sh $PR/gm12-ham 3
 ctl gm12-proposal-section3-item-catch 0 '^- \[P-[0-9]+\] module: needs module MxTokenModule' 'NotifProd 3\.1\.0 -> 4\.1\.0 calls it \(3 refs' 'install MxTokenModule' -- bash $PR/sec.sh $PR/gm12 3
 ctl gm12-proposal-unchecked-not-measured-catch 0 '!needs module' 'absentmods\.py NotifProd 4\.1\.0.*not in the cache' -- sh -c "bash $PR/sec.sh $PR/gm12-unchecked 3; sed -n '/^## 5\\./,/^## 6\\./p' $PR/gm12-unchecked/PROPOSAL.md"
 ctl gm12-proposal-no-file-no-item-pass 0 '!needs module' '!absentmods' -- sh -c "bash $PR/sec.sh $PR/plain 3; cat $PR/plain/PROPOSAL.md"
@@ -12624,6 +12681,13 @@ for k in 1 2; do v=$([ $k = 1 ] && echo 'mxcli version v0.27.0' || echo 'mxcli v
 csetup() { local k=$1; shift; env HOME=$CS/h$k bash $B/cloud/setup.sh --run-dir $CS/run$k --source 10.24.26.1 --target 11.15.0.1 "$@"; }
 ctl cloud-setup-mxcli-old-ref-not-done-catch 3 'check mxcli: NOT done' -- csetup 1 --check --only mxcli
 ctl cloud-setup-mxcli-pinned-ref-done-pass 0 'check mxcli: done' -- csetup 2 --check --only mxcli
+# first whole HAM trial: setup built and signed in an mxcli the run never uses, and failed on it
+mkdir -p $CS/h3 $CS/hbin $CS/run3; printf '#!/bin/sh\n' > $CS/hbin/mendix; chmod +x $CS/hbin/mendix
+hsetup() { env HOME=$CS/h3 "$@" bash $B/cloud/setup.sh --run-dir $CS/run3 --source 10.24.26.1 --target 11.15.0.1 --check --only mxcli,auth,ham; }
+ctl cloud-setup-ham-no-mxcli-catch 0 'needs no mxcli' 'check mxcli: done' 'check auth: done' 'check ham: done' -- hsetup UPG_CLI=ham MENDIX_BIN=$CS/hbin/mendix
+ctl cloud-setup-ham-missing-catch 3 'check ham: NOT done' -- hsetup UPG_CLI=ham MENDIX_BIN=$CS/hbin/none
+ctl cloud-setup-default-still-mxcli-pass 3 'check mxcli: NOT done' 'check auth: NOT done' '!needs no mxcli' -- hsetup UPG_CLI=
+ctl cloud-setup-cli-typo-catch 2 'UPG_CLI=hm: unknown' -- hsetup UPG_CLI=hm
 ctl cloud-setup-mxcli-ref-default-pass 0 'MXCLI_REF=\$\{MXCLI_REF:-78bdfa51a2e0a84b971093ebd7b6b82e7596c950\}' -- grep -F 'MXCLI_REF=${MXCLI_REF:-78bdfa51a2e0a84b971093ebd7b6b82e7596c950}' $B/cloud/setup.sh
 ctl cloud-setup-mxcli-no-head-clone-pass 1 -- grep -E 'git clone .*--depth 1 .*mendixlabs/mxcli' $B/cloud/setup.sh $B/setup-container.sh
 ctl cloud-setup-mxcli-version-stamped-pass 0 'make build VERSION="\$MXCLI_VER"' -- grep -F 'make build VERSION="$MXCLI_VER"' $B/cloud/setup.sh $B/setup-container.sh
@@ -12651,6 +12715,11 @@ ctl heal-unknown-log-line-stays-open-catch 0 'Something_else_changed => likely-r
 python3 $here/lib/mkheal.py $HL/h3 && sed -i.bak 's/^- PASS Shop.Other: same$/- REVIEW log.start.NEW_WARNING: WARNING Configuration: Using derived value for ClusterManagerActionInterval (# ms) based on SessionTimeout\n&/' $HL/h3/diff.md \
   && python3 $B/heal.py plan --work $HL/h3 --round 1 > $HL/plan3.out 2>&1
 ctl heal-cluster-interval-harness-line-pass 0 '^WARNING Configuration: Using derived value for ClusterManagerActionInterval\* # test harness: .*SessionTimeout' -- cat $HL/h3/heal-log-allow.txt
+# T36 (11.18 field run): 11.18 words the keep-alive line differently and the signature is cut before "SessionTimeout"; the line is a real 11.18.0 start's, through logdiff.py's own sig()
+ka=$(python3 -c "import sys; sys.path.insert(0,'$B'); import logdiff; print(logdiff.sig('WARNING', 'Configuration', 'Using derived value for SessionManagement.SessionKeepAliveUpdate.Interval (4666 ms) based on ClusterManager.ActionInterval, as the default would exceed the maximum of half of the ClusterManagerActionInterval or exceed SessionTimeout.'))")
+python3 $here/lib/mkheal.py $HL/h4 && python3 -I -c "import sys; p=sys.argv[1]; s=open(p).read(); open(p,'w').write(s.replace('- PASS Shop.Other: same\n', '- REVIEW log.start.NEW_WARNING: '+sys.argv[2]+'\n- PASS Shop.Other: same\n', 1))" $HL/h4/diff.md "$ka" \
+  && python3 $B/heal.py plan --work $HL/h4 --round 1 > $HL/plan4.out 2>&1
+ctl heal-keepalive-1118-harness-line-catch 0 '^WARNING Configuration: Using derived value for SessionManagement\.SessionKeepAliveUpdate\.Interval\* # test harness: .*SessionTimeout' '!Something else' -- cat $HL/h4/heal-log-allow.txt
 # cold WM1 + cold rfq (10.24 -> 11): the runtime fails a queued run of the dropped System action MigrateOldFiles once on
 # the first start over the copied database (log.new_error FAIL, open in auto mode); accepted at 1x, a repeat stays open
 mig="ERROR TaskQueue: Failed to execute task 'ClusterManagement-MigrateOldFiles()' from task queue 'System.ScheduledEventsQueue'."
@@ -13336,6 +13405,8 @@ ctl resume-starts-cockpit-once-catch 0 '^cockpit: server started at http://127\.
 ctl controls-tmpdir-no-double-slash-pass 0 '^joins 0$' -- sh -c "grep -hcE 'T=[$][{]TMPDIR:-/tmp[}]/' '$here'/*.sh | awk '{n+=\$1} END {print \"joins \" n}'"
 ctl cockpit-up-stale-pid-starts-server-catch 0 '^line: started$' '^port replaced: yes$' '^status answers: True$' '^unrelated pid untouched: yes$' '^pid file is the server: yes$' -- $CK up-stale-pid
 # doctor.sh: a dead docker socket is a FAIL with its fix, never a pass; a missing toolset names the version
+ctl doctor-ham-no-mxcli-pass 1 'ok    mendix-cli' 'ok    login' '!FAIL  mxcli' -- env UPG_CLI=ham MENDIX_BIN=/bin/sh MENDIX_PAT=x DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh
+ctl doctor-ham-missing-catch 1 'FAIL  mendix-cli' 'FAIL  login' -- env -u MENDIX_PAT UPG_CLI=ham MENDIX_BIN=$T/none DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh
 ctl doctor-docker-down-catch 1 'FAIL  docker' 'fix: ' 'doctor: [1-9][0-9]* FAIL' -- env DOCKER_HOST=unix://$T/no.sock bash $B/doctor.sh
 ctl doctor-toolset-missing-catch 1 'FAIL  toolset     9\.24\.99\.1: no .*/mxbuild-9\.24\.99\.1' -- env DOCKER_HOST=unix://$T/no.sock UPG_TOOLS=$T bash $B/doctor.sh 9.24.99.1
 # doctor.sh with podman: the pipeline calls `docker`, so podman alone must FAIL with the shim hint; a docker that answers passes.
@@ -14020,6 +14091,11 @@ ctl term-brief-flag-pass 0 'rc=0' 'same text as brief.py' -- $CK term-brief-cli
 ctl term-brief-printed-at-stops-pass 0 '^nj_flush: 1$' '^park_finish: 1$' '^main: [12]$' -- $CK term-brief-at-stops
 # issue 20 (TBUD): 0 regressions says so and recommends handing the open rows over; any other count keeps "repair"
 ctl gate-open-zero-regressions-catch 0 'No regression was found\. 57 checks could not be measured yet and 4 still need a yes or no' 'We recommend: Hand the open lists to the owner' '!Repair the cause' -- $CK gate-open-0
+ctl gate-open-never-run-on-old-catch 0 '6 user path\(s\) fail on the new app, and the old app never ran them' 'We recommend: Run these paths on the old app first' '!Nothing is broken' '!No regression was found' -- $CK gate-open-nw
+ctl cockpit-never-run-on-old-not-fine-catch 0 '6 user paths fail on the new app; the old app never ran them, so the cause is not known' 'no result from the old app' '!Nothing found broken' '!That is not a failure' '!check has not run' -- $CK nw-gate
+ctl cockpit-never-run-on-old-beside-screens-catch 0 '6 user paths fail on the new app; the old app never ran them' '3 screens changed' 'no result from the old app' '!Nothing' '!That is not a failure' '!check has not run' -- $CK nw-screens
+ctl cockpit-never-run-on-old-beside-regression-catch 0 '^1 thing worked on the old app' 'no result from the old app' '1 other check has not run yet' '!That is not a failure' -- $CK nw-regr
+ctl cockpit-never-run-on-old-first-rung-catch 0 '^On Mendix 10\.24\.0: 6 user paths fail on the new app' '!nothing broke' -- $CK nw-rung1
 ctl gate-open-regressions-repair-pass 0 'The final check has open failures' 'We recommend: Repair the cause' '!No regression was found' -- $CK gate-open-3
 ctl gate-open-no-count-repair-pass 0 'The final check has open failures' 'We recommend: Repair the cause' -- $CK gate-open-none
 
@@ -14671,18 +14747,18 @@ ctl pipeline-ham-hidden-errors-said-catch 0 'NOTE: mx check says 0 errors, HAM s
 HRC="$(sed -n '/^quoted() {/p;/^rerun_cmd() {/,/^}/p' $HP)"
 ctl pipeline-ham-rerun-line-keeps-ham-catch 0 '^env UPG_CLI=ham /p\.sh --work /w --from build$' '^/p\.sh --work /w --from build$' -- bash -c "$HRC"'
 SELF=/p.sh; STEP=build; ARGS_ORIG=(--work /w); WORK=/w; unset UPG_ALLOW_BAD_PATCH; UPG_CLI=ham; rerun_cmd; echo; unset UPG_CLI; rerun_cmd; echo'
-ctl pipeline-ham-stops-before-each-mxcli-repair-catch 0 '^1 the Java version setting$' '^1 removing an unused sample module$' '^2 module updates$' '^1 putting model edits back$' '^1 the direct API test$' '^1 the model catalog$' -- bash -c "sed 's/^ *#.*//' $HP | grep -oE 'ham_none \"(the Java version setting|removing an unused sample module|module updates|putting model edits back|the direct API test|the model catalog)' | sed 's/.*\"//' | sort | uniq -c | sed 's/^ *//'"
+ctl pipeline-ham-stops-before-each-mxcli-repair-catch 0 '^1 the Java version setting$' '^1 removing an unused sample module$' '^1 module updates before the convert$' '^1 putting model edits back$' '^1 the direct API test$' '!model catalog' -- bash -c "sed 's/^ *#.*//' $HP | grep -oE 'ham_none \"(the Java version setting|removing an unused sample module|module updates before the convert|putting model edits back|the direct API test|the model catalog)' | sed 's/.*\"//' | sort | uniq -c | sed 's/^ *//'"
 ctl ham-tool-by-hand-not-path-mxcli-catch 0 '/mxcli-container\.sh$' -- env UPG_CLI=ham UPG_MXCLI=/usr/bin/mxcli python3 -c "import sys; sys.path.insert(0, '$B'); import localedits; print(localedits.MXCLI)"
 ctl marketplace-unwritable-folder-catch 0 'cannot write in ' '^exit 2$' '!Traceback' -- python3 $here/marketplace_control.py folder $B $HM/m11
 ctl marketplace-odd-key-catch 0 'MENDIX_PAT holds a character no token has' '^exit 2$' '^api: 0 ' '^leak: none$' -- python3 $here/marketplace_control.py oddkey $B $HM/m12
 mkdir -p $HM/pwham4/state; echo 'UPG_CLI=ham' > $HM/pwham4/state/env
 ctl pipeline-ham-relaunch-without-it-said-catch 0 'this run used UPG_CLI=ham before; this launch uses mxcli' -- env -u UPG_CLI bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham4 --only build --dry-run
-envrec() { ENV_REC=$HM/envrec; printf 'DOCKER_HOST=\nUPG_INTERVIEW_MODE=\n' > $ENV_REC; eval "$(sed -n '/^env_record() {/,/^}/p' $HP)"; DRY=0; UPG_CLI=mxcli; env_record; echo "mxcli: $(grep -c UPG_CLI $ENV_REC)"; UPG_CLI=ham; env_record; env_record; echo "ham: $(grep -c '^UPG_CLI=ham$' $ENV_REC)"; }
+envrec() ( ENV_REC=$HM/envrec; printf 'DOCKER_HOST=\nUPG_INTERVIEW_MODE=\n' > $ENV_REC; eval "$(sed -n '/^env_record() {/,/^}/p' $HP)"; DRY=0; UPG_CLI=mxcli; env_record; echo "mxcli: $(grep -c UPG_CLI $ENV_REC)"; UPG_CLI=ham; env_record; env_record; echo "ham: $(grep -c '^UPG_CLI=ham$' $ENV_REC)" )
 ctl pipeline-ham-taken-up-later-recorded-catch 0 '^mxcli: 0$' '^ham: 1$' -- envrec
 ctl pipeline-ham-relaunch-with-it-quiet-pass 0 '!this launch uses mxcli' -- env UPG_CLI=ham bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham4 --only build --dry-run
 ctl pipeline-ham-typo-stops-run-catch 2 'UPG_CLI=hma: unknown' '!^build ' -- env UPG_CLI=hma bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham0 --only build --dry-run
 ctl pipeline-ham-dry-build-catch 0 'ham\.sh 11\.15\.0\.1 mx check .*/ham-check-[0-9]+\.log' -- env UPG_CLI=ham bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham1 --only build --dry-run
-ctl pipeline-ham-dry-update-stops-catch 0 'STOP here with UPG_CLI=ham: no HAM version yet of: module updates' -- env UPG_CLI=ham bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham2 --only update --dry-run
+ctl pipeline-ham-dry-update-no-routes-pass 0 'stepupdate\.sh' '!editroute\.py (plan|assocs)|STOP here' -- env UPG_CLI=ham bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham2 --only update --dry-run
 ctl pipeline-ham-dry-default-unchanged-pass 0 '!ham\.sh|HAM' -- env -u UPG_CLI bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham3 --only build --dry-run
 # every variable a tool takes its mxcli from names the wrapper that refuses, also when an mxcli is on PATH
 ctl pipeline-ham-every-mxcli-is-the-refusal-catch 0 '^MXCLI refuses$' '^UPG_MXCLI refuses$' '^UPG_MXCLI_READ refuses$' -- $HC vars $HP $HM/p7
@@ -14739,7 +14815,7 @@ ctl ham-widgets-v1-stays-v1-catch 0 '^rc 0$' '^now v1$' 'legacy update-widgets' 
 ctl ham-widgets-format-not-put-back-catch 0 '^rc 4$' 'storage format went from MPR v1 to v2' -- hamw w6 stays-v2 v1 update-widgets
 # a failed grant is undone, and a v1 app a killed run left as v2 is refused at the next commit (only with UPG_CLI=ham)
 HU=$HR/undo; mkdir -p $HU/app; cp $HR/app/App.mpr $HU/app/; git -C $HU/app init -q; git -C $HU/app add -A; git -C $HU/app -c user.name=c -c user.email=c@c commit -qm original
-hamundo() { eval "ham_on() { :; }; xo() { shift; echo junk >> $HU/app/App.mpr; mkdir -p $HU/app/mprcontents; : > $HU/app/mprcontents/a.mxunit; return 4; }; git_app() { git -C $HU/app \"\$@\"; }; note() { echo \"NOTE \$*\"; }; commit_app() { :; }; WORK=$HU; TARGET=11.18.0; MPR=$HU/app/App.mpr; f() { local rc; $(sed -n '/^      if ham_on; then xo "\$WORK\/modroles-exec.out"/,/modroles: exec failed/p' $HP); }"; f; echo "changed files: $(git -C $HU/app status --porcelain | wc -l | tr -d ' ')"; }
+hamundo() ( eval "ham_on() { :; }; xo() { shift; echo junk >> $HU/app/App.mpr; mkdir -p $HU/app/mprcontents; : > $HU/app/mprcontents/a.mxunit; return 4; }; git_app() { git -C $HU/app \"\$@\"; }; note() { echo \"NOTE \$*\"; }; commit_app() { :; }; WORK=$HU; TARGET=11.18.0; MPR=$HU/app/App.mpr; f() { local rc; $(sed -n '/^      if ham_on; then xo "\$WORK\/modroles-exec.out"/,/modroles: exec failed/p' $HP); }"; f; echo "changed files: $(git -C $HU/app status --porcelain | wc -l | tr -d ' ')" )
 ctl pipeline-ham-failed-grant-undone-catch 0 'NOTE modroles: exec failed \(exit 4\)' '^changed files: 0$' -- hamundo
 mkdir -p $HU/app/mprcontents; : > $HU/app/mprcontents/a.mxunit
 ctl ham-v1-left-as-v2-refused-catch 1 'was an MPR v1 project and is now MPR v2' -- env UPG_CLI=ham bash $B/mprstorage.sh guard $HU/app
@@ -14748,7 +14824,65 @@ printf 'Boss|) (delete-everything!\tAtlas_Core.User\n' > $HR/bad.txt
 ctl ham-grants-odd-name-refused-catch 2 'not a grant' '!delete-everything!.*roles!' -- python3 $B/hamgrants.py script $HR/bad.txt
 ctl ham-mxcli-wrapper-refuses-catch 64 "REFUSED, UPG_CLI=ham and 'mxcli exec'" -- env UPG_CLI=ham zsh $B/mxcli-container.sh exec x.mdl
 ctl ham-mxcli-wrapper-default-pass 2 'no Linux mxcli at' '!REFUSED' -- env -u UPG_CLI -u UPG_MXCLI UPG_TOOLS=$HM/notools UPG_ROOT=$HM zsh $B/mxcli-container.sh exec x.mdl
-ctl ham-localedits-diff-refused-catch 2 'has no HAM version yet, nothing was compared' -- env UPG_CLI=ham python3 $B/localedits.py $M/base/App.mpr --module Administration --mxcli-diff
+ctl ham-localedits-diff-refused-catch 2 'use --ham-diff\. Nothing was compared' -- env UPG_CLI=ham python3 $B/localedits.py $M/base/App.mpr --module Administration --mxcli-diff
+# module updates: hamdiff.py lists what the app changed, hamupdate.py never updates over it, ham.sh replaces and stamps the version
+hu() { python3 $here/hamupdate_control.py $1 $B $HM/hu-$1; }
+ctl ham-update-clean-module-pass 0 '^exit 0$' '^app: changed on 2\.0\.0 page says Hello from 2 v1$' '^left in TMP: \[\]$' '!GOT THE KEY' -- hu clean
+ctl ham-update-edited-module-refused-catch 0 'would discard 4 local' '^  PAGE Shop\.Overview \(for a person: the new version changed it too\)  .* in the package, .* in the app' '^  MICROFLOW Shop\.ACT_Save \(can go back by script\)  .* in the package, .* in the app' '^  MICROFLOW Shop\.ACT_Own \(can go' '^  CONSTANT Shop\.Limit \(for a person: deleted' '^exit 1$' '^app: unchanged' -- hu edited
+ctl ham-update-styling-only-edit-refused-catch 0 'would discard 1 local' '^  PAGE Shop\.Overview \(' '^app: unchanged' -- hu style
+for x in 'reset|a widget value set back to its default' 'colour|a colour'; do ctl ham-update-${x%%|*}-only-edit-refused-catch 0 'would discard 1 local' '^  PAGE Shop\.Overview \(' '^app: unchanged' -- hu ${x%%|*}; done
+ctl ham-update-yes-to-another-list-refused-catch 0 'would discard 4 local' '^exit 1$' '^app: unchanged' '!^saved list' -- hu force-stale
+# through stepupdate.sh: its routes that force an update over what mx convert wrote, and a --force-ui that came from another question
+for x in deleted files; do ctl ham-update-through-stepupdate-$x-kept-catch 0 'KEPT: Shop stays at the installed version \(local edits refuse' '1 run, 0 committed, 1 kept' '^app: unchanged' -- hu step-$x; done
+ctl pipeline-ham-no-forced-routes-catch 0 '--unattended --no-convert-made --no-fallback' -- env UPG_CLI=ham bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham5 --only update --dry-run
+ctl pipeline-ham-default-keeps-routes-pass 0 '--unattended' '!--no-convert-made' -- env -u UPG_CLI bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham6 --only update --dry-run
+ctl ham-update-accepted-loss-saved-first-catch 0 '^exit 0$' '^app: changed on 2\.0\.0' '^saved list: MICROFLOW Shop\.ACT_Save PAGE Shop\.Overview$' -- hu force
+for x in nopackage nopackage-force ignores crash; do ctl ham-update-not-comparable-$x-refused-catch 0 'could not be compared with its own package 1\.0\.0' 'could not be read, so it cannot be shown' '^exit 1$' '^app: unchanged' -- hu $x; done
+ctl ham-update-module-the-cli-put-in-before-catch 0 '^exit 0$' '^app: changed on 2\.0\.0' '!not put in place' -- hu own-ids
+ctl ham-update-rerun-same-version-pass 0 'is on 1\.0\.0 already' '^exit 0$' '^app: unchanged' -- hu again
+ctl ham-update-old-version-label-catch 0 'does not say that Shop is on 2\.0\.0' '^exit 4$' -- hu label
+ctl ham-update-mendix-10-app-refused-catch 0 'writes no app below 11' '^exit 64$' '^app: unchanged' -- hu ten
+ctl ham-localedits-lists-contents-catch 0 'HAM diff: 2 modified, 1 only in the app, 1 deleted in the app' '^verdict: LISTED' '^microflow ACT_Save: changed in the app$' '^page Overview: changed in the app$' '!NOT COMPARED' -- hu list
+ctl ham-update-commit-names-what-it-replaced-catch 0 '^commit: step: Shop 2\.0\.0 \(stepupdate, idcheck PASS, 4 change\(s\) of the app replaced\)$' '^PAGE Shop\.Overview$' '^MICROFLOW Shop\.ACT_Own$' '^CONSTANT Shop\.Limit \(deleted in the app\)$' '^Changed-By: toolkit$' -- hu step-force
+# the pipeline asks a person per module that was not updated, with the list; other reasons are not its question
+hamkept() ( W=$HM/kept; rm -rf $W; mkdir -p $W/app/.stepupdate $W/work
+  printf 'refusing to update: the update would discard 1 local element(s) of Shop\n  PAGE Shop.Overview\nSave them first: --save-edits DIR, then --force once a person accepted list=0a1b2c\n' > $W/app/.stepupdate/step1-Shop.log
+  printf 'refusing to update Nano: it could not be compared with its own package 6.0.0: not on the Marketplace\n1 element(s) could not be read, so it cannot be shown that the module is unedited\n' > $W/app/.stepupdate/step2-Nano.log
+  printf 'Shop local edits refuse the update\nNano elements could not be read, module not shown unedited\nOther update failed, exit 5\n' > $W/app/.stepupdate/kept.txt
+  eval "$(sed -n '/^ham_kept() {/,/^}/p' $HP)"; nj_meta() { echo "ask $1: $2"; shift 3; printf 'option %s\n' "$@"; }; nj_writes() { printf 'writes %s\n' "$@"; }; nj_add() { echo "stop $1: $3"; }; nj_flush() { echo flushed; }
+  APP=$W/app; WORK=$W/work; DRY=0; TARGET=11.18.0; set -Eeuo pipefail; ham_kept )
+ctl pipeline-ham-changed-module-asked-catch 0 'Shop was not updated: the app changed it' '^stop 13: refusing to update: the update would discard 1' '^  PAGE Shop\.Overview$' '^writes lose\|force-ui\.txt\|Shop' '^writes back\|ham-back\.txt\|Shop$' '^writes (back|lose)\|ham-accept\.txt\|Shop list=0a1b2c$' '^writes lose\|ham-back\.txt\|-Shop$' '^writes keep\|ham-back\.txt\|-Shop$' 'Nano was not updated: it could not be compared' '!writes (lose|back).*Nano|Other' '^flushed$' -- hamkept
+# the app's own changes go back into the updated module: exactly what they were, or all of it is undone
+ctl ham-back-exact-rest-for-a-person-catch 0 '^back exit 0$' '^ACT_Save: 1 goes to check \| ACT_Own: 1 \| page says Hello from 2 v1$' '^held file: Shop held: PAGE Shop\.Overview: the new version changed it too$' '^Shop held: CONSTANT Shop\.Limit: deleted' '^left in TMP: \[\]$' -- hu back
+ctl ham-back-kinds-for-a-person-catch 0 '^  ENTITY Shop\.Account \(for a person: stored data' '^  JAVA_ACTION Shop\.JA_Send \(for a person: its Java file' '^  MICROFLOW Shop\.Dropped \(for a person: the new version does not have it' '^  MICROFLOW Shop\.Twin \(for a person: another document has' '^  MICROFLOW Shop\.Fresh \(for a person: the new version has something' -- hu kinds
+ctl ham-update-list-id-covers-the-content-catch 0 '^same app: same id \| after another edit: another id$' -- hu ids
+ctl ham-back-added-document-in-its-folder-catch 0 "^asked for: .*'Shop\.ACT_Own \(folder 'Shop \"Own\" 'Shop\)" -- hu back
+ctl ham-back-error-of-before-is-not-new-catch 0 '^back exit 0$' '^ACT_Save: 1 goes to check \| ACT_Own: 1' -- hu back-old-error
+for x in 'odd-name|not a name of a Mendix document' 'other-version|this list belongs to another update'; do
+  ctl ham-back-${x%%|*}-refused-catch 0 "${x#*|}" '^back exit 4$' '^ACT_Save: 1 goes to end \| ACT_Own: 0' '^asked for: nothing$' -- hu back-${x%%|*}; done
+for x in 'half|not as it was before' 'rewired|not as it was before' 'new-error|1 new error\(s\) with the changes back' 'crash|did not finish'; do
+  ctl ham-back-${x%%|*}-is-not-done-catch 0 "${x#*|}" 'nothing counts as put back' '^back exit 4$' '^held file: none$' '!^back: ' -- hu back-${x%%|*}; done
+hamputback() ( W=$HM/pb-$1; rm -rf $W; mkdir -p $W/app $W/work/saved-edits/Shop $W/b; echo "{\"to\": \"${3:-2.0.0}\"}" > $W/work/saved-edits/Shop/changes.json; echo Shop > $W/work/ham-back.txt; echo 'Old held: x' > $W/work/replay-held.txt
+  git -C $W/app init -q; ga() { git -C $W/app -c user.name=c -c user.email=c@c "$@"; }; echo mine > $W/app/page; ga add -A; ga commit -qm original; mkdir -p $W/work/state $W/app/.stepupdate; echo .stepupdate/ > $W/app/.git/info/exclude; case $1 in older-run) ;; *) ga rev-parse HEAD > $W/work/state/original-rev;; esac; echo theirs > $W/app/page; ga commit -qam "step: Shop 2.0.0 (stepupdate, idcheck PASS)" -m "Changed-By: toolkit"; echo x > $W/app/other; ga add -A; ga commit -qm later -m "Changed-By: toolkit"
+  case $1 in kept) echo 'Shop local edits refuse the update' > $W/app/.stepupdate/kept.txt;; old-ack) echo '- Shop: set by hand' > $W/work/replay-held-ack.txt;; older-run) ga rev-parse HEAD > $W/work/state/original-rev;; esac
+  printf 'import sys, shutil, os\na = sys.argv\nagain = os.path.exists(a[a.index("--held") + 1] + ".once"); open(a[a.index("--held") + 1] + ".once", "w")\nprint("before:", open(a[a.index("--before") + 1] + "/page").read().strip())\nopen("%s/app/page", "w").write("back")\nopen("%s/app/new", "w").write("n")\nopen(a[a.index("--held") + 1], "a").write("Shop held: PAGE Shop.Two: why\\n")\nprint("back: PAGE Shop.One")\nsys.exit(%s)\n' $W $W "$2" > $W/b/hamback.py
+  cp $B/heldreplays.py $B/signer.py $W/b/; printf '#!/bin/sh\nshift; exec "$@"\n' > $W/b/heavy-lock.sh; chmod +x $W/b/heavy-lock.sh
+  eval "$(sed -n '/^ham_back() {/,/^}/p;/^step_keeps() {/,/^}/p' ${HPB:-$HP})"; xo() { local o=$1; shift; "$@" > "$o" 2>&1; }; note() { echo "NOTE $*"; }; die4() { echo "DIE $*"; exit 4; }; git_app() { ga "$@"; }; commit_app() { ga add -A; ga commit -qm "$1"; }
+  APP=$W/app WORK=$W/work B=$W/b MPR=$W/app/a.mpr DRY=0 LOG=$W/log; set -Eeuo pipefail; ham_back
+  case $1 in closed) printf '%s\n' "${4:-}" > $W/work/replay-held-ack.txt; echo by-hand > $W/app/page; ga commit -qam 'Shop set by hand';; esac
+  case $1 in byhand) echo by-hand > $W/app/page; ga commit -qam 'pages again';; esac; ham_back; cat $W/work/ham-back-Shop.out $W/work/replay-held.txt 2> /dev/null || true; echo "page: $(cat $W/app/page), $(ga status --porcelain | wc -l | tr -d ' ') open, last: $(ga log -1 --format=%s), $(ga log --format=%s | grep -c '^replay' || true)"; ls -A $W/work | grep before || echo "no copy left"
+  echo "gate: $(python3 $W/b/heldreplays.py open --work $W/work --app $W/app | grep -c '^Shop') open" )
+ctl pipeline-ham-changes-put-back-catch 0 '^before: mine$' '1 change\(s\) of the app put back after the update, 1 for a person' '^Old held: x$' '^Shop held: PAGE Shop\.Two: why$' '^page: back, 0 open, last: replay: Shop, 1$' '^no copy left$' -- hamputback ok 0
+ctl pipeline-ham-put-back-failed-undone-catch 0 'putting its changes back failed and was undone' '^Shop held: putting its changes back failed \(exit 4\), so all of them are missing' '^page: theirs, 0 open, last: later, 0$' -- hamputback bad 4
+# only over the update of this run that the list describes: else an older state would go over today's app (review of part 4)
+for x in 'kept 2.0.0|!put back' 'older 3.0.0|no update to 3\.0\.0 in this run' 'older-run 2.0.0|no update to 2\.0\.0 in this run'; do y=${x%%|*}
+  ctl pipeline-ham-put-back-${y% *}-left-alone-catch 0 "${x#*|}" '^page: theirs, 0 open, last: later, 0$' '!^before: ' -- hamputback ${y% *} 0 ${y#* }; done
+# a failed put-back a person closed, in each form the gate takes, is not tried again; an ack of an earlier update closes nothing of this one
+for x in 'plain|Shop may go, by A Person via chat' 'colon|Shop: set by hand' 'list|- Shop: set by hand'; do
+  ctl pipeline-ham-put-back-closed-${x%%|*}-not-over-it-catch 0 'closed for this update already' '^page: by-hand, 0 open, last: Shop set by hand, 0$' '^gate: 0 open$' -- hamputback closed '0 if again else 4' 2.0.0 "${x#*|}"; done
+ctl pipeline-ham-put-back-not-over-later-work-catch 0 'somebody changed the app since' '^page: by-hand, 0 open, last: pages again, 0$' '^gate: [1-9] open$' -- hamputback byhand '0 if again else 4'
+ctl pipeline-ham-put-back-failure-tried-again-pass 0 '^page: back, 0 open, last: replay: Shop, 1$' -- hamputback again '0 if again else 4'
+ctl pipeline-ham-put-back-earlier-ack-does-not-count-catch 0 '^page: back, 0 open, last: replay: Shop, 1$' '^gate: 1 open$' -- hamputback old-ack 0
 # marketplace.py: the key goes to the API host only, also over the redirect of a download; a partial or damaged file never gets the package's name
 MKC="python3 $here/marketplace_control.py"
 ctl marketplace-key-stays-on-api-host-catch 0 '^exit 0$' '^api: 4 request\(s\), with the key 4$' '^storage: 1 request\(s\), with the key 0$' '^file: complete \| leftovers: 0$' '^leak: none$' -- $MKC ok $B $HM/m1
@@ -14774,7 +14908,7 @@ ctl faster-clicks-stop-waits-for-sign-out-catch 0 '^exit 143$' '^runner signed o
 $FCC reuse $B $FCT/r1 > $FCT/reuse.txt 2>&1
 fcr() { sed -n "/^== $1\$/,/^== /p" $FCT/reuse.txt | sed '1d;/^== /d'; }
 ctl faster-clicks-first-run-walks-pass 0 '^OLD APP STARTED$' '^walked: pause 10$' 'for a rerun today: kept$' -- fcr first
-ctl faster-clicks-same-day-reuse-catch 0 'old app result reused, walked on 20' '^marker: <when>$' '!OLD APP STARTED|walked: ' -- fcr again
+ctl faster-clicks-same-day-reuse-catch 0 'old app result reused, walked on 20' '^marker: <when> [A-Za-z+-][^ ]*$' '!OLD APP STARTED|walked: ' -- fcr again
 ctl faster-clicks-reuse-after-heal-untouched-catch 0 'result reused' '^healed rows left: 0$' '^a\.png$' '!OLD APP STARTED' -- fcr healed
 for x in 'database|the test data' 'app|the old app' 'users|the test users' 'paths|the click paths' 'yesterday|the day \(walked on 2020-01-01' 'teamcenter|the pause between batches' 'browser|the browser and runtime settings'; do
   ctl faster-clicks-changed-${x%%|*}-walks-catch 0 "changed since the stored walk: ${x#*|}" '^OLD APP STARTED$' '!result reused' -- fcr ${x%%|*}; done

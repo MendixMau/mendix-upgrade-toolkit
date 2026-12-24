@@ -404,11 +404,15 @@ nj_file() { # nj_file CODE "title" FILE [lines] [grep-pattern]: first lines of a
   nj_add "$1" "$2" "$body"
 }
 # The question of a final check with open rows. Issue 20 (TBUD): "open failures, repair the cause" over 0 regressions. When the
-# Progress line counts 0 regressions nothing failed: the open rows are checks that could not be measured or still need a yes or no,
+# Progress line counts 0 regressions nothing that worked before fails (T34 below is the exception): the open rows are checks that could not be measured or still need a yes or no,
 # so the recommended answer is to hand them to the owner. No count (an older summary): the old wording, repair first.
-gate_open_nj_meta() { # gate_open_nj_meta REGRESSIONS [NEED_A_DECISION NOT_MEASURED]: the counts of gate-summary.md's Progress line, or empty
+# T34: user paths that fail on the new app and never ran on the old one are no regression, but nobody may say "nothing is broken" either.
+gate_open_nj_meta() { # gate_open_nj_meta REGRESSIONS [NEED_A_DECISION NOT_MEASURED [NEVER_RUN_ON_OLD]]: the counts of gate-summary.md's Progress line, or empty
   GATE_OPEN_TITLE="gate.sh: open FAIL / REVIEW / INVALID / NOT RUN (exit $rc: 1 = FAIL, 2 = INVALID or NOT RUN); accept in writing (allow files, steps/gate.md) or repair"
-  if [ "${1:-}" = 0 ]; then
+  if [ "${1:-}" = 0 ] && [ "${4:-0}" != 0 ]; then
+    GATE_OPEN_TITLE="$4 user path(s) fail on the new app and were never run on the old app: not known yet whether the upgrade broke them (exit $rc, gate-summary.md)"
+    nj_meta person "$4 user path(s) fail on the new app, and the old app never ran them, so it is not known whether the upgrade broke them. Open in all: ${2:-0} checks need a yes or no, ${3:-0} are not measured yet. What should we do?" "measure" "measure|Run these paths on the old app first|The old app stopped at their first step. The agent repairs that step, or runs the old app's paths by hand with run_journeys.py --label before-picked --no-entry-probe, then reruns with --from diff, which judges the stored results again." "repair|Repair the cause on the new app now|When the pages show a real defect. After a model change rerun with --from build." "handoff|Hand them to the owner as not measured|They may be broken for your users; the owner takes that in writing (steps/gate.md)."
+  elif [ "${1:-}" = 0 ]; then
     GATE_OPEN_TITLE="No regression was found; open rows could not be measured or need a yes or no (exit $rc, gate-summary.md)"
     local what="Some checks could not be measured or still need a yes or no."
     [ -z "${2:-}${3:-}" ] || what="${3:-0} checks could not be measured yet and ${2:-0} still need a yes or no."
@@ -1064,7 +1068,12 @@ smoke_mf() {
 smoke_entity_args() {
   local e=${UPG_SMOKE_ENTITY:-}
   [ -n "$e" ] || e=$(head -n1 "$WORK/smoke-entity.txt" 2> /dev/null | tr -d ' \r\t') || true
-  [ -z "$e" ] || echo "--entity $e"
+  [ -z "$e" ] || { echo "--entity $e"; return 0; }
+  # T37: nothing chosen: per role, the entity the app's workflows look for (read once from the original model, so old and new get the same users)
+  # a run whose old app was walked before this existed keeps its users: only basewalk, which walks the old app again, starts it on such a run
+  [ -f "$WORK/smoke-targets.txt" ] || [ ! -f "$WORK/original.mpr" ] || { [ "${STEP:-}" != basewalk ] && [ -f "$WORK/smoke-before.json" ]; } || python3 "$B/workflowusers.py" "$WORK/original.mpr" > "$WORK/smoke-targets.txt" 2>> "${LOG:-/dev/stderr}" || rm -f "$WORK/smoke-targets.txt"
+  e=$(head -n1 "$WORK/smoke-targets.txt" 2> /dev/null) || true
+  [ -z "$e" ] || echo "--targets $e"
 }
 # GF-21: the roles that get a smoke user are the roles of the smoke-walk plan AND the roles the impact map makes journeys
 # for (roles_all PLAN IMPACT): two sources gave "no test user for this role" for the ones only the impact map knew.
@@ -1352,7 +1361,8 @@ modplan_keep_apply() {
   [ "${#kf[@]}" -gt 0 ] && [ -s "$WORK/localedits.json" ] && [ ! -f "$WORK/plan.txt" ] || return 1
   kept=$(grep -h '^keep ' "${kf[@]}" | sed 's/ #.*//' | cut -d' ' -f2- | tr ' ' '\n' | grep -v '^$' | sort -u || true)
   [ -n "$kept" ] || return 1
-  if [ "$(major "$SOURCE")" = 10 ] && [ "$(major "$TARGET")" -ge 11 ] 2> /dev/null; then pre=(--pre-target "$SOURCE" --pre-out "$tmp/plan-pre.txt"); fi
+  # UPG_CLI=ham: the Mendix CLI writes no app below 11, so every update goes in plan.txt, after the convert
+  if [ "${UPG_CLI:-mxcli}" != ham ] && [ "$(major "$SOURCE")" = 10 ] && [ "$(major "$TARGET")" -ge 11 ] 2> /dev/null; then pre=(--pre-target "$SOURCE" --pre-out "$tmp/plan-pre.txt"); fi
   rm -rf "$tmp"; mkdir -p "$tmp"
   xo "$WORK/modplan-keep.out" python3 "$B/modplan.py" "$WORK/localedits.json" --target "$TARGET" --app "$APP" --out "$tmp/plan.txt" \
     --jumps "$tmp/module-jumps.txt" ${pre[@]+"${pre[@]}"} --allow-unresolved || rc=$?
@@ -1395,8 +1405,8 @@ Decide, in writing: (a) wrap it in a host app (an app with a home page, a theme 
       nj_flush
     fi
   fi
-  ham_none "the model catalog and the list of local edits (mxcli catalog, mxcli marketplace diff)"
-  must mxcli_run -p "$MPR" -c "REFRESH CATALOG FULL"
+  if ham_on; then note "UPG_CLI=ham: no mxcli catalog is made; the endpoints list for the API tests is not made either"
+  else must mxcli_run -p "$MPR" -c "REFRESH CATALOG FULL"; fi
   # mxcli marketplace diff finds its toolchain at ~/.mxcli/mxbuild/<ver>; a run over shared toolsets never ran setup.sh (GA1: 16 of 16 UNKNOWN)
   [ "$DRY" = 1 ] || bash "$B/mxbuild_link.sh" "$UPG_TOOLS" "$SOURCE" ${TARGET:+"$TARGET"} ${TARGET2:+"$TARGET2"} ${VIA:+"$VIA"} 2>&1 | while IFS= read -r l; do note "$l"; done
   local le=() a
@@ -1405,6 +1415,9 @@ Decide, in writing: (a) wrap it in a host app (an app with a home page, a theme 
   # mxcli runs here and the model is Mendix 10+ (mx below 10 has no module-import); otherwise localedits.py prints
   # "element contents NOT compared" itself, never a bare "unchanged". UPG_TRIAGE_MXCLI_DIFF=0 opts out (about 1 to 2 min per module).
   local pv; pv=$(project_version "$MPR")
+  if ham_on; then   # in scratch copies, about 80 s for 8 modules (bin/hamdiff.py)
+    local UPG_TRIAGE_MXCLI_DIFF=0; [ "${pv%%.*}" -lt 10 ] 2> /dev/null || le+=(--ham-diff)
+  fi
   if [ "${UPG_TRIAGE_MXCLI_DIFF:-1}" != 0 ] && [ -n "${MXCLI:-}" ] && [ -x "$MXCLI" ] && [ "${pv%%.*}" -ge 10 ] 2> /dev/null; then le+=(--mxcli-diff); fi
   # GA1: "rerun --from triage" after the module plan stop repeated all of localedits (about 15 minutes of mxcli diff): reuse it while
   # the model, the args and the mxcli build are the same (bin/localedits_cache.sh; UPG_LOCALEDITS_FRESH=1 redoes it)
@@ -1479,10 +1492,12 @@ Decide, in writing: (a) wrap it in a host app (an app with a home page, a theme 
   brain_coverage
   # judgment: the plan
   if [ "$DRY" != 1 ] && [ ! -f "$WORK/plan.txt" ]; then
+    local prehint="; on a 10.x source add \`--pre-target <source> --pre-out "$WORK/plan-pre.txt"\`: the updates that install before the convert, or a comment when there are none" preopt="\`$WORK/plan-pre.txt\` (updates BEFORE the convert, 10.x sources only), "
+    ! ham_on || { prehint="; UPG_CLI=ham: every update runs after the convert, so there is no plan-pre.txt"; preopt=""; }
     modplan_stop_meta   # nj_meta person when modplan leaves modules NOT PICKED, else nj_meta agent
-    nj_add 13 "Module plan missing: write $WORK/plan.txt" "${MODPLAN_HEAD}Pick them with \`python3 "$B/modplan.py" "$WORK/localedits.json" --target <target> --app <app> --out "$WORK/plan.txt" --jumps "$WORK/module-jumps.txt"\` (newest version whose min Mendix fits the target; steps/triage.md item 3; on a 10.x source add \`--pre-target <source> --pre-out "$WORK/plan-pre.txt"\`: the updates that install before the convert, or a comment when there are none), then read its NOT PICKED and STRANDED lines and the release notes, and run planbuild.py, atlascap.py and absentmods.py on the plan.
+    nj_add 13 "Module plan missing: write $WORK/plan.txt" "${MODPLAN_HEAD}Pick them with \`python3 "$B/modplan.py" "$WORK/localedits.json" --target <target> --app <app> --out "$WORK/plan.txt" --jumps "$WORK/module-jumps.txt"\` (newest version whose min Mendix fits the target; steps/triage.md item 3$prehint), then read its NOT PICKED and STRANDED lines and the release notes, and run planbuild.py, atlascap.py and absentmods.py on the plan.
 The plan is \`$WORK/plan.txt\`: one line per module, \`<content id> <version> <Module>\`, a cross-module association target before its owner (modplan --app and planorder.py do this). An empty plan (comments only) is allowed and means no module updates.
-\`$WORK/module-jumps.txt\` (modplan --jumps, or \`<Module> <installed> -> <target>\` lines) feeds the release-impact rows. Optional: \`$WORK/plan-pre.txt\` (updates BEFORE the convert, 10.x sources only), \`$WORK/localedits.args\` (\`--cid Module=ID\` or \`--proxy Module=VER\` arguments; each line is split into words, so \`--cid Module=ID\` on one line works), \`$WORK/env-values.json\` (the environment's constants, same for old and new)."
+\`$WORK/module-jumps.txt\` (modplan --jumps, or \`<Module> <installed> -> <target>\` lines) feeds the release-impact rows. Optional: $preopt\`$WORK/localedits.args\` (\`--cid Module=ID\` or \`--proxy Module=VER\` arguments; each line is split into words, so \`--cid Module=ID\` on one line works), \`$WORK/env-values.json\` (the environment's constants, same for old and new)."
     nj_meta info; nj_file 13 "localedits result" "$WORK/localedits.md" 40
     nj_meta info; nj_file 13 "cross-module association targets (last, unless an owner is on the plan too: then before the owner, planorder.py --write)" "$WORK/xmod.txt" 20
     nj_flush
@@ -1789,6 +1804,7 @@ step_basewalk() {
   copy_db "$X_FROZEN" "$db"; setup_sql_db "$db"
   app_up oldwalk "$old" "$SOURCE" "$db" || die4 "old app did not start for the smoke walk (log: $LOG)"
   must python3 "$B/smoke_users.py" "$db" $(smoke_entity_args) --roles "$roles" --apply
+  while IFS= read -r t; do note "$t"; done < <(tail -n "+$((LOG_START + 1))" "$LOG" 2> /dev/null | sed -n 's/^.*WARNING: *\(role .*: the workflows give its tasks to .*\)$/\1/p' | sort -u)
   fixture_users_db "$db"
   rc=0; x node "$B/smokewalk.js" --plan "$WORK/plan.json" --url "http://localhost:$APP_PORT" "${UARGS[@]}" $(smoke_mf) --login-path "$(login_path)" \
     --out "$WORK/smoke-before.json" --shots "$WORK/smoke-before-shots" || rc=$?
@@ -1964,7 +1980,8 @@ journey_pause() {
 }
 oldapp_inputs() { # oldapp_inputs OLD_MDA ROLES PLAN STORE [GEN]: with GEN (and an empty PLAN) the full walk of the journeys step. SAME ..., CHANGED <what> or NEW; everything the walk's result depends on
   # the frozen database by its content: it can be filled again under the same name. A dump that fails is never "the same"
-  local q=() f dump
+  local q=() f dump ent
+  ent=$(smoke_entity_args 2> /dev/null) || ent=""   # T37: other user entities are other test users
   dump=$(docker exec "$PGC" sh -c '{ pg_dump -U mendix "$1" || echo "failed $(date) $$"; } | grep -v "^.\(un\)\{0,1\}restrict " | sha256sum' _ "$X_FROZEN" 2> /dev/null) || dump="failed $(date) $$"
   for f in test-setup.sql test-setup-users.sql; do q+=(--file "the test data=$WORK/$f"); done
   [ ! -d "$WORK/demo-files" ] || q+=(--dir "the test data=$WORK/demo-files")
@@ -1979,11 +1996,11 @@ oldapp_inputs() { # oldapp_inputs OLD_MDA ROLES PLAN STORE [GEN]: with GEN (and 
   local which=(--plan "$3" --gen "$WORK/journeys-pre")
   if [ -n "${5:-}" ]; then
     which=(--whole --gen "$5")
-    q+=(--file "the action list=$WORK/actions.json" --text "the cap on the paths=max ${UPG_JOURNEYS_MAX:-}" --text "the pause between batches=$(journey_pause)" --text "the test users=$(smoke_entity_args)"
+    q+=(--file "the action list=$WORK/actions.json" --text "the cap on the paths=max ${UPG_JOURNEYS_MAX:-}" --text "the pause between batches=$(journey_pause)"
       --text "the browser and runtime settings=$(for f in DEMO_SPEED BROWSER_CHANNEL PW_EXECUTABLE UPG_BROWSER_STORAGE UPG_LOGIN_OVERRIDE UPG_HARNESS_FILE RT_IMAGE; do printf '%s=%s;' "$f" "${!f:-}"; done)")
   fi
   python3 "$B/oldapp_check.py" inputs "${which[@]}" --store "$4" --file "the old app=$1" --text "the old app=$SOURCE" \
-    --text "the test data=$dump" --file "the test users=$WORK/users.json" --text "the test users=$2 $(login_path)" "${q[@]}"
+    --text "the test data=$dump" --file "the test users=$WORK/users.json" --text "the test users=$2 $(login_path)${ent:+ $ent}" "${q[@]}"
 }
 
 # propose (trust spec section 2): nothing in the app model changes before a person signs $WORK/PROPOSAL.md.
@@ -2290,7 +2307,11 @@ The convert has not run and the app is unchanged. Answering means the named pers
   fi
   # F13 (Purchase Request 10.24, real run): with only plan.txt, all eight updates ran after the convert and Mendix 11
   # refused every package (made before Studio Pro 10.21). A 10.x to 11 run states its pre-convert plan, even an empty one.
-  if [ "$DRY" != 1 ] && [ "$(major "$SOURCE")" = 10 ] && [ "$(major "$TARGET")" -ge 11 ] && [ ! -e "$WORK/plan-pre.txt" ] \
+  if [ "$DRY" != 1 ] && ham_on && grep -qsvE '^[[:space:]]*(#|$)' "$WORK/plan-pre.txt"; then
+    nj_meta agent; nj_add 13 "UPG_CLI=ham: module updates are planned before the convert, and the Mendix CLI writes no app below Mendix 11" "Move the lines of $WORK/plan-pre.txt to $WORK/plan.txt (they run after the convert) and take, per module, a version that Mendix 11 can import: python3 \"$B/modplan.py\" \"$WORK/localedits.json\" --target <target> --app <app> --out \"$WORK/plan.txt\" --jumps \"$WORK/module-jumps.txt\" --force writes the plan by minimum Mendix version; then python3 \"$B/planbuild.py\" \"$WORK/plan.txt\" --target <target> names the packages Mendix 11 cannot import. Then empty $WORK/plan-pre.txt and rerun: $(rerun_cmd)"
+    nj_flush
+  fi
+  if [ "$DRY" != 1 ] && ! ham_on && [ "$(major "$SOURCE")" = 10 ] && [ "$(major "$TARGET")" -ge 11 ] && [ ! -e "$WORK/plan-pre.txt" ] \
      && [ -f "$WORK/plan.txt" ] && grep -qvE '^[[:space:]]*(#|$)' "$WORK/plan.txt"; then
     nj_meta agent; nj_add 13 "plan-pre.txt missing on a 10.x to 11 run" "Mendix 11 imports no package made before Studio Pro 10.21, so those updates must run before the convert. Split $WORK/plan.txt: lines whose package was made before 10.21 go to $WORK/plan-pre.txt (steps/triage.md, ORDER). Nothing to run before the convert: write $WORK/plan-pre.txt with only a comment. Or let modplan write both: python3 \"$B/modplan.py\" \"$WORK/localedits.json\" --target <target> --pre-target <source> --pre-out \"$WORK/plan-pre.txt\" --out \"$WORK/plan.txt\" --force (a comment-only plan-pre.txt when nothing installs before the convert)."
     nj_flush
@@ -2337,13 +2358,17 @@ run_stepupdate() { # run_stepupdate PLAN label
       tail -n 1 "$WORK/rungfit-$2.out" | while IFS= read -r l; do note "$l"; done
     fi
   fi
-  ham_none "module updates (mxcli marketplace update)"
+  [ "$2" != pre-convert ] || ham_none "module updates before the convert (the Mendix CLI writes no app below Mendix 11)"
+  if ham_on; then cmd="python3 $(printf %q "$B/hamupdate.py") {cid} --to {version} --module {module} -p {mpr}"; fi
+  # the routes that force an update over what mx convert wrote excuse mxcli's reading; hamupdate.py compares two sides saved by one tool, so every row is real
+  local hs=(); ! ham_on || hs=(--no-convert-made --no-fallback)
   [ -f "$WORK/approved.txt" ] || { [ "$DRY" = 1 ] || printf '# accepted step-idcheck findings: <pattern> # reason\n' > "$WORK/approved.txt"; }
   plan_loss_apply
   # an MPR name with a space broke the unquoted {mpr} in T1, T4, T8: quote it
   if [ -n "$cmd" ] && [[ "$cmd" != *"'{mpr}'"* ]] && [[ "$cmd" != *'"{mpr}"'* ]]; then cmd=${cmd//\{mpr\}/\'\{mpr\}\'}; fi
   local envs=("UPG_ROOT=$RUN" "UPG_JARS_BY_REPAIR=1")   # AGO1: step_build runs sync-java-dependencies and jardedupe (repair rows 2 and 3)
   [ -z "$cmd" ] || envs+=("UPG_UPDATE_CMD=$cmd")
+  ! ham_on || envs+=("UPG_HAM_ACCEPTED=$WORK/ham-accept.txt")
   # F1 (Purchase Request 10.24, real run): an edited module the judgment says to update anyway (and replay the edits) was
   # always KEPT, since --unattended keeps every refused module. $WORK/force-ui.txt names them, one per line.
   local fu=()
@@ -2405,7 +2430,7 @@ run_stepupdate() { # run_stepupdate PLAN label
   fi
   [ ! -f "$WORK/approved.txt" ] || sc+=(--approved-total "$WORK/approved.txt")
   xo "$WORK/stepupdate-$2.out" env "${envs[@]}" bash "$B/stepupdate.sh" "$APP" "$plan" --approved "$apf" \
-    --baseline "$WORK/original.mpr" --unattended ${fu[@]+"${fu[@]}"} ${au[@]+"${au[@]}"} ${pj[@]+"${pj[@]}"} ${le[@]+"${le[@]}"} ${sc[@]+"${sc[@]}"} || rc=$?
+    --baseline "$WORK/original.mpr" --unattended ${hs[@]+"${hs[@]}"} ${fu[@]+"${fu[@]}"} ${au[@]+"${au[@]}"} ${pj[@]+"${pj[@]}"} ${le[@]+"${le[@]}"} ${sc[@]+"${sc[@]}"} || rc=$?
   [ "$DRY" = 1 ] || cat "$WORK/stepupdate-$2.out" >> "$LOG"
   if [ "$rc" = 4 ] && [ "$DRY" != 1 ]; then stepcheck_stop "$2" || true; fi
   # a batch-end finding is said here, with the cause still near; the stop stays the total idcheck after the routes and replays
@@ -2535,10 +2560,84 @@ PY
   [ -s "$f" ] || rm -f "$f"
 }
 
+# ham_kept: with UPG_CLI=ham a module with changes of the app in it was not updated (hamupdate.py). A person decides per module, with the list,
+# which says per change whether a script can put it back: update and put back, keep the module, or update it and lose the changes.
+ham_kept() {
+  [ "$DRY" != 1 ] && [ -s "$APP/.stepupdate/kept.txt" ] || return 0
+  local m rest log list lid q why opts ws n=0
+  while read -r m rest; do
+    case "$rest" in *"local edits refuse the update"*|*"elements could not be read"*) ;; *) continue ;; esac
+    log=$(ls -t "$APP/.stepupdate/"step*-"$m.log" 2> /dev/null | head -1 || true); n=$((n + 1))
+    list=$(sed -n '/^refusing to update/,/^Save them first/p' "$log" 2> /dev/null | grep -v '^Save them first' || true)
+    lid=$(sed -n 's/^Save them first.* list=\([0-9a-f]*\)$/\1/p' "$log" 2> /dev/null | tail -1 || true)
+    if [[ "$rest" = *"could not be read"* ]]; then
+      q="$m was not updated: it could not be compared with its own package, so nobody knows which changes of the app an update would lose. What should we do?"
+      why="none:only the owner knows whether this module was changed"
+      opts=("keep|Keep $m at its version|Written to step-keep.txt." "studio|A person updates it in Studio Pro|With a compare against the package, then rerun.")
+      ws=("keep|step-keep.txt|$m # kept: it could not be compared with its package")
+    else
+      q="$m was not updated: the app changed it, and an update loses those changes. What should we do?"
+      why="none:only the owner knows whether these changes are still wanted"
+      opts=("back|Update $m and put the changes back|$(grep -c '(can go back by script)' <<< "$list" || true) by script, $(grep -c '(for a person: ' <<< "$list" || true) for a person to set again; the gate waits for those."
+        "keep|Keep $m at its version|Written to step-keep.txt; its old version may give errors on Mendix $TARGET."
+        "lose|Update $m and lose the changes listed|They stay in the app's Git history and in saved-edits/$m/changes.json.")
+      ws=("back|step-keep.txt|-$m" "back|force-ui.txt|$m # a person chose: update, then put the changes back (UPG_CLI=ham)" "back|ham-accept.txt|$m list=$lid" "back|ham-back.txt|$m"
+        "keep|step-keep.txt|$m # kept for the changes of the app in it" "keep|ham-back.txt|-$m" "lose|step-keep.txt|-$m"
+        "lose|force-ui.txt|$m # a person accepted that the listed changes are lost (UPG_CLI=ham)" "lose|ham-accept.txt|$m list=$lid" "lose|ham-back.txt|-$m")
+    fi
+    nj_meta person "$q" "$why" "${opts[@]}"; nj_writes "${ws[@]}"
+    nj_add 13 "Decision" "${list:-See $log.}"
+  done < <(sort "$APP/.stepupdate/kept.txt")
+  [ "$n" = 0 ] || nj_flush   # never parked: what follows works on the modules this leaves
+}
+
+# ham_back: the changes of the app go back into the modules a person chose that for (ham-back.txt), each module in a commit of its own
+# ("replay: <Module>"), and only over the update of this run that the saved list describes: not updated after all, or closed by a person since:
+# left alone, an older update's state would go over today's app. What a script cannot put back, or all of it when the script fails, is held: the gate stops on it (heldreplays.py).
+ham_back() {
+  [ "$DRY" != 1 ] && [ -s "$WORK/ham-back.txt" ] || return 0
+  local m c rc to start before list held="$WORK/replay-held.txt" tried="$WORK/ham-back-tried.txt"
+  start=$(cat "$WORK/state/rung-start-rev" 2> /dev/null || cat "$WORK/state/original-rev" 2> /dev/null || true); start=${start%%[[:space:]]*}
+  [ -z "$start" ] || git_app merge-base --is-ancestor "$start" HEAD 2> /dev/null || start=""
+  while read -r m <&3; do
+    [[ "$m" =~ ^[A-Za-z0-9_]+$ ]] || continue
+    list="$WORK/saved-edits/$m/changes.json"
+    [ -s "$list" ] && ! grep -q "^$m " "$APP/.stepupdate/kept.txt" 2> /dev/null || continue   # not updated (yet): its changes are in the app
+    to=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("to", ""))' "$list" 2> /dev/null || true); [ -n "$to" ] || continue
+    c=$(git_app log --format='%H %s' ${start:+"$start..HEAD"} 2> /dev/null | awk -v s="step: $m $to (" 'index($0, " " s) == index($0, " ") && c == "" { c = $1 } END { print c }')
+    [ -n "$c" ] || { note "$m: no update to $to in this run, so there is nothing to put back"; continue; }
+    git_app log --format=%s "$c..HEAD" 2> /dev/null | grep -xF "replay: $m${UPG_PHASE:+ ($UPG_PHASE)}" > /dev/null && continue
+    if grep -qxF "$m $c" "$tried" 2> /dev/null; then   # done for this very update. Only a failure nobody closed is tried again: a person may have set the changes by hand
+      python3 "$B/heldreplays.py" open --work "$WORK" --app "$APP" > "$WORK/.held-open" || true
+      grep -q "^$m held: putting its changes back failed" "$WORK/.held-open" || { note "$m: put back or closed for this update already, nothing is written over it"; continue; }
+      # not closed yet, but somebody worked on the app since (a commit without the toolkit's trailer): that may be these very changes
+      [ -z "$(git_app log --format=%H --invert-grep --grep='^Changed-By: toolkit' "$c..HEAD" 2> /dev/null)" ] || {
+        note "$m: putting its changes back failed before and somebody changed the app since, so it is not tried again; close its line in $WORK/replay-held-ack.txt"; continue; }
+    else python3 "$B/heldreplays.py" renew --work "$WORK" --module "$m" >> "$LOG"; fi   # an ack of an earlier update closes nothing of this one
+    if [ -f "$held" ]; then grep -v "^$m held: " "$held" > "$held.n" || true; mv "$held.n" "$held"; fi
+    [ -z "$(git_app status --porcelain 2> /dev/null)" ] || die4 "the app has uncommitted changes, so putting the changes in $m back could not be undone. Commit or remove them, then rerun"
+    before="$WORK/.before-$m"; rm -rf "$before"; mkdir -p "$before"; rc=0
+    (cd "$APP" && git archive "$c^" .) | tar -xf - -C "$before" || rc=4
+    [ "$rc" != 0 ] || xo "$WORK/ham-back-$m.out" "$B/heavy-lock.sh" put-back python3 "$B/hamback.py" -p "$MPR" --before "$before" --changes "$list" --held "$held" || rc=$?
+    rm -rf "$before"
+    if [ "$rc" = 0 ] && [ -z "$(git_app status --porcelain 2> /dev/null)" ]; then note "$m: none of its changes can go back by script, all are for a person ($held)"; echo "$m $c" >> "$tried"; continue; fi
+    if [ "$rc" = 0 ] && commit_app "replay: $m${UPG_PHASE:+ ($UPG_PHASE)}" replay "replay-$m"; then
+      note "$m: $(grep -c '^back: ' "$WORK/ham-back-$m.out" || true) change(s) of the app put back after the update, $(grep -c "^$m held: " "$held" 2> /dev/null || true) for a person (the gate waits for those)"; continue
+    fi
+    [ "$rc" != 0 ] || rc="0, but the commit was refused: storage format"
+    git_app checkout -q -- . 2> /dev/null || true
+    git_app ls-files -z --others --exclude-standard 2> /dev/null | (cd "$APP" && xargs -0 rm -f --)
+    printf '%s held: putting its changes back failed (exit %s), so all of them are missing: %s (log: %s)\n' "$m" "$rc" "$list" "$WORK/ham-back-$m.out" >> "$held"
+    grep -qxF "$m $c" "$tried" 2> /dev/null || echo "$m $c" >> "$tried"
+    note "$m: putting its changes back failed and was undone, see $WORK/ham-back-$m.out; the gate stops on $held"
+  done 3< <(step_keeps "$WORK/ham-back.txt")   # the last line about a module counts, -Module takes it off
+}
+
 # route_kept (cold test WM1): a module the update refused is not kept at its old version by default. editroute.py routes each one
 # (diagram-only, UI and constants replayed, unreadable but unedited, files kept as copies, vendor drops nothing uses, associations
 # of other modules replayed with their ids) and a second stepupdate pass updates the routed modules; only HOLD rows stay kept.
 route_kept() {
+  if ham_on; then ham_kept; ham_back; return 0; fi   # editroute.py reads and writes through mxcli
   if [ "$DRY" = 1 ]; then x python3 "$B/editroute.py" plan --work "$WORK" --app "$APP" --original "$WORK/original.mpr" --plan "$WORK/plan.txt"; return 0; fi
   [ -s "$APP/.stepupdate/kept.txt" ] || return 0
   local rc=0 le=()
@@ -2566,6 +2665,7 @@ route_kept() {
 # An association a KEPT module owns into a module that WAS updated is gone: planorder puts the target first because the owner's own
 # update puts it back, and a kept owner has none (11.18 field run: 12 CE1613 that hid every other error). Replayed with its id.
 kept_owner_assocs() {
+  ! ham_on || return 0   # as route_kept; the step's idcheck still stops on an association that is gone
   if [ "$DRY" = 1 ]; then x python3 "$B/editroute.py" assocs --work "$WORK" --app "$APP" --original "$WORK/original.mpr"; return 0; fi
   local rc=0 chk="$B/mxcli-container.sh"; [ -z "${MXCLI:-}" ] || [ ! -x "$MXCLI" ] || chk=$MXCLI
   xo "$WORK/editroute-assocs.out" env UPG_MXCLI_CHECK="$chk" python3 "$B/editroute.py" assocs --work "$WORK" --app "$APP" --original "$WORK/original.mpr" || rc=$?
@@ -2581,7 +2681,6 @@ kept_owner_assocs() {
 # update: module updates with the post-convert plan; kept modules are routed (route_kept), the rest decided at the gate.
 step_update() {
   [ -f "$WORK/plan.txt" ] || [ "$DRY" = 1 ] || { nj_meta agent; nj_add 13 "plan.txt missing" "$WORK/plan.txt does not exist"; nj_flush; }
-  if [ "$DRY" = 1 ] || grep -qvE '^[[:space:]]*(#|$)' "$WORK/plan.txt"; then ham_none "module updates (mxcli marketplace update)"; fi
   # an update rerun cannot redo this rung's replays: the module steps read as applied ("0 committed"), replay skips what the
   # log holds, and the replayed copies and menu pointers stay. Cold WM1: an older replay's empty Account_Overview copy
   # stayed in the menu after the rerun, the Local Users tab showed nothing. Rewind to the convert commit first.
@@ -3678,7 +3777,8 @@ step_diff() {
   local ur; for ur in $unsel; do ob=${ob//,$ur/}; done   # GF-52: a rung selected only to be named is not a stop here
   bad=$(grep -E "^\| [0-9]+ \| (${ob//,/|}) \| (FAIL|INVALID|NOT RUN) " "$WORK/gate-summary.md" 2> /dev/null || true)
   if [ "$rc" = 1 ] || [ -n "$bad" ] || { [ "$rc" != 0 ] && [ "$rc" != 2 ]; } || [ ! -f "$WORK/gate-summary.md" ]; then
-    gate_open_nj_meta $(sed -n 's/.* \([0-9][0-9]*\) with REGRESSIONS to fix, \([0-9][0-9]*\) need a decision, \([0-9][0-9]*\) not measured yet.*/\1 \2 \3/p' "$WORK/gate-summary.md" 2> /dev/null | head -1); nj_file 12 "$GATE_OPEN_TITLE" "$WORK/gate-summary.md" 40 'FAIL|REVIEW|INVALID|NOT RUN'
+    local nw; nw=$(sed -n 's/^- journeys: .*; \([0-9][0-9]*\) failing journey(s) were never run on the old app.*/\1/p' "$WORK/gate-summary.md" 2> /dev/null | head -1 || true)   # no summary at all is a stop too, never a crash
+    gate_open_nj_meta $(sed -n 's/.* \([0-9][0-9]*\) with REGRESSIONS to fix, \([0-9][0-9]*\) need a decision, \([0-9][0-9]*\) not measured yet.*/\1 \2 \3 '"${nw:-0}"'/p' "$WORK/gate-summary.md" 2> /dev/null | head -1 || true); nj_file 12 "$GATE_OPEN_TITLE" "$WORK/gate-summary.md" 40 'FAIL|REVIEW|INVALID|NOT RUN'
   fi
   if [ -f "$WORK/heal.json" ]; then   # rows that may be a real defect of the upgrade stay open, with options and a recommendation
     python3 "$B/heal.py" finalize --work "$WORK" > /dev/null 2>&1 || true
@@ -3724,7 +3824,9 @@ step_gate() {
       { printf '# Pipeline result %s -> %s: NOT PASSED, changes of the app are still missing\n\n' "$SOURCE" "$TARGET"; sed 's/^/    /' "$ho"; } > "$WORK/SUMMARY.md"
       if grep -qvE '^[^ ]+ set-again: |^    open: ' "$ho"; then
         nj_meta info; nj_file 13 "upgrade complete except held replays (the local edits of these modules are NOT in the app)" "$ho" 40
-        nj_meta person "The upgrade is complete except held replays: their local edits are NOT in the app. What should we do?" "" "fix|Fix the replay and rerun from upgrade|Its log is named per line." "ack|Acknowledge the loss in writing|Write <Module>: <reason> in replay-held-ack.txt, one line per module."; nj_add 13 "Decision" "Fix the replay (its log is named per line) and rerun --from upgrade, or acknowledge the loss in writing: write one line per module, <Module>: <reason>, in $WORK/replay-held-ack.txt. An ack counts for the module it names only."
+        # UPG_CLI=ham has no replay script to repair: what could not go back is set by hand, and its line closed
+        if [ "${UPG_CLI:-mxcli}" = ham ]; then nj_meta person "The upgrade is complete except changes of the app that could not be put back. What should we do?" "" "fix|Set them again by hand|One line per change says what is missing; then close the module's line in replay-held-ack.txt." "ack|Acknowledge the loss in writing|Write <Module>: <reason> in replay-held-ack.txt, one line per module."; nj_add 13 "Decision" "Set the changes on the list again by hand and commit, or accept that they are gone. Either way write one line per module, <Module>: <what was done, or why it may go>, in $WORK/replay-held-ack.txt, then rerun --from build after a change by hand, else --from gate. A line that says 'putting its changes back failed' is tried again by a rerun --from update, as long as nobody changed the app since: do that first. For the other lines the update puts nothing more back. An ack counts for the module it names only."
+        else nj_meta person "The upgrade is complete except held replays: their local edits are NOT in the app. What should we do?" "" "fix|Fix the replay and rerun from upgrade|Its log is named per line." "ack|Acknowledge the loss in writing|Write <Module>: <reason> in replay-held-ack.txt, one line per module."; nj_add 13 "Decision" "Fix the replay (its log is named per line) and rerun --from upgrade, or acknowledge the loss in writing: write one line per module, <Module>: <reason>, in $WORK/replay-held-ack.txt. An ack counts for the module it names only."; fi
       fi
       if grep -qE '^[^ ]+ set-again: ' "$ho"; then
         nj_meta agent; nj_file 13 "upgrade complete except changes that must be set again (a person asked for it, and they are NOT in the app)" "$ho" 40 '^[^ ]+ set-again: |^    open: '

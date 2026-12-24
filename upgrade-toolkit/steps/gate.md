@@ -166,10 +166,11 @@ endpoints listed by name (E2E-15); both together: `PASS (on stand-in APIs: App A
    no file is INVALID, whatever the other rungs say. A row "handled" points at evidence that exists (a commit, a log, a
    diff row); "not relevant" says why the app does not use what changed. `not relevant (auto): <rule>: <fact>` entries
    from `--auto --facts` count as handled; the check prints `auto: N, human: N, open: N`, and the report gives that
-   line and the facts file. An auto entry is only as good as its fact: a fact you did not check is a wrong entry.
+   line and the facts file. `human` counts only an entry a person confirmed by name at its end, `(confirmed by <first and last name>)`; your own
+   entries are counted apart ("written without a person's name"). Never write a person's name on an entry they did not confirm. An auto entry is only as good as its fact: a fact you did not check is a wrong entry.
    The facts file is made by `release_impact.py --facts-from-mpr <original>.mpr --db-vendor <v> --db-version <n> --runtime-os linux
    --facts-out $W/facts.json` (steps/triage.md item 10); rerun the report with `--auto` to see "auto would also decide N rows
-   that carry a human entry" and the ones that differ in kind (T2F-3).
+   that carry a written entry" and the ones that differ in kind (T2F-3).
    A breaking, removal or runtime row about a feature the app uses cites a scan or a journey, not the build alone.
 
 11. Convert mappings (9 to 10 only, T2-1): `python3 $B/convertcheck.py --mappings <pre-convert app dir> app/`. Exit 0, or
@@ -269,7 +270,7 @@ per FAIL blocker, kept module and open release-impact row, with the option tried
 who decides, and the instrument gaps. A FAIL or kept module with no card is not reported as a dead end: run remedy.py.
 Then, in this order:
 0. Progress line (`Progress: N of M checks closed`), then the open items in `DECISIONS.md` ([decide.md](decide.md)).
-   Next line: `Changes: N (toolkit a, agent b, person c, unlabelled d)` from `bin/changelog.py` (gate.sh runs it when `$W/app` or `APP_REPO` is a git repo); the full list is `$W/CHANGES.md`. An unlabelled commit (no `Changed-By` / `Upgrade-Change` trailers) is a decision item: say who made it and why, or label the next one with `bin/appcommit.sh` (repair.md).
+   Next line: `Changes: N (toolkit a, agent b, person c, unlabelled d)` from `bin/changelog.py` (gate.sh runs it when `$W/app` or `APP_REPO` is a git repo); the full list is `$W/CHANGES.md`. An unlabelled commit (no `Changed-By` / `Upgrade-Change` trailers) is a decision item: say who made it and why, label it with a git note (the same two lines, `bin/changelog.py`), and use `bin/appcommit.sh` for the next one (repair.md).
 1. REGRESSION list (FAIL): cause, owner (module update, own code, platform), evidence file.
 2. INVALID list: what is needed to judge it (a test user for role X, a todo journey, a scanner with no coverage).
 3. Kept modules (unattended stop rule): "upgrade complete except kept modules: <list>", with the localedits line or

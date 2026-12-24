@@ -37,6 +37,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "repair"))
 import mprmodel  # noqa: E402
 import crosscalls  # noqa: E402  package_model, read_first_words, entity_names: the readers crosscalls.py already has
+import upgcli  # noqa: E402
 import missing_deps  # noqa: E402  REF_KEYS, QN, BUILTIN: the one definition of "a reference to a module"
 
 
@@ -124,7 +125,8 @@ def main():
         print(f"NOT CHECKED {pm} {ver}: {why}")
     print(f"absentmods: {len(needs)} absent module(s) needed" + (f", {len(unchecked)} update(s) NOT CHECKED (not clean)" if unchecked else ""))
     if needs:
-        print("  each is CE1613 at the build: install the module before the update (mxcli marketplace search/install), or hold "
+        print("  each is CE1613 at the build: install the module before the update (" + ("bin/marketplace.py search/download, then the Mendix CLI or Studio Pro"
+              if upgcli.cli() == "ham" else "mxcli marketplace search/install") + "), or hold "
               "the caller at its current version; the build-time stop is bin/repair/missing_module_stop.py")
     if a.json:
         json.dump({"checked": checked, "skipped": skipped, "needs": needs,

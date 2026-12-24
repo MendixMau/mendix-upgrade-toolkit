@@ -1686,6 +1686,19 @@ def chosen_by_ai(items, rows):
     return len(out), top, sum(1 for k, _, _ in out if k == 3)
 
 
+NEVER_ON_OLD = re.compile(r"^- journeys: .*; (\d+) failing journey\(s\) were never run on the old app", re.M)
+
+
+def never_on_old(gs):
+    """User paths that fail on the new app and were never run on the old one (gate.sh, T34): no regression, and never "nothing broken"."""
+    m = NEVER_ON_OLD.search(gs or "")
+    return int(m.group(1)) if m else 0
+
+
+def paths_say(n):
+    return f"{n} user {'path fails' if n == 1 else 'paths fail'} on the new app; the old app never ran {'it' if n == 1 else 'them'}, so the cause is not known"
+
+
 def rung1_say(work, gs):
     """On the second rung's page, before its own final check exists: what the first rung measured, from its gate summary and the ladder
     (the page said "nothing has been measured yet" over 37 passed journeys; issue 17). None when this is not a second rung or it has a gate."""
@@ -1701,6 +1714,9 @@ def rung1_say(work, gs):
     left = ", ".join(x for x in ((f"{dec} to decide" if dec else ""), (f"{unm} not measured" if unm else "")) if x)
     if reg:
         return ("bad", f"On Mendix {v1}: {reg} {'thing' if reg == 1 else 'things'} worked on the old app and fail on the new one. Mendix {v2} is not tested yet.")
+    nw = never_on_old(cp.rd(os.path.join(base, "gate-summary.md")))
+    if nw:
+        return ("wait", f"On Mendix {v1}: {paths_say(nw)}. Mendix {v2} is not tested yet.")
     return ("ok" if not left else "none", f"On Mendix {v1}: nothing broke" + (f" ({left})" if left else "") + f". Mendix {v2} is not tested yet.")
 
 
@@ -1806,6 +1822,8 @@ def brief(work, model, rows, g, tl):
         broken = ("none", "Nothing is known to be broken, because nothing has been measured yet.")
     elif reg:
         broken = ("bad", f"{reg} {'thing' if reg == 1 else 'things'} worked on the old app and fail on the new one.")
+    elif never_on_old(gs):
+        broken = ("wait", paths_say(never_on_old(gs)) + ".")
     else:
         broken = ("ok", "Nothing found broken so far.")
     # a step that stopped on a regression found it before the final check ran (lane B, PSOP afterwalk: "nothing is known to be broken" over
@@ -1823,7 +1841,7 @@ def brief(work, model, rows, g, tl):
                     for m in [re.search(r"(\d+) content lost\)", r["detail"])] if m), 0)
         sc = (f"{scr} {'screen' if scr == 1 else 'screens'} changed and {'waits' if scr == 1 else 'wait'} for your look"
               + (f" ({scl} had content where the new screen is empty, open those first)" if scl else "") + ".")
-        broken = ("bad" if broken[0] == "bad" else "wait", ("Nothing counted as broken. " if broken[0] != "bad" else broken[1] + " ") + sc)
+        broken = ("bad" if broken[0] == "bad" else "wait", ("Nothing counted as broken. " if broken[0] == "ok" or broken[0] != "bad" and not never_on_old(gs) else broken[1] + " ") + sc)
     gone = sorted({ln.split()[0] for ln, _why in heldreplays.open_lines(work)})
     if gone:   # updated modules whose changes of the app are not back: first, so the terminal brief never cuts it off
         broken = ("bad" if broken[0] == "bad" else "wait", f"Changes of the app are still missing in {', '.join(gone[:3])}{', ...' if len(gone) > 3 else ''} after the update (replay-held.txt). {broken[1]}")
@@ -1848,6 +1866,10 @@ def brief(work, model, rows, g, tl):
             unmeasured = "The old app is recorded as the reference. The new app is tested against it after the conversion."
         else:
             unmeasured = "The tests run in the Test step, which has not started."
+    elif never_on_old(gs):   # the journeys check did run: it failed, and only the old app's side is missing
+        rest = unm - (1 if re.search(r"^- journeys: not measured yet: ", gs, re.M) else 0)   # beside a real regression it is not in that count
+        unmeasured = ("The user paths have no result from the old app to compare with."
+                      + (f" {rest} other {'check has' if rest == 1 else 'checks have'} not run yet." if rest > 0 else ""))
     elif unm:
         unmeasured = f"{unm} {'check has' if unm == 1 else 'checks have'} not run yet. That is not a failure: nobody knows yet."
     else:

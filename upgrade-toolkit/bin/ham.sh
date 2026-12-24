@@ -11,6 +11,9 @@
 # ham.sh <ver> [mx] update-widgets <App.mpr>             the widgets of every page to the packages in widgets/
 # ham.sh <ver> [mx] rename-design-properties <App.mpr>   design properties and options the theme renamed
 # ham.sh <ver> grant-roles <App.mpr> <GRANTS>            GRANTS: one "user role<TAB>Module.Role" a line (repair/modroles.py --grants)
+# ham.sh <ver> replace-module <App.mpr> <PACKAGE.mpk> <MODULE> <MODULE VERSION>   the module becomes the package, changes of the app
+#   in it are LOST without a word: call bin/hamupdate.py, which compares first. The app must say the new version afterwards.
+# ham.sh <ver> run-script <App.mpr> <FILE.scm>   a script another tool of this toolkit wrote (bin/hamback.py); it saves the app itself
 #   These write the app. The storage format stays what it was: the Mendix CLI saves every app as MPR v2 (one file per unit), so
 #   an MPR v1 app is written back as v1 afterwards. grant-roles reads the model again and fails when a role is not there.
 #   Its backup folder .mendix-cache/ is kept out of the app's Git repository through .git/info/exclude.
@@ -21,15 +24,21 @@
 #   4 = it did not finish: a check has no "The app contains:" line then (never "0 errors"); a repair may have written, so undo it.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-usage() { echo "usage: ham.sh <ver> [mx] check <App.mpr> [-j OUT.json] | update-widgets <App.mpr> | rename-design-properties <App.mpr> | grant-roles <App.mpr> <GRANTS>" >&2; exit 2; }
+usage() { echo "usage: ham.sh <ver> [mx] check <App.mpr> [-j OUT.json] | update-widgets <App.mpr> | rename-design-properties <App.mpr> | grant-roles <App.mpr> <GRANTS> | replace-module <App.mpr> <PACKAGE.mpk> <MODULE> <VERSION> | run-script <App.mpr> <FILE.scm>" >&2; exit 2; }
 [ $# -ge 2 ] || usage
 ver=$1; shift
 [ "$1" != mx ] || shift
 cmd=${1:-}; [ -n "$cmd" ] || usage; shift
-case $cmd in check|update-widgets|rename-design-properties|grant-roles) ;; *) false ;; esac || { echo "ham.sh: '$cmd' has no HAM version in this toolkit yet (UPG_CLI=ham): not run, and nothing else was used instead" >&2; exit 64; }
+case $cmd in check|update-widgets|rename-design-properties|grant-roles|replace-module|run-script) ;; *) false ;; esac || { echo "ham.sh: '$cmd' has no HAM version in this toolkit yet (UPG_CLI=ham): not run, and nothing else was used instead" >&2; exit 64; }
 mpr=${1:-}; [ -n "$mpr" ] || usage; shift
 json="" grants=""
 if [ "$cmd" = grant-roles ]; then grants=${1:-}; [ -s "$grants" ] || usage; shift; fi
+scm=""; if [ "$cmd" = run-script ]; then scm=${1:-}; [ -s "$scm" ] || usage; shift; fi
+if [ "$cmd" = replace-module ]; then
+  mpk=${1:-}; mod=${2:-}; mver=${3:-}; [ -s "$mpk" ] && [ -n "$mver" ] || usage; shift 3
+  case $mod in *[!A-Za-z0-9_]*|"") usage ;; esac; case $mver in *[!A-Za-z0-9._+-]*) usage ;; esac; case $mpk in *[\"\\]*) usage ;; esac
+  mpk=$(cd "$(dirname "$mpk")" && pwd)/$(basename "$mpk")
+fi
 if [ "$cmd" = check ] && [ "${1:-}" = -j ]; then json=${2:-}; [ -n "$json" ] || usage; shift 2; fi
 [ $# = 0 ] || usage
 [ -f "$mpr" ] || { echo "ham.sh: $mpr: no such file" >&2; exit 2; }
@@ -46,16 +55,28 @@ if [ "$cmd" != check ]; then
   ex=$(git -C "$app" rev-parse --git-path info/exclude 2> /dev/null) && case $ex in /*) ;; *) ex=$app/$ex ;; esac
   [ -z "$ex" ] || grep -qxF '.mendix-cache/' "$ex" 2> /dev/null || { mkdir -p "$(dirname "$ex")"; echo '.mendix-cache/' >> "$ex"; }
   was=v1; ! v2 || was=v2
-  if [ "$cmd" = grant-roles ]; then
-    python3 "$here/hamgrants.py" script "$grants" > "$t/grants.scm" || exit 2
+  made() { python3 -c 'import sqlite3, sys; print(sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True).execute("select _ProductVersion from _MetaData").fetchone()[0])' "$mpr"; }
+  if [ "$cmd" = replace-module ]; then
+    from=$(made) || stop "the app's Mendix version could not be read"
+    case $from in [0-9].*|10.*) echo "ham.sh: the app is on Mendix $from and the Mendix CLI writes no app below 11: update $mod after the convert. Nothing changed" >&2; exit 64 ;; esac
+  fi
+  if [ "$cmd" = grant-roles ] || [ "$cmd" = replace-module ] || [ "$cmd" = run-script ]; then
+    if [ "$cmd" = run-script ]; then cp "$scm" "$t/do.scm"
+    elif [ "$cmd" = grant-roles ]; then python3 "$here/hamgrants.py" script "$grants" > "$t/do.scm" || exit 2
+    else printf '(import (scheme base) (mendix))\n(import-module! "%s" (quote replace) (quote (as |%s|)) (quote (marketplace (version "%s"))))\n(save!)\n' "$mpk" "$mod" "$mver" > "$t/do.scm"; fi
     if [ $was = v1 ]; then   # the Mendix CLI refuses a write to an app it has never saved; this save makes it v2, undone below
       printf '(import (scheme base) (mendix))\n(save!)\n' > "$t/save.scm"; run script run "$mpr" "$t/save.scm" || stop "the first save failed"
     fi
-    run script run "$mpr" "$t/grants.scm" || stop "the script failed (exit $?)"
+    run script run "$mpr" "$t/do.scm" || stop "the script failed (exit $?)"
   else run legacy "$cmd" "$mpr" || stop "exit $?"; fi
   if [ $was = v1 ] && v2; then run legacy apply-mpr-format-v1 "$mpr" || stop "the app is MPR v2 now and could not be written back as v1"; fi
   now=v1; ! v2 || now=v2; [ $now = $was ] || stop "the storage format went from MPR $was to $now"
   [ "$cmd" != grant-roles ] || python3 "$here/hamgrants.py" verify "$grants" "$mpr" || stop "the roles are not all in the model"
+  if [ "$cmd" = replace-module ]; then
+    [ "$(made)" = "$from" ] || stop "the app went from Mendix $from to $(made)"
+    python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import localedits as l; m = {x["name"]: x["version"] for x in l.modules(sys.argv[2])}; sys.exit(m.get(sys.argv[3]) != sys.argv[4])' \
+      "$here" "$mpr" "$mod" "$mver" || stop "the app does not say that $mod is on $mver"
+  fi
   echo "ham.sh: $cmd done (MPR $was)"; exit 0
 fi
 rc=0
