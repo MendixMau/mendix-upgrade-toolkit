@@ -18,13 +18,14 @@ if sys.argv[1] == "legacy": shutil.rmtree(v2); sys.exit(0)
 if sys.argv[1] == "app":   # the check: one error more when WRONG says so and the app's own page is back
     import json
     con = sqlite3.connect(mpr); back = any(b"ACT_Own" in bytes(d) for d, in con.execute("select Contents from Unit"))
-    n = 1 if wrong == "new-error" and back else 0
+    n = 1 if back and (wrong == "old-error" or wrong == "new-error" and "/before/" not in mpr) else 0   # old-error: the app had it before the update too
     json.dump({"total-problems": n, "errors": [{"code": "CE1613", "message": "gone"}] * n}, open(sys.argv[sys.argv.index("-j") + 1], "w")); sys.exit(1 if n else 0)
 src = open(sys.argv[4]).read(); m = re.search(r'import-module! "([^"]+)" (?:\\'|\\(quote )replace', src)
 if m and not os.path.isdir(v2): print("MML5012 save once to convert this project"); sys.exit(64)
 os.makedirs(v2, exist_ok=True); open(v2 + "/a.mxunit", "w").close()
 b = re.search(r'open-app! "([^"]+)" .Before', src)
 if b:
+    open(os.path.dirname(os.path.dirname(mpr)) + "/asked.scm", "w").write(src)
     if wrong == "crash": print("(error MML9999 no)"); sys.exit(64)
     con, old = sqlite3.connect(mpr), sqlite3.connect(b[1])
     rows = lambda c: [(bytes(u), p, bson.decode(d)) for u, p, d in c.execute("select UnitID, ContainerID, Contents from Unit")]
@@ -52,7 +53,7 @@ def swap(x):
     if isinstance(x, dict): return {k: swap(v) for k, v in x.items()}
     if isinstance(x, list): return [swap(v) for v in x]
     return fresh(x) if isinstance(x, bytes) and len(x) == 16 else x
-con.execute("delete from Unit where ContainerID=?", (root,))
+con.execute("delete from Unit where UnitID<>? and ContainerID is not null", (root,))
 for u, p, d in read(pk):
     if d["$Type"] == "Projects$ModuleImpl": proot = u
 for u, p, d in read(pk):
@@ -85,7 +86,22 @@ def widget(value, colour):
                            "Value": {"$ID": i("wc"), "$Type": "Forms$CustomDesignPropertyValue", "Value": colour}}]}}
 
 
-def docs(mode="double", colour="#fff", caption="Hello", to="end", extra=False, constant=True, old_style=False, size="L"):
+def mf(name, note="", kind="Microflow"):
+    return {"$ID": i(kind + name), "$Type": "Microflows$" + kind if kind != "JavaAction" else "JavaActions$JavaAction", "Name": name, "Documentation": note}
+
+
+def kinds(who):
+    """What only a person may set again. who: app, old (the installed package) or new (the next version)."""
+    own = "changed in the app" if who == "app" else ""
+    out = [mf("JA_Send", own, "JavaAction"), mf("Twin", own), mf("Twin", "", "Nanoflow")]
+    if who != "new":
+        out.append(mf("Dropped", own))
+    if who != "old":
+        out.append(mf("Fresh", who))
+    return out
+
+
+def docs(mode="double", colour="#fff", who="", caption="Hello", to="end", extra=False, constant=True, old_style=False, size="L"):
     page = {"$ID": i("page"), "$Type": "Forms$Page", "Name": "Overview", "Widgets": [2, text(caption, old_style), widget(mode, colour)]}
     if size != "L":
         page["Widgets"][1]["Appearance"]["DesignProperties"][1]["Value"]["Properties"][0]["Value"]["Option"] = size
@@ -96,7 +112,9 @@ def docs(mode="double", colour="#fff", caption="Hello", to="end", extra=False, c
         out.append({"$ID": i("c"), "$Type": "Constants$Constant", "Name": "Limit", "DefaultValue": "5", "Type": {"$ID": i("ct"), "$Type": "DataTypes$IntegerType"}})
     if extra:
         out.append({"$ID": i("own"), "$Type": "Microflows$Microflow", "Name": "ACT_Own", "Objects": [3], "Flows": [3]})
-    return out
+    if who == "app":
+        out[2]["Entities"][1]["Attributes"].append({"$ID": i("at"), "$Type": "DomainModels$Attribute", "Name": "Extra"})
+    return out + (kinds(who) if who else [])
 
 
 def model(path, version, ds, installed, mendix="11.18.0"):
@@ -107,8 +125,9 @@ def model(path, version, ds, installed, mendix="11.18.0"):
     add = lambda u, c, n, d: con.execute("insert into Unit values (?,?,?,?)", (u, c, n, bson.encode(d)))
     add(i("proj"), None, "", {"$ID": i("proj"), "$Type": "Projects$Project"})
     add(i("mod"), i("proj"), "Modules", {"$ID": i("mod"), "$Type": "Projects$ModuleImpl", "Name": "Shop", "FromAppStore": installed, "AppStoreVersion": version, "AppStorePackageIdString": "77"})
+    add(i("fo"), i("mod"), "Folders", {"$ID": i("fo"), "$Type": "Projects$Folder", "Name": "Own"})
     for d in ds:
-        add(d["$ID"], i("mod"), "Documents", d)
+        add(d["$ID"], i("fo" if d["Name" if "Name" in d else "$Type"] == "ACT_Own" else "mod"), "Documents", d)
     con.commit(); con.close()
 
 
@@ -121,8 +140,10 @@ def pack(version, ds):
 EDITED = dict(caption="Hello, colleague", to="check", extra=True, constant=False)
 shutil.rmtree(T, ignore_errors=True); os.makedirs(f"{T}/cache"); os.makedirs(f"{T}/app")
 open(f"{T}/mendix", "w").write(STUB); os.chmod(f"{T}/mendix", 0o755)
-pack("1.0.0", docs(old_style=True)); pack("2.0.0", docs(caption="Hello from 2"))
-edits = {"clean": {}, "style": {"size": "S"}, "reset": {"mode": "single"}, "colour": {"colour": "#f00"}, "step-deleted": {"constant": False}, "step-files": EDITED, "ignores": {}, "nopackage": EDITED, "nopackage-force": EDITED, "label": {}, "crash": {}, "ten": {}, "own-ids": {}, "again": EDITED}.get(case, EDITED)
+K = case == "kinds"
+pack("1.0.0", docs(old_style=True, who="old" if K else "")); pack("2.0.0", docs(caption="Hello from 2", who="new" if K else ""))
+LONG = "The same sixty characters at the start of a text, and more after them "
+edits = {"clean": {}, "style": {"size": "S"}, "reset": {"mode": "single"}, "colour": {"colour": "#f00"}, "kinds": {"who": "app"}, "ids": {"caption": LONG + "one"}, "step-deleted": {"constant": False}, "step-files": EDITED, "ignores": {}, "nopackage": EDITED, "nopackage-force": EDITED, "label": {}, "crash": {}, "ten": {}, "own-ids": {}, "again": EDITED}.get(case, EDITED)
 app = f"{T}/app/App.mpr"; model(app, "1.0.0", docs(**edits), True, "10.24.0" if case == "ten" else "11.18.0")
 if case.startswith("nopackage"):
     os.remove(f"{T}/cache/77-1.0.0.mpk")
@@ -160,13 +181,24 @@ if case == "list":
     e = json.load(open(f"{T}/le.json"))[0]
     print("verdict:", subprocess.run([sys.executable, f"{B}/uiedits.py", f"{T}/le.json", "Shop"], capture_output=True, text=True).stdout.strip())
     print(subprocess.run([sys.executable, f"{B}/uiedits.py", "--changes", f"{T}/le.json", "Shop"], capture_output=True, text=True).stdout)
+if case == "ids":   # a second look at the same app, and one after an edit far into the same text
+    lid = lambda out: out.rsplit("list=", 1)[-1].split()[0]
+    a = lid(p.stdout); b = lid(subprocess.run(cmd, env=env, capture_output=True, text=True).stdout)
+    model(app, "1.0.0", docs(caption=LONG + "two"), True); c = lid(subprocess.run(cmd, env=env, capture_output=True, text=True).stdout)
+    print("same app:", "same id" if a == b else "another id", "| after another edit:", "same id" if a == c else "another id")
 if case.startswith("back"):
     env["WRONG"] = case[5:]
+    if case in ("back-odd-name", "back-other-version"):
+        d = json.load(open(f"{T}/saved/changes.json"))
+        if case == "back-odd-name": d["back"][0]["element"] = "MICROFLOW Shop.x) (delete-everything!"
+        else: d["to"] = "3.0.0"
+        json.dump(d, open(f"{T}/saved/changes.json", "w"))
     p = subprocess.run([sys.executable, f"{B}/hamback.py", "-p", app, "--before", f"{T}/before", "--changes", f"{T}/saved/changes.json", "--held", f"{T}/held.txt"], env=env, capture_output=True, text=True)
     print(p.stdout + p.stderr); print("back exit", p.returncode)
     con = sqlite3.connect(app); us = [bson.decode(d) for d, in con.execute("select Contents from Unit")]
     f = [d for d in us if d.get("Name") == "ACT_Save"]
     print("ACT_Save:", len(f), "goes to", next(o["Caption"] for o in f[0]["Objects"][1:] if o["$ID"] == f[0]["Flows"][1]["DestinationPointer"]) if len(f[0]["Objects"]) > 1 else "nothing",
           "| ACT_Own:", sum(d.get("Name") == "ACT_Own" for d in us), "| page says", next(d["Widgets"][1]["Caption"] for d in us if d["$Type"] == "Forms$Page"), "v2" if os.path.isdir(f"{T}/app/mprcontents") else "v1")
+    print("asked for:", *[x.strip() for x in open(f"{T}/asked.scm") if "ACT_Own" in x] if os.path.exists(f"{T}/asked.scm") else ["nothing"])
     print("held file:", open(f"{T}/held.txt").read() if os.path.exists(f"{T}/held.txt") else "none")
 print("left in TMP:", [x for x in os.listdir(T) if x.startswith(("ham.", "hamdiff.", "hamback."))])

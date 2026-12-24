@@ -15,6 +15,7 @@ import argparse, collections, glob, json, os, re, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import hamdiff  # noqa: E402
+import localedits  # noqa: E402
 import mprmodel  # noqa: E402
 
 BUILD_REPAIRS = {"CE0463", "CE6083", "CE6085", "CE6087"}
@@ -34,9 +35,13 @@ def put_back(mpr, before, d):
     old = glob.glob(os.path.join(before, "*.mpr"))
     if len(old) != 1:
         raise hamdiff.Stop(f"{before} holds no single .mpr")
+    on = {m["name"]: m["version"] for m in localedits.modules(mpr)}.get(mod)
+    if on != ver:
+        raise hamdiff.Stop(f"{mod} is on {on}, not on {ver}: this list belongs to another update")
     with tempfile.TemporaryDirectory(prefix="hamback.") as t:
         hamdiff.script(hamdiff.binary(), old[0], "", t)   # both apps in the same Mendix version and format
-        was = errors(mpr, ver)
+        # an error the app had in its own version of a document went away with the update and comes back with the document: not a new one
+        was = errors(mpr, ver) | errors(old[0], ver)
         out = ["(import (scheme base) (mendix))", f"(open-app! {hamdiff.quote(old[0])} 'Before)", "(allow-marketplace-writes"]
         for x in d["back"]:
             q = x["element"].partition(" ")[2]

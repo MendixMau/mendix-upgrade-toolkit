@@ -1409,8 +1409,10 @@ Decide, in writing: (a) wrap it in a host app (an app with a home page, a theme 
   # mxcli runs here and the model is Mendix 10+ (mx below 10 has no module-import); otherwise localedits.py prints
   # "element contents NOT compared" itself, never a bare "unchanged". UPG_TRIAGE_MXCLI_DIFF=0 opts out (about 1 to 2 min per module).
   local pv; pv=$(project_version "$MPR")
-  if ham_on; then [ "${pv%%.*}" -lt 10 ] 2> /dev/null || le+=(--ham-diff)   # in scratch copies, about 80 s for 8 modules (bin/hamdiff.py)
-  elif [ "${UPG_TRIAGE_MXCLI_DIFF:-1}" != 0 ] && [ -n "${MXCLI:-}" ] && [ -x "$MXCLI" ] && [ "${pv%%.*}" -ge 10 ] 2> /dev/null; then le+=(--mxcli-diff); fi
+  if ham_on; then   # in scratch copies, about 80 s for 8 modules (bin/hamdiff.py)
+    local UPG_TRIAGE_MXCLI_DIFF=0; [ "${pv%%.*}" -lt 10 ] 2> /dev/null || le+=(--ham-diff)
+  fi
+  if [ "${UPG_TRIAGE_MXCLI_DIFF:-1}" != 0 ] && [ -n "${MXCLI:-}" ] && [ -x "$MXCLI" ] && [ "${pv%%.*}" -ge 10 ] 2> /dev/null; then le+=(--mxcli-diff); fi
   # GA1: "rerun --from triage" after the module plan stop repeated all of localedits (about 15 minutes of mxcli diff): reuse it while
   # the model, the args and the mxcli build are the same (bin/localedits_cache.sh; UPG_LOCALEDITS_FRESH=1 redoes it)
   if [ "$DRY" != 1 ] && rc=$(bash "$B/localedits_cache.sh" check "$APP" "$WORK" "${le[@]}"); then
@@ -2336,8 +2338,9 @@ run_stepupdate() { # run_stepupdate PLAN label
   plan_loss_apply
   # an MPR name with a space broke the unquoted {mpr} in T1, T4, T8: quote it
   if [ -n "$cmd" ] && [[ "$cmd" != *"'{mpr}'"* ]] && [[ "$cmd" != *'"{mpr}"'* ]]; then cmd=${cmd//\{mpr\}/\'\{mpr\}\'}; fi
-  local envs=("UPG_ROOT=$RUN" "UPG_JARS_BY_REPAIR=1" "UPG_HAM_ACCEPTED=$WORK/ham-accept.txt")   # AGO1: step_build runs sync-java-dependencies and jardedupe (repair rows 2 and 3)
+  local envs=("UPG_ROOT=$RUN" "UPG_JARS_BY_REPAIR=1")   # AGO1: step_build runs sync-java-dependencies and jardedupe (repair rows 2 and 3)
   [ -z "$cmd" ] || envs+=("UPG_UPDATE_CMD=$cmd")
+  ! ham_on || envs+=("UPG_HAM_ACCEPTED=$WORK/ham-accept.txt")
   # F1 (Purchase Request 10.24, real run): an edited module the judgment says to update anyway (and replay the edits) was
   # always KEPT, since --unattended keeps every refused module. $WORK/force-ui.txt names them, one per line.
   local fu=()
@@ -2533,40 +2536,49 @@ PY
 # which says per change whether a script can put it back: update and put back, keep the module, or update it and lose the changes.
 ham_kept() {
   [ "$DRY" != 1 ] && [ -s "$APP/.stepupdate/kept.txt" ] || return 0
-  local m rest log list lid n=0
+  local m rest log list lid q why opts ws n=0
   while read -r m rest; do
     case "$rest" in *"local edits refuse the update"*|*"elements could not be read"*) ;; *) continue ;; esac
     log=$(ls -t "$APP/.stepupdate/"step*-"$m.log" 2> /dev/null | head -1 || true); n=$((n + 1))
     list=$(sed -n '/^refusing to update/,/^Save them first/p' "$log" 2> /dev/null | grep -v '^Save them first' || true)
     lid=$(sed -n 's/^Save them first.* list=\([0-9a-f]*\)$/\1/p' "$log" 2> /dev/null | tail -1 || true)
     if [[ "$rest" = *"could not be read"* ]]; then
-      nj_meta person "$m was not updated: it could not be compared with its own package, so nobody knows which changes of the app an update would lose. What should we do?" \
-        "none:only the owner knows whether this module was changed" "keep|Keep $m at its version|Written to step-keep.txt." "studio|A person updates it in Studio Pro|With a compare against the package, then rerun."
-      nj_writes "keep|step-keep.txt|$m # kept: it could not be compared with its package"
+      q="$m was not updated: it could not be compared with its own package, so nobody knows which changes of the app an update would lose. What should we do?"
+      why="none:only the owner knows whether this module was changed"
+      opts=("keep|Keep $m at its version|Written to step-keep.txt." "studio|A person updates it in Studio Pro|With a compare against the package, then rerun.")
+      ws=("keep|step-keep.txt|$m # kept: it could not be compared with its package")
     else
-      nj_meta person "$m was not updated: the app changed it, and an update loses those changes. What should we do?" \
-        "none:only the owner knows whether these changes are still wanted" \
-        "back|Update $m and put the changes back|$(grep -c '(can go back by script)' <<< "$list" || true) by script, $(grep -c '(for a person: ' <<< "$list" || true) for a person to set again; the gate waits for those." "keep|Keep $m at its version|Written to step-keep.txt; its old version may give errors on Mendix $TARGET." \
-        "lose|Update $m and lose the changes listed|They stay in the app's Git history and in saved-edits/$m/changes.json."
-      nj_writes "back|step-keep.txt|-$m" "back|force-ui.txt|$m # a person chose: update, then put the changes back (UPG_CLI=ham)" "back|ham-accept.txt|$m list=$lid" "back|ham-back.txt|$m" \
-        "keep|step-keep.txt|$m # kept for the changes of the app in it" \
-        "lose|step-keep.txt|-$m" "lose|force-ui.txt|$m # a person accepted that the listed changes are lost (UPG_CLI=ham)" "lose|ham-accept.txt|$m list=$lid" "lose|ham-back.txt|-$m"
+      q="$m was not updated: the app changed it, and an update loses those changes. What should we do?"
+      why="none:only the owner knows whether these changes are still wanted"
+      opts=("back|Update $m and put the changes back|$(grep -c '(can go back by script)' <<< "$list" || true) by script, $(grep -c '(for a person: ' <<< "$list" || true) for a person to set again; the gate waits for those."
+        "keep|Keep $m at its version|Written to step-keep.txt; its old version may give errors on Mendix $TARGET."
+        "lose|Update $m and lose the changes listed|They stay in the app's Git history and in saved-edits/$m/changes.json.")
+      ws=("back|step-keep.txt|-$m" "back|force-ui.txt|$m # a person chose: update, then put the changes back (UPG_CLI=ham)" "back|ham-accept.txt|$m list=$lid" "back|ham-back.txt|$m"
+        "keep|step-keep.txt|$m # kept for the changes of the app in it" "keep|ham-back.txt|-$m" "lose|step-keep.txt|-$m"
+        "lose|force-ui.txt|$m # a person accepted that the listed changes are lost (UPG_CLI=ham)" "lose|ham-accept.txt|$m list=$lid" "lose|ham-back.txt|-$m")
     fi
+    nj_meta person "$q" "$why" "${opts[@]}"; nj_writes "${ws[@]}"
     nj_add 13 "Decision" "${list:-See $log.}"
   done < <(sort "$APP/.stepupdate/kept.txt")
   [ "$n" = 0 ] || nj_flush   # never parked: what follows works on the modules this leaves
 }
 
 # ham_back: the changes of the app go back into the modules a person chose that for (ham-back.txt), each module in a commit of its own
-# ("replay: <Module>"). What a script cannot put back, or all of it when the script fails, is held: the gate stops on it (heldreplays.py).
+# ("replay: <Module>"), and only over the update of this run that the saved list describes: not updated after all, or closed by a person since:
+# left alone, an older update's state would go over today's app. What a script cannot put back, or all of it when the script fails, is held: the gate stops on it (heldreplays.py).
 ham_back() {
   [ "$DRY" != 1 ] && [ -s "$WORK/ham-back.txt" ] || return 0
-  local m c rc before list held="$WORK/replay-held.txt"
+  local m c rc to start before list held="$WORK/replay-held.txt"
+  start=$(cat "$WORK/state/rung-start-rev" 2> /dev/null || cat "$WORK/state/original-rev" 2> /dev/null || true); start=${start%%[[:space:]]*}
+  [ -z "$start" ] || git_app merge-base --is-ancestor "$start" HEAD 2> /dev/null || start=""
   while read -r m <&3; do
     [[ "$m" =~ ^[A-Za-z0-9_]+$ ]] || continue
     list="$WORK/saved-edits/$m/changes.json"
-    c=$(git_app log --format='%h %s' 2> /dev/null | awk -v s="step: $m " 'index($0, " " s) == index($0, " ") && c == "" { c = $1 } END { print c }')
-    [ -n "$c" ] && [ -s "$list" ] || continue   # not updated (yet): its changes are in the app
+    [ -s "$list" ] && ! grep -q "^$m " "$APP/.stepupdate/kept.txt" 2> /dev/null || continue   # not updated (yet): its changes are in the app
+    ! grep -q "^$m " "$WORK/replay-held-ack.txt" 2> /dev/null || { note "$m: a person closed its missing changes (replay-held-ack.txt), nothing is put back over that"; continue; }
+    to=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("to", ""))' "$list" 2> /dev/null || true); [ -n "$to" ] || continue
+    c=$(git_app log --format='%h %s' ${start:+"$start..HEAD"} 2> /dev/null | awk -v s="step: $m $to (" 'index($0, " " s) == index($0, " ") && c == "" { c = $1 } END { print c }')
+    [ -n "$c" ] || { note "$m: no update to $to in this run, so there is nothing to put back"; continue; }
     git_app log --format=%s "$c..HEAD" 2> /dev/null | grep -xF "replay: $m${UPG_PHASE:+ ($UPG_PHASE)}" > /dev/null && continue
     if [ -f "$held" ]; then grep -v "^$m held: " "$held" > "$held.n" || true; mv "$held.n" "$held"; fi
     [ -z "$(git_app status --porcelain 2> /dev/null)" ] || die4 "the app has uncommitted changes, so putting the changes in $m back could not be undone. Commit or remove them, then rerun"
@@ -2578,6 +2590,7 @@ ham_back() {
     if [ "$rc" = 0 ] && commit_app "replay: $m${UPG_PHASE:+ ($UPG_PHASE)}" replay "replay-$m"; then
       note "$m: $(grep -c '^back: ' "$WORK/ham-back-$m.out" || true) change(s) of the app put back after the update, $(grep -c "^$m held: " "$held" 2> /dev/null || true) for a person (the gate waits for those)"; continue
     fi
+    [ "$rc" != 0 ] || rc="0, but the commit was refused: storage format"
     git_app checkout -q -- . 2> /dev/null || true
     git_app ls-files -z --others --exclude-standard 2> /dev/null | (cd "$APP" && xargs -0 rm -f --)
     printf '%s held: putting its changes back failed (exit %s), so all of them are missing: %s (log: %s)\n' "$m" "$rc" "$list" "$WORK/ham-back-$m.out" >> "$held"
@@ -2589,6 +2602,7 @@ ham_back() {
 # (diagram-only, UI and constants replayed, unreadable but unedited, files kept as copies, vendor drops nothing uses, associations
 # of other modules replayed with their ids) and a second stepupdate pass updates the routed modules; only HOLD rows stay kept.
 route_kept() {
+  if ham_on; then ham_kept; ham_back; return 0; fi   # editroute.py reads and writes through mxcli
   if [ "$DRY" = 1 ]; then x python3 "$B/editroute.py" plan --work "$WORK" --app "$APP" --original "$WORK/original.mpr" --plan "$WORK/plan.txt"; return 0; fi
   [ -s "$APP/.stepupdate/kept.txt" ] || return 0
   local rc=0 le=()
@@ -2616,6 +2630,7 @@ route_kept() {
 # An association a KEPT module owns into a module that WAS updated is gone: planorder puts the target first because the owner's own
 # update puts it back, and a kept owner has none (11.18 field run: 12 CE1613 that hid every other error). Replayed with its id.
 kept_owner_assocs() {
+  ! ham_on || return 0   # as route_kept; the step's idcheck still stops on an association that is gone
   if [ "$DRY" = 1 ]; then x python3 "$B/editroute.py" assocs --work "$WORK" --app "$APP" --original "$WORK/original.mpr"; return 0; fi
   local rc=0 chk="$B/mxcli-container.sh"; [ -z "${MXCLI:-}" ] || [ ! -x "$MXCLI" ] || chk=$MXCLI
   xo "$WORK/editroute-assocs.out" env UPG_MXCLI_CHECK="$chk" python3 "$B/editroute.py" assocs --work "$WORK" --app "$APP" --original "$WORK/original.mpr" || rc=$?
@@ -2670,7 +2685,8 @@ step_update() {
     x python3 "$B/crosscalls.py" "$WORK/original.mpr" --kept '' --own "${opf[@]}"
   fi
   run_stepupdate "$WORK/plan.txt" post-convert
-  if ham_on; then ham_kept; ham_back; else route_kept; kept_owner_assocs; fi
+  route_kept
+  kept_owner_assocs
   replay_edits
   held_routes
   set_again || true   # the gate asks again, and stops when it still cannot tell
