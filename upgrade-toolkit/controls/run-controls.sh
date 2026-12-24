@@ -14708,7 +14708,7 @@ cat > $HR/mendix <<'SH'
 echo "mendix $*" >> "$HAM_CALLS"; [ -z "${MENDIX_PAT:-}" ] || echo "got the key" >> "$HAM_CALLS"
 app=$(dirname "$3"); [ "$2" != apply-mpr-format-v1 ] || { [ "${HAM_BAD:-}" = stays-v2 ] || rm -rf "$app/mprcontents"; exit 0; }
 [ "${HAM_BAD:-}" != fails ] || exit 64
-[ "$1" != script ] || [ -d "$app/mprcontents" ] || ! grep -q add-module-roles "$4" || { echo "MML5012 Save once to convert this project"; exit 64; }   # as the real one
+[ "$1" != script ] || [ -d "$app/mprcontents" ] || { grep -q 'save!' "$4" && ! grep -q add-module-roles "$4"; } || { echo "MML5012 Save once to convert this project"; exit 64; }   # as the real one
 mkdir -p "$app/mprcontents"; : > "$app/mprcontents/a.mxunit"
 [ "$1" = script ] && [ "${HAM_BAD:-}" != no-role ] && grep -q add-module-roles "$4" || exit 0
 python3 - "$3" "$4" <<'PY'
