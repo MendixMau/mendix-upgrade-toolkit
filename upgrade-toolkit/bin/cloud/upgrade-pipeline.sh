@@ -1361,7 +1361,8 @@ modplan_keep_apply() {
   [ "${#kf[@]}" -gt 0 ] && [ -s "$WORK/localedits.json" ] && [ ! -f "$WORK/plan.txt" ] || return 1
   kept=$(grep -h '^keep ' "${kf[@]}" | sed 's/ #.*//' | cut -d' ' -f2- | tr ' ' '\n' | grep -v '^$' | sort -u || true)
   [ -n "$kept" ] || return 1
-  if [ "$(major "$SOURCE")" = 10 ] && [ "$(major "$TARGET")" -ge 11 ] 2> /dev/null; then pre=(--pre-target "$SOURCE" --pre-out "$tmp/plan-pre.txt"); fi
+  # UPG_CLI=ham: the Mendix CLI writes no app below 11, so every update goes in plan.txt, after the convert
+  if [ "${UPG_CLI:-mxcli}" != ham ] && [ "$(major "$SOURCE")" = 10 ] && [ "$(major "$TARGET")" -ge 11 ] 2> /dev/null; then pre=(--pre-target "$SOURCE" --pre-out "$tmp/plan-pre.txt"); fi
   rm -rf "$tmp"; mkdir -p "$tmp"
   xo "$WORK/modplan-keep.out" python3 "$B/modplan.py" "$WORK/localedits.json" --target "$TARGET" --app "$APP" --out "$tmp/plan.txt" \
     --jumps "$tmp/module-jumps.txt" ${pre[@]+"${pre[@]}"} --allow-unresolved || rc=$?
@@ -1491,10 +1492,12 @@ Decide, in writing: (a) wrap it in a host app (an app with a home page, a theme 
   brain_coverage
   # judgment: the plan
   if [ "$DRY" != 1 ] && [ ! -f "$WORK/plan.txt" ]; then
+    local prehint="; on a 10.x source add \`--pre-target <source> --pre-out "$WORK/plan-pre.txt"\`: the updates that install before the convert, or a comment when there are none" preopt="\`$WORK/plan-pre.txt\` (updates BEFORE the convert, 10.x sources only), "
+    ! ham_on || { prehint="; UPG_CLI=ham: every update runs after the convert, so there is no plan-pre.txt"; preopt=""; }
     modplan_stop_meta   # nj_meta person when modplan leaves modules NOT PICKED, else nj_meta agent
-    nj_add 13 "Module plan missing: write $WORK/plan.txt" "${MODPLAN_HEAD}Pick them with \`python3 "$B/modplan.py" "$WORK/localedits.json" --target <target> --app <app> --out "$WORK/plan.txt" --jumps "$WORK/module-jumps.txt"\` (newest version whose min Mendix fits the target; steps/triage.md item 3; on a 10.x source add \`--pre-target <source> --pre-out "$WORK/plan-pre.txt"\`: the updates that install before the convert, or a comment when there are none), then read its NOT PICKED and STRANDED lines and the release notes, and run planbuild.py, atlascap.py and absentmods.py on the plan.
+    nj_add 13 "Module plan missing: write $WORK/plan.txt" "${MODPLAN_HEAD}Pick them with \`python3 "$B/modplan.py" "$WORK/localedits.json" --target <target> --app <app> --out "$WORK/plan.txt" --jumps "$WORK/module-jumps.txt"\` (newest version whose min Mendix fits the target; steps/triage.md item 3$prehint), then read its NOT PICKED and STRANDED lines and the release notes, and run planbuild.py, atlascap.py and absentmods.py on the plan.
 The plan is \`$WORK/plan.txt\`: one line per module, \`<content id> <version> <Module>\`, a cross-module association target before its owner (modplan --app and planorder.py do this). An empty plan (comments only) is allowed and means no module updates.
-\`$WORK/module-jumps.txt\` (modplan --jumps, or \`<Module> <installed> -> <target>\` lines) feeds the release-impact rows. Optional: \`$WORK/plan-pre.txt\` (updates BEFORE the convert, 10.x sources only), \`$WORK/localedits.args\` (\`--cid Module=ID\` or \`--proxy Module=VER\` arguments; each line is split into words, so \`--cid Module=ID\` on one line works), \`$WORK/env-values.json\` (the environment's constants, same for old and new)."
+\`$WORK/module-jumps.txt\` (modplan --jumps, or \`<Module> <installed> -> <target>\` lines) feeds the release-impact rows. Optional: $preopt\`$WORK/localedits.args\` (\`--cid Module=ID\` or \`--proxy Module=VER\` arguments; each line is split into words, so \`--cid Module=ID\` on one line works), \`$WORK/env-values.json\` (the environment's constants, same for old and new)."
     nj_meta info; nj_file 13 "localedits result" "$WORK/localedits.md" 40
     nj_meta info; nj_file 13 "cross-module association targets (last, unless an owner is on the plan too: then before the owner, planorder.py --write)" "$WORK/xmod.txt" 20
     nj_flush
@@ -2290,7 +2293,11 @@ The convert has not run and the app is unchanged. Answering means the named pers
   fi
   # F13 (Purchase Request 10.24, real run): with only plan.txt, all eight updates ran after the convert and Mendix 11
   # refused every package (made before Studio Pro 10.21). A 10.x to 11 run states its pre-convert plan, even an empty one.
-  if [ "$DRY" != 1 ] && [ "$(major "$SOURCE")" = 10 ] && [ "$(major "$TARGET")" -ge 11 ] && [ ! -e "$WORK/plan-pre.txt" ] \
+  if [ "$DRY" != 1 ] && ham_on && grep -qsvE '^[[:space:]]*(#|$)' "$WORK/plan-pre.txt"; then
+    nj_meta agent; nj_add 13 "UPG_CLI=ham: module updates are planned before the convert, and the Mendix CLI writes no app below Mendix 11" "Move the lines of $WORK/plan-pre.txt to $WORK/plan.txt (they run after the convert) and take, per module, a version that Mendix 11 can import: python3 \"$B/modplan.py\" \"$WORK/localedits.json\" --target <target> --app <app> --out \"$WORK/plan.txt\" --jumps \"$WORK/module-jumps.txt\" --force writes the plan by minimum Mendix version; then python3 \"$B/planbuild.py\" \"$WORK/plan.txt\" --target <target> names the packages Mendix 11 cannot import. Then empty $WORK/plan-pre.txt and rerun: $(rerun_cmd)"
+    nj_flush
+  fi
+  if [ "$DRY" != 1 ] && ! ham_on && [ "$(major "$SOURCE")" = 10 ] && [ "$(major "$TARGET")" -ge 11 ] && [ ! -e "$WORK/plan-pre.txt" ] \
      && [ -f "$WORK/plan.txt" ] && grep -qvE '^[[:space:]]*(#|$)' "$WORK/plan.txt"; then
     nj_meta agent; nj_add 13 "plan-pre.txt missing on a 10.x to 11 run" "Mendix 11 imports no package made before Studio Pro 10.21, so those updates must run before the convert. Split $WORK/plan.txt: lines whose package was made before 10.21 go to $WORK/plan-pre.txt (steps/triage.md, ORDER). Nothing to run before the convert: write $WORK/plan-pre.txt with only a comment. Or let modplan write both: python3 \"$B/modplan.py\" \"$WORK/localedits.json\" --target <target> --pre-target <source> --pre-out \"$WORK/plan-pre.txt\" --out \"$WORK/plan.txt\" --force (a comment-only plan-pre.txt when nothing installs before the convert)."
     nj_flush
@@ -3771,7 +3778,9 @@ step_gate() {
       { printf '# Pipeline result %s -> %s: NOT PASSED, changes of the app are still missing\n\n' "$SOURCE" "$TARGET"; sed 's/^/    /' "$ho"; } > "$WORK/SUMMARY.md"
       if grep -qvE '^[^ ]+ set-again: |^    open: ' "$ho"; then
         nj_meta info; nj_file 13 "upgrade complete except held replays (the local edits of these modules are NOT in the app)" "$ho" 40
-        nj_meta person "The upgrade is complete except held replays: their local edits are NOT in the app. What should we do?" "" "fix|Fix the replay and rerun from upgrade|Its log is named per line." "ack|Acknowledge the loss in writing|Write <Module>: <reason> in replay-held-ack.txt, one line per module."; nj_add 13 "Decision" "Fix the replay (its log is named per line) and rerun --from upgrade, or acknowledge the loss in writing: write one line per module, <Module>: <reason>, in $WORK/replay-held-ack.txt. An ack counts for the module it names only."
+        # UPG_CLI=ham has no replay script to repair: what could not go back is set by hand, and its line closed
+        if [ "${UPG_CLI:-mxcli}" = ham ]; then nj_meta person "The upgrade is complete except changes of the app that could not be put back. What should we do?" "" "fix|Set them again by hand|One line per change says what is missing; then close the module's line in replay-held-ack.txt." "ack|Acknowledge the loss in writing|Write <Module>: <reason> in replay-held-ack.txt, one line per module."; nj_add 13 "Decision" "Set the changes on the list again by hand and commit, or accept that they are gone. Either way write one line per module, <Module>: <what was done, or why it may go>, in $WORK/replay-held-ack.txt, then rerun --from build after a change by hand, else --from gate. A line that says 'putting its changes back failed' is tried again by a rerun --from update, as long as nobody changed the app since: do that first. For the other lines the update puts nothing more back. An ack counts for the module it names only."
+        else nj_meta person "The upgrade is complete except held replays: their local edits are NOT in the app. What should we do?" "" "fix|Fix the replay and rerun from upgrade|Its log is named per line." "ack|Acknowledge the loss in writing|Write <Module>: <reason> in replay-held-ack.txt, one line per module."; nj_add 13 "Decision" "Fix the replay (its log is named per line) and rerun --from upgrade, or acknowledge the loss in writing: write one line per module, <Module>: <reason>, in $WORK/replay-held-ack.txt. An ack counts for the module it names only."; fi
       fi
       if grep -qE '^[^ ]+ set-again: ' "$ho"; then
         nj_meta agent; nj_file 13 "upgrade complete except changes that must be set again (a person asked for it, and they are NOT in the app)" "$ho" 40 '^[^ ]+ set-again: |^    open: '

@@ -27,6 +27,7 @@ checked, 2 input error. A dropped line wins over not checked.
 import argparse, os, re, shutil, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import upgcli  # noqa: E402
 from mxversion import below, mxmodule_version  # noqa: E402
 
 MIN_MAJOR, MIN_MINOR = 10, 21
@@ -81,7 +82,8 @@ def main():
         elif below(built, MIN_MAJOR, MIN_MINOR):
             dropped += 1; out.append(f"# dropped: {mod} {ver} built with {built}, 11 needs >= {MIN_MAJOR}.{MIN_MINOR} (was: {l.strip()})")
             print(f"DROPPED {mod} {ver}: built with {built}, 11 needs >= {MIN_MAJOR}.{MIN_MINOR} "
-                  f"(belongs in plan-pre.txt, before the convert, or stays out)")
+                  + ("(UPG_CLI=ham updates after the convert only: take a later version, or it stays out)" if upgcli.cli() == "ham" else
+                     "(belongs in plan-pre.txt, before the convert, or stays out)"))
         else:
             kept += 1; out.append(l)
             print(f"KEEP {mod} {ver}: built with {built}, importable on 11")

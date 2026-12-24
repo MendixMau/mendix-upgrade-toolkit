@@ -209,7 +209,11 @@ def main():
         print(f"R\tnone:{reason} Only you know whether losing them matters.")
         print(f"O\taccept|Go on and lose them|Users notice it: {'; '.join(items)}. Your name is recorded with the answer; the build goes on.")
         if not mod and missing:
-            print(f"O\tfix|Install {pkg} yourself first|The run stays paused. Install the missing widget module{'s' if len(missing) > 1 else ''}: for each, mxcli marketplace search \"<name>\", then mxcli marketplace download <id> --version <a version whose minimum Mendix fits {a.target or 'the target'}> -o <folder>/ and mxcli marketplace install --file <folder>/<file>.mpk, delete the .mpk, and rerun from the update step.")
+            fits = f"<a version whose minimum Mendix fits {a.target or 'the target'}>"
+            how = (f"{upgcli.search_hint('<name>')}, then the same script with download <id> --version {fits} -o <folder>/<file>.mpk, and import that file in Studio Pro"
+                   if upgcli.cli() == "ham" else
+                   f"mxcli marketplace search \"<name>\", then mxcli marketplace download <id> --version {fits} -o <folder>/ and mxcli marketplace install --file <folder>/<file>.mpk")
+            print(f"O\tfix|Install {pkg} yourself first|The run stays paused. Install the missing widget module{'s' if len(missing) > 1 else ''}: for each, {how}, delete the .mpk, and rerun from the update step.")
         else:
             print("O\tfix|Update the widget yourself first|The run stays paused. Update the widget package (a newer widget or module version), then rerun from the update step.")
         why = reason
