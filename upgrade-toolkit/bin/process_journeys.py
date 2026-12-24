@@ -83,7 +83,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from gen_journeys import ERROR_TEXT, ActionGen, act_id, assign_to_me_dead, click_acts, click_target, role_users, task_list_hosts, unassigned_only  # noqa: E402
+from gen_journeys import ERROR_TEXT, ActionGen, act_id, assign_to_me_dead, click_acts, click_target, role_users, unassigned_only  # noqa: E402
 
 STATUSES = ("draft", "confirmed", "dropped")
 BLOCKING = ("combobox", "external-call", "no-role", "unknown-action", "page-parameter")
@@ -180,7 +180,6 @@ class Compiler:
     def __init__(self, doc, model=None, users=None):
         self.doc = doc
         self.users = users   # QW-2: users.json, for the "Assign to me" guard; None = no guard
-        self.task_hosts = task_list_hosts(doc)   # PRF-2: the guard applies to a participant's task list only
         self.acts = doc.get("actions", [])
         self.by_id = {x["id"]: x for x in self.acts}
         # role users are run_journeys' business, not the compiler's. model: the OLD .mpr, for tab steps (PR-F30)
@@ -305,15 +304,16 @@ class Compiler:
         if not p["steps"]:
             raise Invalid("no steps")
         legs, fills, page, stack, typed = [], [], None, [], []
-        dead = []   # QW-2: every pinned "Assign to me" the role can never see, named at once
+        dead, whys = [], []   # QW-2: every pinned "Assign to me" the role can never see, named at once
         for st in p["steps"]:
             r = st["role"] or (p["roles"][0] if len(p["roles"]) == 1 else None)
             x = self.by_id.get(st["pin"])
-            if x and assign_to_me_dead(x, r, self.users, self.task_hosts):
+            why = assign_to_me_dead(x, r, self.users, self.doc) if x else ""
+            if why:
                 dead.append(f"step {st['n']} '{x.get('caption') or st['text']}' [{r}]")
+                whys.append(why)
         if dead:
-            raise Invalid(f"{'; '.join(dead)}: shown only if Assignees = empty; the role has 1 user, its tasks arrive "
-                          f"assigned: remove the step or add a 2nd user")
+            raise Invalid(f"{'; '.join(dead)}: shown only if Assignees = empty; {'; '.join(dict.fromkeys(whys))}: remove the step")
         reached = False  # PRF-1 (D5): an earlier step of this process opened a task, the state a conditional field needs
         opened = None  # PR-F31: the page a written open-task click (no target page) left, for the step after it
 
@@ -382,9 +382,9 @@ class Compiler:
                     raise Invalid(f"{x['id']}: action todo: {'; '.join(bad)}")
                 if not self.may_run(x, role):
                     raise Invalid(f"role {role} may not run {x['id']} (roles: {', '.join(x.get('roles') or []) or 'none'})")
-                if assign_to_me_dead(x, role, self.users, self.task_hosts):
-                    raise Invalid(f"'{x.get('caption') or text}': shown only if Assignees = empty; role {role} has 1 user, its tasks "
-                                  f"arrive assigned: remove the step or add a 2nd user")
+                why = assign_to_me_dead(x, role, self.users, self.doc)
+                if why:
+                    raise Invalid(f"'{x.get('caption') or text}': shown only if Assignees = empty; {why}: remove the step")
                 fa = self.field_acts(x, fills, reached) if fills else []
                 name = "; ".join([f"{f['n']}. {f['text']}" for f in fills] + [f"{n}. {text}"])
                 fills = []

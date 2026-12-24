@@ -730,4 +730,4 @@ parallel roles on the same account (use `--pause`, and no parallel gate runs).
 Proof: `controls/journey-control.sh` (part of `make test`) starts the E1 app, runs the MFA journey with MFA on (must
 PASS) and with the planted fault `MFAmodule.EnabledMFA=false` (must FAIL as REGRESSION with --compare).
 
-- `assign-to-me-dead` (PRF-2): an action shown only for an unassigned task, in a participant's task list, for a role with one user in `users.json` is a todo, not a defect: its tasks arrive assigned. It is listed in plan.json `skipped` and in the coverage line; give the role a second user to make it reachable.
+- `assign-to-me-dead` (PRF-2): an action shown only for an unassigned task, reached through a participant's task list, is a todo, not a defect, when opening the task assigns it (`AssignOnOpen` of the button that opens it; seen on 10.24 and 11.18, for any number of users), or when the workflow assigns a single target user itself (`AutoAssignSingleTargetUser`) and the role has one user in `users.json`. It is listed in plan.json `skipped` and in the coverage line. An action list made before this reads as "not said": one user then still counts as dead.

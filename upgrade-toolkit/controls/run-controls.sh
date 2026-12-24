@@ -9507,13 +9507,36 @@ ctl gen-actions-row-dblclick-pass 0 '^\[\{"do": "row", "widget": "grid1"\}\]$' '
 # user gets its tasks assigned. Golden: P02 of the real processes.md (4 "Assign to me" steps) and the 21 actions it pins,
 # captured from the real model; users-sole.json = one user per role, users-two.json = two
 PAS=$FX/processes; PAA=$FX/actions/pr-assign-sole.json
-ctl process-assign-sole-invalid-catch 3 "^INVALID +P02 +step 15 'Assign to me' \[Approver\]; step 18 'Assign to me' \[PurchaseOrderCreator\]; step 28 'Assign to me' \[Receiver\]; step 31 'Assign to me' \[InvoiceProcessor\]: shown only if Assignees = empty; the role has 1 user, its tasks arrive assigned: remove the step or add a 2nd user" '0 compiled · 1 invalid' '!^COMPILED' \
+ctl process-assign-sole-invalid-catch 3 "^INVALID +P02 +step 15 'Assign to me' \[Approver\]; step 18 'Assign to me' \[PurchaseOrderCreator\]; step 28 'Assign to me' \[Receiver\]; step 31 'Assign to me' \[InvoiceProcessor\]: shown only if Assignees = empty; role Approver has 1 user, so its tasks may arrive assigned .*: remove the step" '0 compiled · 1 invalid' '!^COMPILED' \
   -- python3 $B/process_journeys.py $PAS/pr-assign-sole.md --actions $PAA --users $PAS/users-sole.json --out-dir $T/pas1
 ctl process-assign-sole-not-dropped-catch 0 'process:P02' 'shown only if Assignees = empty' -- python3 -c "import json; print(json.dumps(json.load(open('$T/pas1/plan.json'))['skipped']))"
 ctl process-assign-two-users-pass 0 '^COMPILED P02 ' '1 compiled · 0 invalid' '!INVALID' -- python3 $B/process_journeys.py $PAS/pr-assign-sole.md --actions $PAA --users $PAS/users-two.json --out-dir $T/pas2
 ctl process-assign-no-users-pass 0 '^COMPILED P02 ' '!INVALID' -- python3 $B/process_journeys.py $PAS/pr-assign-sole.md --actions $PAA --out-dir $T/pas3
-ctl draft-process-assign-sole-catch 0 "^NOTE left out 'Assign to me' \(PurchaseApprovals\.Task_Approver\.actionButton19\): shown only for unassigned tasks and role Approver has 1 user" "^NOTE left out 'Assign to me' \(PurchaseApprovals\.Task_POCreator\.actionButton19\)" "^NOTE left out 'Assign to me' \(PurchaseApprovals\.Task_Receiver\.actionButton19\)" "^NOTE left out 'Assign to me' \(PurchaseApprovals\.Task_InvoiceProcessor\.actionButton19\)" '!^DRAFT .*Assign to me' \
+ctl draft-process-assign-sole-catch 0 "^NOTE left out 'Assign to me' \(PurchaseApprovals\.Task_Approver\.actionButton19\): shown only for unassigned tasks, and role Approver has 1 user" "^NOTE left out 'Assign to me' \(PurchaseApprovals\.Task_POCreator\.actionButton19\)" "^NOTE left out 'Assign to me' \(PurchaseApprovals\.Task_Receiver\.actionButton19\)" "^NOTE left out 'Assign to me' \(PurchaseApprovals\.Task_InvoiceProcessor\.actionButton19\)" '!^DRAFT .*Assign to me' \
   -- sh -c "python3 $B/draft_processes.py --actions $PAA --users $PAS/users-sole.json --max 40 --out $T/pas-d1.md; grep -c 'actionButton19' $T/pas-d1.md || true"
+# T35 (11.18 field run, seen on 10.24 and 11.18): opening the task assigns it, so the button never shows, for two users as well; and where neither opening
+# nor the workflow assigns, one user is no reason. The same golden with what the inventory now says about it (Purchase Request: AssignOnOpen, no auto-assign)
+aso() { python3 -c "import json, sys
+d = json.load(open(sys.argv[1])); d['task_auto_assign'] = json.loads(sys.argv[3])
+for x in d['actions']:
+    for h in x.get('path') or []:
+        if h.get('action') == 'open-task': h['assigns_on_open'] = json.loads(sys.argv[2])
+json.dump(d, open(sys.argv[4], 'w'))" $PAA "$1" "$2" $T/aso-$3.json; }
+aso true false open; aso false false none; aso false true auto
+ctl process-assign-on-open-two-users-catch 3 "^INVALID +P02 +step 15 'Assign to me' \[Approver\].*opening the task from PurchaseApprovals\.TaskInbox assigns it to the user who opens it \(AssignOnOpen of container25\): remove the step" '!1 user' -- python3 $B/process_journeys.py $PAS/pr-assign-sole.md --actions $T/aso-open.json --users $PAS/users-two.json --out-dir $T/pas4
+ctl draft-process-assign-on-open-catch 0 "^NOTE left out 'Assign to me' \(PurchaseApprovals\.Task_Approver\.actionButton19\): .*AssignOnOpen of" '!^DRAFT .*Assign to me' -- python3 $B/draft_processes.py --actions $T/aso-open.json --users $PAS/users-two.json --max 40 --out $T/pas-d3.md
+ctl process-assign-nobody-assigns-one-user-catch 0 '^COMPILED P02 ' '!INVALID' -- python3 $B/process_journeys.py $PAS/pr-assign-sole.md --actions $T/aso-none.json --users $PAS/users-sole.json --out-dir $T/pas5
+ctl process-assign-auto-one-user-catch 3 'role Approver has 1 user, so its tasks arrive assigned \(AutoAssignSingleTargetUser\)' -- python3 $B/process_journeys.py $PAS/pr-assign-sole.md --actions $T/aso-auto.json --users $PAS/users-sole.json --out-dir $T/pas6
+ctl process-assign-auto-two-users-pass 0 '^COMPILED P02 ' '!INVALID' -- python3 $B/process_journeys.py $PAS/pr-assign-sole.md --actions $T/aso-auto.json --users $PAS/users-two.json --out-dir $T/pas7
+# what the inventory writes: the setting of the open-task action on its hop, and whether a user task of the model assigns by itself
+ctl action-inventory-assigns-on-open-catch 0 '^True False none$' -- python3 -c "
+import sys; sys.path.insert(0, '$B'); import action_inventory as a
+class I(a.Inventory):
+    def __init__(self): pass
+def hop(node): return I().click_hop({'widget': 'b', 'host': 'M.Inbox', 'action': 'open-task', 'id': 'M.Inbox.b', 'containers': [], 'node': node}).get('assigns_on_open', 'none')
+print(hop({'AssignOnOpen': True}), hop({'AssignOnOpen': False}), hop({}))"
+model workflow-targets > /dev/null
+ctl action-inventory-auto-assign-pass 0 '^True$' '^None$' -- sh -c "for m in workflow-targets facts-clean; do python3 $B/action_inventory.py \$0/\$m/App.mpr --out $T/aa-\$m.json > /dev/null; python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[\"task_auto_assign\"])' $T/aa-\$m.json; done" $T/m
 ctl draft-process-assign-sole-file-pass 0 '^0$' -- sh -c "grep -c 'Assign to me' $T/pas-d1.md || true"
 ctl draft-process-assign-two-users-pass 0 '^DRAFT P[0-9]+ Assign to me on Task_Approver ' '!^NOTE left out' -- python3 $B/draft_processes.py --actions $PAA --users $PAS/users-two.json --max 40 --out $T/pas-d2.md
 # PR-F43: an input of a list inside the button's form ("row_fields") is a field of that form, filled in every shown row

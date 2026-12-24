@@ -46,7 +46,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gen_journeys import FILL_KINDS  # noqa: E402
-from gen_journeys import task_list_hosts  # noqa: E402
 from process_journeys import Compiler, assign_to_me_dead, has_phrase, parse_processes, quoted, words  # noqa: E402
 
 LIFECYCLE = {"status-change", "workflow-call", "task-outcome", "workflow-op"}
@@ -98,12 +97,11 @@ def fill_expect(x):
 def model_drafts(doc, comp, users=None, left_out=None):
     left_out = [] if left_out is None else left_out
     ok = [x for x in doc.get("actions", []) if not x.get("todo") and x.get("path") and x.get("path_role")]
-    hosts = task_list_hosts(doc)   # PRF-2: only a participant's task list gives tasks that arrive assigned
-    # QW-2: "Assign to me" shows only for an unassigned task; a role with one user gets its tasks assigned, so the
-    # button never renders and a process step on it can only fail (Purchase Request: 4 steps, cost 13). Left out, said.
-    dead = {x["id"]: f"left out '{x.get('caption') or x['widget']}' ({x['id']}): shown only for unassigned tasks and role "
-                     f"{x['path_role']} has 1 user, its tasks arrive assigned"
-            for x in ok if assign_to_me_dead(x, x["path_role"], users, hosts)}
+    # QW-2: "Assign to me" shows only for an unassigned task; where opening a task assigns it (assign_to_me_dead says when),
+    # the button never renders and a process step on it can only fail (Purchase Request: 4 steps, cost 13). Left out, said.
+    why = {x["id"]: assign_to_me_dead(x, x["path_role"], users, doc) for x in ok}
+    dead = {x["id"]: f"left out '{x.get('caption') or x['widget']}' ({x['id']}): shown only for unassigned tasks, and "
+                     f"{why[x['id']]}" for x in ok if why[x["id"]]}
     left_out.extend(dead.values())
     blocking = lambda x: [t for t in x.get("todo") or [] if not t.startswith("no-click-path")]
     used, out = set(), []

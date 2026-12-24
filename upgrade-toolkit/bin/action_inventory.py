@@ -95,6 +95,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mprmodel import Model, text_of  # noqa: E402
 from gen_journeys import entry_reach  # noqa: E402  same reachability rule as the generated journeys' "unreachable"
+import workflowusers  # noqa: E402
 import impact_map as I  # noqa: E402  Roles, snippet_closure, layout_closure, FLOW_TYPES, UI_TYPES
 
 # reach: the keys under which a document names another document (Form, Microflow, ...), as the model stores them
@@ -926,6 +927,8 @@ class Inventory:
         """A click hop of the path. E2E-10: "id" (the action it is, so gen_journeys can find its record) and how to
         click it inside a list ("row", "row_only", see click_plan)."""
         h = {"click": p["widget"], "on": p["host"], "action": p["action"], "id": p["id"]}
+        if p["action"] == "open-task" and "AssignOnOpen" in p["node"]:
+            h["assigns_on_open"] = bool(p["node"]["AssignOnOpen"])   # T35: the client assigns the task to whoever opens it
         if p.get("conditional"):
             h["shown_if"] = [c["text"] for c in p["conditional"]]   # PR-F38
         if "menu_item" in p:
@@ -1285,7 +1288,10 @@ def main():
         print("unreadable modules (referenced, not in the model): " + ", ".join(s["unreadable_modules"]))
     print(line)
     if a.out:
-        Path(a.out).write_text(json.dumps({"tool": "action_inventory.py", "model": os.path.abspath(a.project),
+        # T35: does a user task assign a single target user by itself? True when one of them does, False when none, None: no workflow or not said
+        auto = [v for _, _, v in workflowusers.auto_assign(m)]
+        auto = True if any(auto) else False if auto and None not in auto else None
+        Path(a.out).write_text(json.dumps({"tool": "action_inventory.py", "model": os.path.abspath(a.project), "task_auto_assign": auto,
                                            "summary": s, "summary_line": line, "actions": acts}, indent=1, default=str))
         print(f"wrote {a.out}")
     return 0
