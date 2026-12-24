@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # faster_clicks_control.sh CASE BIN TMP: the shorter pause between click test batches, the reuse of the old app's walk, sign-out on stop.
 #   seats   the real batch loop of run_journeys.py with a stand-in `node` and a clock that only counts: 7 batches of no time at all
+#   park    the walks that park a process take seats too: three walks of two legs, one after the other
+#   nohup   under nohup a hangup stops neither run_journeys.py nor its runner
 #   stop    the runner gets the stop and may finish before run_journeys.py goes
 #   browser the real, patched engine in a real browser on a page that looks like a guest session: SIGTERM must send the logout
 #   reuse   the old-app half of the pipeline's own step_journeys, app and walk stubbed, run again after one change each
@@ -22,7 +24,7 @@ import json, os, signal, sys, time
 if os.environ.get("SLOW"):
     def bye(*_):
         time.sleep(1); open(os.environ["SLOW"], "a").write("runner signed out\n"); sys.exit(143)
-    signal.signal(signal.SIGTERM, bye); open(os.environ["SLOW"], "a").write("runner started\n"); time.sleep(30)
+    signal.signal(signal.SIGTERM, bye); open(os.environ["SLOW"], "a").write(f"runner started, ignores {os.environ.get('UPG_IGNORED_SIGNALS', '')}\n"); time.sleep(30)
 os.makedirs("artifacts", exist_ok=True)
 js = [json.load(open(f)) for f in sys.argv[2:] if f.endswith(".journey.json")]
 json.dump({"results": [{"rung": "ui", "name": "login", "verdict": "PASS", "detail": ""}], "walks": [{"journey": j["id"], "steps": [{"n": 1, "checks": [{"verdict": "PASS", "name": "c", "detail": ""}]} for _ in j["steps"]]} for j in js]}, open("artifacts/journey-findings.json", "w"))
@@ -62,6 +64,25 @@ except SystemExit: pass
 print("waits", *waits)
 PY
     ;;
+  park) PATH="$T/bin:$PATH" python3 - "$B" "$T" <<'PY'
+import argparse, sys, time
+from pathlib import Path
+sys.path.insert(0, sys.argv[1]); T = Path(sys.argv[2])
+import run_journeys as R
+now, real, waits = [0.0], time.time, []
+start = real()
+R.time.sleep = lambda s: (waits.append(round(s)), now.__setitem__(0, now[0] + s)); R.time.time = lambda: start + now[0]
+R.park_specs = lambda g: [{"process": "P", "after": "j1", "n": 3, "legs": ["j0", "j1"]}]
+(T / "eng").mkdir(); ended = []
+a = argparse.Namespace(gen_dir=str(T / "gen"), login_path="/", port=1, admin_port=1, admin_pass="x")
+print(R.park(a, T / "gen/journeys", {"Admin": {"user": "u", "pass": "p"}}, T / "eng", {}, T / "w", "r", ended, 1)["walks"])
+print("waits", *waits, "seats", len(ended))
+PY
+    ;;
+  nohup) serve
+    (trap '' HUP; SLOW=$T/slow PATH="$T/bin:$PATH" exec python3 "$B/run_journeys.py" "$T/gen" --port "$PORT" "${rj[@]}" > "$T/out" 2>&1) & p=$!
+    for _ in $(seq 100); do [ -s "$T/slow" ] && break; sleep 0.1; done; kill -HUP $p; sleep 1; kill -0 $p 2> /dev/null && echo "still running"
+    cat "$T/slow"; kill -TERM $p; wait $p; echo "exit $?" ;;
   stop) serve
     SLOW=$T/slow PATH="$T/bin:$PATH" python3 "$B/run_journeys.py" "$T/gen" --port "$PORT" "${rj[@]}" --pause 10 > "$T/out" 2>&1 & p=$!
     for _ in $(seq 100); do [ -s "$T/slow" ] && break; sleep 0.1; done; kill -TERM $p; wait $p; echo "exit $?"; cat "$T/slow"; grep 'signed out first' "$T/out" ;;
@@ -89,7 +110,7 @@ PY
     app_up() { echo "OLD APP STARTED"; }; psql_str() { :; }; say() { :; }; note() { echo "NOTE $*"; }; die4() { echo "DIE $*"; exit 4; }; quoted() { :; }
     journeys_resume() { return "$6"; }
     walk() { mkdir -p "$W/e2e-before-picked/before-picked/shots-Admin"; echo pic > "$W/e2e-before-picked/before-picked/shots-Admin/a.png"; echo "${SUMMARY:-{\"journeys\": {\"j0\": {\"verdict\": \"PASS\"\}\}, \"roles\": {\"Admin\": {\"login\": \"PASS\"\}\}\}}" | tr -d '\\' > "$W/e2e-before-picked/before-picked/summary.json"; }
-    xo() { shift; echo "walked: $(printf '%s\n' "$@" | sed -n '/^--pause$/{n;s/^/pause /;p;}')"; walk; }
+    xo() { shift; echo "walked: $(printf '%s\n' "$@" | sed -n '/^--pause$/{n;s/^/pause /;p;}')"; walk; return "${XRC:-0}"; }
     WORK=$W; PGC=pg X=x X_FROZEN=x_frozen SOURCE=10.24.0 DRY=0 APP_PORT=1 ADMIN_PORT=1 M2EE_PASS=x LOG=$T/log roles=Admin old=$W/old.mda; act=(); echo data > "$T/frozen"
     go() { echo "== $1"; old_half; }
     go first; go again; cat "$W/e2e-before-picked/reused.txt" | sed 's/[0-9-]* [0-9:]*/<when>/;s/^/marker: /'
@@ -102,6 +123,10 @@ PY
     jset "$W/journeys" other; go paths
     echo '[{"name": "TcConnector", "cid": 1}]' > "$W/localedits.json"; go teamcenter; rm "$W/localedits.json"; go no-teamcenter
     sed -i.b 's/"day": "[^"]*"/"day": "2020-01-01"/' "$W/journeys-old-walk/walk.json"; go yesterday; ls "$W/e2e-before-picked" | grep -c reused | sed 's/^/marker files: /'
+    # killed while the walk was being stored: what is there is a part of it
+    echo z >> "$W/old.mda"; (cp() { case "${!#}" in */journeys-old-walk/*) mkdir -p "${!#}"; echo '{}' > "${!#}/summary.json"; exit 9 ;; *) command cp "$@" ;; esac; }; go killed); go after-kill
+    echo z >> "$W/old.mda"; XRC=1; go failing; XRC=0; go failing-again
+    export DEMO_SPEED=slow; go browser; unset DEMO_SPEED; go browser-back
     UPG_JOURNEYS_REUSE_OLD=0; go off; unset UPG_JOURNEYS_REUSE_OLD
     UPG_JOURNEYS_BUDGET_MIN=5; go budget; unset UPG_JOURNEYS_BUDGET_MIN
     echo y >> "$W/old.mda"; SUMMARY='{"partial": true, "journeys": {"j0": {}}}'; go unfinished; go unfinished-again

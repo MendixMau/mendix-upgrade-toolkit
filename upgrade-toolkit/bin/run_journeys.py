@@ -414,7 +414,8 @@ PATCHES = [
      "    await browser.close().catch(() => {});\n"
      "    process.exit(128 + n);\n"
      "  };\n"
-     "  process.on('SIGINT', () => stop(2)); process.on('SIGTERM', () => stop(15)); process.on('SIGHUP', () => stop(1));\n"),
+     "  const deaf = (process.env.UPG_IGNORED_SIGNALS || '').split(' ');   // under nohup a closed terminal stops nothing\n"
+     "  for (const [s, n] of [['SIGINT', 2], ['SIGTERM', 15], ['SIGHUP', 1]]) process.on(s, () => deaf.includes(s) || stop(n));\n"),
     ("step window: leg.t0 / leg.t1 (E2E-14)",
      "      leg.ms = Date.now() - t0;\n",
      "      leg.ms = Date.now() - t0;\n      leg.t0 = new Date(t0).toISOString(); leg.t1 = new Date().toISOString();\n"),
@@ -529,15 +530,15 @@ def runner_env(a, role, cred, role_dir, pgenv, pglog):
         env["UPG_ANONYMOUS"] = "1"
     for k in ("UPG_PSQL", "UPG_PGMAP", "UPG_PGDATA_DOWN"):
         env.pop(k, None)
-    env.update(pgenv, UPG_PGDATA_LOG=str(pglog))
+    env.update(pgenv, UPG_PGDATA_LOG=str(pglog), UPG_IGNORED_SIGNALS=" ".join(s.name for s in STOPS if signal.getsignal(s) == signal.SIG_IGN))
     Path(pglog).unlink(missing_ok=True)
     return env
 
 
-def park(a, jdir, users, eng, pgenv, out, run_id):
+def park(a, jdir, users, eng, pgenv, out, run_id, ended, per):
     """PR-F33: walk legs 1..k of each parked process n times (plan.json processes.park), each walk with its own
     ${RUN_ID}, so workflow instances wait at the step after leg k when the second-pass journeys run. A fixture: its
-    walks are logged (park.log) and counted, never verdicts. {"walks": "W of N walked", "specs": [...]}."""
+    walks are logged (park.log) and counted, never verdicts. {"walks": "W of N walked", "specs": [...]}. Each sign-in takes a seat (seat_pause)."""
     specs, done, total, logs = park_specs(a.gen_dir), 0, 0, []
     mfa = users.get("_mfa", {})
     rows = []
@@ -563,8 +564,10 @@ def park(a, jdir, users, eng, pgenv, out, run_id):
                 env = runner_env(a, role, cred, f.parent, pgenv, out / "park-pgdata.log")
                 if (eng / "artifacts").exists():
                     shutil.rmtree(eng / "artifacts")
+                time.sleep(seat_pause(0, ended, time.time(), per))
                 p = subprocess.run(["node", str(eng / "journey-runner.js"), str(run / f.name)], env=env, cwd=str(eng),
                                    capture_output=True, text=True)
+                ended.append(time.time())
                 logs.append(f"=== park {sp['process']} #{i + 1} {leg} as {role} (RUN_ID {rid}) exit {p.returncode}\n{p.stdout}")
                 fj = eng / "artifacts" / "journey-findings.json"
                 walk = next((w for w in (json.load(open(fj)).get("walks", []) if fj.exists() else [])
@@ -1312,6 +1315,7 @@ def login_cause(detail, log_text):
             'line, so it is not the licence cap. Read the runtime log around the sign-in.')
 
 
+STOPS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 SEATS, FREED = 5, 46   # a trial runtime holds 6 sessions, one is left free; a signed-out session is gone within 45 s
 
 
@@ -1931,8 +1935,9 @@ def main():
         queue = collections.deque(waves)
         plan_p = Path(a.gen_dir) / "plan.json"
         ended, seats_per = [], 2 if plan_p.exists() and json.load(open(plan_p)).get("anonymous_role") else 1
-        for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-            signal.signal(s, stop_with_child)
+        for s in STOPS:
+            if signal.getsignal(s) != signal.SIG_IGN:   # nohup, or a background job of a script: it goes on
+                signal.signal(s, stop_with_child)
         while queue:
             key, role, role_dir, files = queue.popleft()
             if probing:   # SW-15: journeys behind a first step that already failed identically on ENTRY_PROBE_K are not walked
@@ -1978,7 +1983,7 @@ def main():
                 dirty = f"{read_journey(files[0])['id']} ({destructive_scope(read_journey(files[0]))})"
             if first_chunk and data_wave(key) and not harness and not a.positive_control and park_specs(a.gen_dir):
                 if parked is None:   # PR-F33: once, before the first second-pass role: tasks wait at each stage
-                    parked = park(a, jdir, users, eng, pgenv, out, run_id)
+                    parked = park(a, jdir, users, eng, pgenv, out, run_id, ended, seats_per)
                     summary["park"] = parked
                 n, why = assign_sole_targets(a.psql, a.park_unassigned)
                 parked.setdefault("assigned", {})[key] = n if why is None else f"INVALID: {why}"

@@ -1972,11 +1972,13 @@ oldapp_inputs() { # oldapp_inputs OLD_MDA ROLES PLAN STORE [GEN]: with GEN (and 
   if [ -n "${UPG_STANDIN:-}" ]; then
     q+=(--text "the stand-in APIs=on" --file "the stand-in APIs=$B/apimock.py" --file "the stand-in APIs=$WORK/apimock-classify.txt")
     [ ! -d "$WORK/apimock-recorded" ] || q+=(--dir "the stand-in APIs=$WORK/apimock-recorded")
+    [ -z "${5:-}" ] || q+=(--file "the stand-in APIs=$MPR")   # it answers from the new model too
   fi
   local which=(--plan "$3" --gen "$WORK/journeys-pre")
   if [ -n "${5:-}" ]; then
     which=(--whole --gen "$5")
-    q+=(--file "the action list=$WORK/actions.json" --text "the cap on the paths=max ${UPG_JOURNEYS_MAX:-}" --text "the pause between batches=$(journey_pause)" --text "the test users=$(smoke_entity_args)")
+    q+=(--file "the action list=$WORK/actions.json" --text "the cap on the paths=max ${UPG_JOURNEYS_MAX:-}" --text "the pause between batches=$(journey_pause)" --text "the test users=$(smoke_entity_args)"
+      --text "the browser and runtime settings=$(for f in DEMO_SPEED BROWSER_CHANNEL PW_EXECUTABLE UPG_BROWSER_STORAGE UPG_LOGIN_OVERRIDE UPG_HARNESS_FILE RT_IMAGE; do printf '%s=%s;' "$f" "${!f:-}"; done)")
   fi
   python3 "$B/oldapp_check.py" inputs "${which[@]}" --store "$4" --file "the old app=$1" --text "the old app=$SOURCE" \
     --text "the test data=$dump" --file "the test users=$WORK/users.json" --text "the test users=$2 $(login_path)" "${q[@]}"
@@ -3250,7 +3252,7 @@ step_journeys() {
   day=$(date +%Y-%m-%d)
   if [ "$DRY" != 1 ] && [ "${UPG_JOURNEYS_REUSE_OLD:-1}" != 0 ] && [ -z "${UPG_JOURNEYS_BUDGET_MIN:-}" ]; then
     say "old app: taking a fingerprint of the test database $X_FROZEN, to see whether today's walk still holds (a large database takes minutes)"
-    mkdir -p "$keepd"
+    mkdir -p "$keepd"; rm -f "$store.new"
     same=$(oldapp_inputs "$old" "$roles" "" "$store" "$WORK/journeys") || same=NEW
     [ -s "$keepd/before-picked/summary.json" ] || case "$same" in SAME*) same=NEW ;; esac
   fi
@@ -3258,7 +3260,8 @@ step_journeys() {
   case "$same" in CHANGED*) note "old app walked again: changed since the stored walk: ${same#CHANGED }" ;; esac
   if [ "${same%% *}" = SAME ]; then
     rm -rf "$walk"; mkdir -p "$WORK/e2e-before-picked"; cp -R "$keepd/before-picked" "$walk" || die4 "could not put the stored old-app walk back from $keepd"
-    printf '%s\n' "${same#SAME }" > "$WORK/e2e-before-picked/reused.txt"; rc=0
+    printf '%s\n' "${same#SAME }" > "$WORK/e2e-before-picked/reused.txt"
+    rc=$(cat "$keepd/exit.txt" 2> /dev/null) || rc=0
     say "old app: not walked again, the result of ${same#SAME } still holds (UPG_JOURNEYS_REUSE_OLD=0 walks it)"
     note "old app result reused, walked on ${same#SAME }: the app, the test data, the users, the paths and the walker are the same. To walk it anyway: UPG_JOURNEYS_REUSE_OLD=0"
   else
@@ -3275,8 +3278,12 @@ step_journeys() {
     app_down oldjp
     mark_used "$db" journeys; drop_copy_if "$rc" "$db"
     if [ "$same" != OFF ] && [ -f "$walk/summary.json" ]; then
-      kept=$(python3 "$B/oldapp_check.py" keep-walk --store "$store" --summary "$walk/summary.json" --day "$day" 2> /dev/null) || kept="not kept: unreadable"
-      [ "$kept" != kept ] || cp -R "$walk" "$keepd/before-picked" || { rm -rf "$store" "$keepd/before-picked"; kept="not kept: could not copy it (disk full?)"; }
+      # walk.json, which makes it usable, is written last: a run killed in the middle of the copy leaves nothing a rerun would take
+      rm -rf "$keepd/copying"
+      if [ -s "$store.new" ] && cp -R "$walk" "$keepd/copying" && mv "$keepd/copying" "$keepd/before-picked" && echo "$rc" > "$keepd/exit.txt"; then
+        kept=$(python3 "$B/oldapp_check.py" keep-walk --store "$store" --summary "$walk/summary.json" --day "$day" 2> /dev/null) || kept="not kept: unreadable"
+      else kept="not kept: could not copy it (disk full?)"; fi
+      [ "$kept" = kept ] || rm -rf "$store" "$keepd/before-picked" "$keepd/copying"
       note "old app walk, for a rerun today: $kept"
     fi
   fi
