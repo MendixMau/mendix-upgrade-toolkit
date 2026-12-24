@@ -76,9 +76,10 @@ def main():
     if r["unknown"]:
         return refuse(a.module, f"{len(r['unknown'])} element(s) not compared, such as {r['unknown'][0]['element']} ({r['unknown'][0]['reason']})")
     back = {x["element"] for x in r.get("back", [])}
-    rows = [f"{n} ({'can go back by script' if n in back else 'for a person: ' + r['hold'][n]})" for n in r["modified"] + r["onlyInstalled"] + r["onlyPackage"]]
-    # what changed is part of the list, not only where: another edit of the same page is another list
-    lid = hashlib.sha256(json.dumps([now["version"], a.to, rows, r["ui_checked"]["different"]], sort_keys=True).encode()).hexdigest()[:12]
+    say = {**{n: "made in the app" for n in r["onlyInstalled"]}, **{f"{n.split(' ')[0]} {a.module}.{n.split(' ', 1)[1]}": why for n, why in r["ui_checked"]["different"].items()}}
+    rows = [f"{n} ({'can go back by script' if n in back else 'for a person: ' + r['hold'][n]})" + (f"  {say[n]}" if n in say else "") for n in r["modified"] + r["onlyInstalled"] + r["onlyPackage"]]
+    # the content is part of the list, not only the names: another edit of the same page is another list
+    lid = hashlib.sha256(json.dumps([now["version"], a.to, rows, r["content"]], sort_keys=True).encode()).hexdigest()[:12]
     if rows and not (a.force and accepted(a.module, lid)):
         print(f"refusing to update: the update would discard {len(rows)} local element(s) of {a.module}\n" + "\n".join(f"  {n}" for n in rows)
               + f"\nSave them first: --save-edits DIR, then --force once a person accepted list={lid}")

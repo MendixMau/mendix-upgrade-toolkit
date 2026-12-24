@@ -9,7 +9,7 @@ lists them. The package's pages cannot be read next to the app's as they are: th
 How: the app is copied to a scratch folder (the app itself is only read), the Mendix CLI saves that copy, and in a second copy it puts
 each package back over its module. Both sides are then written by the same tool in the same Mendix version, on the app's own widgets,
 and every document, entity, association, module role and jar dependency is compared by name, its contents by uicompare.py; styling
-settings too. Not seen: a widget's default text removed, the folder a document is in, a note in the domain model, and settings of the
+settings too. Not seen: a widget's default text removed, a widget value the package leaves empty and the app holds as the widget's default, the folder a document is in, a note in the domain model, and settings of the
 module itself other than its jar dependencies.
 A 10.x app is compared in the Mendix CLI's oldest 11.x engine: only in the copies.
 
@@ -21,7 +21,7 @@ A package of a much older version can differ where nobody changed anything (its 
 Env: MENDIX_BIN (else `mendix` on PATH, else ~/.local/bin/mendix), TMPDIR. The Marketplace key is not passed on.
 Exit: 0 every module compared (edits or not), 1 a module could not be compared, 2 usage, 3 no Mendix CLI, 4 the app could not be opened.
 """
-import argparse, json, os, re, shutil, subprocess, sys, tempfile
+import argparse, hashlib, json, os, re, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -184,6 +184,12 @@ def differs(k, pkg, app, pkg_names, app_names):
     return uicompare.why(pointed(pkg, pkg_names), pointed(app, app_names), True)
 
 
+def content_id(k, d, names):
+    """A hash of everything an element holds, ids left out: the same for two savings of the same element, another one after any change."""
+    said = [uicompare.meaning(d, uicompare.prop_types(d, {})), [sorted(x) for x in styles(d, [])]] if k in uiedits.UI else uicompare.meaning(pointed(d, names), {})
+    return hashlib.sha256(json.dumps(said, sort_keys=True, default=lambda x: sorted(x) if isinstance(x, set) else str(x)).encode()).hexdigest()
+
+
 def judge(app, pkg, mod):
     a, p = elements(app, mod), elements(pkg, mod)
     if not p:
@@ -207,6 +213,7 @@ def judge(app, pkg, mod):
                 r["modified"].append(n)
                 c["different"][f"{k[0]} {k[1]}"] = why
     r["ui_checked"] = c
+    r["content"] = {n: content_id(k[0], a[k], an) for k in a if (n := f"{k[0]} {mod}.{k[1]}") in r["modified"] + r["onlyInstalled"]}
     return r
 
 

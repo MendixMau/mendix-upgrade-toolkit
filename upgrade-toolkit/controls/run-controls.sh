@@ -14766,7 +14766,7 @@ ctl ham-localedits-diff-refused-catch 2 'use --ham-diff\. Nothing was compared' 
 # module updates: hamdiff.py lists what the app changed, hamupdate.py never updates over it, ham.sh replaces and stamps the version
 hu() { python3 $here/hamupdate_control.py $1 $B $HM/hu-$1; }
 ctl ham-update-clean-module-pass 0 '^exit 0$' '^app: changed on 2\.0\.0 page says Hello from 2 v1$' '^left in TMP: \[\]$' '!GOT THE KEY' -- hu clean
-ctl ham-update-edited-module-refused-catch 0 'would discard 4 local' '^  PAGE Shop\.Overview \(for a person: the new version changed it too\)$' '^  MICROFLOW Shop\.ACT_Save \(can go back by script\)$' '^  MICROFLOW Shop\.ACT_Own \(can go' '^  CONSTANT Shop\.Limit \(for a person: deleted' '^exit 1$' '^app: unchanged' -- hu edited
+ctl ham-update-edited-module-refused-catch 0 'would discard 4 local' '^  PAGE Shop\.Overview \(for a person: the new version changed it too\)  .* in the package, .* in the app' '^  MICROFLOW Shop\.ACT_Save \(can go back by script\)  .* in the package, .* in the app' '^  MICROFLOW Shop\.ACT_Own \(can go' '^  CONSTANT Shop\.Limit \(for a person: deleted' '^exit 1$' '^app: unchanged' -- hu edited
 ctl ham-update-styling-only-edit-refused-catch 0 'would discard 1 local' '^  PAGE Shop\.Overview \(' '^app: unchanged' -- hu style
 for x in 'reset|a widget value set back to its default' 'colour|a colour'; do ctl ham-update-${x%%|*}-only-edit-refused-catch 0 'would discard 1 local' '^  PAGE Shop\.Overview \(' '^app: unchanged' -- hu ${x%%|*}; done
 ctl ham-update-yes-to-another-list-refused-catch 0 'would discard 4 local' '^exit 1$' '^app: unchanged' '!^saved list' -- hu force-stale
