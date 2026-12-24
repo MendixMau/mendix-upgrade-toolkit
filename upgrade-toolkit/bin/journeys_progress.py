@@ -130,15 +130,19 @@ class Progress:
                 pass
 
 
+CHILD = None   # the runner process of the batch in progress: run_journeys.py passes a stop on to it, and to nothing else
+
+
 def walk(cmd, env, cwd, prog, live_dir, poll=5):
     """Run the runner process, stdout and stderr to files so the journeys it has started can be counted while it runs.
     Returns (returncode, stdout, stderr), the same as subprocess.run(capture_output=True, text=True)."""
+    global CHILD
     os.makedirs(live_dir, exist_ok=True)
     po, pe = os.path.join(live_dir, ".live.out"), os.path.join(live_dir, ".live.err")
     if prog:
         prog.begin_batch()
     with open(po, "wb") as fo, open(pe, "wb") as fe:
-        p = subprocess.Popen(cmd, env=env, cwd=cwd, stdout=fo, stderr=fe)
+        p = CHILD = subprocess.Popen(cmd, env=env, cwd=cwd, stdout=fo, stderr=fe)
         off, buf = 0, b""
         while True:
             try:
@@ -151,6 +155,7 @@ def walk(cmd, env, cwd, prog, live_dir, poll=5):
         if prog:
             _count(po, off, buf, prog)
             prog.end_batch()
+    CHILD = None
     out, err = open(po, encoding="utf-8", errors="replace").read(), open(pe, encoding="utf-8", errors="replace").read()
     for f in (po, pe):
         try:

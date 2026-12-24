@@ -55,7 +55,7 @@ app-relative files (a file the app lacks stops the start), `--harness-file off` 
 python3 $B/impact_map.py old.mpr old.mpr --out $W/impact-base.json
 python3 $B/gen_journeys.py $W/impact-base.json --out-dir $W/journeys-base --roles-with-users <Role,Role,...> [--create $W/create-spec.json]
 python3 $B/run_journeys.py $W/journeys-base --label before --port <app> --admin-port <admin> --admin-pass <m2ee> \
-    --users $W/users.json --work $W/e2e-base --pause 50
+    --users $W/users.json --work $W/e2e-base --pause 10
 ```
 
 The engine signs in on `--login-path` (default `/login.html`, as smokewalk.js), not on `/`: an anonymous home that is
@@ -559,6 +559,18 @@ summary.json (logs and findings get a `.resume<k>` suffix, shots are added). At 
 python3 $B/run_journeys.py $W/journeys --label before-picked ... --resume
 ```
 
+## Less waiting: the pause, the old app's walk, a stopped run
+
+- **Pause.** 10 s between batches (it was 50). `run_journeys.py` waits longer by itself when short batches would leave no free session on a trial
+  runtime. 50 s stays for an app with the Teamcenter connector. `UPG_JOURNEYS_PAUSE=N` sets another value.
+- **The old app's walk is used again** on a rerun on the same calendar day, when the old app, the frozen database, test data, users, settings,
+  stand-in APIs, click paths, action list, cap, pause and walker files are all the same. The `journeys:` line then ends with `(old app result reused, walked on
+  <date and time>)`, also in the gate. A walk that was cut off, missed a role or ran past midnight is never used again, and never one with
+  `UPG_JOURNEYS_BUDGET_MIN`. An untouched copy is kept in `$W/journeys-old-walk/`, because the heal step writes into `e2e-before-picked`.
+  `UPG_JOURNEYS_REUSE_OLD=0` always walks the old app.
+- **A stopped run signs out.** On Ctrl-C or a kill the runner ends the test user's session and closes the browser (20 s at most), so the next
+  run is not refused for the session limit.
+
 ## Fixture preflight (E2E-12): why a seed returns nothing, before the run
 
 ```
@@ -658,7 +670,7 @@ Read-only external systems (TC-3): when the system is shared, journeys drive REA
 Never write `create*`, `update*`, `revise*`, `set*`, `delete*`, workflow or BOM window steps, and never click a reset
 or default action (TC-2). Direct calls (probes, proof lookups) all go through one allowlist client that refuses
 anything not on the READ list. One account runs one session at a time (TC-6): do not run connector journeys in
-parallel roles on the same account (use `--pause`, and no parallel gate runs).
+parallel roles on the same account (use `--pause 50`, and no parallel gate runs; the pipeline does so when TcConnector is in the app).
 
 ## Long runs: checkpoints, a cap, the estimate (GF-50)
 

@@ -23,6 +23,8 @@ unchanged old app above the gate's 30% bar (run_journeys.DEFECT_MAX): Field Serv
         what the result depends on, one hash per name. First line: SAME (the stored result holds), CHANGED <names>, or NEW. The new
         hashes go to <store>.new; `keep` makes them the stored ones after a walk that measured something.
     oldapp_check.py keep --store FILE --check oldapp-check.json --walked N --minutes M
+    oldapp_check.py inputs --whole --gen DIR --store FILE ...   the same for the full old-app walk of the journeys step; SAME on the day of that
+        walk only. `keep-walk --store FILE --summary summary.json --day YYYY-MM-DD` stores a walk that was finished on the day it began.
     oldapp_check.py minutes --plan FILE --pace FILE       how long the walk takes: the first look and all looks
 
 Stopping early (a sequential test, fixed before the walk; nothing here depends on what the paths showed):
@@ -412,9 +414,13 @@ def file_sha(p):
 def inputs(a):
     """{plain name: hash}. Several parts may share one name ("the test data")."""
     parts = collections.defaultdict(list)
-    plan = json.load(open(a.plan))
-    files = gen_files(a.gen)
-    parts["the click paths"] += [json.dumps(plan, sort_keys=True)] + [f"{f.parent.name}/{f.name} {file_sha(f)}" for x in plan["looks"] for j in x for f in files.get(j, [])]
+    if a.whole:   # every path of the journeys step: the hash the gate itself compares between the old and the new walk (E2E-11)
+        import run_journeys as rj
+        parts["the click paths"].append((rj.journey_set(a.gen) or {}).get("sha256") or f"unreadable {time.time()}")
+    else:
+        plan = json.load(open(a.plan))
+        files = gen_files(a.gen)
+        parts["the click paths"] += [json.dumps(plan, sort_keys=True)] + [f"{f.parent.name}/{f.name} {file_sha(f)}" for x in plan["looks"] for j in x for f in files.get(j, [])]
     for x in a.file or []:
         k, v = x.split("=", 1)
         parts[k].append(f"{Path(v).name} {file_sha(v)}")
@@ -444,8 +450,12 @@ def cmd_inputs(a):
         print("NEW")
         return 0
     diff = sorted(k for k in set(new) | set(was) if new.get(k) != was.get(k))
+    if a.whole and not diff and old.get("day") != time.strftime("%Y-%m-%d"):
+        diff = [f"the day (walked on {old.get('day')}: a page can show the date)"]
     if diff:
         print("CHANGED " + ", ".join(diff))
+    elif a.whole:
+        print(f"SAME {old.get('when')}")
     else:
         print(f"SAME {old.get('walked')} paths, {old.get('minutes')} min, {old.get('when')}")
     return 0
@@ -459,6 +469,27 @@ def cmd_keep(a):
         print(f"not kept: {v}")
         return 0
     d = {"inputs": json.load(open(a.store + ".new")), "verdict": v, "walked": a.walked, "minutes": a.minutes, "when": time.strftime("%Y-%m-%d %H:%M")}
+    Path(a.store).write_text(json.dumps(d, indent=1) + "\n")
+    print("kept")
+    return 0
+
+
+def cmd_keep_walk(a):
+    """The full old-app walk of the journeys step: kept only when it was finished, on one calendar day, and every path was really tried."""
+    Path(a.store).unlink(missing_ok=True)
+    s, why, today = json.load(open(a.summary)), "", time.strftime("%Y-%m-%d")
+    js = s.get("journeys") or {}
+    unwalked = [j for j, x in js.items() if x.get("app_down") or x.get("deferred")] + [r for r, x in (s.get("roles") or {}).items() if x.get("login") == "INVALID"]
+    if s.get("partial") or s.get("app_down") or not js:
+        why = "the walk was not finished"
+    elif unwalked:
+        why = f"{len(unwalked)} path(s) or role(s) were not walked, such as {unwalked[0]}"
+    elif a.day != today:
+        why = "it ran past midnight"
+    if why:
+        print(f"not kept: {why}")
+        return 0
+    d = {"inputs": json.load(open(a.store + ".new")), "day": today, "when": time.strftime("%Y-%m-%d %H:%M")}
     Path(a.store).write_text(json.dumps(d, indent=1) + "\n")
     print("kept")
     return 0
@@ -492,8 +523,11 @@ def main():
     k.add_argument("plan")
     k.add_argument("i", type=int)
     i = sub.add_parser("inputs")
-    for x in ("--plan", "--gen", "--store"):
+    for x in ("--gen", "--store"):
         i.add_argument(x, required=True)
+    w = i.add_mutually_exclusive_group(required=True)
+    w.add_argument("--plan")
+    w.add_argument("--whole", action="store_true", help="the full walk of the journeys step, good for the same calendar day only")
     for x in ("--file", "--text", "--dir"):
         i.add_argument(x, action="append")
     s = sub.add_parser("keep")
@@ -501,6 +535,9 @@ def main():
     s.add_argument("--check", required=True)
     s.add_argument("--walked", type=int, required=True)
     s.add_argument("--minutes", type=int, required=True)
+    k = sub.add_parser("keep-walk")
+    for x in ("--store", "--summary", "--day"):
+        k.add_argument(x, required=True)
     m = sub.add_parser("minutes")
     m.add_argument("--plan", required=True)
     m.add_argument("--pace", required=True)
@@ -525,8 +562,8 @@ def main():
         looks = json.load(open(a.plan))["looks"]
         print(",".join(looks[a.i]) if a.i < len(looks) else "")
         return 0
-    if a.cmd in ("inputs", "keep", "minutes"):
-        return {"inputs": cmd_inputs, "keep": cmd_keep, "minutes": cmd_minutes}[a.cmd](a)
+    if a.cmd in ("inputs", "keep", "keep-walk", "minutes"):
+        return {"inputs": cmd_inputs, "keep": cmd_keep, "keep-walk": cmd_keep_walk, "minutes": cmd_minutes}[a.cmd](a)
     try:
         src, s = load(a.summary, looks=a.sample)
         plan = json.load(open(a.plan)) if a.plan else None

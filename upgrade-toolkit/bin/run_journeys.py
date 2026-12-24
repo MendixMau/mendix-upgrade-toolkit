@@ -2,7 +2,7 @@
 """Run generated journeys with the shared journey-runner.js, once per role, and summarise per journey.
 
     run_journeys.py <gen-dir> --label NAME --port 8680 --admin-port 8690 --admin-pass PASS \
-                    --users users.json --work DIR [--pause 50] [--only id,id] [--compare BEFORE]
+                    --users users.json --work DIR [--pause 10] [--only id,id] [--compare BEFORE]
                     [--shot-accept accept.txt] [--psql CMD] [--effect-accept accept.txt] [--positive-control]
                     [--actions actions.json | --no-actions REASON] [--baseline-evidence evidence.txt]
 
@@ -47,7 +47,7 @@ Known runner issues (FEEDBACK.md E2E-1..6): the engine reports a false login PAS
 page (T8-9: patched, a login counts only with no visible password input, no login URL and the role's READY selector;
 the engine signs in on --login-path, default /login.html as smokewalk.js, not on '/', T7-10); `fill` cannot type into Mendix login widgets
 (patched in the engine COPY, summary.json says whether the patch applied); the trial runtime's 6 sessions include
-guest sessions (start the app with UPG_SESSION_TIMEOUT=30000 and use --pause 50); demo-user passwords are reset at
+guest sessions (start the app with UPG_SESSION_TIMEOUT=30000 and use --pause 10); demo-user passwords are reset at
 startup in DTAP mode D (set test passwords after the start); the shared example.journey.json uses an old format.
 
 Data (E2E-9, E5b-11): the engine's seeds, data, association and outcome rungs ask OQL through `mxcli oql --direct`, which
@@ -120,7 +120,7 @@ and no step of which called an UNKNOWN or UNMATCHED endpoint, becomes "NOT CHECK
 "NOT CHECKED (excluded: <System>) journey <id>: <calls>". Every other FAIL stays FAIL. Its screen pairs no longer
 decide the exit; the journeys line counts it apart.
 """
-import argparse, collections, json, os, re, shlex, shutil, subprocess, sys, time, types
+import argparse, collections, json, os, re, shlex, shutil, signal, subprocess, sys, time, types
 from pathlib import Path
 
 import regaccept  # a regression a person accepted in writing
@@ -397,6 +397,24 @@ PATCHES = [
      "    try {\n      for (const a of step.actions || []) await act(page, a, vars, note);",
      "    fx0 = PG.snap();\n    try {\n      for (const a of step.actions || []) await act(page, a, vars, note);"),
     # E2E-14: each step's time window, so a failure can be matched to the stand-in's request log (apimock.py)
+    # a stopped run left its session on the runtime until it lapsed, and the next run's sign-in could be refused for it. Playwright's own
+    # handlers kill the browser at once, so they are off and the runner signs out first
+    ("stop: Playwright leaves the signals to the runner", "    headless: !cfg.headed,\n    slowMo: 0,   // cursor animation is JS-driven; slowMo is set via script-level pauses\n",
+     "    headless: !cfg.headed,\n    handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false,\n    slowMo: 0,   // cursor animation is JS-driven; slowMo is set via script-level pauses\n", "helpers.js"),
+    ("stop: sign out, close the browser, then exit",
+     "  const { browser, page } = await H.launchBrowser();\n",
+     "  const { browser, page } = await H.launchBrowser();\n"
+     "  let stopping = false;\n"
+     "  const stop = async (n) => {\n"
+     "    if (stopping) return; stopping = true;\n"
+     "    setTimeout(() => process.exit(128 + n), 15000);\n"
+     "    let out = false;\n"
+     "    for (let i = 0; i < 10 && !out; i++) { out = await H.logout(page); if (!out) await new Promise(r => setTimeout(r, 500)); }\n"
+     "    console.log(out ? 'stopped: signed out' : 'stopped: could not sign out, the session ends by itself');\n"
+     "    await browser.close().catch(() => {});\n"
+     "    process.exit(128 + n);\n"
+     "  };\n"
+     "  process.on('SIGINT', () => stop(2)); process.on('SIGTERM', () => stop(15)); process.on('SIGHUP', () => stop(1));\n"),
     ("step window: leg.t0 / leg.t1 (E2E-14)",
      "      leg.ms = Date.now() - t0;\n",
      "      leg.ms = Date.now() - t0;\n      leg.t0 = new Date(t0).toISOString(); leg.t1 = new Date().toISOString();\n"),
@@ -1294,6 +1312,42 @@ def login_cause(detail, log_text):
             'line, so it is not the licence cap. Read the runtime log around the sign-in.')
 
 
+SEATS, FREED = 5, 46   # a trial runtime holds 6 sessions, one is left free; a signed-out session is gone within 45 s
+
+
+def seat_pause(pause, ended, now, per):
+    """Seconds to wait before the next batch: the pause, or longer when the batches that ended just now still hold the seats (three
+    batches of 4 to 11 s in a row happened in the 11.18 field run). ended: end times of the batches so far; per: sessions one batch
+    takes (2 when the app has guest access: the guest's before the sign-in, and the user's)."""
+    wait = float(pause)
+    held = sorted(t for t in ended if t + FREED > now + wait)
+    while held and (len(held) + 1) * per > SEATS:
+        wait = max(wait, held.pop(0) + FREED - now)
+    return wait
+
+
+def stop_with_child(sig, _frame):
+    """A stopped run signs its test user out: the runner gets the signal, ends the session and closes its browser (20 s), then we go."""
+    import journeys_progress
+    p = journeys_progress.CHILD
+    if p is not None and p.poll() is None:
+        print("run_journeys: stopped, the test user is signed out first", file=sys.stderr)
+        p.terminate()
+        try:
+            p.wait(20)
+        except subprocess.TimeoutExpired:
+            p.kill()
+    sys.exit(128 + sig)
+
+
+def reused_note(a):
+    """" (old app result reused, walked on ...)" when the pipeline did not walk the old app again (UPG_JOURNEYS_REUSE_OLD=0 is off)."""
+    if not a.compare:
+        return ""
+    p = Path(resolve_compare(a.compare)[0]).parent.parent / "reused.txt"
+    return f" (old app result reused, walked on {p.read_text().strip()})" if p.is_file() else ""
+
+
 def session_wait(a):
     """Seconds to wait before a retry: the pause between roles (the app runs with UPG_SESSION_TIMEOUT=30000 and the cluster
     manager frees expired sessions every 15 s) plus a margin; --session-wait overrides."""
@@ -1712,7 +1766,8 @@ def main():
                          "the confirmed key-user processes: their legs, any REGRESSION / FAIL / REVIEW, a confirmed process; "
                          "action coverage and other INVALID journeys are reported, not blocking")
     ap.add_argument("--pause", type=int, default=0,
-                    help="seconds to wait between role runs, so expired sessions are freed on a trial runtime (6 session cap)")
+                    help="seconds to wait between batches, so signed-out sessions are freed on a trial runtime (6 session cap); longer by itself when "
+                         "short batches would leave no free session")
     ap.add_argument("--session-retries", type=int, default=2,
                     help="BT-7: how often a role whose login the runtime refused for its session limit is run again after "
                          "--session-wait seconds (default 2; 0 = never)")
@@ -1874,6 +1929,10 @@ def main():
         probing = not (a.no_entry_probe or a.positive_control or (a.only and not a.entry_state) or harness)   # SW-15: an explicit --only is a recheck: walked as asked
         estate, eblocked, walk_s, walk_n = entry_load(a.entry_state), {}, 0.0, 0
         queue = collections.deque(waves)
+        plan_p = Path(a.gen_dir) / "plan.json"
+        ended, seats_per = [], 2 if plan_p.exists() and json.load(open(plan_p)).get("anonymous_role") else 1
+        for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(s, stop_with_child)
         while queue:
             key, role, role_dir, files = queue.popleft()
             if probing:   # SW-15: journeys behind a first step that already failed identically on ENTRY_PROBE_K are not walked
@@ -1957,7 +2016,7 @@ def main():
             if a.positive_control:
                 cmd.append("--positive-control")
             if a.pause and summary["roles"]:
-                time.sleep(a.pause)
+                time.sleep(seat_pause(a.pause, ended, time.time(), seats_per))
             name = "journey-findings-control.json" if a.positive_control else "journey-findings.json"
             fj = art / name
             # BT-7: an app with more roles than the runtime's named-session limit (COLLAB: 7 roles on a 6-session trial
@@ -1976,6 +2035,7 @@ def main():
                 else:
                     p = subprocess.run(cmd, env=env, cwd=str(eng), capture_output=True, text=True)
                 t_walk = time.time() - t_walk
+                ended.append(time.time())
                 (out / f"{key}{sfx}{csfx}.log" if not tries else out / f"{key}{sfx}{csfx}.retry{tries}.log").write_text(p.stdout + "\n--- stderr\n" + p.stderr)
                 if tries >= a.session_retries or not session_cap_refused(fj):
                     break
@@ -2334,7 +2394,8 @@ def main():
           + (f", {counts['SKIPPED']} SKIPPED (failed on the old app too, not run on the new one)" if counts["SKIPPED"] else "")
           + (f", {counts['NOT CHECKED']} NOT CHECKED (excluded: {a.exclude_systems})" if counts["NOT CHECKED"] else "")
           + (f", {counts['CONTAMINATED']} CONTAMINATED (login failed after a destructive journey on the same database)" if counts["CONTAMINATED"] else "")
-          + (f", {counts['INFO']} INFO (covered, unreachable or out of scope, listed only)" if counts["INFO"] else ""))
+          + (f", {counts['INFO']} INFO (covered, unreachable or out of scope, listed only)" if counts["INFO"] else "")
+          + reused_note(a))
     if cov:
         print(cov["line"])
     if dsum:
