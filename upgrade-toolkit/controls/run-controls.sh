@@ -9327,10 +9327,14 @@ echo '{}' > $AW/e2e-before-picked/before-picked/run-A/a1.journey.json; echo x > 
 echo js > $AW/e2e-before-picked/engine/helpers.js
 ctl journeys-archive-none-pass 0 'no previous journeys run' '!kept' -- arch_list $AW
 echo out > $AW/journeys-before-picked.out; touch -t 202610120102.03 $AW/journeys-before-picked.out
+touch -t 202610120102.03 $AW/journeys-after.out
 ctl journeys-archive-keep-pass 0 'kept 5 files .*/archive/journeys-20261012T010203Z$' 'journeys-20261012T010203Z/journeys-before-picked.out$' \
   'journeys-20261012T010203Z/logs/journeys.log$' 'run-A/a1.journey.json$' 'journeys/A/a1.journey.json$' '!\.png' '!engine/' '!\.files' -- arch_list $AW
 echo changed > $AW/logs/journeys.log
 ctl journeys-archive-once-pass 0 'already kept' '!kept [0-9]' -- arch_list $AW
+# a run that used the old app's walk again writes journeys-after.out only: it is another run, and kept (review of #414)
+touch -t 202610120202.03 $AW/journeys-after.out
+ctl journeys-archive-reused-walk-kept-catch 0 'kept 5 files .*/archive/journeys-20261012T020203Z$' '20261012T010203Z/journeys-after.out$' -- arch_list $AW
 ctl journeys-archive-usage-catch 2 'usage' -- bash $B/archive_journeys.sh $T/nope
 # --- PR-F35: a Pop-up menu's items render only once it is opened (Purchase Request pipe-30: the admin's 7 workflow
 # actions in "Possible actions" FAILed "not visible" on the healthy OLD app). Golden: WorkflowCommons'
@@ -14945,6 +14949,38 @@ ctl marketplace-key-refused-catch 0 'refused MENDIX_PAT \(HTTP 401\)' '^exit 2$'
 ctl marketplace-no-key-catch 0 'no MENDIX_PAT' '^exit 2$' '^api: 0 ' -- $MKC nokey $B $HM/m8
 ctl marketplace-no-such-version-catch 0 '7 has no version 9\.9\.9' '^exit 1$' '^file: none' -- $MKC noversion $B $HM/m9
 ctl marketplace-existing-file-kept-pass 0 'already there' '^exit 0$' '^api: 0 ' '^file: other content' -- $MKC kept $B $HM/m10
+
+# --- faster click tests: the pause, the reuse of the old app's walk, sign-out on stop ---------------------------------------------------------
+FCC="bash $here/faster_clicks_control.sh"; FCT=$T/fcc; mkdir -p $FCT
+ctl faster-clicks-short-batches-wait-for-a-seat-catch 0 '^waits 10 10 10 10 10 10$' -- $FCC seats $B $FCT/s1
+ctl faster-clicks-guest-app-two-seats-catch 0 '^waits 10 36 10 36 10 36$' -- env GUEST=1 $FCC seats $B $FCT/s2
+ctl faster-clicks-long-pause-unchanged-pass 0 '^waits 50 50 50 50 50 50$' -- env PAUSE=50 $FCC seats $B $FCT/s3
+ctl faster-clicks-seat-rule-catch 0 '^\[10\.0, 10\.0, 12, 32\]$' -- python3 -c "import sys; sys.path.insert(0, '$B'); import run_journeys as r; print([r.seat_pause(10, [100 - x for x in e], 100, p) for e, p in (([], 1), ([0, 14, 28, 42], 1), ([0, 14, 28, 30, 34], 1), ([0, 14], 2))])"
+ctl faster-clicks-parked-walks-take-seats-catch 0 '^3 of 3 walked$' '^waits 0 0 0 0 0 46 seats 6$' -- $FCC park $B $FCT/s4
+ctl faster-clicks-nohup-goes-on-catch 0 '^still running$' '^runner started, ignores (SIGINT )?SIGHUP$' '^exit 143$' -- $FCC nohup $B $FCT/t2
+ctl faster-clicks-stop-waits-for-sign-out-catch 0 '^exit 143$' '^runner signed out$' 'signed out first' -- $FCC stop $B $FCT/t1
+$FCC reuse $B $FCT/r1 > $FCT/reuse.txt 2>&1
+fcr() { sed -n "/^== $1\$/,/^== /p" $FCT/reuse.txt | sed '1d;/^== /d'; }
+ctl faster-clicks-first-run-walks-pass 0 '^OLD APP STARTED$' '^walked: pause 10$' 'for a rerun today: kept$' -- fcr first
+ctl faster-clicks-same-day-reuse-catch 0 'old app result reused, walked on 20' '^marker: <when> [A-Za-z+-][^ ]*$' '!OLD APP STARTED|walked: ' -- fcr again
+ctl faster-clicks-reuse-after-heal-untouched-catch 0 'result reused' '^healed rows left: 0$' '^a\.png$' '!OLD APP STARTED' -- fcr healed
+for x in 'database|the test data' 'app|the old app' 'users|the test users' 'paths|the click paths' 'yesterday|the day \(walked on 2020-01-01' 'teamcenter|the pause between batches' 'browser|the browser and runtime settings'; do
+  ctl faster-clicks-changed-${x%%|*}-walks-catch 0 "changed since the stored walk: ${x#*|}" '^OLD APP STARTED$' '!result reused' -- fcr ${x%%|*}; done
+for x in set-SETTLE_STUCK_MS set-SETTLE_LAZY_OFF set-WIDGETRENDER_TIMEOUT_MS set-UPG_EFFECT_IGNORE set-UPG_SOMETHING_NEW set-XMX override-edited broker-token; do
+  ctl faster-clicks-$x-walks-catch 0 'changed since the stored walk: the browser and runtime settings' '^OLD APP STARTED$' '!result reused' -- fcr $x; done
+ctl faster-clicks-entity-walks-catch 0 'changed since the stored walk: the test users' '^OLD APP STARTED$' -- fcr entity
+for x in override-same other-launch broker-same; do ctl faster-clicks-$x-reused-pass 0 'result reused' '!OLD APP STARTED' -- fcr $x; done
+ctl faster-clicks-killed-while-storing-walks-catch 0 '^OLD APP STARTED$' 'for a rerun today: kept$' '!result reused' -- fcr after-kill
+ctl faster-clicks-reuse-says-old-exit-catch 0 'result reused' 'before-picked journeys on the old app exit 1' '!OLD APP STARTED' -- fcr failing-again
+ctl faster-clicks-teamcenter-keeps-50-pass 0 '^walked: pause 50$' -- fcr teamcenter
+for x in off budget; do ctl faster-clicks-$x-always-walks-pass 0 '^OLD APP STARTED$' '!reused|kept' -- fcr $x; done
+for x in unfinished refused; do ctl faster-clicks-$x-walk-not-reused-catch 0 '^OLD APP STARTED$' 'not kept: ' '!result reused' -- fcr $x-again; done
+mkdir -p $FCT/c; cp -R $J2/. $FCT/c/; echo '2026-12-24 09:00' > $FCT/c/old/reused.txt
+ctl faster-clicks-report-says-reused-catch 0 '^journeys: .* \(old app result reused, walked on 2026-12-24 09:00\)$' -- python3 $B/run_journeys.py x --label after --work $FCT/c/new --compare $FCT/c/old --rejudge "${NOACT[@]}"
+FCN=${PLAYWRIGHT_NODE_PATH:-$(npm root -g 2> /dev/null)}
+if NODE_PATH=$FCN node -e "require('playwright').chromium.launch().then(b => b.close()).catch(() => process.exit(1))" > /dev/null 2>&1; then
+  ctl faster-clicks-stopped-browser-signs-out-catch 0 '^exit 143, logouts before the stop: 0$' '^logout, token t$' '^stopped: signed out$' '^no runner left$' -- env PLAYWRIGHT_NODE_PATH=$FCN $FCC browser $B $FCT/b1
+else skip faster-clicks-stopped-browser-signs-out-catch "no playwright with a browser"; fi
 
 echo
 controls_summary
