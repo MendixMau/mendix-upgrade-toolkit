@@ -9528,6 +9528,37 @@ ctl draft-process-assign-on-open-catch 0 "^NOTE left out 'Assign to me' \(Purcha
 ctl process-assign-nobody-assigns-one-user-catch 0 '^COMPILED P02 ' '!INVALID' -- python3 $B/process_journeys.py $PAS/pr-assign-sole.md --actions $T/aso-none.json --users $PAS/users-sole.json --out-dir $T/pas5
 ctl process-assign-auto-one-user-catch 3 'role Approver has 1 user, so its tasks arrive assigned \(AutoAssignSingleTargetUser\)' -- python3 $B/process_journeys.py $PAS/pr-assign-sole.md --actions $T/aso-auto.json --users $PAS/users-sole.json --out-dir $T/pas6
 ctl process-assign-auto-two-users-pass 0 '^COMPILED P02 ' '!INVALID' -- python3 $B/process_journeys.py $PAS/pr-assign-sole.md --actions $T/aso-auto.json --users $PAS/users-two.json --out-dir $T/pas7
+# a process that gives the task back first may use the button; opening a task again takes that away. A button in the user's own list is dead for anyone,
+# and where one button of the inbox opens without assigning, the journey takes that one
+python3 - $T/aso-open.json $T/aso <<'PYEOF'
+import copy, json, sys
+d = json.load(open(sys.argv[1])); by = {x["id"]: x for x in d["actions"]}
+T, I = "PurchaseApprovals.Task_Approver.actionButton", "PurchaseApprovals.TaskInbox.actionButton"
+u = copy.deepcopy(by[T + "19"]); u.update(id=T + "15", widget="actionButton15", caption="Unassign", target="PurchaseApprovals.UnassignFromMe", shown_if=[])
+u["path"][-1].update(click="actionButton15", id=T + "15", shown_if=[])
+m = copy.deepcopy(by[T + "19"]); m.update(id=I + "12", host="PurchaseApprovals.TaskInbox", widget="actionButton12")
+m["path"] = m["path"][:2] + [{"click": "actionButton12", "on": "PurchaseApprovals.TaskInbox", "action": "microflow", "id": I + "12", "within": "listView5", "assigned_to_me": True}]
+d["actions"] += [u, m]; json.dump(d, open(sys.argv[2] + "-back.json", "w"))
+for x in d["actions"]:
+    for h in x.get("path") or []:
+        if h.get("id") == I + "7": h["assigns_on_open"] = False
+json.dump(d, open(sys.argv[2] + "-other.json", "w"))
+def proc(f, *steps):
+    open(sys.argv[2] + "-" + f + ".md", "w").write("## P1: task\n\nstatus: confirmed\nroles: Approver\nsteps:\n" + "".join("%d. [Approver] Click \"%s\"  => %s\n" % (n, t, i) for n, (t, i) in enumerate(steps, 1)) + "expect text: Task\n")
+V, U, A = ("View", I + "7"), ("Unassign", T + "15"), ("Assign to me", T + "19")
+proc("back", V, U, A); proc("again", V, U, V, A)
+PYEOF
+ctl process-assign-after-unassign-pass 0 '^COMPILED P1 ' '!INVALID' -- python3 $B/process_journeys.py $T/aso-back.md --actions $T/aso-back.json --users $PAS/users-two.json --out-dir $T/pas8
+ctl process-assign-after-unassign-and-open-catch 3 '^INVALID +P1 .*AssignOnOpen of container25' -- python3 $B/process_journeys.py $T/aso-again.md --actions $T/aso-back.json --users $PAS/users-two.json --out-dir $T/pas9
+ctl gen-journeys-assign-own-list-dead-catch 0 "sits in listView5, which holds only the tasks assigned to the user" -- python3 -c "
+import json, sys; sys.path.insert(0, '$B'); import gen_journeys as g
+d = json.load(open('$T/aso-back.json')); x = [x for x in d['actions'] if x['id'].endswith('TaskInbox.actionButton12')][0]
+print(g.assign_to_me_dead(x, 'Approver', {'Approver': [1, 2]}, d))"
+ctl gen-journeys-assign-takes-the-button-that-does-not-assign-catch 0 '^dead: $' '^actionButton7 .*container25 assigns the task it opens' -- python3 -c "
+import json, sys; sys.path.insert(0, '$B'); import gen_journeys as g
+d = json.load(open('$T/aso-other.json')); x = [x for x in d['actions'] if x['id'].endswith('Task_Approver.actionButton19')][0]
+print('dead: ' + g.assign_to_me_dead(x, 'Approver', {'Approver': [1, 2]}, d))
+p, n = g.ActionGen(d, {'Approver'}, False).unassigned_route(x); print([h['click'] for h in p if h.get('action') == 'open-task'][0], n)"
 # what the inventory writes: the setting of the open-task action on its hop, and whether a user task of the model assigns by itself
 ctl action-inventory-assigns-on-open-catch 0 '^True False none$' -- python3 -c "
 import sys; sys.path.insert(0, '$B'); import action_inventory as a
@@ -10269,8 +10300,8 @@ ctl gen-journeys-unassigned-route-pass 0 '^route: container25 lists only the tas
   -- python3 -c "$UNJ" $T/gun/journeys/Approver/act-PurchaseApprovals.Task_Approver.actionButton19.journey.json
 ctl gen-journeys-unassigned-no-route-catch 0 '^route: container25 lists only the tasks assigned to the user and no other open-task action on PurchaseApprovals\.TaskInbox lists unassigned ones: the button has no route' '^act click container25 True Assign to me$' \
   -- python3 -c "$UNJ" $T/gun2/journeys/Approver/act-PurchaseApprovals.Task_Approver.actionButton19.journey.json
-ctl gen-journeys-unassigned-own-list-catch 0 '^route: actionButton12 sits in listView5, which holds only the tasks assigned to the user .* it can never render there$' \
-  -- python3 -c "$UNJ" $T/gun/journeys/Approver/act-PurchaseApprovals.TaskInbox.actionButton12.journey.json
+ctl gen-journeys-unassigned-own-list-catch 0 '^assign-to-me-dead PRF-2: .*it sits in listView5, which holds only the tasks assigned to the user: the button never renders there' \
+  -- python3 -c "import json, sys; [print(*s['reasons'], s['why']) for s in json.load(open(sys.argv[1]))['skipped'] if s['id'].endswith('TaskInbox.actionButton12')]" $T/gun/plan.json
 ctl gen-journeys-unassigned-assigned-task-pass 0 '^route: None$' '^act click container25 None None$' '^act click actionButton8 None None$' '!unassigned' '!True' \
   -- python3 -c "$UNJ" $T/gun/journeys/Approver/act-PurchaseApprovals.Task_Approver.actionButton8.journey.json
 ctl journeys-engine-unassigned-patch-pass 0 'V\.topmost\(page, a\.widget, a\.near, a\.unassigned \? \{ has: a\.has \} : null\)' -- grep -F "a.unassigned" $B/run_journeys.py

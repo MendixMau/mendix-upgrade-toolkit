@@ -674,6 +674,18 @@ def task_list_hosts(doc):
     return {x.get("host") for x in doc.get("actions", []) if x.get("action") == "open-task"}
 
 
+def open_without_assign(doc, h, role):
+    """The path hop of another button on the page of h that opens a task without assigning it, from a list that is not the user's own tasks; an
+    action list that does not say whether it assigns gives None there, not False. None = there is no such button for role."""
+    for sib in doc.get("actions", []):
+        last = (sib.get("path") or [{}])[-1]
+        if (sib.get("action") == "open-task" and sib.get("host") == h.get("on") and sib["id"] != h.get("id") and not sib.get("todo")
+                and last.get("click") and last.get("id") == sib["id"] and not last.get("assigned_to_me") and not last.get("assigns_on_open")
+                and (role in (sib.get("roles") or []) or role == sib.get("path_role"))):
+            return last
+    return None
+
+
 def assign_to_me_dead(x, role, users, doc):
     """Why x, which only renders for an unassigned task ("Assign to me"), can never show for role; "" when it can.
     T35 (11.18 field run, seen on 10.24 and 11.18): the approver opens an unassigned task from the inbox, the client assigns it (AssignOnOpen of
@@ -687,11 +699,11 @@ def assign_to_me_dead(x, role, users, doc):
     hosts, path = task_list_hosts(doc), x.get("path") or []
     if x.get("host") not in hosts and not any(h.get("page") in hosts or h.get("on") in hosts for h in path):
         return ""
+    if path and path[-1].get("id") == x.get("id") and path[-1].get("assigned_to_me"):   # Purchase Request TaskInbox, "My Tasks"
+        return f"it sits in {path[-1].get('within') or 'a list'}, which holds only the tasks assigned to the user"
     opens = [h for h in path if h.get("action") == "open-task" and h.get("id") != x.get("id")]
     if opens and opens[-1].get("assigns_on_open"):
-        # another button of that list may open a task without assigning it: then there is a way
-        last = [(a.get("path") or [{}])[-1] for a in doc.get("actions", []) if a.get("action") == "open-task" and a.get("host") == opens[-1].get("on")]
-        if not any(h.get("assigns_on_open") is False for h in last):
+        if not open_without_assign(doc, opens[-1], role):   # else there is a way, and unassigned_route takes it
             return f"opening the task from {opens[-1].get('on')} assigns it to the user who opens it (AssignOnOpen of {opens[-1].get('click')})"
         return ""
     if doc.get("task_auto_assign") is not False and role_users(users, role) == 1:
@@ -1235,22 +1247,18 @@ class ActionGen:
         path = x["path"]
         if not unassigned_only(x) or x.get("action") == "open-task":
             return path, None
-        if path and path[-1].get("assigned_to_me"):   # the button itself sits in a list of the user's own tasks
-            return path, {"route": f"{path[-1].get('click')} sits in {path[-1].get('within') or 'a list'}, which holds only the "
-                                   "tasks assigned to the user (XPath Assignees = current user): shown only if Assignees = "
-                                   "empty, so it can never render there"}
         for i, h in enumerate(path):
-            if h.get("action") != "open-task" or not h.get("assigned_to_me"):
+            if h.get("action") != "open-task" or not (h.get("assigned_to_me") or h.get("assigns_on_open")):
                 continue
-            role = x.get("path_role")
-            for sib in self.doc.get("actions", []):
-                last = (sib.get("path") or [{}])[-1]
-                if (sib.get("action") == "open-task" and sib.get("host") == h.get("on") and sib["id"] != h.get("id")
-                        and not sib.get("todo") and last.get("click") and last.get("id") == sib["id"]
-                        and not last.get("assigned_to_me") and (role in (sib.get("roles") or []) or role == sib.get("path_role"))):
-                    return path[:i] + [dict(last)] + path[i + 1:], {
-                        "route": f"{h.get('click')} lists only the tasks assigned to the user (XPath Assignees = current user); "
-                                 f"{last['click']} ({last.get('within') or 'list'}) can hold an unassigned one: took it"}
+            last = open_without_assign(self.doc, h, x.get("path_role"))
+            if last:
+                why = ("lists only the tasks assigned to the user (XPath Assignees = current user)" if h.get("assigned_to_me") else
+                       "assigns the task it opens (AssignOnOpen)")
+                return path[:i] + [dict(last)] + path[i + 1:], {
+                    "route": f"{h.get('click')} {why}; {last['click']} ({last.get('within') or 'list'}) can "
+                             + ("hold an unassigned one" if h.get("assigned_to_me") else "open one and leave it unassigned") + ": took it"}
+            if not h.get("assigned_to_me"):
+                continue
             return path, {"route": f"{h.get('click')} lists only the tasks assigned to the user and no other open-task action "
                                    f"on {h.get('on')} lists unassigned ones: the button has no route (shown only if Assignees = empty)"}
         return path, None
