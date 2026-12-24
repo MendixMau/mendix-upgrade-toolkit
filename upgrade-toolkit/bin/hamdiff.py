@@ -9,7 +9,7 @@ lists them. The package's pages cannot be read next to the app's as they are: th
 How: the app is copied to a scratch folder (the app itself is only read), the Mendix CLI saves that copy, and in a second copy it puts
 each package back over its module. Both sides are then written by the same tool in the same Mendix version, on the app's own widgets,
 and every document, entity, association, module role and jar dependency is compared by name, its contents by uicompare.py; styling
-settings too. Not seen: a widget's default text removed, the folder a document is in, a note in the domain model, and settings of the
+settings too. Not seen: a widget's default text removed, a widget value the package leaves empty and the app holds as the widget's default, the folder a document is in, a note in the domain model, and settings of the
 module itself other than its jar dependencies.
 A 10.x app is compared in the Mendix CLI's oldest 11.x engine: only in the copies.
 
@@ -21,7 +21,7 @@ A package of a much older version can differ where nobody changed anything (its 
 Env: MENDIX_BIN (else `mendix` on PATH, else ~/.local/bin/mendix), TMPDIR. The Marketplace key is not passed on.
 Exit: 0 every module compared (edits or not), 1 a module could not be compared, 2 usage, 3 no Mendix CLI, 4 the app could not be opened.
 """
-import argparse, json, os, re, shutil, subprocess, sys, tempfile
+import argparse, hashlib, json, os, re, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -177,6 +177,19 @@ def entity_names(model):
             for e in d.get("Entities") or [] if isinstance(e, dict)}
 
 
+def differs(k, pkg, app, pkg_names, app_names):
+    """None when two elements of kind k mean the same, else the first difference. The names: entity_names() of each side's model."""
+    if k in uiedits.UI:
+        return uicompare.why(pkg, app, True) or restyled(pkg, app)
+    return uicompare.why(pointed(pkg, pkg_names), pointed(app, app_names), True)
+
+
+def content_id(k, d, names):
+    """A hash of everything an element holds, ids left out: the same for two savings of the same element, another one after any change."""
+    said = [uicompare.meaning(d, uicompare.prop_types(d, {})), [sorted(x) for x in styles(d, [])]] if k in uiedits.UI else uicompare.meaning(pointed(d, names), {})
+    return hashlib.sha256(json.dumps(said, sort_keys=True, default=lambda x: sorted(x) if isinstance(x, set) else str(x)).encode()).hexdigest()
+
+
 def judge(app, pkg, mod):
     a, p = elements(app, mod), elements(pkg, mod)
     if not p:
@@ -192,10 +205,7 @@ def judge(app, pkg, mod):
             r["onlyPackage"].append(n)
         else:
             try:
-                if k[0] in uiedits.UI:
-                    why = uicompare.why(p[k], a[k], True) or restyled(p[k], a[k])
-                else:
-                    why = uicompare.why(pointed(p[k], pn), pointed(a[k], an), True)
+                why = differs(k[0], p[k], a[k], pn, an)
             except Exception as e:   # an unexpected shape is "not compared", never "same"
                 r["unknown"].append({"element": n, "reason": f"{type(e).__name__}: {e}"}); r["verified"] = False
                 continue
@@ -203,11 +213,42 @@ def judge(app, pkg, mod):
                 r["modified"].append(n)
                 c["different"][f"{k[0]} {k[1]}"] = why
     r["ui_checked"] = c
+    r["content"] = {n: content_id(k[0], a[k], an) for k in a if (n := f"{k[0]} {mod}.{k[1]}") in r["modified"] + r["onlyInstalled"]}
     return r
 
 
-def compare(mpr, packages):
-    """({module: result or {"error": why}}). Raises Stop when the app itself cannot be opened."""
+BYHAND = {"ENTITY": "stored data hangs on it", "ASSOCIATION": "stored data hangs on it", "MODULE_ROLE": "it decides who may do what",
+          "JAR_DEPENDENCY": "the new version brings its own list", "JAVA_ACTION": "its Java file belongs to it", "JAVASCRIPT_ACTION": "its script file belongs to it"}
+
+
+def way_back(r, moved, app, new, mod):
+    """Which listed changes can go into the new version by script, and which a person has to set again. By script only a document the new
+    version left as the old one had it (then the app's document is exactly what it was), or one the app added under a name still free."""
+    changed = set(moved["modified"] + moved["onlyInstalled"] + moved["onlyPackage"]) | {x["element"] for x in moved["unknown"]}
+    now, had = elements(new, mod), elements(app, mod)
+    spots = {(kind(d.type), d.qn.split(".", 1)[1]): d.folder or "" for d in app.all_docs if d.module == mod}
+    r["back"], r["hold"] = [], {}
+    for n in r["modified"] + r["onlyInstalled"] + r["onlyPackage"]:
+        k = (n.partition(" ")[0], n.partition(" ")[2].split(".", 1)[1])
+        if k[0] in BYHAND:
+            r["hold"][n] = BYHAND[k[0]]
+        elif n in r["onlyPackage"]:
+            r["hold"][n] = "deleted in the app, it is there again: look whether it may go"
+        elif n in r["onlyInstalled"] and any(x[1].lower() == k[1].lower() for x in now):
+            r["hold"][n] = "the new version has something of this name"
+        elif n in r["modified"] and k not in now:
+            r["hold"][n] = "the new version does not have it any more"
+        elif n in r["modified"] and n in changed:
+            r["hold"][n] = "the new version changed it too"
+        elif sum(x[1] == k[1] for x in had) > 1:
+            r["hold"][n] = "another document has the same name"
+        else:
+            r["back"].append({"element": n, "folder": spots.get(k, "")})
+
+
+def compare(mpr, packages, new=None):
+    """({module: result or {"error": why}}). Raises Stop when the app itself cannot be opened. new: {module: package of the new version};
+    the result then says per change whether it can go back into that version by script ("back") or not ("hold": {element: why})."""
     import mprmodel
     tool = binary()
     if not tool:
@@ -224,6 +265,9 @@ def compare(mpr, packages):
             raise Stop(f"the saved copy could not be read: {e}")
         shutil.rmtree(os.path.join(mine, ".mendix-cache"), ignore_errors=True)
         shutil.copytree(mine, theirs, symlinks=True)
+        after = os.path.join(t, "new")
+        if new:
+            shutil.copytree(mine, after, symlinks=True)
         there = {m["Name"] for _c, _n, m in app.units.values() if str(m.get("$Type")).startswith("Projects$Module") and "Name" in m}
         for mod, mpk in packages.items():
             try:
@@ -248,6 +292,16 @@ def compare(mpr, packages):
                     res[mod] = judge(app, pkg, mod)
                 except Stop as e:
                     res[mod] = {"error": str(e)}
+        for mod, mpk in (new or {}).items():
+            r = res.get(mod) or {}
+            if not (r.get("modified") or r.get("onlyInstalled") or r.get("onlyPackage")):
+                continue
+            try:
+                script(tool, os.path.join(after, name), f"(import-module! {quote(os.path.abspath(mpk))} 'replace '(as |{mod}|) '(marketplace (version \"{STAMP}\")))", t)
+                nxt = mprmodel.Model.load(os.path.join(after, name))
+                way_back(r, judge(nxt, pkg, mod), app, nxt, mod)
+            except (Stop, SystemExit) as e:
+                r["back"], r["hold"] = [], {n: "the new version could not be compared" for n in r["modified"] + r["onlyInstalled"] + r["onlyPackage"]}
     return res
 
 

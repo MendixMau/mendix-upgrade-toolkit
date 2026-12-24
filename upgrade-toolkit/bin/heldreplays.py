@@ -5,6 +5,8 @@
                                                that was updated after a person answered "update and set the changes again afterwards" (planloss.py)
   heldreplays.py open --work W [--app A]       print the lines nobody closed, with the reason; exit 0 none, 3 some
   heldreplays.py closed --work W [--app A]     print the closed ones and what closed them
+  heldreplays.py renew --work W --module M     a new update of M starts: its acks so far were about an earlier one and move to
+                                               W/replay-held-ack-earlier.txt, so they close nothing of this update
 
 A line is closed in W/replay-held-ack.txt, per module: an ack that names another module closes nothing.
   <Module> exit ... / <Module> held: ...   any line that starts with the module's name, with a reason (upgrade-pipeline.sh writes these lines)
@@ -102,14 +104,30 @@ def commit_problem(app, mod, sha, work):
     return ""
 
 
+def ack(ln):
+    """(module, what is said) of a line of replay-held-ack.txt: a list, a table or plain lines; None for anything else."""
+    m = re.match(r"[\s\-*`>|]*(?:\d+[.)]\s+)?[*`]*([^\s:,;|`*]+)[\s:,|`*]*(.*)", ln)
+    return (m.group(1).rstrip("."), m.group(2)) if m and not ln.lstrip().startswith("#") else None
+
+
+def renew(work, mod):
+    f, lines = os.path.join(work, ACK), rd(os.path.join(work, ACK))
+    old = [ln for ln in lines if (ack(ln) or ("",))[0] == mod]
+    if old:
+        with open(os.path.join(work, "replay-held-ack-earlier.txt"), "a", encoding="utf-8") as o:
+            o.write("".join(ln + "\n" for ln in old))
+        with open(f, "w", encoding="utf-8") as o:
+            o.write("".join(ln + "\n" for ln in lines if ln not in old))
+    return old
+
+
 def judged(work, app=None):
     """[(line, closed by, why it is open)] of replay-held.txt."""
     app, out, acks = app_dir(work, app), [], {}
     there = os.path.exists(os.path.join(work, ACK))
     for ln in rd(os.path.join(work, ACK)):
-        m = re.match(r"[\s\-*`>|]*(?:\d+[.)]\s+)?[*`]*([^\s:,;|`*]+)[\s:,|`*]*(.*)", ln)   # a list, a table or plain lines; (name, what is said)
-        if m and not ln.lstrip().startswith("#"):
-            acks.setdefault(m.group(1).rstrip("."), []).append((ln.strip(), m.group(2)))
+        if a := ack(ln):
+            acks.setdefault(a[0], []).append((ln.strip(), a[1]))
     for ln in rd(os.path.join(work, HELD)):
         if not ln.strip():
             continue
@@ -145,9 +163,14 @@ def open_lines(work, app=None):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("cmd", choices=("setagain", "open", "closed"))
-    ap.add_argument("--work", required=True); ap.add_argument("--app")
+    ap.add_argument("cmd", choices=("setagain", "open", "closed", "renew"))
+    ap.add_argument("--work", required=True); ap.add_argument("--app"); ap.add_argument("--module")
     a = ap.parse_args()
+    if a.cmd == "renew":
+        if not a.module:
+            ap.error("renew needs --module")
+        print("\n".join(renew(a.work, a.module)))
+        return 0
     if a.cmd == "setagain":
         print("\n".join(setagain(a.work, app_dir(a.work, a.app))))
         return 0

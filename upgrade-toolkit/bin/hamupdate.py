@@ -7,7 +7,8 @@ gave broken pages in the field pilot, so it is never used. stepupdate.sh calls t
   hamupdate.py <content id> --to VERSION --module NAME -p App.mpr [--save-edits DIR --force]
 
 1. The module as it is now is compared with the package of its installed version (hamdiff.py, in scratch copies).
-   A change of the app: refused, with the list. Not comparable, for any reason: refused. Nothing is written in both cases.
+   A change of the app: refused, with the list and, per change, whether hamback.py can put it into the new version.
+   Not comparable, for any reason: refused. Nothing is written in both cases.
 2. --save-edits DIR --force: the list goes to DIR/changes.json and the update goes on, but only over the very list a person accepted: a line
    "<Module> list=<id>" in the file UPG_HAM_ACCEPTED names (the pipeline's ham-accept.txt), with the id the refusal printed. Another list
    since, a yes to something else, or a module that cannot be compared: refused as well. The changes stay in the app's Git history.
@@ -67,16 +68,18 @@ def main():
     except hamdiff.Stop as e:
         print(f"hamupdate: nothing changed: {e}"); return 1
     try:
-        r = hamdiff.compare(a.p, {a.module: package(now["cid"] or a.cid, now["version"])})[a.module]
+        r = hamdiff.compare(a.p, {a.module: package(now["cid"] or a.cid, now["version"])}, {a.module: new})[a.module]
     except hamdiff.Stop as e:
         r = {"error": str(e)}
     if "error" in r:
         return refuse(a.module, f"it could not be compared with its own package {now['version']}: {r['error']}")
     if r["unknown"]:
         return refuse(a.module, f"{len(r['unknown'])} element(s) not compared, such as {r['unknown'][0]['element']} ({r['unknown'][0]['reason']})")
-    rows = r["modified"] + r["onlyInstalled"] + [f"{n} (deleted in the app, comes back)" for n in r["onlyPackage"]]
-    # what changed is part of the list, not only where: another edit of the same page is another list
-    lid = hashlib.sha256(json.dumps([now["version"], a.to, rows, r["ui_checked"]["different"]], sort_keys=True).encode()).hexdigest()[:12]
+    back = {x["element"] for x in r.get("back", [])}
+    say = {**{n: "made in the app" for n in r["onlyInstalled"]}, **{f"{n.split(' ')[0]} {a.module}.{n.split(' ', 1)[1]}": why for n, why in r["ui_checked"]["different"].items()}}
+    rows = [f"{n} ({'can go back by script' if n in back else 'for a person: ' + r['hold'][n]})" + (f"  {say[n]}" if n in say else "") for n in r["modified"] + r["onlyInstalled"] + r["onlyPackage"]]
+    # the content is part of the list, not only the names: another edit of the same page is another list
+    lid = hashlib.sha256(json.dumps([now["version"], a.to, rows, r["content"]], sort_keys=True).encode()).hexdigest()[:12]
     if rows and not (a.force and accepted(a.module, lid)):
         print(f"refusing to update: the update would discard {len(rows)} local element(s) of {a.module}\n" + "\n".join(f"  {n}" for n in rows)
               + f"\nSave them first: --save-edits DIR, then --force once a person accepted list={lid}")
@@ -85,7 +88,10 @@ def main():
         os.makedirs(a.save_edits, exist_ok=True)
         with open(os.path.join(a.save_edits, "changes.json"), "w") as f:
             json.dump({"module": a.module, "from": now["version"], "to": a.to, **r}, f, indent=1)
-    return subprocess.run(["bash", os.path.join(HERE, "ham.sh"), a.to, "replace-module", a.p, new, a.module, a.to]).returncode
+    rc = subprocess.run(["bash", os.path.join(HERE, "ham.sh"), a.to, "replace-module", a.p, new, a.module, a.to]).returncode
+    if rc == 0 and rows:   # stepupdate.sh writes these lines into the commit of the update
+        print("\n".join(f"REPLACED {n}" for n in r["modified"] + r["onlyInstalled"] + [f"{n} (deleted in the app)" for n in r["onlyPackage"]]))
+    return rc
 
 
 if __name__ == "__main__":

@@ -3805,7 +3805,7 @@ ctl controls-shard-hidden-control-catch 0 '^unsplit: FAIL four-hidden$' '^contro
 ctl controls-shard-hidden-after-quoted-heredoc-catch 0 '^unsplit: FAIL four-hidden$' '^  NO RESULT four-hidden \(line [0-9]+\): ' '^check rc 1$' '^listed: check rc 0$' -- $SC hidden-quoted $T/shard
 ctl controls-shard-stale-list-catch 0 '^  STALE gone: .*no such name' '^  STALE one-a: .*has a result' '!STALE four-hidden' '^  NO REASON four-hidden' '^check rc 1$' -- $SC stale $T/shard
 ctl controls-shard-missing-part-catch 0 '^  shard 2/3: 0 record files, want 1$' '^  LOST two-helped: ' '^  LOST two-reads: ' '!NO RESULT' 'names without a result are not listed' '^check rc 1$' -- $SC lost-shard $T/shard
-ctl controls-shard-stopped-part-catch 0 '^  shard 1/3: stopped before the end of its lines$' '!NO RESULT' '^check rc 1$' -- $SC cut-short $T/shard
+ctl controls-shard-stopped-part-catch 0 '^  shard 1/3: stopped before the end of its lines$' 'names without a result are not listed, as a shard is missing or did not finish' '^check rc 1$' -- $SC cut-short $T/shard
 ctl controls-shard-twice-catch 0 '^  EXTRA one-a: ' '^check rc 1$' -- $SC twice $T/shard
 ctl controls-shard-other-split-catch 0 '^  1: not a record of shard 1\.\.3$' '^check rc 1$' -- $SC other-split $T/shard
 ctl controls-shard-failed-control-catch 0 '^shard 3 rc 1$' '^  FAIL five-bad$' 'right over this section.s heading$' '^check rc 1$' -- $SC failed $T/shard
@@ -14691,7 +14691,7 @@ ctl marketplace-unwritable-folder-catch 0 'cannot write in ' '^exit 2$' '!Traceb
 ctl marketplace-odd-key-catch 0 'MENDIX_PAT holds a character no token has' '^exit 2$' '^api: 0 ' '^leak: none$' -- python3 $here/marketplace_control.py oddkey $B $HM/m12
 mkdir -p $HM/pwham4/state; echo 'UPG_CLI=ham' > $HM/pwham4/state/env
 ctl pipeline-ham-relaunch-without-it-said-catch 0 'this run used UPG_CLI=ham before; this launch uses mxcli' -- env -u UPG_CLI bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham4 --only build --dry-run
-envrec() { ENV_REC=$HM/envrec; printf 'DOCKER_HOST=\nUPG_INTERVIEW_MODE=\n' > $ENV_REC; eval "$(sed -n '/^env_record() {/,/^}/p' $HP)"; DRY=0; UPG_CLI=mxcli; env_record; echo "mxcli: $(grep -c UPG_CLI $ENV_REC)"; UPG_CLI=ham; env_record; env_record; echo "ham: $(grep -c '^UPG_CLI=ham$' $ENV_REC)"; }
+envrec() ( ENV_REC=$HM/envrec; printf 'DOCKER_HOST=\nUPG_INTERVIEW_MODE=\n' > $ENV_REC; eval "$(sed -n '/^env_record() {/,/^}/p' $HP)"; DRY=0; UPG_CLI=mxcli; env_record; echo "mxcli: $(grep -c UPG_CLI $ENV_REC)"; UPG_CLI=ham; env_record; env_record; echo "ham: $(grep -c '^UPG_CLI=ham$' $ENV_REC)" )
 ctl pipeline-ham-taken-up-later-recorded-catch 0 '^mxcli: 0$' '^ham: 1$' -- envrec
 ctl pipeline-ham-relaunch-with-it-quiet-pass 0 '!this launch uses mxcli' -- env UPG_CLI=ham bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham4 --only build --dry-run
 ctl pipeline-ham-typo-stops-run-catch 2 'UPG_CLI=hma: unknown' '!^build ' -- env UPG_CLI=hma bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham0 --only build --dry-run
@@ -14753,7 +14753,7 @@ ctl ham-widgets-v1-stays-v1-catch 0 '^rc 0$' '^now v1$' 'legacy update-widgets' 
 ctl ham-widgets-format-not-put-back-catch 0 '^rc 4$' 'storage format went from MPR v1 to v2' -- hamw w6 stays-v2 v1 update-widgets
 # a failed grant is undone, and a v1 app a killed run left as v2 is refused at the next commit (only with UPG_CLI=ham)
 HU=$HR/undo; mkdir -p $HU/app; cp $HR/app/App.mpr $HU/app/; git -C $HU/app init -q; git -C $HU/app add -A; git -C $HU/app -c user.name=c -c user.email=c@c commit -qm original
-hamundo() { eval "ham_on() { :; }; xo() { shift; echo junk >> $HU/app/App.mpr; mkdir -p $HU/app/mprcontents; : > $HU/app/mprcontents/a.mxunit; return 4; }; git_app() { git -C $HU/app \"\$@\"; }; note() { echo \"NOTE \$*\"; }; commit_app() { :; }; WORK=$HU; TARGET=11.18.0; MPR=$HU/app/App.mpr; f() { local rc; $(sed -n '/^      if ham_on; then xo "\$WORK\/modroles-exec.out"/,/modroles: exec failed/p' $HP); }"; f; echo "changed files: $(git -C $HU/app status --porcelain | wc -l | tr -d ' ')"; }
+hamundo() ( eval "ham_on() { :; }; xo() { shift; echo junk >> $HU/app/App.mpr; mkdir -p $HU/app/mprcontents; : > $HU/app/mprcontents/a.mxunit; return 4; }; git_app() { git -C $HU/app \"\$@\"; }; note() { echo \"NOTE \$*\"; }; commit_app() { :; }; WORK=$HU; TARGET=11.18.0; MPR=$HU/app/App.mpr; f() { local rc; $(sed -n '/^      if ham_on; then xo "\$WORK\/modroles-exec.out"/,/modroles: exec failed/p' $HP); }"; f; echo "changed files: $(git -C $HU/app status --porcelain | wc -l | tr -d ' ')" )
 ctl pipeline-ham-failed-grant-undone-catch 0 'NOTE modroles: exec failed \(exit 4\)' '^changed files: 0$' -- hamundo
 mkdir -p $HU/app/mprcontents; : > $HU/app/mprcontents/a.mxunit
 ctl ham-v1-left-as-v2-refused-catch 1 'was an MPR v1 project and is now MPR v2' -- env UPG_CLI=ham bash $B/mprstorage.sh guard $HU/app
@@ -14766,9 +14766,9 @@ ctl ham-localedits-diff-refused-catch 2 'use --ham-diff\. Nothing was compared' 
 # module updates: hamdiff.py lists what the app changed, hamupdate.py never updates over it, ham.sh replaces and stamps the version
 hu() { python3 $here/hamupdate_control.py $1 $B $HM/hu-$1; }
 ctl ham-update-clean-module-pass 0 '^exit 0$' '^app: changed on 2\.0\.0 page says Hello from 2 v1$' '^left in TMP: \[\]$' '!GOT THE KEY' -- hu clean
-ctl ham-update-edited-module-refused-catch 0 'would discard 4 local' '^  PAGE Shop\.Overview$' '^  MICROFLOW Shop\.ACT_Save$' '^  MICROFLOW Shop\.ACT_Own$' '^  CONSTANT Shop\.Limit \(deleted' '^exit 1$' '^app: unchanged' -- hu edited
-ctl ham-update-styling-only-edit-refused-catch 0 'would discard 1 local' '^  PAGE Shop\.Overview$' '^app: unchanged' -- hu style
-for x in 'reset|a widget value set back to its default' 'colour|a colour'; do ctl ham-update-${x%%|*}-only-edit-refused-catch 0 'would discard 1 local' '^  PAGE Shop\.Overview$' '^app: unchanged' -- hu ${x%%|*}; done
+ctl ham-update-edited-module-refused-catch 0 'would discard 4 local' '^  PAGE Shop\.Overview \(for a person: the new version changed it too\)  .* in the package, .* in the app' '^  MICROFLOW Shop\.ACT_Save \(can go back by script\)  .* in the package, .* in the app' '^  MICROFLOW Shop\.ACT_Own \(can go' '^  CONSTANT Shop\.Limit \(for a person: deleted' '^exit 1$' '^app: unchanged' -- hu edited
+ctl ham-update-styling-only-edit-refused-catch 0 'would discard 1 local' '^  PAGE Shop\.Overview \(' '^app: unchanged' -- hu style
+for x in 'reset|a widget value set back to its default' 'colour|a colour'; do ctl ham-update-${x%%|*}-only-edit-refused-catch 0 'would discard 1 local' '^  PAGE Shop\.Overview \(' '^app: unchanged' -- hu ${x%%|*}; done
 ctl ham-update-yes-to-another-list-refused-catch 0 'would discard 4 local' '^exit 1$' '^app: unchanged' '!^saved list' -- hu force-stale
 # through stepupdate.sh: its routes that force an update over what mx convert wrote, and a --force-ui that came from another question
 for x in deleted files; do ctl ham-update-through-stepupdate-$x-kept-catch 0 'KEPT: Shop stays at the installed version \(local edits refuse' '1 run, 0 committed, 1 kept' '^app: unchanged' -- hu step-$x; done
@@ -14781,6 +14781,7 @@ ctl ham-update-rerun-same-version-pass 0 'is on 1\.0\.0 already' '^exit 0$' '^ap
 ctl ham-update-old-version-label-catch 0 'does not say that Shop is on 2\.0\.0' '^exit 4$' -- hu label
 ctl ham-update-mendix-10-app-refused-catch 0 'writes no app below 11' '^exit 64$' '^app: unchanged' -- hu ten
 ctl ham-localedits-lists-contents-catch 0 'HAM diff: 2 modified, 1 only in the app, 1 deleted in the app' '^verdict: LISTED' '^microflow ACT_Save: changed in the app$' '^page Overview: changed in the app$' '!NOT COMPARED' -- hu list
+ctl ham-update-commit-names-what-it-replaced-catch 0 '^commit: step: Shop 2\.0\.0 \(stepupdate, idcheck PASS, 4 change\(s\) of the app replaced\)$' '^PAGE Shop\.Overview$' '^MICROFLOW Shop\.ACT_Own$' '^CONSTANT Shop\.Limit \(deleted in the app\)$' '^Changed-By: toolkit$' -- hu step-force
 # the pipeline asks a person per module that was not updated, with the list; other reasons are not its question
 hamkept() ( W=$HM/kept; rm -rf $W; mkdir -p $W/app/.stepupdate $W/work
   printf 'refusing to update: the update would discard 1 local element(s) of Shop\n  PAGE Shop.Overview\nSave them first: --save-edits DIR, then --force once a person accepted list=0a1b2c\n' > $W/app/.stepupdate/step1-Shop.log
@@ -14788,7 +14789,38 @@ hamkept() ( W=$HM/kept; rm -rf $W; mkdir -p $W/app/.stepupdate $W/work
   printf 'Shop local edits refuse the update\nNano elements could not be read, module not shown unedited\nOther update failed, exit 5\n' > $W/app/.stepupdate/kept.txt
   eval "$(sed -n '/^ham_kept() {/,/^}/p' $HP)"; nj_meta() { echo "ask $1: $2"; shift 3; printf 'option %s\n' "$@"; }; nj_writes() { printf 'writes %s\n' "$@"; }; nj_add() { echo "stop $1: $3"; }; nj_flush() { echo flushed; }
   APP=$W/app; WORK=$W/work; DRY=0; TARGET=11.18.0; set -Eeuo pipefail; ham_kept )
-ctl pipeline-ham-changed-module-asked-catch 0 'Shop was not updated: the app changed it' '^stop 13: refusing to update: the update would discard 1' '^  PAGE Shop\.Overview$' '^writes lose\|force-ui\.txt\|Shop' '^writes lose\|ham-accept\.txt\|Shop list=0a1b2c$' 'Nano was not updated: it could not be compared' '!writes lose.*Nano|Other' '^flushed$' -- hamkept
+ctl pipeline-ham-changed-module-asked-catch 0 'Shop was not updated: the app changed it' '^stop 13: refusing to update: the update would discard 1' '^  PAGE Shop\.Overview$' '^writes lose\|force-ui\.txt\|Shop' '^writes back\|ham-back\.txt\|Shop$' '^writes (back|lose)\|ham-accept\.txt\|Shop list=0a1b2c$' '^writes lose\|ham-back\.txt\|-Shop$' '^writes keep\|ham-back\.txt\|-Shop$' 'Nano was not updated: it could not be compared' '!writes (lose|back).*Nano|Other' '^flushed$' -- hamkept
+# the app's own changes go back into the updated module: exactly what they were, or all of it is undone
+ctl ham-back-exact-rest-for-a-person-catch 0 '^back exit 0$' '^ACT_Save: 1 goes to check \| ACT_Own: 1 \| page says Hello from 2 v1$' '^held file: Shop held: PAGE Shop\.Overview: the new version changed it too$' '^Shop held: CONSTANT Shop\.Limit: deleted' '^left in TMP: \[\]$' -- hu back
+ctl ham-back-kinds-for-a-person-catch 0 '^  ENTITY Shop\.Account \(for a person: stored data' '^  JAVA_ACTION Shop\.JA_Send \(for a person: its Java file' '^  MICROFLOW Shop\.Dropped \(for a person: the new version does not have it' '^  MICROFLOW Shop\.Twin \(for a person: another document has' '^  MICROFLOW Shop\.Fresh \(for a person: the new version has something' -- hu kinds
+ctl ham-update-list-id-covers-the-content-catch 0 '^same app: same id \| after another edit: another id$' -- hu ids
+ctl ham-back-added-document-in-its-folder-catch 0 "^asked for: .*'Shop\.ACT_Own \(folder 'Shop \"Own\" 'Shop\)" -- hu back
+ctl ham-back-error-of-before-is-not-new-catch 0 '^back exit 0$' '^ACT_Save: 1 goes to check \| ACT_Own: 1' -- hu back-old-error
+for x in 'odd-name|not a name of a Mendix document' 'other-version|this list belongs to another update'; do
+  ctl ham-back-${x%%|*}-refused-catch 0 "${x#*|}" '^back exit 4$' '^ACT_Save: 1 goes to end \| ACT_Own: 0' '^asked for: nothing$' -- hu back-${x%%|*}; done
+for x in 'half|not as it was before' 'rewired|not as it was before' 'new-error|1 new error\(s\) with the changes back' 'crash|did not finish'; do
+  ctl ham-back-${x%%|*}-is-not-done-catch 0 "${x#*|}" 'nothing counts as put back' '^back exit 4$' '^held file: none$' '!^back: ' -- hu back-${x%%|*}; done
+hamputback() ( W=$HM/pb-$1; rm -rf $W; mkdir -p $W/app $W/work/saved-edits/Shop $W/b; echo "{\"to\": \"${3:-2.0.0}\"}" > $W/work/saved-edits/Shop/changes.json; echo Shop > $W/work/ham-back.txt; echo 'Old held: x' > $W/work/replay-held.txt
+  git -C $W/app init -q; ga() { git -C $W/app -c user.name=c -c user.email=c@c "$@"; }; echo mine > $W/app/page; ga add -A; ga commit -qm original; mkdir -p $W/work/state $W/app/.stepupdate; echo .stepupdate/ > $W/app/.git/info/exclude; case $1 in older-run) ;; *) ga rev-parse HEAD > $W/work/state/original-rev;; esac; echo theirs > $W/app/page; ga commit -qam "step: Shop 2.0.0 (stepupdate, idcheck PASS)" -m "Changed-By: toolkit"; echo x > $W/app/other; ga add -A; ga commit -qm later -m "Changed-By: toolkit"
+  case $1 in kept) echo 'Shop local edits refuse the update' > $W/app/.stepupdate/kept.txt;; old-ack) echo '- Shop: set by hand' > $W/work/replay-held-ack.txt;; older-run) ga rev-parse HEAD > $W/work/state/original-rev;; esac
+  printf 'import sys, shutil, os\na = sys.argv\nagain = os.path.exists(a[a.index("--held") + 1] + ".once"); open(a[a.index("--held") + 1] + ".once", "w")\nprint("before:", open(a[a.index("--before") + 1] + "/page").read().strip())\nopen("%s/app/page", "w").write("back")\nopen("%s/app/new", "w").write("n")\nopen(a[a.index("--held") + 1], "a").write("Shop held: PAGE Shop.Two: why\\n")\nprint("back: PAGE Shop.One")\nsys.exit(%s)\n' $W $W "$2" > $W/b/hamback.py
+  cp $B/heldreplays.py $B/signer.py $W/b/; printf '#!/bin/sh\nshift; exec "$@"\n' > $W/b/heavy-lock.sh; chmod +x $W/b/heavy-lock.sh
+  eval "$(sed -n '/^ham_back() {/,/^}/p;/^step_keeps() {/,/^}/p' ${HPB:-$HP})"; xo() { local o=$1; shift; "$@" > "$o" 2>&1; }; note() { echo "NOTE $*"; }; die4() { echo "DIE $*"; exit 4; }; git_app() { ga "$@"; }; commit_app() { ga add -A; ga commit -qm "$1"; }
+  APP=$W/app WORK=$W/work B=$W/b MPR=$W/app/a.mpr DRY=0 LOG=$W/log; set -Eeuo pipefail; ham_back
+  case $1 in closed) printf '%s\n' "${4:-}" > $W/work/replay-held-ack.txt; echo by-hand > $W/app/page; ga commit -qam 'Shop set by hand';; esac
+  case $1 in byhand) echo by-hand > $W/app/page; ga commit -qam 'pages again';; esac; ham_back; cat $W/work/ham-back-Shop.out $W/work/replay-held.txt 2> /dev/null || true; echo "page: $(cat $W/app/page), $(ga status --porcelain | wc -l | tr -d ' ') open, last: $(ga log -1 --format=%s), $(ga log --format=%s | grep -c '^replay' || true)"; ls -A $W/work | grep before || echo "no copy left"
+  echo "gate: $(python3 $W/b/heldreplays.py open --work $W/work --app $W/app | grep -c '^Shop') open" )
+ctl pipeline-ham-changes-put-back-catch 0 '^before: mine$' '1 change\(s\) of the app put back after the update, 1 for a person' '^Old held: x$' '^Shop held: PAGE Shop\.Two: why$' '^page: back, 0 open, last: replay: Shop, 1$' '^no copy left$' -- hamputback ok 0
+ctl pipeline-ham-put-back-failed-undone-catch 0 'putting its changes back failed and was undone' '^Shop held: putting its changes back failed \(exit 4\), so all of them are missing' '^page: theirs, 0 open, last: later, 0$' -- hamputback bad 4
+# only over the update of this run that the list describes: else an older state would go over today's app (review of part 4)
+for x in 'kept 2.0.0|!put back' 'older 3.0.0|no update to 3\.0\.0 in this run' 'older-run 2.0.0|no update to 2\.0\.0 in this run'; do y=${x%%|*}
+  ctl pipeline-ham-put-back-${y% *}-left-alone-catch 0 "${x#*|}" '^page: theirs, 0 open, last: later, 0$' '!^before: ' -- hamputback ${y% *} 0 ${y#* }; done
+# a failed put-back a person closed, in each form the gate takes, is not tried again; an ack of an earlier update closes nothing of this one
+for x in 'plain|Shop may go, by A Person via chat' 'colon|Shop: set by hand' 'list|- Shop: set by hand'; do
+  ctl pipeline-ham-put-back-closed-${x%%|*}-not-over-it-catch 0 'closed for this update already' '^page: by-hand, 0 open, last: Shop set by hand, 0$' '^gate: 0 open$' -- hamputback closed '0 if again else 4' 2.0.0 "${x#*|}"; done
+ctl pipeline-ham-put-back-not-over-later-work-catch 0 'somebody changed the app since' '^page: by-hand, 0 open, last: pages again, 0$' '^gate: [1-9] open$' -- hamputback byhand '0 if again else 4'
+ctl pipeline-ham-put-back-failure-tried-again-pass 0 '^page: back, 0 open, last: replay: Shop, 1$' -- hamputback again '0 if again else 4'
+ctl pipeline-ham-put-back-earlier-ack-does-not-count-catch 0 '^page: back, 0 open, last: replay: Shop, 1$' '^gate: 1 open$' -- hamputback old-ack 0
 # marketplace.py: the key goes to the API host only, also over the redirect of a download; a partial or damaged file never gets the package's name
 MKC="python3 $here/marketplace_control.py"
 ctl marketplace-key-stays-on-api-host-catch 0 '^exit 0$' '^api: 4 request\(s\), with the key 4$' '^storage: 1 request\(s\), with the key 0$' '^file: complete \| leftovers: 0$' '^leak: none$' -- $MKC ok $B $HM/m1
