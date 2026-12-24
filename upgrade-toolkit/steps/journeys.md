@@ -17,6 +17,9 @@ when an MFA module is present one user who HAS an MFA type AND an ordinary user 
 login looks the same as a refused-by-MFA login, and the MFA journey passes for the wrong reason; E2E-6).
 Set passwords (`{BCrypt}` plus a `$2a$10$` hash) on the DB copy AFTER the app started: in DTAP mode D the runtime
 re-syncs demo users at start. `smoke_users.py <db> --roles <Role,...> --apply` does the per-role users.
+   A workflow app: its targeting microflows decide who gets a task (Purchase Request retrieves `MendixSSO.MendixSSOUser` per role). The pipeline
+   reads that with `workflowusers.py original.mpr` into `$W/smoke-targets.txt` and makes the test users of such a role that entity; a note
+   "the workflows give its tasks to X, but its test user is a Y" means that role's task paths stay empty: set `UPG_SMOKE_ENTITY`, or write X in `$W/smoke-entity.txt`.
 
 Journey databases (the one naming rule; T1-27, T2-15, T6-16): every journey run gets its own `createdb -T X_frozen
 <name>` copy. smoke_users.py accepts a copy whose name starts with `fx_` or contains `_copy` / `_smoke`

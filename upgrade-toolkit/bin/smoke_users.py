@@ -17,7 +17,7 @@ specialization that has rows (any module; several -> the most used, a tie -> a N
 specialization below Administration.Account, each role's user is the entity that role's existing (non-smoke, non
 System.User) users all share (PR-F28: Purchase Request's approvers are MendixSSO.MendixSSOUser and its workflow assigns
 tasks to MendixSSOUser by role, so an Account smoke_approver never got a task); a role whose users are mixed, or that has
-none, takes the generic entity. Ids are <entity short id> << 48 | 2^40 + n: far above anything the runtime allocates. Existing smoke_
+none, takes the entity the app's workflows look for in that role (--targets, T37), else the generic entity. Ids are <entity short id> << 48 | 2^40 + n: far above anything the runtime allocates. Existing smoke_
 users are updated, not duplicated. Then it deletes system$session rows and their association rows.
 --sole-target (PR-F32): also take each listed role away from every other (non smoke_) user, so the smoke user is the role's
 only holder. A workflow that targets "all users with role X" then gives every task to smoke_x: on Purchase Request it
@@ -33,6 +33,7 @@ not demo users, so they survive a restart. Run this AFTER the app has started on
 Exit: 0 = done/printed, 1 = psql failed, 2 = refused or input error.
 """
 import argparse, re, shlex, subprocess, sys
+from urllib.parse import unquote
 
 DEFAULT_PW = "Smoke-only-1!"
 
@@ -53,7 +54,7 @@ def qlit(s):
     return "'" + s.replace("'", "''") + "'"
 
 
-def sql(pw_hash, roles, entity=None, sole=False, fallback=None, tie=None):
+def sql(pw_hash, roles, entity=None, sole=False, fallback=None, tie=None, targets=None):
     """entity None = generic: Administration.Account when that table exists, else System.User, and the SQL itself raises
     when a deeper specialization has rows (so a printed script applied by hand cannot guess either, T3-6)."""
     q = qlit
@@ -62,13 +63,14 @@ def sql(pw_hash, roles, entity=None, sole=False, fallback=None, tie=None):
     fb = q(fallback) if fallback else "'System.User'"   # GF-17: the generic user when there is no Administration.Account
     per_role = "false" if entity else "true"
     tie_msg = q("; ".join(tie)) if tie else "NULL"   # GF-17: several System.User specializations in equal number
+    tgt = ("CASE r.name " + " ".join(f"WHEN {q(r)} THEN {q(e)}" for r, e in sorted(targets.items())) + " END") if targets else "NULL"
     return f"""-- smoke_users.py: one login per role on a DATABASE COPY; sessions cleared
 -- user entity: {entity or '(generic: Administration.Account if present, else System.User; raises if a deeper specialization has rows)'}
 DO $$
 DECLARE
   r record; uid bigint; given text := {leaf}; leaf text; sid bigint; n int := 0; has_acc boolean; tie_ents text := {tie_msg}; cur text; tbl text;
   sup text; chain text[]; t text; deeper text; have text; mine text; nmine int;
-  donor bigint; best int; k int; m int; moved int; a record; c record; cols text; vals text; dflt text; cn text;
+  tgt text; donor bigint; best int; k int; m int; moved int; a record; c record; cols text; vals text; dflt text; cn text;
 BEGIN
   has_acc := to_regclass('"administration$account"') IS NOT NULL;
   FOR r IN SELECT id, name FROM "system$userrole" {role_filter} ORDER BY name LOOP
@@ -81,6 +83,19 @@ BEGIN
         JOIN "system$userroles" ur ON ur."system$userid" = u.id
        WHERE ur."system$userroleid" = r.id AND u.name NOT LIKE 'smoke\\_%' AND u.submetaobjectname <> 'System.User';
       IF nmine = 1 THEN leaf := mine; END IF;   -- plain System.User rows (MxAdmin) do not vote; a mixed role stays generic
+    END IF;
+    -- T37: the entity the app's workflows look for in this role (workflowusers.py): a role without users of one entity gets
+    -- it; a role whose users are another entity keeps that one, and the line says its tasks will stay empty
+    tgt := {tgt};
+    IF tgt IS NOT NULL AND EXISTS (SELECT 1 FROM "mendixsystem$entity" WHERE entity_name = tgt) THEN
+      IF leaf IS NULL THEN
+        leaf := tgt;
+        RAISE NOTICE 'role %: % is what the workflows of this app give its tasks to', r.name, tgt;
+      ELSIF NOT EXISTS (WITH RECURSIVE up AS (SELECT id, entity_name, superentity_id FROM "mendixsystem$entity" WHERE entity_name = leaf
+                          UNION SELECT e.id, e.entity_name, e.superentity_id FROM "mendixsystem$entity" e JOIN up ON e.id = up.superentity_id)
+                        SELECT 1 FROM up WHERE entity_name = tgt) THEN
+        RAISE WARNING 'role %: the workflows give its tasks to %, but its test user is a %: its task paths will find no task. To change it: UPG_SMOKE_ENTITY=% or that name in $WORK/smoke-entity.txt', r.name, tgt, leaf, tgt;
+      END IF;
     END IF;
     IF leaf IS NULL AND tie_ents IS NOT NULL THEN
       RAISE EXCEPTION 'SMOKE-ENTITY-UNRESOLVED: role % has no single user entity of its own (the users of this app are spread over several System.User specializations in equal number: %): set UPG_SMOKE_ENTITY or $WORK/smoke-entity.txt (smoke_users.py --entity Module.Entity)', r.name, tie_ents;
@@ -280,6 +295,8 @@ def main():
     ap.add_argument("--ledger", help="the run's db-ledger.txt: a database it lists is a copy of X_frozen (T1-27, T2-15, T6-16)")
     ap.add_argument("--entity", help="Module.Entity the users are created as (default: the one System.User specialization below "
                     "Administration.Account that has rows; several -> exit 2; none -> Administration.Account, else System.User)")
+    ap.add_argument("--targets", default="", help="Role=Module.Entity,... as workflowusers.py prints it: the entity the app's workflows look for "
+                    "per role (T37); used for a role without users of one entity, a WARNING where it differs from the entity used")
     ap.add_argument("--psql", help="command that reaches the database (default: docker exec -i <container> psql -U mendix -d <db>)")
     a = ap.parse_args()
     if not re.match(r"^[A-Za-z0-9_]+$", a.db):
@@ -297,6 +314,12 @@ def main():
     fallback = None; tie = None
     if entity and not re.match(r"^[A-Za-z][A-Za-z0-9_]*\.[A-Za-z][A-Za-z0-9_]*$", entity):
         print(f"smoke_users: bad --entity {entity!r} (want Module.Entity)", file=sys.stderr); sys.exit(2)
+    targets = {}
+    for part in filter(None, a.targets.split(",")):
+        role, _, ent = part.partition("=")
+        if not role or not re.match(r"^[A-Za-z][A-Za-z0-9_]*\.[A-Za-z][A-Za-z0-9_]*$", ent):
+            print(f"smoke_users: bad --targets part {part!r} (want Role=Module.Entity)", file=sys.stderr); sys.exit(2)
+        targets[unquote(role)] = ent
     pw_hash = bcrypt_hash(a.password)  # after the argument checks: a bad argument is exit 2 also without bcrypt
     cmd = a.psql or f"docker exec -i {a.container} psql -U mendix -d {a.db}"
     if not entity:
@@ -336,7 +359,7 @@ def main():
                 print("smoke_users: user entity Administration.Account if present, else System.User (no deeper specialization has rows)", file=sys.stderr)
     else:
         print(f"smoke_users: user entity {entity} (--entity)", file=sys.stderr)
-    text = sql(pw_hash, [r for r in (a.roles or "").split(",") if r], entity, a.sole_target, fallback, tie)
+    text = sql(pw_hash, [r for r in (a.roles or "").split(",") if r], entity, a.sole_target, fallback, tie, targets)
     if not a.apply:
         print(text); return
     p = subprocess.run(shlex.split(cmd) + ["-v", "ON_ERROR_STOP=1"],

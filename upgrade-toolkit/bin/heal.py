@@ -57,6 +57,12 @@ HARNESS_LOG = [
      "pattern": "WARNING Configuration: Using derived value for ClusterManagerActionInterval*",
      "needs": "the harness starts every app with SessionTimeout {timeout} ms (runapp.py UPG_SESSION_TIMEOUT) and the line itself names SessionTimeout",
      "reason": "test harness: runapp.py starts every app with SessionTimeout {timeout} ms, so the runtime derives the cluster action interval; production sets its own"},
+    # T36: Mendix 11.18 renamed the setting and derives it from the cluster interval, which runapp.py sets to half of SessionTimeout. The word
+    # SessionTimeout itself stands past the 240 characters logdiff.py keeps, so the rule asks for the interval the harness sets
+    {"match": re.compile(r"derived value for SessionManagement\.SessionKeepAliveUpdate\.Interval"), "must_name": "ClusterManager.ActionInterval",
+     "pattern": "WARNING Configuration: Using derived value for SessionManagement.SessionKeepAliveUpdate.Interval*",
+     "needs": "the harness starts every app with SessionTimeout {timeout} ms and ClusterManagerActionInterval at half of it (runapp.py UPG_SESSION_TIMEOUT), and the line itself names ClusterManager.ActionInterval",
+     "reason": "test harness: runapp.py starts every app with SessionTimeout {timeout} ms and half of it as cluster action interval, so the runtime derives the keep-alive interval; production sets its own"},
 ]
 # A new ERROR the PLATFORM writes once on the first start of a version jump, over a database copied from the old app (not
 # app code). Accepted only at its known count; a line that repeats stays open. Each entry carries why that holds.

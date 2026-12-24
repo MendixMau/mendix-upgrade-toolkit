@@ -1068,7 +1068,12 @@ smoke_mf() {
 smoke_entity_args() {
   local e=${UPG_SMOKE_ENTITY:-}
   [ -n "$e" ] || e=$(head -n1 "$WORK/smoke-entity.txt" 2> /dev/null | tr -d ' \r\t') || true
-  [ -z "$e" ] || echo "--entity $e"
+  [ -z "$e" ] || { echo "--entity $e"; return 0; }
+  # T37: nothing chosen: per role, the entity the app's workflows look for (read once from the original model, so old and new get the same users)
+  # a run whose old app was walked before this existed keeps its users: only the baseline step starts it on such a run
+  [ -f "$WORK/smoke-targets.txt" ] || [ ! -f "$WORK/original.mpr" ] || { [ "${STEP:-}" != baseline ] && [ -f "$WORK/smoke-before.json" ]; } || python3 "$B/workflowusers.py" "$WORK/original.mpr" > "$WORK/smoke-targets.txt" || rm -f "$WORK/smoke-targets.txt"
+  e=$(head -n1 "$WORK/smoke-targets.txt" 2> /dev/null) || true
+  [ -z "$e" ] || echo "--targets $e"
 }
 # GF-21: the roles that get a smoke user are the roles of the smoke-walk plan AND the roles the impact map makes journeys
 # for (roles_all PLAN IMPACT): two sources gave "no test user for this role" for the ones only the impact map knew.
@@ -1796,6 +1801,7 @@ step_basewalk() {
   copy_db "$X_FROZEN" "$db"; setup_sql_db "$db"
   app_up oldwalk "$old" "$SOURCE" "$db" || die4 "old app did not start for the smoke walk (log: $LOG)"
   must python3 "$B/smoke_users.py" "$db" $(smoke_entity_args) --roles "$roles" --apply
+  while IFS= read -r t; do note "$t"; done < <(sed -n 's/^.*WARNING: *\(role .*: the workflows give its tasks to .*\)$/\1/p' "$LOG" 2> /dev/null | sort -u)
   fixture_users_db "$db"
   rc=0; x node "$B/smokewalk.js" --plan "$WORK/plan.json" --url "http://localhost:$APP_PORT" "${UARGS[@]}" $(smoke_mf) --login-path "$(login_path)" \
     --out "$WORK/smoke-before.json" --shots "$WORK/smoke-before-shots" || rc=$?
