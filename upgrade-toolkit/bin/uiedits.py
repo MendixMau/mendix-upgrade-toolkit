@@ -69,7 +69,8 @@ def changes(e):
                 n = str(x.get("path") or x.get("name") or "").removeprefix(f"{e.get('name')}.")
                 out.setdefault(f"{x.get('kind', '')} {n}".strip(), DID.get(x.get("change"), "changed in the app"))
     el, seen = e.get("elements") or {}, {k.lower().replace("_", "") for k in out}
-    for ns, did in ((confirmed(e), DID["CHANGED"]), (judged(e)[2], "may be changed in the app"), (names(el.get("onlyInstalled")), DID["ADDED"])):
+    for ns, did in ((confirmed(e), DID["CHANGED"]), (judged(e)[2], "may be changed in the app"), (names(el.get("onlyInstalled")), DID["ADDED"]),
+                    (names(el.get("onlyPackage")), DID["REMOVED"])):
         for n in ns:
             if n.partition(" ")[0] != "JAR_DEPENDENCY" and n.lower().replace("_", "") not in seen:
                 k, _, name = n.partition(" ")

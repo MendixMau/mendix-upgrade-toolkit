@@ -128,6 +128,8 @@ else:
         only = [x for x in (el.get("onlyInstalled") or []) if not str(x).startswith("JAR_DEPENDENCY")]
         if only:
             why.append(f"{len(only)} mxcli-diff elements only in the app")
+        if el.get("onlyPackage"):   # hamdiff.py lists what the app deleted
+            why.append(f"{len(el['onlyPackage'])} elements deleted in the app")
 if why:
     print("; ".join(why)); sys.exit(1)
 print(f"{e.get('version')}: domain model unchanged, 0 UI lines, 0 logic lines, mxcli-diff 0 modified elements")

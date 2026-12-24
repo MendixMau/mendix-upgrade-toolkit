@@ -93,7 +93,9 @@ def meaning(x, types):
     return x
 
 
-def differ(pkg, app, path, out):
+def differ(pkg, app, path, out, reset=False):
+    """reset: also list a widget value that is the widget's own default in the app and something else in the package. Off for a package read
+    as it is, where an older widget version has other defaults; on when both sides were saved by the same tool on the same widgets."""
     if type(pkg) is not type(app):
         if not (path.endswith("/TextTemplate") and app is None and not texts(pkg)):
             out.append((path, pkg, app))
@@ -103,9 +105,11 @@ def differ(pkg, app, path, out):
             if k == "TextTemplate" and app.get(k, GONE) is None and pkg.get("default text"):
                 continue
             if default and k in ("PrimitiveValue", "Expression"):
-                continue
+                said = [x.get("PrimitiveValue") or x.get("Expression") or "" for x in (pkg, app)]   # a newer widget keeps the same value in the other field
+                if not reset or said[0] in ("", said[1]):   # not set in the package: the widget filled it in
+                    continue
             if k in pkg and k in app:
-                differ(pkg[k], app[k], f"{path}/{k}", out)
+                differ(pkg[k], app[k], f"{path}/{k}", out, reset)
             elif path.endswith("/props"):
                 if k in app and holds(app[k]):
                     out.append((f"{path}/{k}", GONE, holds(app[k])))
@@ -116,10 +120,19 @@ def differ(pkg, app, path, out):
             out.append((path, f"{len(pkg)} items", f"{len(app)} items"))
         else:
             for i, (p, a) in enumerate(zip(pkg, app)):
-                differ(p, a, f"{path}[{i}]", out)
+                differ(p, a, f"{path}[{i}]", out, reset)
     elif pkg != app:
         out.append((path, pkg, app))
     return out
+
+
+def why(pkg, app, reset=False):
+    """None when two stored documents mean the same, else the first difference in words."""
+    rows = differ(*(meaning(d, prop_types(d, {})) for d in (pkg, app)), "", [], reset)
+    if not rows:
+        return None
+    p, a, b = rows[0]
+    return f"{p.split('/')[-1]}: {str(a)[:60]!r} in the package, {str(b)[:60]!r} in the app" + (f" (and {len(rows) - 1} more)" if rows[1:] else "")
 
 
 def check(app_model, pkg_model, mod, elements):
@@ -134,13 +147,12 @@ def check(app_model, pkg_model, mod, elements):
             res["unknown"][n] = "not found in the " + ("app" if app is None else "package")
         else:
             try:
-                rows = differ(*(meaning(d, prop_types(d, {})) for d in (pkg, app)), "", [])
+                diff = why(pkg, app)
             except Exception as e:   # an unexpected shape is "not compared", never "same"
                 res["unknown"][n] = f"{type(e).__name__}: {e}"
                 continue
-            if rows:
-                p, a, b = rows[0]
-                res["different"][n] = f"{p.split('/')[-1]}: {str(a)[:60]!r} in the package, {str(b)[:60]!r} in the app" + (f" (and {len(rows) - 1} more)" if rows[1:] else "")
+            if diff:
+                res["different"][n] = diff
             else:
                 res["same"].append(n)
     return res

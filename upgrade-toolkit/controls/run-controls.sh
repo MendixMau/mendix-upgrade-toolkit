@@ -14685,7 +14685,7 @@ ctl pipeline-ham-hidden-errors-said-catch 0 'NOTE: mx check says 0 errors, HAM s
 HRC="$(sed -n '/^quoted() {/p;/^rerun_cmd() {/,/^}/p' $HP)"
 ctl pipeline-ham-rerun-line-keeps-ham-catch 0 '^env UPG_CLI=ham /p\.sh --work /w --from build$' '^/p\.sh --work /w --from build$' -- bash -c "$HRC"'
 SELF=/p.sh; STEP=build; ARGS_ORIG=(--work /w); WORK=/w; unset UPG_ALLOW_BAD_PATCH; UPG_CLI=ham; rerun_cmd; echo; unset UPG_CLI; rerun_cmd; echo'
-ctl pipeline-ham-stops-before-each-mxcli-repair-catch 0 '^1 the Java version setting$' '^1 removing an unused sample module$' '^2 module updates$' '^1 putting model edits back$' '^1 the direct API test$' '^1 the model catalog$' -- bash -c "sed 's/^ *#.*//' $HP | grep -oE 'ham_none \"(the Java version setting|removing an unused sample module|module updates|putting model edits back|the direct API test|the model catalog)' | sed 's/.*\"//' | sort | uniq -c | sed 's/^ *//'"
+ctl pipeline-ham-stops-before-each-mxcli-repair-catch 0 '^1 the Java version setting$' '^1 removing an unused sample module$' '^1 module updates before the convert$' '^1 putting model edits back$' '^1 the direct API test$' '!model catalog' -- bash -c "sed 's/^ *#.*//' $HP | grep -oE 'ham_none \"(the Java version setting|removing an unused sample module|module updates before the convert|putting model edits back|the direct API test|the model catalog)' | sed 's/.*\"//' | sort | uniq -c | sed 's/^ *//'"
 ctl ham-tool-by-hand-not-path-mxcli-catch 0 '/mxcli-container\.sh$' -- env UPG_CLI=ham UPG_MXCLI=/usr/bin/mxcli python3 -c "import sys; sys.path.insert(0, '$B'); import localedits; print(localedits.MXCLI)"
 ctl marketplace-unwritable-folder-catch 0 'cannot write in ' '^exit 2$' '!Traceback' -- python3 $here/marketplace_control.py folder $B $HM/m11
 ctl marketplace-odd-key-catch 0 'MENDIX_PAT holds a character no token has' '^exit 2$' '^api: 0 ' '^leak: none$' -- python3 $here/marketplace_control.py oddkey $B $HM/m12
@@ -14696,7 +14696,7 @@ ctl pipeline-ham-taken-up-later-recorded-catch 0 '^mxcli: 0$' '^ham: 1$' -- envr
 ctl pipeline-ham-relaunch-with-it-quiet-pass 0 '!this launch uses mxcli' -- env UPG_CLI=ham bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham4 --only build --dry-run
 ctl pipeline-ham-typo-stops-run-catch 2 'UPG_CLI=hma: unknown' '!^build ' -- env UPG_CLI=hma bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham0 --only build --dry-run
 ctl pipeline-ham-dry-build-catch 0 'ham\.sh 11\.15\.0\.1 mx check .*/ham-check-[0-9]+\.log' -- env UPG_CLI=ham bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham1 --only build --dry-run
-ctl pipeline-ham-dry-update-stops-catch 0 'STOP here with UPG_CLI=ham: no HAM version yet of: module updates' -- env UPG_CLI=ham bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham2 --only update --dry-run
+ctl pipeline-ham-dry-update-no-routes-pass 0 'stepupdate\.sh' '!editroute\.py (plan|assocs)|STOP here' -- env UPG_CLI=ham bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham2 --only update --dry-run
 ctl pipeline-ham-dry-default-unchanged-pass 0 '!ham\.sh|HAM' -- env -u UPG_CLI bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham3 --only build --dry-run
 # every variable a tool takes its mxcli from names the wrapper that refuses, also when an mxcli is on PATH
 ctl pipeline-ham-every-mxcli-is-the-refusal-catch 0 '^MXCLI refuses$' '^UPG_MXCLI refuses$' '^UPG_MXCLI_READ refuses$' -- $HC vars $HP $HM/p7
@@ -14762,7 +14762,33 @@ printf 'Boss|) (delete-everything!\tAtlas_Core.User\n' > $HR/bad.txt
 ctl ham-grants-odd-name-refused-catch 2 'not a grant' '!delete-everything!.*roles!' -- python3 $B/hamgrants.py script $HR/bad.txt
 ctl ham-mxcli-wrapper-refuses-catch 64 "REFUSED, UPG_CLI=ham and 'mxcli exec'" -- env UPG_CLI=ham zsh $B/mxcli-container.sh exec x.mdl
 ctl ham-mxcli-wrapper-default-pass 2 'no Linux mxcli at' '!REFUSED' -- env -u UPG_CLI -u UPG_MXCLI UPG_TOOLS=$HM/notools UPG_ROOT=$HM zsh $B/mxcli-container.sh exec x.mdl
-ctl ham-localedits-diff-refused-catch 2 'has no HAM version yet, nothing was compared' -- env UPG_CLI=ham python3 $B/localedits.py $M/base/App.mpr --module Administration --mxcli-diff
+ctl ham-localedits-diff-refused-catch 2 'use --ham-diff\. Nothing was compared' -- env UPG_CLI=ham python3 $B/localedits.py $M/base/App.mpr --module Administration --mxcli-diff
+# module updates: hamdiff.py lists what the app changed, hamupdate.py never updates over it, ham.sh replaces and stamps the version
+hu() { python3 $here/hamupdate_control.py $1 $B $HM/hu-$1; }
+ctl ham-update-clean-module-pass 0 '^exit 0$' '^app: changed on 2\.0\.0 page says Hello from 2 v1$' '^left in TMP: \[\]$' '!GOT THE KEY' -- hu clean
+ctl ham-update-edited-module-refused-catch 0 'would discard 4 local' '^  PAGE Shop\.Overview$' '^  MICROFLOW Shop\.ACT_Save$' '^  MICROFLOW Shop\.ACT_Own$' '^  CONSTANT Shop\.Limit \(deleted' '^exit 1$' '^app: unchanged' -- hu edited
+ctl ham-update-styling-only-edit-refused-catch 0 'would discard 1 local' '^  PAGE Shop\.Overview$' '^app: unchanged' -- hu style
+for x in 'reset|a widget value set back to its default' 'colour|a colour'; do ctl ham-update-${x%%|*}-only-edit-refused-catch 0 'would discard 1 local' '^  PAGE Shop\.Overview$' '^app: unchanged' -- hu ${x%%|*}; done
+ctl ham-update-yes-to-another-list-refused-catch 0 'would discard 4 local' '^exit 1$' '^app: unchanged' '!^saved list' -- hu force-stale
+# through stepupdate.sh: its routes that force an update over what mx convert wrote, and a --force-ui that came from another question
+for x in deleted files; do ctl ham-update-through-stepupdate-$x-kept-catch 0 'KEPT: Shop stays at the installed version \(local edits refuse' '1 run, 0 committed, 1 kept' '^app: unchanged' -- hu step-$x; done
+ctl pipeline-ham-no-forced-routes-catch 0 '--unattended --no-convert-made --no-fallback' -- env UPG_CLI=ham bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham5 --only update --dry-run
+ctl pipeline-ham-default-keeps-routes-pass 0 '--unattended' '!--no-convert-made' -- env -u UPG_CLI bash $HP --app-dir $HM/app --source 10.24.26.1 --target 11.15.0.1 --work $HM/pwham6 --only update --dry-run
+ctl ham-update-accepted-loss-saved-first-catch 0 '^exit 0$' '^app: changed on 2\.0\.0' '^saved list: MICROFLOW Shop\.ACT_Save PAGE Shop\.Overview$' -- hu force
+for x in nopackage nopackage-force ignores crash; do ctl ham-update-not-comparable-$x-refused-catch 0 'could not be compared with its own package 1\.0\.0' 'could not be read, so it cannot be shown' '^exit 1$' '^app: unchanged' -- hu $x; done
+ctl ham-update-module-the-cli-put-in-before-catch 0 '^exit 0$' '^app: changed on 2\.0\.0' '!not put in place' -- hu own-ids
+ctl ham-update-rerun-same-version-pass 0 'is on 1\.0\.0 already' '^exit 0$' '^app: unchanged' -- hu again
+ctl ham-update-old-version-label-catch 0 'does not say that Shop is on 2\.0\.0' '^exit 4$' -- hu label
+ctl ham-update-mendix-10-app-refused-catch 0 'writes no app below 11' '^exit 64$' '^app: unchanged' -- hu ten
+ctl ham-localedits-lists-contents-catch 0 'HAM diff: 2 modified, 1 only in the app, 1 deleted in the app' '^verdict: LISTED' '^microflow ACT_Save: changed in the app$' '^page Overview: changed in the app$' '!NOT COMPARED' -- hu list
+# the pipeline asks a person per module that was not updated, with the list; other reasons are not its question
+hamkept() ( W=$HM/kept; rm -rf $W; mkdir -p $W/app/.stepupdate $W/work
+  printf 'refusing to update: the update would discard 1 local element(s) of Shop\n  PAGE Shop.Overview\nSave them first: --save-edits DIR, then --force once a person accepted list=0a1b2c\n' > $W/app/.stepupdate/step1-Shop.log
+  printf 'refusing to update Nano: it could not be compared with its own package 6.0.0: not on the Marketplace\n1 element(s) could not be read, so it cannot be shown that the module is unedited\n' > $W/app/.stepupdate/step2-Nano.log
+  printf 'Shop local edits refuse the update\nNano elements could not be read, module not shown unedited\nOther update failed, exit 5\n' > $W/app/.stepupdate/kept.txt
+  eval "$(sed -n '/^ham_kept() {/,/^}/p' $HP)"; nj_meta() { echo "ask $1: $2"; shift 3; printf 'option %s\n' "$@"; }; nj_writes() { printf 'writes %s\n' "$@"; }; nj_add() { echo "stop $1: $3"; }; nj_flush() { echo flushed; }
+  APP=$W/app; WORK=$W/work; DRY=0; TARGET=11.18.0; set -Eeuo pipefail; ham_kept )
+ctl pipeline-ham-changed-module-asked-catch 0 'Shop was not updated: the app changed it' '^stop 13: refusing to update: the update would discard 1' '^  PAGE Shop\.Overview$' '^writes lose\|force-ui\.txt\|Shop' '^writes lose\|ham-accept\.txt\|Shop list=0a1b2c$' 'Nano was not updated: it could not be compared' '!writes lose.*Nano|Other' '^flushed$' -- hamkept
 # marketplace.py: the key goes to the API host only, also over the redirect of a download; a partial or damaged file never gets the package's name
 MKC="python3 $here/marketplace_control.py"
 ctl marketplace-key-stays-on-api-host-catch 0 '^exit 0$' '^api: 4 request\(s\), with the key 4$' '^storage: 1 request\(s\), with the key 0$' '^file: complete \| leftovers: 0$' '^leak: none$' -- $MKC ok $B $HM/m1

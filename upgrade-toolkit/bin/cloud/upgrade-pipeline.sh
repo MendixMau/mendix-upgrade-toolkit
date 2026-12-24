@@ -1399,8 +1399,8 @@ Decide, in writing: (a) wrap it in a host app (an app with a home page, a theme 
       nj_flush
     fi
   fi
-  ham_none "the model catalog and the list of local edits (mxcli catalog, mxcli marketplace diff)"
-  must mxcli_run -p "$MPR" -c "REFRESH CATALOG FULL"
+  if ham_on; then note "UPG_CLI=ham: no mxcli catalog is made; the endpoints list for the API tests is not made either"
+  else must mxcli_run -p "$MPR" -c "REFRESH CATALOG FULL"; fi
   # mxcli marketplace diff finds its toolchain at ~/.mxcli/mxbuild/<ver>; a run over shared toolsets never ran setup.sh (GA1: 16 of 16 UNKNOWN)
   [ "$DRY" = 1 ] || bash "$B/mxbuild_link.sh" "$UPG_TOOLS" "$SOURCE" ${TARGET:+"$TARGET"} ${TARGET2:+"$TARGET2"} ${VIA:+"$VIA"} 2>&1 | while IFS= read -r l; do note "$l"; done
   local le=() a
@@ -1409,6 +1409,9 @@ Decide, in writing: (a) wrap it in a host app (an app with a home page, a theme 
   # mxcli runs here and the model is Mendix 10+ (mx below 10 has no module-import); otherwise localedits.py prints
   # "element contents NOT compared" itself, never a bare "unchanged". UPG_TRIAGE_MXCLI_DIFF=0 opts out (about 1 to 2 min per module).
   local pv; pv=$(project_version "$MPR")
+  if ham_on; then   # in scratch copies, about 80 s for 8 modules (bin/hamdiff.py)
+    local UPG_TRIAGE_MXCLI_DIFF=0; [ "${pv%%.*}" -lt 10 ] 2> /dev/null || le+=(--ham-diff)
+  fi
   if [ "${UPG_TRIAGE_MXCLI_DIFF:-1}" != 0 ] && [ -n "${MXCLI:-}" ] && [ -x "$MXCLI" ] && [ "${pv%%.*}" -ge 10 ] 2> /dev/null; then le+=(--mxcli-diff); fi
   # GA1: "rerun --from triage" after the module plan stop repeated all of localedits (about 15 minutes of mxcli diff): reuse it while
   # the model, the args and the mxcli build are the same (bin/localedits_cache.sh; UPG_LOCALEDITS_FRESH=1 redoes it)
@@ -2327,13 +2330,17 @@ run_stepupdate() { # run_stepupdate PLAN label
       tail -n 1 "$WORK/rungfit-$2.out" | while IFS= read -r l; do note "$l"; done
     fi
   fi
-  ham_none "module updates (mxcli marketplace update)"
+  [ "$2" != pre-convert ] || ham_none "module updates before the convert (the Mendix CLI writes no app below Mendix 11)"
+  if ham_on; then cmd="python3 $(printf %q "$B/hamupdate.py") {cid} --to {version} --module {module} -p {mpr}"; fi
+  # the routes that force an update over what mx convert wrote excuse mxcli's reading; hamupdate.py compares two sides saved by one tool, so every row is real
+  local hs=(); ! ham_on || hs=(--no-convert-made --no-fallback)
   [ -f "$WORK/approved.txt" ] || { [ "$DRY" = 1 ] || printf '# accepted step-idcheck findings: <pattern> # reason\n' > "$WORK/approved.txt"; }
   plan_loss_apply
   # an MPR name with a space broke the unquoted {mpr} in T1, T4, T8: quote it
   if [ -n "$cmd" ] && [[ "$cmd" != *"'{mpr}'"* ]] && [[ "$cmd" != *'"{mpr}"'* ]]; then cmd=${cmd//\{mpr\}/\'\{mpr\}\'}; fi
   local envs=("UPG_ROOT=$RUN" "UPG_JARS_BY_REPAIR=1")   # AGO1: step_build runs sync-java-dependencies and jardedupe (repair rows 2 and 3)
   [ -z "$cmd" ] || envs+=("UPG_UPDATE_CMD=$cmd")
+  ! ham_on || envs+=("UPG_HAM_ACCEPTED=$WORK/ham-accept.txt")
   # F1 (Purchase Request 10.24, real run): an edited module the judgment says to update anyway (and replay the edits) was
   # always KEPT, since --unattended keeps every refused module. $WORK/force-ui.txt names them, one per line.
   local fu=()
@@ -2395,7 +2402,7 @@ run_stepupdate() { # run_stepupdate PLAN label
   fi
   [ ! -f "$WORK/approved.txt" ] || sc+=(--approved-total "$WORK/approved.txt")
   xo "$WORK/stepupdate-$2.out" env "${envs[@]}" bash "$B/stepupdate.sh" "$APP" "$plan" --approved "$apf" \
-    --baseline "$WORK/original.mpr" --unattended ${fu[@]+"${fu[@]}"} ${au[@]+"${au[@]}"} ${pj[@]+"${pj[@]}"} ${le[@]+"${le[@]}"} ${sc[@]+"${sc[@]}"} || rc=$?
+    --baseline "$WORK/original.mpr" --unattended ${hs[@]+"${hs[@]}"} ${fu[@]+"${fu[@]}"} ${au[@]+"${au[@]}"} ${pj[@]+"${pj[@]}"} ${le[@]+"${le[@]}"} ${sc[@]+"${sc[@]}"} || rc=$?
   [ "$DRY" = 1 ] || cat "$WORK/stepupdate-$2.out" >> "$LOG"
   if [ "$rc" = 4 ] && [ "$DRY" != 1 ]; then stepcheck_stop "$2" || true; fi
   # a batch-end finding is said here, with the cause still near; the stop stays the total idcheck after the routes and replays
@@ -2525,10 +2532,40 @@ PY
   [ -s "$f" ] || rm -f "$f"
 }
 
+# ham_kept: with UPG_CLI=ham a module with changes of the app in it was not updated (hamupdate.py), and putting those changes back into the
+# new version has no HAM version yet. So a person decides per module, with the list: keep the module, or update it and lose the changes.
+ham_kept() {
+  [ "$DRY" != 1 ] && [ -s "$APP/.stepupdate/kept.txt" ] || return 0
+  local m rest log list lid q why opts ws n=0
+  while read -r m rest; do
+    case "$rest" in *"local edits refuse the update"*|*"elements could not be read"*) ;; *) continue ;; esac
+    log=$(ls -t "$APP/.stepupdate/"step*-"$m.log" 2> /dev/null | head -1 || true); n=$((n + 1))
+    list=$(sed -n '/^refusing to update/,/^Save them first/p' "$log" 2> /dev/null | grep -v '^Save them first' || true)
+    lid=$(sed -n 's/^Save them first.* list=\([0-9a-f]*\)$/\1/p' "$log" 2> /dev/null | tail -1 || true)
+    if [[ "$rest" = *"could not be read"* ]]; then
+      q="$m was not updated: it could not be compared with its own package, so nobody knows which changes of the app an update would lose. What should we do?"
+      why="none:only the owner knows whether this module was changed"
+      opts=("keep|Keep $m at its version|Written to step-keep.txt." "studio|A person updates it in Studio Pro|With a compare against the package, then rerun.")
+      ws=("keep|step-keep.txt|$m # kept: it could not be compared with its package")
+    else
+      q="$m was not updated: the app changed it, and an update loses those changes. What should we do?"
+      why="none:only the owner knows whether these changes are still wanted"
+      opts=("keep|Keep $m at its version|Written to step-keep.txt; its old version may give errors on Mendix $TARGET."
+        "lose|Update $m and lose the changes listed|They stay in the app's Git history and in saved-edits/$m/changes.json.")
+      ws=("keep|step-keep.txt|$m # kept for the changes of the app in it" "lose|step-keep.txt|-$m"
+        "lose|force-ui.txt|$m # a person accepted that the listed changes are lost (UPG_CLI=ham)" "lose|ham-accept.txt|$m list=$lid")
+    fi
+    nj_meta person "$q" "$why" "${opts[@]}"; nj_writes "${ws[@]}"
+    nj_add 13 "Decision" "${list:-See $log.}"
+  done < <(sort "$APP/.stepupdate/kept.txt")
+  [ "$n" = 0 ] || nj_flush   # never parked: what follows works on the modules this leaves
+}
+
 # route_kept (cold test WM1): a module the update refused is not kept at its old version by default. editroute.py routes each one
 # (diagram-only, UI and constants replayed, unreadable but unedited, files kept as copies, vendor drops nothing uses, associations
 # of other modules replayed with their ids) and a second stepupdate pass updates the routed modules; only HOLD rows stay kept.
 route_kept() {
+  if ham_on; then ham_kept; return 0; fi   # editroute.py reads and writes through mxcli
   if [ "$DRY" = 1 ]; then x python3 "$B/editroute.py" plan --work "$WORK" --app "$APP" --original "$WORK/original.mpr" --plan "$WORK/plan.txt"; return 0; fi
   [ -s "$APP/.stepupdate/kept.txt" ] || return 0
   local rc=0 le=()
@@ -2556,6 +2593,7 @@ route_kept() {
 # An association a KEPT module owns into a module that WAS updated is gone: planorder puts the target first because the owner's own
 # update puts it back, and a kept owner has none (11.18 field run: 12 CE1613 that hid every other error). Replayed with its id.
 kept_owner_assocs() {
+  ! ham_on || return 0   # as route_kept; the step's idcheck still stops on an association that is gone
   if [ "$DRY" = 1 ]; then x python3 "$B/editroute.py" assocs --work "$WORK" --app "$APP" --original "$WORK/original.mpr"; return 0; fi
   local rc=0 chk="$B/mxcli-container.sh"; [ -z "${MXCLI:-}" ] || [ ! -x "$MXCLI" ] || chk=$MXCLI
   xo "$WORK/editroute-assocs.out" env UPG_MXCLI_CHECK="$chk" python3 "$B/editroute.py" assocs --work "$WORK" --app "$APP" --original "$WORK/original.mpr" || rc=$?
@@ -2571,7 +2609,6 @@ kept_owner_assocs() {
 # update: module updates with the post-convert plan; kept modules are routed (route_kept), the rest decided at the gate.
 step_update() {
   [ -f "$WORK/plan.txt" ] || [ "$DRY" = 1 ] || { nj_meta agent; nj_add 13 "plan.txt missing" "$WORK/plan.txt does not exist"; nj_flush; }
-  if [ "$DRY" = 1 ] || grep -qvE '^[[:space:]]*(#|$)' "$WORK/plan.txt"; then ham_none "module updates (mxcli marketplace update)"; fi
   # an update rerun cannot redo this rung's replays: the module steps read as applied ("0 committed"), replay skips what the
   # log holds, and the replayed copies and menu pointers stay. Cold WM1: an older replay's empty Account_Overview copy
   # stayed in the menu after the rerun, the Local Users tab showed nothing. Rewind to the convert commit first.
