@@ -15,9 +15,30 @@ import os, re, shutil, sqlite3, sys, uuid, zipfile, bson
 mpr = sys.argv[3]; app = os.path.dirname(mpr); v2 = os.path.join(app, "mprcontents"); wrong = os.environ.get("WRONG", "")
 if os.environ.get("MENDIX_PAT"): print("GOT THE KEY")
 if sys.argv[1] == "legacy": shutil.rmtree(v2); sys.exit(0)
+if sys.argv[1] == "app":   # the check: one error more when WRONG says so and the app's own page is back
+    import json
+    con = sqlite3.connect(mpr); back = any(b"ACT_Own" in bytes(d) for d, in con.execute("select Contents from Unit"))
+    n = 1 if wrong == "new-error" and back else 0
+    json.dump({"total-problems": n, "errors": [{"code": "CE1613", "message": "gone"}] * n}, open(sys.argv[sys.argv.index("-j") + 1], "w")); sys.exit(1 if n else 0)
 src = open(sys.argv[4]).read(); m = re.search(r'import-module! "([^"]+)" (?:\\'|\\(quote )replace', src)
 if m and not os.path.isdir(v2): print("MML5012 save once to convert this project"); sys.exit(64)
 os.makedirs(v2, exist_ok=True); open(v2 + "/a.mxunit", "w").close()
+b = re.search(r'open-app! "([^"]+)" .Before', src)
+if b:
+    if wrong == "crash": print("(error MML9999 no)"); sys.exit(64)
+    con, old = sqlite3.connect(mpr), sqlite3.connect(b[1])
+    rows = lambda c: [(bytes(u), p, bson.decode(d)) for u, p, d in c.execute("select UnitID, ContainerID, Contents from Unit")]
+    root = next(u for u, _, d in rows(con) if d.get("$Type") == "Projects$ModuleImpl")
+    for name in re.findall(r"remove-element! '\\w+\\.(\\w+) 'force", src):
+        for u, p, d in rows(con):
+            if d.get("Name") == name and p == root: con.execute("delete from Unit where UnitID=?", (u,))
+    for name in re.findall(r"copy-document! '\\w+\\.(\\w+) ", src):
+        for u, p, d in rows(old):
+            if d.get("Name") == name and d["$Type"] != "Projects$ModuleImpl":
+                if wrong == "half": d["Objects"] = [3]
+                if wrong == "rewired" and len(d.get("Flows", [])) > 1: d["Flows"][1]["DestinationPointer"] = d["Flows"][1]["OriginPointer"]
+                con.execute("insert into Unit values (?,?,?,?)", (uuid.uuid4().bytes, root, "Documents", bson.encode(d)))
+    con.commit(); sys.exit(0)
 if not m or wrong == "ignores": sys.exit(0)
 if wrong == "crash": print("(error MML9999 no)"); sys.exit(64)
 mod = re.search(r"\\(as \\|(\\w+)\\|\\)", src)[1]; ver = re.search(r'version "([^"]+)"', src)
@@ -103,7 +124,8 @@ if case == "list":
 elif case in ("ten", "label"):
     cmd = ["bash", f"{B}/ham.sh", "2.0.0", "replace-module", app, f"{T}/cache/77-2.0.0.mpk", "Shop", "2.0.0"]
 else:
-    cmd = [sys.executable, f"{B}/hamupdate.py", "77", "--to", "1.0.0" if case == "again" else "2.0.0", "--module", "Shop", "-p", app] + (["--save-edits", f"{T}/saved", "--force"] if "force" in case else [])
+    shutil.copytree(f"{T}/app", f"{T}/before")
+    cmd = [sys.executable, f"{B}/hamupdate.py", "77", "--to", "1.0.0" if case == "again" else "2.0.0", "--module", "Shop", "-p", app] + (["--save-edits", f"{T}/saved", "--force"] if "force" in case or case.startswith("back") else [])
 if case == "nopackage" or case == "nopackage-force":
     env.pop("MENDIX_PAT")   # no download: the package is simply not there
 p = subprocess.run(cmd, env=env, capture_output=True, text=True); print(p.stdout + p.stderr); print("exit", p.returncode)
@@ -116,4 +138,13 @@ if case == "list":
     e = json.load(open(f"{T}/le.json"))[0]
     print("verdict:", subprocess.run([sys.executable, f"{B}/uiedits.py", f"{T}/le.json", "Shop"], capture_output=True, text=True).stdout.strip())
     print(subprocess.run([sys.executable, f"{B}/uiedits.py", "--changes", f"{T}/le.json", "Shop"], capture_output=True, text=True).stdout)
-print("left in TMP:", [x for x in os.listdir(T) if x.startswith(("ham.", "hamdiff."))])
+if case.startswith("back"):
+    env["WRONG"] = case[5:]
+    p = subprocess.run([sys.executable, f"{B}/hamback.py", "-p", app, "--before", f"{T}/before", "--changes", f"{T}/saved/changes.json", "--held", f"{T}/held.txt"], env=env, capture_output=True, text=True)
+    print(p.stdout + p.stderr); print("back exit", p.returncode)
+    con = sqlite3.connect(app); us = [bson.decode(d) for d, in con.execute("select Contents from Unit")]
+    f = [d for d in us if d.get("Name") == "ACT_Save"]
+    print("ACT_Save:", len(f), "goes to", next(o["Caption"] for o in f[0]["Objects"][1:] if o["$ID"] == f[0]["Flows"][1]["DestinationPointer"]) if len(f[0]["Objects"]) > 1 else "nothing",
+          "| ACT_Own:", sum(d.get("Name") == "ACT_Own" for d in us), "| page says", next(d["Widgets"][1]["Caption"] for d in us if d["$Type"] == "Forms$Page"), "v2" if os.path.isdir(f"{T}/app/mprcontents") else "v1")
+    print("held file:", open(f"{T}/held.txt").read() if os.path.exists(f"{T}/held.txt") else "none")
+print("left in TMP:", [x for x in os.listdir(T) if x.startswith(("ham.", "hamdiff.", "hamback."))])

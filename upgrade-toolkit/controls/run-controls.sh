@@ -14748,8 +14748,8 @@ ctl ham-localedits-diff-refused-catch 2 'use --ham-diff\. Nothing was compared' 
 # module updates: hamdiff.py lists what the app changed, hamupdate.py never updates over it, ham.sh replaces and stamps the version
 hu() { python3 $here/hamupdate_control.py $1 $B $HM/hu-$1; }
 ctl ham-update-clean-module-pass 0 '^exit 0$' '^app: changed on 2\.0\.0 page says Hello from 2 v1$' '^left in TMP: \[\]$' '!GOT THE KEY' -- hu clean
-ctl ham-update-edited-module-refused-catch 0 'would discard 4 local' '^  PAGE Shop\.Overview$' '^  MICROFLOW Shop\.ACT_Save$' '^  MICROFLOW Shop\.ACT_Own$' '^  CONSTANT Shop\.Limit \(deleted' '^exit 1$' '^app: unchanged' -- hu edited
-ctl ham-update-styling-only-edit-refused-catch 0 'would discard 1 local' '^  PAGE Shop\.Overview$' '^app: unchanged' -- hu style
+ctl ham-update-edited-module-refused-catch 0 'would discard 4 local' '^  PAGE Shop\.Overview \(for a person: the new version changed it too\)$' '^  MICROFLOW Shop\.ACT_Save \(can go back by script\)$' '^  MICROFLOW Shop\.ACT_Own \(can go' '^  CONSTANT Shop\.Limit \(for a person: deleted' '^exit 1$' '^app: unchanged' -- hu edited
+ctl ham-update-styling-only-edit-refused-catch 0 'would discard 1 local' '^  PAGE Shop\.Overview \(' '^app: unchanged' -- hu style
 ctl ham-update-accepted-loss-saved-first-catch 0 '^exit 0$' '^app: changed on 2\.0\.0' '^saved list: MICROFLOW Shop\.ACT_Save PAGE Shop\.Overview$' -- hu force
 for x in nopackage nopackage-force ignores crash; do ctl ham-update-not-comparable-$x-refused-catch 0 'could not be compared with its own package 1\.0\.0' 'could not be read, so it cannot be shown' '^exit 1$' '^app: unchanged' -- hu $x; done
 ctl ham-update-module-the-cli-put-in-before-catch 0 '^exit 0$' '^app: changed on 2\.0\.0' '!not put in place' -- hu own-ids
@@ -14764,7 +14764,19 @@ hamkept() ( W=$HM/kept; rm -rf $W; mkdir -p $W/app/.stepupdate $W/work
   printf 'Shop local edits refuse the update\nNano elements could not be read, module not shown unedited\nOther update failed, exit 5\n' > $W/app/.stepupdate/kept.txt
   eval "$(sed -n '/^ham_kept() {/,/^}/p' $HP)"; nj_meta() { echo "ask $1: $2"; shift 3; printf 'option %s\n' "$@"; }; nj_writes() { printf 'writes %s\n' "$@"; }; nj_add() { echo "stop $1: $3"; }; nj_flush() { echo flushed; }
   APP=$W/app; WORK=$W/work; DRY=0; TARGET=11.18.0; set -Eeuo pipefail; ham_kept )
-ctl pipeline-ham-changed-module-asked-catch 0 'Shop was not updated: the app changed it' '^stop 13: refusing to update: the update would discard 1' '^  PAGE Shop\.Overview$' '^writes lose\|force-ui\.txt\|Shop' 'Nano was not updated: it could not be compared' '!writes lose.*Nano|Other' '^flushed$' -- hamkept
+ctl pipeline-ham-changed-module-asked-catch 0 'Shop was not updated: the app changed it' '^stop 13: refusing to update: the update would discard 1' '^  PAGE Shop\.Overview$' '^writes lose\|force-ui\.txt\|Shop' '^writes back\|ham-back\.txt\|Shop$' 'Nano was not updated: it could not be compared' '!writes (lose|back).*Nano|Other' '^flushed$' -- hamkept
+# the app's own changes go back into the updated module: exactly what they were, or all of it is undone
+ctl ham-back-exact-rest-for-a-person-catch 0 '^back exit 0$' '^ACT_Save: 1 goes to check \| ACT_Own: 1 \| page says Hello from 2 v1$' '^held file: Shop held: PAGE Shop\.Overview: the new version changed it too$' '^Shop held: CONSTANT Shop\.Limit: deleted' '^left in TMP: \[\]$' -- hu back
+for x in 'half|not as it was before' 'rewired|not as it was before' 'new-error|1 new error\(s\) with the changes back' 'crash|did not finish'; do
+  ctl ham-back-${x%%|*}-is-not-done-catch 0 "${x#*|}" 'nothing counts as put back' '^back exit 4$' '^held file: none$' '!^back: ' -- hu back-${x%%|*}; done
+hamputback() ( W=$HM/pb-$1; rm -rf $W; mkdir -p $W/app $W/work/saved-edits/Shop $W/b; echo '{}' > $W/work/saved-edits/Shop/changes.json; echo Shop > $W/work/ham-back.txt; echo 'Old held: x' > $W/work/replay-held.txt
+  git -C $W/app init -q; ga() { git -C $W/app -c user.name=c -c user.email=c@c "$@"; }; echo mine > $W/app/page; ga add -A; ga commit -qm original; echo theirs > $W/app/page; ga commit -qam "step: Shop 2.0.0 (stepupdate, idcheck PASS)"; echo x > $W/app/other; ga add -A; ga commit -qm later
+  printf 'import sys, shutil, os\na = sys.argv\nprint("before:", open(a[a.index("--before") + 1] + "/page").read().strip())\nopen("%s/app/page", "w").write("back")\nopen("%s/app/new", "w").write("n")\nopen(a[a.index("--held") + 1], "a").write("Shop held: PAGE Shop.Two: why\\n")\nprint("back: PAGE Shop.One")\nsys.exit(%s)\n' $W $W $2 > $W/b/hamback.py
+  printf '#!/bin/sh\nshift; exec "$@"\n' > $W/b/heavy-lock.sh; chmod +x $W/b/heavy-lock.sh
+  eval "$(sed -n '/^ham_back() {/,/^}/p' $HP)"; xo() { local o=$1; shift; "$@" > "$o" 2>&1; }; note() { echo "NOTE $*"; }; die4() { echo "DIE $*"; exit 4; }; git_app() { ga "$@"; }; commit_app() { ga add -A; ga commit -qm "$1"; }
+  APP=$W/app WORK=$W/work B=$W/b MPR=$W/app/a.mpr DRY=0; set -Eeuo pipefail; ham_back; ham_back; cat $W/work/ham-back-Shop.out $W/work/replay-held.txt; echo "page: $(cat $W/app/page), $(ga status --porcelain | wc -l | tr -d ' ') open, last: $(ga log -1 --format=%s), $(ga log --format=%s | grep -c '^replay')"; ls -A $W/work | grep before || echo "no copy left" )
+ctl pipeline-ham-changes-put-back-catch 0 '^before: mine$' '1 change\(s\) of the app put back after the update, 1 for a person' '^Old held: x$' '^Shop held: PAGE Shop\.Two: why$' '^page: back, 0 open, last: replay: Shop, 1$' '^no copy left$' -- hamputback ok 0
+ctl pipeline-ham-put-back-failed-undone-catch 0 'putting its changes back failed and was undone' '^Shop held: putting its changes back failed \(exit 4\), so all of them are missing' '^page: theirs, 0 open, last: later, 0$' -- hamputback bad 4
 # marketplace.py: the key goes to the API host only, also over the redirect of a download; a partial or damaged file never gets the package's name
 MKC="python3 $here/marketplace_control.py"
 ctl marketplace-key-stays-on-api-host-catch 0 '^exit 0$' '^api: 4 request\(s\), with the key 4$' '^storage: 1 request\(s\), with the key 0$' '^file: complete \| leftovers: 0$' '^leak: none$' -- $MKC ok $B $HM/m1

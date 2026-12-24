@@ -7,7 +7,7 @@ gave broken pages in the field pilot, so it is never used. stepupdate.sh calls t
   hamupdate.py <content id> --to VERSION --module NAME -p App.mpr [--save-edits DIR --force]
 
 1. The module as it is now is compared with the package of its installed version (hamdiff.py, in scratch copies).
-   A change of the app: refused, with the list. Not comparable, for any reason: refused. Nothing is written in both cases.
+   A change of the app: refused, with the list and, per change, whether hamback.py can put it into the new version. Not comparable, for any reason: refused. Nothing is written in both cases.
 2. --save-edits DIR --force: the list goes to DIR/changes.json and the update goes on. For a person who read the list; the changes are gone
    from the app then, and stay in its Git history. Without a list that could be made, --force is refused too.
 3. ham.sh replace-module puts the new package in and checks that the app says the new version afterwards.
@@ -58,14 +58,15 @@ def main():
     except hamdiff.Stop as e:
         print(f"hamupdate: nothing changed: {e}"); return 1
     try:
-        r = hamdiff.compare(a.p, {a.module: package(now["cid"] or a.cid, now["version"])})[a.module]
+        r = hamdiff.compare(a.p, {a.module: package(now["cid"] or a.cid, now["version"])}, {a.module: new})[a.module]
     except hamdiff.Stop as e:
         r = {"error": str(e)}
     if "error" in r:
         return refuse(a.module, f"it could not be compared with its own package {now['version']}: {r['error']}")
     if r["unknown"]:
         return refuse(a.module, f"{len(r['unknown'])} element(s) not compared, such as {r['unknown'][0]['element']} ({r['unknown'][0]['reason']})")
-    rows = r["modified"] + r["onlyInstalled"] + [f"{n} (deleted in the app, comes back)" for n in r["onlyPackage"]]
+    back = {x["element"] for x in r.get("back", [])}
+    rows = [f"{n} ({'can go back by script' if n in back else 'for a person: ' + r['hold'][n]})" for n in r["modified"] + r["onlyInstalled"] + r["onlyPackage"]]
     if rows and not a.force:
         print(f"refusing to update: the update would discard {len(rows)} local element(s) of {a.module}\n" + "\n".join(f"  {n}" for n in rows)
               + "\nSave them first: --save-edits DIR, then --force")
