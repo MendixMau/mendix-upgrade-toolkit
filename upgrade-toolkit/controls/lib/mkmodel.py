@@ -355,7 +355,7 @@ def build(spec, out):
             units.append((uid, mid, {"$ID": uid, "$Type": "Menus$MenuDocument", "Name": mdoc["name"], "Excluded": False,
                                      "ItemCollection": {"$ID": gid(f"mic:{mn}.{mdoc['name']}"), "$Type": "Menus$MenuItemCollection",
                                                         "Items": lst(menu_items(f"{mn}.{mdoc['name']}", mdoc.get("items", [])))}}))
-        for i, x in enumerate(m.get("docs", [])):  # any other document: {"type", "name", "excluded", "data", "refs"}
+        for i, x in enumerate(m.get("docs", [])):  # any other document: {"type", "name", "folder", "excluded", "data", "refs"}
             did = gid(f"doc:{mn}.{x['name']}.{x['type']}")
             d = {"$ID": did, "$Type": x["type"], "Name": x["name"], "Excluded": x.get("excluded", False), **x.get("data", {})}
             if x.get("widgets") or x.get("named"):  # a snippet or building block with widgets, as pages take them
@@ -364,7 +364,14 @@ def build(spec, out):
             if x.get("refs"):
                 d["Refs"] = lst([{"$ID": gid(f"dr:{mn}.{x['name']}.{k}" + (f".{i}" if i else "")), "$Type": "Forms$ActionButton", k: v}
                                  for k, vs in x["refs"].items() for i, v in enumerate(vs if isinstance(vs, list) else [vs])])
-            units.append((did, mid, d))
+            at = mid
+            for depth, part in enumerate(filter(None, x.get("folder", "").split("/")), 1):   # "folder": "A/B", as Studio Pro shows it
+                path = "/".join(x["folder"].split("/")[:depth])
+                fid = gid(f"folder:{mn}.{path}")
+                if not any(u[0] == fid for u in units):
+                    units.append((fid, at, {"$ID": fid, "$Type": "Projects$Folder", "Name": part}))
+                at = fid
+            units.append((did, at, d))
         for l in m.get("layouts", []):
             lid = gid(f"layout:{mn}.{l['name']}")
             lay = {"$ID": lid, "$Type": "Forms$Layout", "Name": l["name"], "Excluded": False,

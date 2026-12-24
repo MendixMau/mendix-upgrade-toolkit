@@ -5402,6 +5402,17 @@ ctl changeledger-unexplained-catch 1 'BB_Card \(BuildingBlock\) UNEXPLAINED' 'FA
     -- python3 $B/changeledger.py $LO $LN --decisions $CLD/decisions-part.md --md $T/out/ledger.md
 ctl changeledger-md-pass 0 '^\| `MyOwn\.BB_Card` \| \(whole document\) \| BuildingBlock \| \*\*no decision\*\* \|' \
     '^\| `Atlas_Core\.Atlas_Old_Block` .* module update \|' -- cat $T/out/ledger.md
+# T27 (11.18 field run): the conversion turns a message definition collection into a folder with one document per definition; the pair is captured from
+# the Purchase Request app before and after it. The report said both collections were removed, and the run asked a person why
+MDO=$(model message-definitions-old); MDN=$(model message-definitions-new)
+mdv() { python3 -c "import json, sys
+s = json.load(open('$FX/models/message-definitions-new.json')); docs = s['modules'][0]['docs']; what = sys.argv[1]
+if what == 'missing': docs.pop(0)
+elif what == 'field': docs[0]['data']['ExposedEntity']['Children'].pop()
+elif what == 'elsewhere': docs[0]['folder'] = 'Other'
+json.dump(s, open('$T/md-' + what + '.json', 'w'))" "$1"; python3 $here/lib/mkmodel.py $T/md-$1.json $T/m/md-$1 > /dev/null; echo $T/m/md-$1; }
+ctl changeledger-message-definitions-moved-catch 0 '^  MOVED +run +MendixSSO\.AppRolesMessages \(MessageDefinitionCollection -> folder with 1 message' '^  MOVED +run +MendixSSO\.TokenRefreshMessageDefinitions ' ' 0 documents removed, .* 0 documents added' 'PASS: every removal' '!UNEXPLAINED' -- python3 $B/changeledger.py $MDO $MDN --decisions $CLD/decisions-part.md
+for x in missing field elsewhere; do ctl changeledger-message-definition-$x-unexplained-catch 1 'REMOVED +run +MendixSSO\.AppRolesMessages \(MessageDefinitionCollection.*UNEXPLAINED' 'MOVED +run +MendixSSO\.TokenRefresh' 'FAIL: 1 removal' -- python3 $B/changeledger.py $MDO $(mdv $x) --decisions $CLD/decisions-part.md; done
 ctl changeledger-same-pass 0 '0 documents removed, 0 widgets removed, 0 widgets replaced, 0 documents added' 'PASS: every removal' \
     -- python3 $B/changeledger.py $LO $LO --decisions $CLD/decisions-part.md
 ctl changeledger-missing-input-error 2 'does not exist' -- python3 $B/changeledger.py $LO $T/nowhere

@@ -1,0 +1,259 @@
+{
+ "modules": [
+  {
+   "name": "MendixSSO",
+   "docs": [
+    {
+     "type": "MessageDefinitions$MessageDefinitionCollection",
+     "name": "AppRolesMessages",
+     "folder": "Internal (do not change)/AppRolesAPI/Configuration",
+     "data": {
+      "Documentation": "",
+      "ExportLevel": "Hidden",
+      "MessageDefinitions": [
+       2,
+       {
+        "$Type": "MessageDefinitions$EntityMessageDefinition",
+        "Documentation": "",
+        "ExposedEntity": {
+         "$Type": "MessageDefinitions$ExposedEntity",
+         "Children": [
+          2,
+          {
+           "$Type": "MessageDefinitions$ExposedAttribute",
+           "Attribute": "MendixSSO.AppRole.UUID",
+           "Children": [
+            2
+           ],
+           "Documentation": "",
+           "ElementType": "Value",
+           "ErrorMessage": "",
+           "Example": "",
+           "ExposedItemName": "",
+           "ExposedName": "UUID",
+           "FractionDigits": -1,
+           "IsDefaultType": false,
+           "MaxLength": -1,
+           "MaxOccurs": 1,
+           "MinOccurs": 0,
+           "Nillable": true,
+           "OriginalName": "UUID",
+           "Path": "AppRole|UUID",
+           "PrimitiveType": "String",
+           "TotalDigits": -1,
+           "WarningMessage": ""
+          },
+          {
+           "$Type": "MessageDefinitions$ExposedAttribute",
+           "Attribute": "MendixSSO.AppRole.DisplayName",
+           "Children": [
+            2
+           ],
+           "Documentation": "",
+           "ElementType": "Value",
+           "ErrorMessage": "",
+           "Example": "",
+           "ExposedItemName": "",
+           "ExposedName": "DisplayName",
+           "FractionDigits": -1,
+           "IsDefaultType": false,
+           "MaxLength": -1,
+           "MaxOccurs": 1,
+           "MinOccurs": 0,
+           "Nillable": true,
+           "OriginalName": "DisplayName",
+           "Path": "AppRole|DisplayName",
+           "PrimitiveType": "String",
+           "TotalDigits": -1,
+           "WarningMessage": ""
+          }
+         ],
+         "Documentation": "",
+         "ElementType": "Object",
+         "Entity": "MendixSSO.AppRole",
+         "ErrorMessage": "",
+         "Example": "",
+         "ExposedItemName": "AppRole",
+         "ExposedName": "AppRoles",
+         "FractionDigits": -1,
+         "IsDefaultType": false,
+         "MaxLength": -1,
+         "MaxOccurs": -1,
+         "MinOccurs": 0,
+         "Nillable": true,
+         "OriginalName": "AppRole",
+         "Path": "AppRole",
+         "PrimitiveType": "Unknown",
+         "TotalDigits": -1,
+         "WarningMessage": ""
+        },
+        "Name": "AppRolesResponse"
+       }
+      ]
+     }
+    },
+    {
+     "type": "MessageDefinitions$MessageDefinitionCollection",
+     "name": "TokenRefreshMessageDefinitions",
+     "folder": "Internal (do not change)/Single Sign On/Implementation/TokenManagement/Mapping",
+     "data": {
+      "Documentation": "",
+      "ExportLevel": "Hidden",
+      "MessageDefinitions": [
+       2,
+       {
+        "$Type": "MessageDefinitions$EntityMessageDefinition",
+        "Documentation": "",
+        "ExposedEntity": {
+         "$Type": "MessageDefinitions$ExposedEntity",
+         "Children": [
+          2,
+          {
+           "$Type": "MessageDefinitions$ExposedAttribute",
+           "Attribute": "MendixSSO.TokenRefreshResponse.TokenType",
+           "Children": [
+            2
+           ],
+           "Documentation": "",
+           "ElementType": "Value",
+           "ErrorMessage": "",
+           "Example": "",
+           "ExposedItemName": "",
+           "ExposedName": "token_type",
+           "FractionDigits": -1,
+           "IsDefaultType": false,
+           "MaxLength": -1,
+           "MaxOccurs": 1,
+           "MinOccurs": 0,
+           "Nillable": true,
+           "OriginalName": "TokenType",
+           "Path": "TokenRefreshResponse|TokenType",
+           "PrimitiveType": "String",
+           "TotalDigits": -1,
+           "WarningMessage": ""
+          },
+          {
+           "$Type": "MessageDefinitions$ExposedAttribute",
+           "Attribute": "MendixSSO.TokenRefreshResponse.AccessTokenExpiresIn",
+           "Children": [
+            2
+           ],
+           "Documentation": "",
+           "ElementType": "Value",
+           "ErrorMessage": "",
+           "Example": "",
+           "ExposedItemName": "",
+           "ExposedName": "expires_in",
+           "FractionDigits": -1,
+           "IsDefaultType": false,
+           "MaxLength": -1,
+           "MaxOccurs": 1,
+           "MinOccurs": 0,
+           "Nillable": true,
+           "OriginalName": "AccessTokenExpiresIn",
+           "Path": "TokenRefreshResponse|AccessTokenExpiresIn",
+           "PrimitiveType": "Integer",
+           "TotalDigits": -1,
+           "WarningMessage": ""
+          },
+          {
+           "$Type": "MessageDefinitions$ExposedAttribute",
+           "Attribute": "MendixSSO.TokenRefreshResponse.AccessToken",
+           "Children": [
+            2
+           ],
+           "Documentation": "",
+           "ElementType": "Value",
+           "ErrorMessage": "",
+           "Example": "",
+           "ExposedItemName": "",
+           "ExposedName": "access_token",
+           "FractionDigits": -1,
+           "IsDefaultType": false,
+           "MaxLength": -1,
+           "MaxOccurs": 1,
+           "MinOccurs": 0,
+           "Nillable": true,
+           "OriginalName": "AccessToken",
+           "Path": "TokenRefreshResponse|AccessToken",
+           "PrimitiveType": "String",
+           "TotalDigits": -1,
+           "WarningMessage": ""
+          },
+          {
+           "$Type": "MessageDefinitions$ExposedAttribute",
+           "Attribute": "MendixSSO.TokenRefreshResponse.IdToken",
+           "Children": [
+            2
+           ],
+           "Documentation": "",
+           "ElementType": "Value",
+           "ErrorMessage": "",
+           "Example": "",
+           "ExposedItemName": "",
+           "ExposedName": "id_token",
+           "FractionDigits": -1,
+           "IsDefaultType": false,
+           "MaxLength": -1,
+           "MaxOccurs": 1,
+           "MinOccurs": 0,
+           "Nillable": true,
+           "OriginalName": "IdToken",
+           "Path": "TokenRefreshResponse|IdToken",
+           "PrimitiveType": "String",
+           "TotalDigits": -1,
+           "WarningMessage": ""
+          },
+          {
+           "$Type": "MessageDefinitions$ExposedAttribute",
+           "Attribute": "MendixSSO.TokenRefreshResponse.IdTokenExpiresIn",
+           "Children": [
+            2
+           ],
+           "Documentation": "",
+           "ElementType": "Value",
+           "ErrorMessage": "",
+           "Example": "",
+           "ExposedItemName": "",
+           "ExposedName": "id_token_expires_in",
+           "FractionDigits": -1,
+           "IsDefaultType": false,
+           "MaxLength": -1,
+           "MaxOccurs": 1,
+           "MinOccurs": 0,
+           "Nillable": true,
+           "OriginalName": "IdTokenExpiresIn",
+           "Path": "TokenRefreshResponse|IdTokenExpiresIn",
+           "PrimitiveType": "Integer",
+           "TotalDigits": -1,
+           "WarningMessage": ""
+          }
+         ],
+         "Documentation": "",
+         "ElementType": "Object",
+         "Entity": "MendixSSO.TokenRefreshResponse",
+         "ErrorMessage": "",
+         "Example": "",
+         "ExposedItemName": "TokenRefreshResponse",
+         "ExposedName": "TokenRefreshResponses",
+         "FractionDigits": -1,
+         "IsDefaultType": false,
+         "MaxLength": -1,
+         "MaxOccurs": -1,
+         "MinOccurs": 0,
+         "Nillable": true,
+         "OriginalName": "TokenRefreshResponse",
+         "Path": "TokenRefreshResponse",
+         "PrimitiveType": "Unknown",
+         "TotalDigits": -1,
+         "WarningMessage": ""
+        },
+        "Name": "TokenRefreshResponse"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}
