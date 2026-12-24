@@ -1834,7 +1834,7 @@ step_basewalk() {
   must python3 "$B/smoke_users.py" "$db" $(smoke_entity_args) --roles "$roles" --apply
   fixture_users_db "$db"
   rc=0; xo "$WORK/journeys-base.out" python3 "$B/run_journeys.py" "$WORK/journeys-base" --label before --port "$APP_PORT" --psql "$(psql_str "$db")" \
-    --admin-port "$ADMIN_PORT" --admin-pass "$M2EE_PASS" --users "$WORK/users.json" --login-path "$(login_path)" --work "$WORK/e2e-base" --pause 50 ${ev[@]+"${ev[@]}"} || rc=$?
+    --admin-port "$ADMIN_PORT" --admin-pass "$M2EE_PASS" --users "$WORK/users.json" --login-path "$(login_path)" --work "$WORK/e2e-base" --pause "$(journey_pause)" ${ev[@]+"${ev[@]}"} || rc=$?
   app_down oldj
   mark_used "$db" journeys; drop_copy_if "$rc" "$db"
   local aon=$rc
@@ -1971,7 +1971,14 @@ oldapp_walk() { # oldapp_walk OLD_MDA ROLES N: walk the sample or take the store
 oldapp_judge() { # oldapp_judge PLAN LOOK: judge what is walked so far (exit 5 = not clear yet, walk the next look)
   xo "$WORK/oldapp-check.out" python3 "$B/oldapp_check.py" judge "$WORK/e2e-oldapp" --sample --plan "$1" --look "$2" --frozen "$X_FROZEN" --pg "$PGC" --work "$WORK" --md "$WORK/oldapp-check.md" --json "$WORK/oldapp-check.json"
 }
-oldapp_inputs() { # oldapp_inputs OLD_MDA ROLES PLAN STORE: SAME ..., CHANGED <what> or NEW; everything the walk's result depends on
+# Seconds between two batches of click tests. 10 is enough for the sign-outs (run_journeys.py waits longer by itself when short batches fill the
+# trial runtime's 6 seats); it was 50, more than a third of the click test time in the 11.18 field run. Teamcenter allows an account one session
+# at a time (TC-6, steps/journeys.md) and two batches can use the same account: with its connector in the app the session gets the 50 s to end.
+journey_pause() {
+  if [ -n "${UPG_JOURNEYS_PAUSE:-}" ]; then echo "$UPG_JOURNEYS_PAUSE"
+  elif grep -qs '"name": *"TcConnector"' "$WORK/localedits.json"; then echo 50; else echo 10; fi
+}
+oldapp_inputs() { # oldapp_inputs OLD_MDA ROLES PLAN STORE [GEN]: with GEN (and an empty PLAN) the full walk of the journeys step. SAME ..., CHANGED <what> or NEW; everything the walk's result depends on
   # the frozen database by its content: it can be filled again under the same name. A dump that fails is never "the same"
   local q=() f dump ent
   ent=$(smoke_entity_args 2> /dev/null) || ent=""   # T37: other user entities are other test users
@@ -1984,8 +1991,14 @@ oldapp_inputs() { # oldapp_inputs OLD_MDA ROLES PLAN STORE: SAME ..., CHANGED <w
   if [ -n "${UPG_STANDIN:-}" ]; then
     q+=(--text "the stand-in APIs=on" --file "the stand-in APIs=$B/apimock.py" --file "the stand-in APIs=$WORK/apimock-classify.txt")
     [ ! -d "$WORK/apimock-recorded" ] || q+=(--dir "the stand-in APIs=$WORK/apimock-recorded")
+    [ -z "${5:-}" ] || q+=(--file "the stand-in APIs=$MPR")   # it answers from the new model too
   fi
-  python3 "$B/oldapp_check.py" inputs --plan "$3" --gen "$WORK/journeys-pre" --store "$4" --file "the old app=$1" --text "the old app=$SOURCE" \
+  local which=(--plan "$3" --gen "$WORK/journeys-pre")
+  if [ -n "${5:-}" ]; then
+    which=(--whole --gen "$5")
+    q+=(--file "the action list=$WORK/actions.json" --text "the cap on the paths=max ${UPG_JOURNEYS_MAX:-}" --text "the pause between batches=$(journey_pause)")
+  fi
+  python3 "$B/oldapp_check.py" inputs "${which[@]}" --store "$4" --file "the old app=$1" --text "the old app=$SOURCE" \
     --text "the test data=$dump" --file "the test users=$WORK/users.json" --text "the test users=$2 $(login_path)${ent:+ $ent}" "${q[@]}"
 }
 
@@ -3333,22 +3346,54 @@ step_journeys() {
     fi
   fi
   fixtures_start
-  db=$(fresh_name "${X}_smoke_jold"); copy_db "$X_FROZEN" "$db"; fixture_db "$db"
-  app_up oldjp "$old" "$SOURCE" "$db" || die4 "old app did not start for before-picked (log: $LOG)"
-  # PR-F32: each smoke user is its role's only holder, so a workflow that targets "all users with role X" picks it
-  must python3 "$B/smoke_users.py" "$db" $(smoke_entity_args) --roles "$roles" --sole-target --apply
-  fixture_users_db "$db"
   # GF-50: a cap on the journeys: UPG_JOURNEYS_MAX=N and/or UPG_JOURNEYS_BUDGET_MIN=M. The new app is compared to the old run (--compare), and run_journeys.py defers there
   # every journey the old app deferred (parity), so the same journeys are walked on each side
   local cap=()
   [ -z "${UPG_JOURNEYS_MAX:-}" ] || cap+=(--max "$UPG_JOURNEYS_MAX")
   [ -z "${UPG_JOURNEYS_BUDGET_MIN:-}" ] || cap+=(--budget-min "$UPG_JOURNEYS_BUDGET_MIN")
-  local jb=(python3 "$B/run_journeys.py" "$WORK/journeys" --label before-picked --port "$APP_PORT" --psql "$(psql_str "$db")"
-    --admin-port "$ADMIN_PORT" --admin-pass "$M2EE_PASS" --users "$WORK/users.json" --login-path "$(login_path)" --work "$WORK/e2e-before-picked" --pause 50 ${act[@]+"${act[@]}"} ${cap[@]+"${cap[@]}"})
-  rc=0; xo "$WORK/journeys-before-picked.out" "${jb[@]}" || rc=$?
-  local r0=$rc; rc=0; journeys_resume oldjp "$old" "$SOURCE" "$db" "$WORK/journeys-before-picked.out" "$r0" -- "${jb[@]}" || rc=$?
-  app_down oldjp
-  mark_used "$db" journeys; drop_copy_if "$rc" "$db"
+  # The old app does not change between reruns: its walk of today is used again when everything it depends on is the same (the app, the frozen
+  # database, users, settings, paths, walker). Off: UPG_JOURNEYS_REUSE_OLD=0. A time budget cuts at another path each run, so never with one.
+  # keepd holds an untouched copy of that walk: the heal step writes its reruns into e2e-before-picked (heal.py merge)
+  local keepd="$WORK/journeys-old-walk" same=OFF day kept
+  local store="$keepd/walk.json" walk="$WORK/e2e-before-picked/before-picked"
+  day=$(date +%Y-%m-%d)
+  if [ "$DRY" != 1 ] && [ "${UPG_JOURNEYS_REUSE_OLD:-1}" != 0 ] && [ -z "${UPG_JOURNEYS_BUDGET_MIN:-}" ]; then
+    say "old app: taking a fingerprint of the test database $X_FROZEN, to see whether today's walk still holds (a large database takes minutes)"
+    mkdir -p "$keepd"; rm -f "$store.new"
+    same=$(oldapp_inputs "$old" "$roles" "" "$store" "$WORK/journeys") || same=NEW
+    [ -s "$keepd/before-picked/summary.json" ] || case "$same" in SAME*) same=NEW ;; esac
+  fi
+  [ "$DRY" = 1 ] || rm -f "$WORK/e2e-before-picked/reused.txt"
+  case "$same" in CHANGED*) note "old app walked again: changed since the stored walk: ${same#CHANGED }" ;; esac
+  if [ "${same%% *}" = SAME ]; then
+    rm -rf "$walk"; mkdir -p "$WORK/e2e-before-picked"; cp -R "$keepd/before-picked" "$walk" || die4 "could not put the stored old-app walk back from $keepd"
+    printf '%s\n' "${same#SAME }" > "$WORK/e2e-before-picked/reused.txt"
+    rc=$(cat "$keepd/exit.txt" 2> /dev/null) || rc=0
+    say "old app: not walked again, the result of ${same#SAME } still holds (UPG_JOURNEYS_REUSE_OLD=0 walks it)"
+    note "old app result reused, walked on ${same#SAME }: the app, the test data, the users, the paths and the walker are the same. To walk it anyway: UPG_JOURNEYS_REUSE_OLD=0"
+  else
+    [ "$DRY" = 1 ] || rm -rf "$store" "$keepd/before-picked"
+    db=$(fresh_name "${X}_smoke_jold"); copy_db "$X_FROZEN" "$db"; fixture_db "$db"
+    app_up oldjp "$old" "$SOURCE" "$db" || die4 "old app did not start for before-picked (log: $LOG)"
+    # PR-F32: each smoke user is its role's only holder, so a workflow that targets "all users with role X" picks it
+    must python3 "$B/smoke_users.py" "$db" $(smoke_entity_args) --roles "$roles" --sole-target --apply
+    fixture_users_db "$db"
+    local jb=(python3 "$B/run_journeys.py" "$WORK/journeys" --label before-picked --port "$APP_PORT" --psql "$(psql_str "$db")"
+      --admin-port "$ADMIN_PORT" --admin-pass "$M2EE_PASS" --users "$WORK/users.json" --login-path "$(login_path)" --work "$WORK/e2e-before-picked" --pause "$(journey_pause)" ${act[@]+"${act[@]}"} ${cap[@]+"${cap[@]}"})
+    rc=0; xo "$WORK/journeys-before-picked.out" "${jb[@]}" || rc=$?
+    local r0=$rc; rc=0; journeys_resume oldjp "$old" "$SOURCE" "$db" "$WORK/journeys-before-picked.out" "$r0" -- "${jb[@]}" || rc=$?
+    app_down oldjp
+    mark_used "$db" journeys; drop_copy_if "$rc" "$db"
+    if [ "$same" != OFF ] && [ -f "$walk/summary.json" ]; then
+      # walk.json, which makes it usable, is written last: a run killed in the middle of the copy leaves nothing a rerun would take
+      rm -rf "$keepd/copying"
+      if [ -s "$store.new" ] && cp -R "$walk" "$keepd/copying" && mv "$keepd/copying" "$keepd/before-picked" && echo "$rc" > "$keepd/exit.txt"; then
+        kept=$(python3 "$B/oldapp_check.py" keep-walk --store "$store" --summary "$walk/summary.json" --day "$day" 2> /dev/null) || kept="not kept: unreadable"
+      else kept="not kept: could not copy it (disk full?)"; fi
+      [ "$kept" = kept ] || rm -rf "$store" "$keepd/before-picked" "$keepd/copying"
+      note "old app walk, for a rerun today: $kept"
+    fi
+  fi
   [ "$rc" = 0 ] || note "before-picked journeys on the old app exit $rc (baseline defects are listed apart): $WORK/journeys-before-picked.out"
   # VNV-1: the full old-app pass in plain words, the gate's own share, per cause and what the owner must bring (information, never a stop)
   if [ "$DRY" != 1 ]; then
@@ -3367,7 +3412,7 @@ step_journeys() {
   # WM1 2026-11-17: a journey that failed on the old app and feeds no later one is listed SKIPPED, not walked again (UPG_JOURNEYS_ALL=1 walks all)
   [ "${UPG_JOURNEYS_ALL:-0}" = 1 ] || ev+=(--skip-baseline-fail)
   local ja=(python3 "$B/run_journeys.py" "$WORK/journeys" --label after --port "$APP_PORT" --psql "$(psql_str "$db")"
-    --admin-port "$ADMIN_PORT" --admin-pass "$M2EE_PASS" --users "$WORK/users.json" --login-path "$(login_path)" --work "$WORK/e2e-after" --pause 50 ${act[@]+"${act[@]}"} ${cap[@]+"${cap[@]}"}
+    --admin-port "$ADMIN_PORT" --admin-pass "$M2EE_PASS" --users "$WORK/users.json" --login-path "$(login_path)" --work "$WORK/e2e-after" --pause "$(journey_pause)" ${act[@]+"${act[@]}"} ${cap[@]+"${cap[@]}"}
     --compare "$WORK/e2e-before-picked" ${sa[@]+"${sa[@]}"} ${ev[@]+"${ev[@]}"})
   rc=0; xo "$WORK/journeys-after.out" "${ja[@]}" || rc=$?
   local r0=$rc; rc=0; journeys_resume newjp "$(mda_new)" "$TARGET" "$db" "$WORK/journeys-after.out" "$r0" -- "${ja[@]}" || rc=$?
@@ -3483,14 +3528,14 @@ heal_run_journeys() { # heal_run_journeys IDS_CSV BASE_DB: those journeys on the
   must python3 "$B/smoke_users.py" "$db" $(smoke_entity_args) --roles "$roles" --sole-target --apply
   fixture_users_db "$db"
   rc=0; xo "$WORK/heal-journeys-old.out" python3 "$B/run_journeys.py" "$WORK/journeys" --label before-picked --only "$ids" --port "$APP_PORT" --psql "$(psql_str "$db")" \
-    --admin-port "$ADMIN_PORT" --admin-pass "$M2EE_PASS" --users "$WORK/users.json" --login-path "$(login_path)" --work "$WORK/e2e-heal-old" --pause 50 ${act[@]+"${act[@]}"} || rc=$?
+    --admin-port "$ADMIN_PORT" --admin-pass "$M2EE_PASS" --users "$WORK/users.json" --login-path "$(login_path)" --work "$WORK/e2e-heal-old" --pause "$(journey_pause)" ${act[@]+"${act[@]}"} || rc=$?
   app_down healold; mark_used "$db" heal; heal_drop "$db"
   db=$(fresh_name "${X}_smoke_jheal_new"); copy_db "$base" "$db"; fixture_db "$db"
   app_up healnew "$(mda_new)" "$TARGET" "$db" || { nj_meta agent; nj_file 10 "New app did not start for the heal rerun" "$WORK/logs/runtime-healnew.log" 20 'ERROR|CRITICAL|Exception'; nj_flush; }
   must python3 "$B/smoke_users.py" "$db" $(smoke_entity_args) --roles "$roles" --sole-target --apply
   fixture_users_db "$db"
   rc=0; xo "$WORK/heal-journeys-new.out" python3 "$B/run_journeys.py" "$WORK/journeys" --label after --only "$ids" --port "$APP_PORT" --psql "$(psql_str "$db")" \
-    --admin-port "$ADMIN_PORT" --admin-pass "$M2EE_PASS" --users "$WORK/users.json" --login-path "$(login_path)" --work "$WORK/e2e-heal-new" --pause 50 ${act[@]+"${act[@]}"} \
+    --admin-port "$ADMIN_PORT" --admin-pass "$M2EE_PASS" --users "$WORK/users.json" --login-path "$(login_path)" --work "$WORK/e2e-heal-new" --pause "$(journey_pause)" ${act[@]+"${act[@]}"} \
     --compare "$WORK/e2e-heal-old" ${sa[@]+"${sa[@]}"} ${ev[@]+"${ev[@]}"} || rc=$?
   app_down healnew; mark_used "$db" heal; heal_drop "$db"
   must python3 "$B/heal.py" merge --work "$WORK" --old "$WORK/e2e-heal-old" --new "$WORK/e2e-heal-new"

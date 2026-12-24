@@ -9351,10 +9351,14 @@ echo '{}' > $AW/e2e-before-picked/before-picked/run-A/a1.journey.json; echo x > 
 echo js > $AW/e2e-before-picked/engine/helpers.js
 ctl journeys-archive-none-pass 0 'no previous journeys run' '!kept' -- arch_list $AW
 echo out > $AW/journeys-before-picked.out; touch -t 202610120102.03 $AW/journeys-before-picked.out
+touch -t 202610120102.03 $AW/journeys-after.out
 ctl journeys-archive-keep-pass 0 'kept 5 files .*/archive/journeys-20261012T010203Z$' 'journeys-20261012T010203Z/journeys-before-picked.out$' \
   'journeys-20261012T010203Z/logs/journeys.log$' 'run-A/a1.journey.json$' 'journeys/A/a1.journey.json$' '!\.png' '!engine/' '!\.files' -- arch_list $AW
 echo changed > $AW/logs/journeys.log
 ctl journeys-archive-once-pass 0 'already kept' '!kept [0-9]' -- arch_list $AW
+# a run that used the old app's walk again writes journeys-after.out only: it is another run, and kept (review of #414)
+touch -t 202610120202.03 $AW/journeys-after.out
+ctl journeys-archive-reused-walk-kept-catch 0 'kept 5 files .*/archive/journeys-20261012T020203Z$' '20261012T010203Z/journeys-after.out$' -- arch_list $AW
 ctl journeys-archive-usage-catch 2 'usage' -- bash $B/archive_journeys.sh $T/nope
 # --- PR-F35: a Pop-up menu's items render only once it is opened (Purchase Request pipe-30: the admin's 7 workflow
 # actions in "Possible actions" FAILed "not visible" on the healthy OLD app). Golden: WorkflowCommons'
@@ -9531,13 +9535,67 @@ ctl gen-actions-row-dblclick-pass 0 '^\[\{"do": "row", "widget": "grid1"\}\]$' '
 # user gets its tasks assigned. Golden: P02 of the real processes.md (4 "Assign to me" steps) and the 21 actions it pins,
 # captured from the real model; users-sole.json = one user per role, users-two.json = two
 PAS=$FX/processes; PAA=$FX/actions/pr-assign-sole.json
-ctl process-assign-sole-invalid-catch 3 "^INVALID +P02 +step 15 'Assign to me' \[Approver\]; step 18 'Assign to me' \[PurchaseOrderCreator\]; step 28 'Assign to me' \[Receiver\]; step 31 'Assign to me' \[InvoiceProcessor\]: shown only if Assignees = empty; the role has 1 user, its tasks arrive assigned: remove the step or add a 2nd user" '0 compiled · 1 invalid' '!^COMPILED' \
+ctl process-assign-sole-invalid-catch 3 "^INVALID +P02 +step 15 'Assign to me' \[Approver\]; step 18 'Assign to me' \[PurchaseOrderCreator\]; step 28 'Assign to me' \[Receiver\]; step 31 'Assign to me' \[InvoiceProcessor\]: shown only if Assignees = empty; role Approver has 1 user, so its tasks may arrive assigned .*: remove the step" '0 compiled · 1 invalid' '!^COMPILED' \
   -- python3 $B/process_journeys.py $PAS/pr-assign-sole.md --actions $PAA --users $PAS/users-sole.json --out-dir $T/pas1
 ctl process-assign-sole-not-dropped-catch 0 'process:P02' 'shown only if Assignees = empty' -- python3 -c "import json; print(json.dumps(json.load(open('$T/pas1/plan.json'))['skipped']))"
 ctl process-assign-two-users-pass 0 '^COMPILED P02 ' '1 compiled · 0 invalid' '!INVALID' -- python3 $B/process_journeys.py $PAS/pr-assign-sole.md --actions $PAA --users $PAS/users-two.json --out-dir $T/pas2
 ctl process-assign-no-users-pass 0 '^COMPILED P02 ' '!INVALID' -- python3 $B/process_journeys.py $PAS/pr-assign-sole.md --actions $PAA --out-dir $T/pas3
-ctl draft-process-assign-sole-catch 0 "^NOTE left out 'Assign to me' \(PurchaseApprovals\.Task_Approver\.actionButton19\): shown only for unassigned tasks and role Approver has 1 user" "^NOTE left out 'Assign to me' \(PurchaseApprovals\.Task_POCreator\.actionButton19\)" "^NOTE left out 'Assign to me' \(PurchaseApprovals\.Task_Receiver\.actionButton19\)" "^NOTE left out 'Assign to me' \(PurchaseApprovals\.Task_InvoiceProcessor\.actionButton19\)" '!^DRAFT .*Assign to me' \
+ctl draft-process-assign-sole-catch 0 "^NOTE left out 'Assign to me' \(PurchaseApprovals\.Task_Approver\.actionButton19\): shown only for unassigned tasks, and role Approver has 1 user" "^NOTE left out 'Assign to me' \(PurchaseApprovals\.Task_POCreator\.actionButton19\)" "^NOTE left out 'Assign to me' \(PurchaseApprovals\.Task_Receiver\.actionButton19\)" "^NOTE left out 'Assign to me' \(PurchaseApprovals\.Task_InvoiceProcessor\.actionButton19\)" '!^DRAFT .*Assign to me' \
   -- sh -c "python3 $B/draft_processes.py --actions $PAA --users $PAS/users-sole.json --max 40 --out $T/pas-d1.md; grep -c 'actionButton19' $T/pas-d1.md || true"
+# T35 (11.18 field run, seen on 10.24 and 11.18): opening the task assigns it, so the button never shows, for two users as well; and where neither opening
+# nor the workflow assigns, one user is no reason. The same golden with what the inventory now says about it (Purchase Request: AssignOnOpen, no auto-assign)
+aso() { python3 -c "import json, sys
+d = json.load(open(sys.argv[1])); d['task_auto_assign'] = json.loads(sys.argv[3])
+for x in d['actions']:
+    for h in x.get('path') or []:
+        if h.get('action') == 'open-task': h['assigns_on_open'] = json.loads(sys.argv[2])
+json.dump(d, open(sys.argv[4], 'w'))" $PAA "$1" "$2" $T/aso-$3.json; }
+aso true false open; aso false false none; aso false true auto
+ctl process-assign-on-open-two-users-catch 3 "^INVALID +P02 +step 15 'Assign to me' \[Approver\].*opening the task from PurchaseApprovals\.TaskInbox assigns it to the user who opens it \(AssignOnOpen of container25\): remove the step" '!1 user' -- python3 $B/process_journeys.py $PAS/pr-assign-sole.md --actions $T/aso-open.json --users $PAS/users-two.json --out-dir $T/pas4
+ctl draft-process-assign-on-open-catch 0 "^NOTE left out 'Assign to me' \(PurchaseApprovals\.Task_Approver\.actionButton19\): .*AssignOnOpen of" '!^DRAFT .*Assign to me' -- python3 $B/draft_processes.py --actions $T/aso-open.json --users $PAS/users-two.json --max 40 --out $T/pas-d3.md
+ctl process-assign-nobody-assigns-one-user-catch 0 '^COMPILED P02 ' '!INVALID' -- python3 $B/process_journeys.py $PAS/pr-assign-sole.md --actions $T/aso-none.json --users $PAS/users-sole.json --out-dir $T/pas5
+ctl process-assign-auto-one-user-catch 3 'role Approver has 1 user, so its tasks arrive assigned \(AutoAssignSingleTargetUser\)' -- python3 $B/process_journeys.py $PAS/pr-assign-sole.md --actions $T/aso-auto.json --users $PAS/users-sole.json --out-dir $T/pas6
+ctl process-assign-auto-two-users-pass 0 '^COMPILED P02 ' '!INVALID' -- python3 $B/process_journeys.py $PAS/pr-assign-sole.md --actions $T/aso-auto.json --users $PAS/users-two.json --out-dir $T/pas7
+# a process that gives the task back first may use the button; opening a task again takes that away. A button in the user's own list is dead for anyone,
+# and where one button of the inbox opens without assigning, the journey takes that one
+python3 - $T/aso-open.json $T/aso <<'PYEOF'
+import copy, json, sys
+d = json.load(open(sys.argv[1])); by = {x["id"]: x for x in d["actions"]}
+T, I = "PurchaseApprovals.Task_Approver.actionButton", "PurchaseApprovals.TaskInbox.actionButton"
+u = copy.deepcopy(by[T + "19"]); u.update(id=T + "15", widget="actionButton15", caption="Unassign", target="PurchaseApprovals.UnassignFromMe", shown_if=[])
+u["path"][-1].update(click="actionButton15", id=T + "15", shown_if=[])
+m = copy.deepcopy(by[T + "19"]); m.update(id=I + "12", host="PurchaseApprovals.TaskInbox", widget="actionButton12")
+m["path"] = m["path"][:2] + [{"click": "actionButton12", "on": "PurchaseApprovals.TaskInbox", "action": "microflow", "id": I + "12", "within": "listView5", "assigned_to_me": True}]
+d["actions"] += [u, m]; json.dump(d, open(sys.argv[2] + "-back.json", "w"))
+for x in d["actions"]:
+    for h in x.get("path") or []:
+        if h.get("id") == I + "7": h["assigns_on_open"] = False
+json.dump(d, open(sys.argv[2] + "-other.json", "w"))
+def proc(f, *steps):
+    open(sys.argv[2] + "-" + f + ".md", "w").write("## P1: task\n\nstatus: confirmed\nroles: Approver\nsteps:\n" + "".join("%d. [Approver] Click \"%s\"  => %s\n" % (n, t, i) for n, (t, i) in enumerate(steps, 1)) + "expect text: Task\n")
+V, U, A = ("View", I + "7"), ("Unassign", T + "15"), ("Assign to me", T + "19")
+proc("back", V, U, A); proc("again", V, U, V, A)
+PYEOF
+ctl process-assign-after-unassign-pass 0 '^COMPILED P1 ' '!INVALID' -- python3 $B/process_journeys.py $T/aso-back.md --actions $T/aso-back.json --users $PAS/users-two.json --out-dir $T/pas8
+ctl process-assign-after-unassign-and-open-catch 3 '^INVALID +P1 .*AssignOnOpen of container25' -- python3 $B/process_journeys.py $T/aso-again.md --actions $T/aso-back.json --users $PAS/users-two.json --out-dir $T/pas9
+ctl gen-journeys-assign-own-list-dead-catch 0 "sits in listView5, which holds only the tasks assigned to the user" -- python3 -c "
+import json, sys; sys.path.insert(0, '$B'); import gen_journeys as g
+d = json.load(open('$T/aso-back.json')); x = [x for x in d['actions'] if x['id'].endswith('TaskInbox.actionButton12')][0]
+print(g.assign_to_me_dead(x, 'Approver', {'Approver': [1, 2]}, d))"
+ctl gen-journeys-assign-takes-the-button-that-does-not-assign-catch 0 '^dead: $' '^actionButton7 .*container25 assigns the task it opens' -- python3 -c "
+import json, sys; sys.path.insert(0, '$B'); import gen_journeys as g
+d = json.load(open('$T/aso-other.json')); x = [x for x in d['actions'] if x['id'].endswith('Task_Approver.actionButton19')][0]
+print('dead: ' + g.assign_to_me_dead(x, 'Approver', {'Approver': [1, 2]}, d))
+p, n = g.ActionGen(d, {'Approver'}, False).unassigned_route(x); print([h['click'] for h in p if h.get('action') == 'open-task'][0], n)"
+# what the inventory writes: the setting of the open-task action on its hop, and whether a user task of the model assigns by itself
+ctl action-inventory-assigns-on-open-catch 0 '^True False none$' -- python3 -c "
+import sys; sys.path.insert(0, '$B'); import action_inventory as a
+class I(a.Inventory):
+    def __init__(self): pass
+def hop(node): return I().click_hop({'widget': 'b', 'host': 'M.Inbox', 'action': 'open-task', 'id': 'M.Inbox.b', 'containers': [], 'node': node}).get('assigns_on_open', 'none')
+print(hop({'AssignOnOpen': True}), hop({'AssignOnOpen': False}), hop({}))"
+model workflow-targets > /dev/null
+ctl action-inventory-auto-assign-pass 0 '^True$' '^None$' -- sh -c "for m in workflow-targets facts-clean; do python3 $B/action_inventory.py \$0/\$m/App.mpr --out $T/aa-\$m.json > /dev/null; python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[\"task_auto_assign\"])' $T/aa-\$m.json; done" $T/m
 ctl draft-process-assign-sole-file-pass 0 '^0$' -- sh -c "grep -c 'Assign to me' $T/pas-d1.md || true"
 ctl draft-process-assign-two-users-pass 0 '^DRAFT P[0-9]+ Assign to me on Task_Approver ' '!^NOTE left out' -- python3 $B/draft_processes.py --actions $PAA --users $PAS/users-two.json --max 40 --out $T/pas-d2.md
 # PR-F43: an input of a list inside the button's form ("row_fields") is a field of that form, filled in every shown row
@@ -10270,8 +10328,8 @@ ctl gen-journeys-unassigned-route-pass 0 '^route: container25 lists only the tas
   -- python3 -c "$UNJ" $T/gun/journeys/Approver/act-PurchaseApprovals.Task_Approver.actionButton19.journey.json
 ctl gen-journeys-unassigned-no-route-catch 0 '^route: container25 lists only the tasks assigned to the user and no other open-task action on PurchaseApprovals\.TaskInbox lists unassigned ones: the button has no route' '^act click container25 True Assign to me$' \
   -- python3 -c "$UNJ" $T/gun2/journeys/Approver/act-PurchaseApprovals.Task_Approver.actionButton19.journey.json
-ctl gen-journeys-unassigned-own-list-catch 0 '^route: actionButton12 sits in listView5, which holds only the tasks assigned to the user .* it can never render there$' \
-  -- python3 -c "$UNJ" $T/gun/journeys/Approver/act-PurchaseApprovals.TaskInbox.actionButton12.journey.json
+ctl gen-journeys-unassigned-own-list-catch 0 '^assign-to-me-dead PRF-2: .*it sits in listView5, which holds only the tasks assigned to the user: the button never renders there' \
+  -- python3 -c "import json, sys; [print(*s['reasons'], s['why']) for s in json.load(open(sys.argv[1]))['skipped'] if s['id'].endswith('TaskInbox.actionButton12')]" $T/gun/plan.json
 ctl gen-journeys-unassigned-assigned-task-pass 0 '^route: None$' '^act click container25 None None$' '^act click actionButton8 None None$' '!unassigned' '!True' \
   -- python3 -c "$UNJ" $T/gun/journeys/Approver/act-PurchaseApprovals.Task_Approver.actionButton8.journey.json
 ctl journeys-engine-unassigned-patch-pass 0 'V\.topmost\(page, a\.widget, a\.near, a\.unassigned \? \{ has: a\.has \} : null\)' -- grep -F "a.unassigned" $B/run_journeys.py
@@ -14915,6 +14973,38 @@ ctl marketplace-key-refused-catch 0 'refused MENDIX_PAT \(HTTP 401\)' '^exit 2$'
 ctl marketplace-no-key-catch 0 'no MENDIX_PAT' '^exit 2$' '^api: 0 ' -- $MKC nokey $B $HM/m8
 ctl marketplace-no-such-version-catch 0 '7 has no version 9\.9\.9' '^exit 1$' '^file: none' -- $MKC noversion $B $HM/m9
 ctl marketplace-existing-file-kept-pass 0 'already there' '^exit 0$' '^api: 0 ' '^file: other content' -- $MKC kept $B $HM/m10
+
+# --- faster click tests: the pause, the reuse of the old app's walk, sign-out on stop ---------------------------------------------------------
+FCC="bash $here/faster_clicks_control.sh"; FCT=$T/fcc; mkdir -p $FCT
+ctl faster-clicks-short-batches-wait-for-a-seat-catch 0 '^waits 10 10 10 10 10 10$' -- $FCC seats $B $FCT/s1
+ctl faster-clicks-guest-app-two-seats-catch 0 '^waits 10 36 10 36 10 36$' -- env GUEST=1 $FCC seats $B $FCT/s2
+ctl faster-clicks-long-pause-unchanged-pass 0 '^waits 50 50 50 50 50 50$' -- env PAUSE=50 $FCC seats $B $FCT/s3
+ctl faster-clicks-seat-rule-catch 0 '^\[10\.0, 10\.0, 12, 32\]$' -- python3 -c "import sys; sys.path.insert(0, '$B'); import run_journeys as r; print([r.seat_pause(10, [100 - x for x in e], 100, p) for e, p in (([], 1), ([0, 14, 28, 42], 1), ([0, 14, 28, 30, 34], 1), ([0, 14], 2))])"
+ctl faster-clicks-parked-walks-take-seats-catch 0 '^3 of 3 walked$' '^waits 0 0 0 0 0 46 seats 6$' -- $FCC park $B $FCT/s4
+ctl faster-clicks-nohup-goes-on-catch 0 '^still running$' '^runner started, ignores (SIGINT )?SIGHUP$' '^exit 143$' -- $FCC nohup $B $FCT/t2
+ctl faster-clicks-stop-waits-for-sign-out-catch 0 '^exit 143$' '^runner signed out$' 'signed out first' -- $FCC stop $B $FCT/t1
+$FCC reuse $B $FCT/r1 > $FCT/reuse.txt 2>&1
+fcr() { sed -n "/^== $1\$/,/^== /p" $FCT/reuse.txt | sed '1d;/^== /d'; }
+ctl faster-clicks-first-run-walks-pass 0 '^OLD APP STARTED$' '^walked: pause 10$' 'for a rerun today: kept$' -- fcr first
+ctl faster-clicks-same-day-reuse-catch 0 'old app result reused, walked on 20' '^marker: <when> [A-Za-z+-][^ ]*$' '!OLD APP STARTED|walked: ' -- fcr again
+ctl faster-clicks-reuse-after-heal-untouched-catch 0 'result reused' '^healed rows left: 0$' '^a\.png$' '!OLD APP STARTED' -- fcr healed
+for x in 'database|the test data' 'app|the old app' 'users|the test users' 'paths|the click paths' 'yesterday|the day \(walked on 2020-01-01' 'teamcenter|the pause between batches' 'browser|the browser and runtime settings'; do
+  ctl faster-clicks-changed-${x%%|*}-walks-catch 0 "changed since the stored walk: ${x#*|}" '^OLD APP STARTED$' '!result reused' -- fcr ${x%%|*}; done
+for x in set-SETTLE_STUCK_MS set-SETTLE_LAZY_OFF set-WIDGETRENDER_TIMEOUT_MS set-UPG_EFFECT_IGNORE set-UPG_SOMETHING_NEW set-XMX override-edited broker-token; do
+  ctl faster-clicks-$x-walks-catch 0 'changed since the stored walk: the browser and runtime settings' '^OLD APP STARTED$' '!result reused' -- fcr $x; done
+ctl faster-clicks-entity-walks-catch 0 'changed since the stored walk: the test users' '^OLD APP STARTED$' -- fcr entity
+for x in override-same other-launch broker-same; do ctl faster-clicks-$x-reused-pass 0 'result reused' '!OLD APP STARTED' -- fcr $x; done
+ctl faster-clicks-killed-while-storing-walks-catch 0 '^OLD APP STARTED$' 'for a rerun today: kept$' '!result reused' -- fcr after-kill
+ctl faster-clicks-reuse-says-old-exit-catch 0 'result reused' 'before-picked journeys on the old app exit 1' '!OLD APP STARTED' -- fcr failing-again
+ctl faster-clicks-teamcenter-keeps-50-pass 0 '^walked: pause 50$' -- fcr teamcenter
+for x in off budget; do ctl faster-clicks-$x-always-walks-pass 0 '^OLD APP STARTED$' '!reused|kept' -- fcr $x; done
+for x in unfinished refused; do ctl faster-clicks-$x-walk-not-reused-catch 0 '^OLD APP STARTED$' 'not kept: ' '!result reused' -- fcr $x-again; done
+mkdir -p $FCT/c; cp -R $J2/. $FCT/c/; echo '2026-12-24 09:00' > $FCT/c/old/reused.txt
+ctl faster-clicks-report-says-reused-catch 0 '^journeys: .* \(old app result reused, walked on 2026-12-24 09:00\)$' -- python3 $B/run_journeys.py x --label after --work $FCT/c/new --compare $FCT/c/old --rejudge "${NOACT[@]}"
+FCN=${PLAYWRIGHT_NODE_PATH:-$(npm root -g 2> /dev/null)}
+if NODE_PATH=$FCN node -e "require('playwright').chromium.launch().then(b => b.close()).catch(() => process.exit(1))" > /dev/null 2>&1; then
+  ctl faster-clicks-stopped-browser-signs-out-catch 0 '^exit 143, logouts before the stop: 0$' '^logout, token t$' '^stopped: signed out$' '^no runner left$' -- env PLAYWRIGHT_NODE_PATH=$FCN $FCC browser $B $FCT/b1
+else skip faster-clicks-stopped-browser-signs-out-catch "no playwright with a browser"; fi
 
 echo
 controls_summary
