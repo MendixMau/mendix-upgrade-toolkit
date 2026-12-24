@@ -717,7 +717,7 @@ if [ $dry = 0 ] && [ -n "$ledger_app" ] && [ -f "$here/changelog.py" ]; then
     "Changes: "*)
       nunl=$(printf '%s' "$CHANGES_LINE" | sed -n 's/.*unlabelled \([0-9][0-9]*\)).*/\1/p')
       if [ "${nunl:-0}" -gt 0 ]; then
-        REPORT_LINES="${REPORT_LINES}changes: needs a decision: $nunl commit(s) in the app repo carry no Changed-By / Upgrade-Change trailers (listed as unlabelled in $V_WORK/CHANGES.md; say who made them and why, steps/decide.md)
+        REPORT_LINES="${REPORT_LINES}changes: needs a decision: $nunl commit(s) in the app repo carry no Changed-By / Upgrade-Change trailers (listed as unlabelled in $V_WORK/CHANGES.md; say who made them and why, steps/decide.md, or label them with a git note, bin/changelog.py)
 "
       fi;;
     *) CHANGES_LINE="Changes: not written (changelog.py failed on $ledger_app; measurement only, verdict unchanged)";;

@@ -7177,7 +7177,7 @@ ctl release-impact-r370-types-override-says-pass 0 '\(--types given: exactly the
 # review of #371: a brain with no releasenotes/ beside it (a company brain from brainpath.py) reads the toolkit's own
 # sp-changes.jsonl; the fixture's Send email row is the real 11.18.0 wording, so it matches there. An isolated copy of the
 # script (no toolkit jsonl at parents[2]) keeps the "none:" header tested.
-mkdir -p $RI/r370-nojsonl $RI/r370-iso/x/bin && cp -R $RR/brain $RI/r370-nojsonl/ && cp $B/release_impact.py $B/brainpath.py $RI/r370-iso/x/bin/
+mkdir -p $RI/r370-nojsonl $RI/r370-iso/x/bin && cp -R $RR/brain $RI/r370-nojsonl/ && cp $B/release_impact.py $B/signer.py $B/brainpath.py $RI/r370-iso/x/bin/
 ctl release-impact-r370-toolkit-jsonl-catch 0 'Studio Pro 4 rows' 'flags from the toolkit.s releasenotes/sp-changes\.jsonl \(none next to the brain\)' '\| 11\.18\.0 \| fix \| security \| Existing Send email actions .*Check server identity Yes' '^## STOP' '!Fixture unrelated fix' -- sh -c "python3 $B/release_impact.py --brain $RI/r370-nojsonl/brain --from 11.16.1 --to 11.18.0 --out $RI/r370k.md && cat $RI/r370k.md"
 ctl release-impact-r370-no-jsonl-pass 0 'Studio Pro 3 rows' 'upgrade_relevant \(none: no \.\./releasenotes/sp-changes\.jsonl next to the brain and no releasenotes/sp-changes\.jsonl in the toolkit\)' '^## STOP' '!Check server identity' -- sh -c "python3 $RI/r370-iso/x/bin/release_impact.py --brain $RI/r370-nojsonl/brain --from 11.16.1 --to 11.18.0 --out $RI/r370n.md && cat $RI/r370n.md"
 ctl release-impact-empty-pass 0 'Studio Pro 0 rows \(none\), modules 0 rows, not covered 0' -- python3 $B/release_impact.py --brain $RB --from 10.24.16 --to 10.24.16 --out $RI/e.md
@@ -7249,8 +7249,8 @@ sed 's/"postgresql"/"yugabyte"/' $RF/facts-auto.json > $RI/facts-yb.json
 ctl release-impact-auto-unknown-vendor-catch 1 '^OPEN Studio Pro row 2: 10\.0\.0 removal Dropped support for MariaDB' '^OPEN Studio Pro row 3: 10\.0\.0 removal Dropped support for PostgreSQL 11' -- sh -c "python3 $B/release_impact.py --brain $RA --from 9.24.2 --to 10.8.0 --auto --facts $RI/facts-yb.json --out $RI/auto-yb.md >/dev/null; python3 $B/release_impact.py --check $RI/auto-yb.md"
 ctl release-impact-auto-needs-facts-catch 1 'auto needs facts' '--facts-from-mpr app/<App>\.mpr --db-vendor postgresql --db-version 16 --runtime-os linux --facts-out facts\.json' --  python3 $B/release_impact.py --brain $RA --from 9.24.2 --to 10.8.0 --auto --out $RI/auto-nf.md
 # a human line always wins over an auto line on rerun; an auto line is recomputed (here: the facts now say OData is used)
-[ -f $RI/auto.md ] && sed -E 's/^(\| 2 \|.*\|) not relevant \(auto\)[^|]*\|$/\1 handled: evidence\/diff.md row 12 (MariaDB checked by hand) |/' $RI/auto.md > $RI/auto-human.md
-ctl release-impact-auto-human-wins-pass 1 '\| 2 \|.*\| handled: evidence/diff\.md row 12 \(MariaDB checked by hand\) \|' '^OPEN Studio Pro row 8: 10\.2\.0 breaking Published OData' '^auto: 10, human: 1, open: 14$' -- sh -c "python3 $B/release_impact.py --brain $RA --from 9.24.2 --to 10.8.0 --plan $RF/plan-auto.txt --auto --facts $RF/facts-odata-used.json --out $RI/auto-human.md >/dev/null; cat $RI/auto-human.md; python3 $B/release_impact.py --check $RI/auto-human.md"
+[ -f $RI/auto.md ] && sed -E 's/^(\| 2 \|.*\|) not relevant \(auto\)[^|]*\|$/\1 handled: evidence\/diff.md row 12 (MariaDB checked by hand) (confirmed by Pat Lee) |/' $RI/auto.md > $RI/auto-human.md
+ctl release-impact-auto-human-wins-pass 1 '\| 2 \|.*\| handled: evidence/diff\.md row 12 \(MariaDB checked by hand\) \(confirmed by Pat Lee\) \|' '^OPEN Studio Pro row 8: 10\.2\.0 breaking Published OData' '^auto: 10, human: 1, open: 14$' -- sh -c "python3 $B/release_impact.py --brain $RA --from 9.24.2 --to 10.8.0 --plan $RF/plan-auto.txt --auto --facts $RF/facts-odata-used.json --out $RI/auto-human.md >/dev/null; cat $RI/auto-human.md; python3 $B/release_impact.py --check $RI/auto-human.md"
 # T3F-11: OData consumed through a Marketplace connector (SAPODataConnector) is no consumed-OData document: the built-in
 # count says 0. A connector reference count > 0 keeps the consumed-OData row open; both 0 closes it; the key missing is unknown
 cp -R $RA $RI/brain-odc; echo '| 10.5.0 | Mar 5 | deprecation | odata-rest | Fixture consumed OData now sends a changed Accept header. | consumed OData | [notes](https://docs.mendix.com/releasenotes/studio-pro/10.5/) |' >> $RI/brain-odc/baseline/versions/studio-pro-upgrade-10.md
@@ -7306,7 +7306,17 @@ import sqlite3; c=sqlite3.connect('$OC/.mxcli/catalog.db'); c.execute('delete fr
 fi
 # T5-20: "handled (...)" and "handled - ..." are entries; a bare "handled" is not
 [ -f $RI/a.md ] && sed -E 's/^(\| 1 \|.*\|) +\|$/\1 handled (RISK accepted, evidence\/build.log) |/; s/^(\| 2 \|.*\|) +\|$/\1 handled - commit abc1234 |/' $RI/a.md > $RI/a-variants.md
-ctl release-impact-check-variants-pass 0 '2 of 2 rows handled or not relevant, 0 open' '^auto: 0, human: 2, open: 0$' -- python3 $B/release_impact.py --check $RI/a-variants.md
+ctl release-impact-check-variants-pass 0 '2 of 2 rows handled or not relevant, 0 open' '^auto: 0, human: 0, open: 0$' "^written without a person's name: 2 " -- python3 $B/release_impact.py --check $RI/a-variants.md
+# T39 (11.18 field run): 62 of the agent's own entries were reported as "human". Only an entry that ends with a person's name counts as one
+sed -E 's/^(\| 1 \|.*\|) +\|$/\1 handled: ev\/build.log (confirmed by Pat Lee) |/; s/^(\| 2 \|.*\|) +\|$/\1 handled: ev\/build.log (ASSUMED by the agent) |/' $RI/a.md > $RI/a-signed.md
+ctl release-impact-human-is-signed-pass 0 '^auto: 0, human: 1, open: 0$' "^written without a person's name: 1 " -- python3 $B/release_impact.py --check $RI/a-signed.md
+ctl release-impact-human-needs-a-full-name-catch 0 '^no: mxbuild, the build log, evidence/build.log, journey 12, unit test, Unit Test, the developer, Pat, Upgrade Agent$' '^yes: Pat Lee, Anna van der Berg, José Ortíz, Pat Lee, 2026-12-24, 王伟$' -- python3 -c "
+import sys; sys.path.insert(0,'$B'); import release_impact as r
+s = lambda ns: ', '.join(n for n in ns if r.signed('handled: x (confirmed by ' + n + ')'))
+no = ['mxbuild', 'the build log', 'evidence/build.log', 'journey 12', 'unit test', 'Unit Test', 'the developer', 'Pat', 'Upgrade Agent']
+print('no: ' + ', '.join(n for n in no if n not in s(no).split(', '))); print('yes: ' + s(['Pat Lee', 'Anna van der Berg', 'José Ortíz', 'Pat Lee, 2026-12-24', '王伟']))"
+sed -E 's/^(\| 1 \|.*\|) +\|$/\1 handled: ev\/build.log (confirmed by the upgrade agent) |/; s/^(\| 2 \|.*\|) +\|$/\1 not relevant: ASSUMED (confirmed by Pat Lee) |/' $RI/a.md > $RI/a-agent.md
+ctl release-impact-human-not-an-agent-catch 0 '^auto: 0, human: 0, open: 0$' "^written without a person's name: 2 " -- python3 $B/release_impact.py --check $RI/a-agent.md
 # review of PR 10: an empty "handled ()" or "handled - -" is no entry
 [ -f $RI/a.md ] && sed -E 's/^(\| 1 \|.*\|) +\|$/\1 handled () |/; s/^(\| 2 \|.*\|) +\|$/\1 handled - - |/' $RI/a.md > $RI/a-empty.md
 ctl release-impact-check-empty-variant-catch 1 '0 of 2 rows handled or not relevant, 2 open' -- python3 $B/release_impact.py --check $RI/a-empty.md
@@ -7572,10 +7582,10 @@ cp -r $RN $RI/brain-n19b; sedi 's/Intel-based Macs are no longer supported/Intel
 [ -f $RI/n19.md ] && sed -E 's/^(\| 4 \|.*\|) +\|$/\1 handled: evidence\/mac.md (arm64 checked) |/' $RI/n19.md > $RI/n19h.md
 ctl release-impact-orphan-catch 0 'orphan entries: 1 handled entries matched no row' '^## Entries that matched no row \(1\)' '\| o1 \| Studio Pro \| 11\.6\.8 \| Studio Pro on macOS now runs natively on Apple Silicon \(arm64\)\. Intel-based Macs are no longer supported\. \| handled: evidence/mac\.md' -- sh -c "python3 $B/release_impact.py --brain $RI/brain-n19b --from 11.6.3 --to 11.12.3 --auto --facts $RF/facts-n19.json --out $RI/n19h.md; cat $RI/n19h.md"
 ctl release-impact-orphan-check-pass 1 '^auto: 10, human: 0, open: 2$' '!OPEN .*o1' -- python3 $B/release_impact.py --check $RI/n19h.md
-ctl release-impact-orphan-returns-pass 0 '\| 4 \| 11\.6\.8 \| breaking .*\| handled: evidence/mac\.md \(arm64 checked\) \|' '!Entries that matched no row' 'This run: 10 auto, 1 kept from a person, 1 open\.' -- sh -c "$RIN --auto --facts $RF/facts-n19.json --out $RI/n19h.md >/dev/null; cat $RI/n19h.md"
+ctl release-impact-orphan-returns-pass 0 '\| 4 \| 11\.6\.8 \| breaking .*\| handled: evidence/mac\.md \(arm64 checked\) \|' '!Entries that matched no row' 'This run: 10 auto, 0 kept from a person, 1 open, 1 written without a person.s name\.' -- sh -c "$RIN --auto --facts $RF/facts-n19.json --out $RI/n19h.md >/dev/null; cat $RI/n19h.md"
 # T2F-3, T2F-5: a human entry where auto would also decide is counted, and a differing kind is listed
 sed -E 's/^(\| 1 \|.*\|) not relevant \(auto\)[^|]*\|$/\1 handled: evidence\/dotnet.md |/; s/^(\| 3 \|.*\|) not relevant \(auto\)[^|]*\|$/\1 not relevant: own words |/' $RI/n19.md > $RI/n19w.md
-ctl release-impact-would-auto-catch 0 'auto would also decide 2 rows that carry a human entry; 1 of them differ in kind \(auto says not relevant, the person says handled\)' 'row 1 \(11\.6\.5\): human `handled: evidence/dotnet\.md` vs not relevant \(auto\): dotnet-ide-host' 'This run: 8 auto, 2 kept from a person, 2 open\.' '!row 3 \(11\.6\.7\): human' -- sh -c "$RIN --auto --facts $RF/facts-n19.json --out $RI/n19w.md; cat $RI/n19w.md"
+ctl release-impact-would-auto-catch 0 'auto would also decide 2 rows that carry a written entry; 1 of them differ in kind \(auto says not relevant, the entry says handled\)' 'row 1 \(11\.6\.5\): written `handled: evidence/dotnet\.md` vs not relevant \(auto\): dotnet-ide-host' 'This run: 8 auto, 0 kept from a person, 2 open, 2 written without a person.s name\.' '!row 3 \(11\.6\.7\): written' -- sh -c "$RIN --auto --facts $RF/facts-n19.json --out $RI/n19w.md; cat $RI/n19w.md"
 ctl release-impact-would-auto-quiet-pass 0 '!auto would also decide' -- sh -c "$RIN --auto --facts $RF/facts-n19.json --out $RI/n19q.md"
 # Cold test (owner's rule: only real decisions reach a person; 190 open rows, each with a recommendation, still drowned him).
 # --evidence: a row stays open only when the app's own modules use what it names (evidence cited); environment rows are one
@@ -10289,6 +10299,12 @@ ctl changelog-decisions-pass 0 '## Decisions' 'S-1 \| modules: Viewer3D \| modul
 # a commit with only one of the two trailers is not labelled
 git clone -q $CL/lgok $CL/lgpart; git -C $CL/lgpart commit -q --allow-empty -m "half labelled" -m "Changed-By: toolkit"
 ctl changelog-partial-trailer-catch 0 '^Changes: 5 \(toolkit 2, agent 1, person 1, unlabelled 1\)$' -- python3 $B/changelog.py --app $CL/lgpart --work $CL/wp
+# T38 (11.18 field run): a hand commit labelled afterwards with a git note is labelled; a note never changes what the commit says itself, and half a note is no label
+git clone -q $CL/lg $CL/lgnote; git -C $CL/lgnote notes add -m "Changed-By: agent" -m "Upgrade-Change: repair repair-row-7" HEAD
+git -C $CL/lgnote notes add -m "Changed-By: toolkit" -m "Upgrade-Change: config other" HEAD~1
+ctl changelog-note-labels-pass 0 '^Changes: 5 \(toolkit 2, agent 2, person 1, unlabelled 0\)$' '\| agent \| repair \| repair-row-7 \| quick fix by hand \(`[0-9a-f]+`\) \(labelled later with a git note\)' '\| person \| config \| decision S-1 \|' -- sh -c "python3 $B/changelog.py --app $CL/lgnote --work $CL/wnote; cat $CL/wnote/CHANGES.md"
+git -C $CL/lgnote notes add -f -m "Changed-By: agent" HEAD
+ctl changelog-half-note-catch 0 '^Changes: 5 \(toolkit 2, agent 1, person 1, unlabelled 1\)$' -- python3 $B/changelog.py --app $CL/lgnote --work $CL/wnote2
 ctl changelog-since-pass 0 '^Changes: 2 \(toolkit 0, agent 1, person 1, unlabelled 0\)$' -- python3 $B/changelog.py --app $CL/lgok --work $CL/ws --since HEAD~2
 ctl changelog-not-git-invalid 2 'is not a git repository' -- python3 $B/changelog.py --app $CL/w --work $CL/wn
 # appcommit.sh: explicit paths only
