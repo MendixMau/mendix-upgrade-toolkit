@@ -15,6 +15,7 @@ import datetime, html, json, os, re
 
 import heldreplays
 import cockpitpage as cp
+import cockpitprogress
 import steps as stp
 
 STAGES = ("triage", "plan", "upgrade", "test")
@@ -22,6 +23,7 @@ GROUPS = [("app", "App and platform"), ("setup", "How we prove it still works"),
 STEP_GROUP = ("steps", "Steps of this run")   # added after "app" when work/steps.jsonl exists
 STATUSES = ("ok", "wait", "bad", "none", "you")
 LOOP = ("Found", "Proposed", "Trying", "Fixed")
+RAN = "This step has run "   # the minutes after it stay live on the page
 V2S = {"PASS": "ok", "PASS*": "ok", "EXCEPT": "ok", "FAIL": "bad", "REVIEW": "wait", "INVALID": "wait"}
 VWORD = {"PASS": "passed", "PASS*": "passed with accepted differences", "EXCEPT": "passed with an exception", "FAIL": "failed",
          "REVIEW": "needs a look", "INVALID": "not measured yet", "NOT RUN": "not run"}
@@ -209,15 +211,16 @@ def worst(*cs):
 
 # ---- derivation ----
 def parked_count(work):
-    """Items Interview mode auto parked (NEEDS-JUDGMENT.md header, else the park markers in parked/*.md): the run went on, a person still has to answer."""
+    """Items Interview mode auto parked (NEEDS-JUDGMENT.md header, else the park markers in parked/*.md, on rung 2 those of rung 1 too, as
+    parked_any in upgrade-pipeline.sh): the run went on, a person still has to answer."""
     t = cp.rd(os.path.join(work, "NEEDS-JUDGMENT.md")) or ""
     m = re.search(r"^# NEEDS JUDGMENT: (\d+) parked item", t, re.M)
     if m:
         return int(m.group(1))
-    d = os.path.join(work, "parked")
     n = 0
-    for f in (sorted(os.listdir(d)) if os.path.isdir(d) else []):
-        n += len(re.findall(r"^<!-- park exit", cp.rd(os.path.join(d, f)) or "", re.M))
+    for d in dict.fromkeys((os.path.join(run_base(work), "parked"), os.path.join(work, "parked"))):
+        for f in (sorted(os.listdir(d)) if os.path.isdir(d) else []):
+            n += len(re.findall(r"^<!-- park exit", cp.rd(os.path.join(d, f)) or "", re.M))
     return n
 
 
@@ -228,7 +231,7 @@ def parked_act(n, running=None):
     if running:
         return {"kind": "wait", "text": f"{n} parked so far. Answer {'it' if n == 1 else 'them'} after the run ends (NEEDS-JUDGMENT.md).",
                 "rec": "The run is still going and goes on without them. Some of the count may be left from an earlier run until its step runs again.", "q": "",
-                "time": f"This step has run {running['mins']} min" if running.get("mins") else "This step just started"}
+                "time": RAN + cockpitprogress.mins_say(running.get("mins"))}
     return {"kind": "wait", "text": f"{n} parked {'item waits' if n == 1 else 'items wait'} for your answer. The run went on without {'it' if n == 1 else 'them'}.",
             "rec": "They are listed in NEEDS-JUDGMENT.md in the work folder (details under parked/). Answer them in one round, then rerun once.", "q": "", "time": ""}
 
@@ -1647,10 +1650,6 @@ def vshort(v):
     return ".".join(v.split(".")[:3])
 
 
-def _steps_done(work):
-    return sum(1 for s in cp.STEP_ORDER if cp.rd(os.path.join(work, "state", s + ".done")))
-
-
 TEST_STEPS = ("basewalk", "afterwalk", "journeys", "heal", "apidirect", "diff", "gate")
 # steps that only RECORD the old app as the reference: nothing is tested yet (lead user test on PSOP: "Testing now" while recording)
 RECORD_STEPS = ("baseline", "basewalk")
@@ -1770,8 +1769,8 @@ def brief(work, model, rows, g, tl):
     if mp:
         prog = f"{mp.group(1)} of {mp.group(2)} checks closed ({mp.group(3)}%)"
     else:
-        n = _steps_done(work)
-        prog = f"{n} of {len(cp.STEP_ORDER)} steps done" if n else "just started"
+        n = cockpitprogress.n_done(cockpitprogress.state(work))   # the same count as the strip on top of the page
+        prog = f"{n} of {len(cp.STEP_ORDER)} steps done"
     ov = cp.parse_gate(gs)["overall"]
     sinfo = model.get("stopped") or {}
     failed = model.get("failed")   # the last attempt failed with no stop file (cockpitpage.failed_step)
@@ -1791,6 +1790,9 @@ def brief(work, model, rows, g, tl):
         now = f"Step {failed['step']} failed (exit {failed['code']}). Nothing is running."
     elif nask:
         now = f"Waiting for {nask} {'answer' if nask == 1 else 'answers'} from you."
+    elif parked_count(work):   # the run went past these: it is not finished before they are answered
+        pn = parked_count(work)
+        now = f"Not finished: {pn} parked {'item waits' if pn == 1 else 'items wait'} for your answer."
     elif ov == "PASS":
         now = "Finished: every required check passed."
     else:
@@ -1910,9 +1912,10 @@ def brief(work, model, rows, g, tl):
                "time": "The run goes on from that step once it passes."}
     elif parked_count(work):   # after the stop branch: a stop that needs an agent or a person takes precedence over the parked count
         act = parked_act(parked_count(work), running)
+        act["person"] = not running   # they wait for a person's answer, so they come before the progress of the run
     elif running:
         act = {"kind": "wait", "text": "Nothing needed from you now." if nchosen else "Nothing. Come back later.", "rec": "", "q": "",
-               "time": f"This step has run {running['mins']} min" if running.get("mins") else "This step just started"}
+               "time": RAN + cockpitprogress.mins_say(running.get("mins"))}
     elif reg:
         act = {"kind": "wait", "text": "Nothing you can answer. The regression has to be fixed by the agent or handed to a developer.", "rec": "", "q": "", "time": ""}
     else:
@@ -1952,13 +1955,16 @@ COPY_SAYS = "This page is a copy, it cannot save an answer. Answer in chat: name
 BY_FIELD = ('<label class="by">Your name (saved with your answer)<input type="text" class="byname" maxlength="80" autocomplete="name"></label>')
 
 
-def h_brief(b, qlist, live=False):
+def h_brief(b, qlist, live=False, progress="", stopbar=""):
+    """The progress of the run (cockpitprogress.py) on top, then where the upgrade stands. What waits for a person comes before all of it."""
     a = b["act"]
     opens = "Resolve" if live else "Read the question"
     btn = f'<button type="button" class="resolve big" data-q="{a["q"]}">{opens} →</button>' if a["q"] else ""
     rec = f'<p class="arec">{E(a["rec"])}</p>' if a["rec"] else ""
     says = a["time"] if live or a["kind"] != "ask" else a["time"].replace("One click", "Answer in chat")   # a copy saves nothing
     tm = f'<p class="atime">{E(says)}</p>' if says else ""
+    if says.startswith(RAN):   # the live page keeps these minutes moving (cockpitpage.LIVE_JS)
+        tm = f'<p class="atime">{RAN}<span data-live-mins>{E(says[len(RAN):])}</span></p>'
     if a.get("list"):
         rec = h_list(a["list"]) + rec
     if a.get("opts"):
@@ -1980,12 +1986,16 @@ def h_brief(b, qlist, live=False):
     if a.get("cmd"):   # the exact rerun command (rung 2 differs from the ladder command): shown whole, never cut to fit
         tm += f'<p class="atime"><code>{E(a["cmd"])}</code></p>'
     more = f'<details class="allq"><summary>All {b["n"]} questions waiting for you</summary>{qlist}</details>' if b["n"] > 1 and qlist else ""
-    return ('<section class="brief" aria-label="Where the upgrade stands">\n'
-            f'<p class="status">{E(b["status"])}</p>\n'
+    act = (f'<div class="act {a["kind"]}"><b class="at">Do this now</b><div class="ab"><div><p class="atext">{E(a["text"])}</p>{rec}{tm}</div>{btn}</div>{more}</div>\n')
+    first = a["kind"] in ("ask", "handoff") or a.get("person")
+    top = (f'<section class="brief" aria-label="What waits for you">\n<p class="status">{E(b["status"])}</p>\n{act}</section>\n{stopbar}\n{progress}\n'
+           if first else progress + "\n")
+    return (top + '<section class="brief" aria-label="Where the upgrade stands">\n'
+            + ("" if first else f'<p class="status">{E(b["status"])}</p>\n') +
             f'<div class="bl"><div class="bk {b["broken"]["s"]}"><b>Broken for your users</b><span>{E(b["broken"]["text"])}</span></div>'
             f'<div class="bk"><b>Not measured yet</b><span>{E(b["unmeasured"] or "nothing; every check has run.")}</span></div></div>\n'
-            f'<div class="act {a["kind"]}"><b class="at">Do this now</b><div class="ab"><div><p class="atext">{E(a["text"])}</p>{rec}{tm}</div>{btn}</div>{more}</div>\n{chosen}'
-            f'<p class="who"><b>Who changed what:</b> {E(b["who"])}</p>\n</section>')
+            f'{"" if first else act}{chosen}'
+            f'<p class="who"><b>Who changed what:</b> {E(b["who"])}</p>\n</section>' + ("" if first else "\n" + stopbar))
 
 
 def h_glossary():
@@ -2201,8 +2211,6 @@ details.ctx>summary{cursor:pointer;font-weight:600;color:var(--muted);margin-bot
 .ver{overflow-wrap:anywhere}
 .card.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
 #feed,#feed *{overflow-wrap:anywhere}
-.nowrun{display:flex;align-items:center;gap:12px;margin:0 0 14px;padding:10px 14px;border-radius:12px;background:var(--panel);border:1px solid var(--wait);font-size:14px}
-.nowrun[hidden]{display:none}
 .blocked{margin:0 0 14px;padding:12px 14px;border-radius:14px;background:var(--youbg);border:2px solid var(--you)}
 .blocked h2{margin:0 0 4px;font-size:17px}.blocked p{margin:0 0 8px;font-size:13px;color:var(--muted)}
 .blocked ol{margin:0;padding:0;list-style:none}.blocked li{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
@@ -2234,11 +2242,6 @@ details.ctx>summary{cursor:pointer;font-weight:600;color:var(--muted);margin-bot
 .stopbar{margin:0 0 14px;padding:10px 14px;border-radius:12px;background:var(--badbg);border:1px solid var(--bad);font-size:14px}
 .stopbar.agent,.stopbar.wait{background:var(--waitbg);border-color:var(--wait)}.stopbar.agent b,.stopbar.wait b{color:var(--fg)}
 .stopbar b{color:var(--bad)}.stopbar ul{margin:6px 0;padding-left:20px}.stopbar small{display:block;color:var(--muted,#6c7a87);overflow-wrap:anywhere}
-.nowrun .pulse{flex:none;width:10px;height:10px;border-radius:50%;background:var(--wait);animation:nrp 1.4s ease-in-out infinite}
-@keyframes nrp{0%,100%{opacity:1}50%{opacity:.25}}
-@media (prefers-reduced-motion:reduce){.nowrun .pulse{animation:none}}
-.nowrun b{font-weight:600}.nowrun small{display:none;color:var(--muted,#6c7a87);overflow-wrap:anywhere}
-.nowrun{cursor:pointer}.nowrun.open small{display:block}.nowrun b::after{content:" (tap for technical detail)";font-weight:400;font-size:12px;color:var(--muted)}.nowrun.open b::after{content:""}
 .hero{display:grid;gap:18px;padding:20px;border-radius:14px;background:var(--panel);border:1px solid var(--line)}
 .hmsg{display:flex;gap:14px;align-items:center}
 .hmsg .tick{flex:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--ok);color:#fff;font-size:24px;font-weight:700}
@@ -2606,7 +2609,6 @@ async function decide(it,btn){
 // the Resolve buttons open their question on a copy of the page too (the live page wires the same click; an open dialog is left alone)
 document.querySelectorAll(".resolve[data-q]").forEach(b=>b.addEventListener("click",()=>{const d=document.getElementById(b.dataset.q);if(d&&d.showModal&&!d.open){d.showModal();d.scrollTop=0}}));
 document.querySelectorAll(".qclose").forEach(c=>c.addEventListener("click",()=>c.closest("dialog").close()));
-const nr=document.getElementById("nowrun");if(nr)nr.addEventListener("click",()=>nr.classList.toggle("open"));
 (async()=>{
   try{ if(window.claude&&claude.use){db=await claude.use("db");user=await claude.use("user")} }catch(_){db=null;user=null}
   if(!db||!user){NEED.forEach(ctrl);return}
@@ -2758,17 +2760,6 @@ def h_legend(M):
     grey = "".join(f'<span class="gl"><b>{l}</b>: {t}</span>' for l, t in GREY if l in labels)
     return ("".join(f'<span><i style="background:var(--{k})"></i>{t}</span>' for k, t in LEGEND if k in used)
             + (f'<span class="gbreak"></span><span class="gl"><i style="background:var(--none)"></i>Grey cells:</span>{grey}' if grey else ""))
-
-
-def h_running(r):
-    """The step running now (cockpitpage.running): a bar under the header. Always present, hidden when idle, so the live
-    page (cockpitserve.py /status) can fill it in place without a reload."""
-    if not r:
-        return '<div class="nowrun" id="nowrun" hidden aria-live="polite"><span class="pulse"></span><div><b></b><small></small></div></div>'
-    what = " · ".join(x for x in [f'{r["mins"]} min' if r["mins"] else "just started",
-                                  f'now in {r["tool"]}' if r["tool"] else "", r["said"]] if x)
-    return (f'<div class="nowrun" id="nowrun" aria-live="polite"><span class="pulse"></span><div><b>Running now: {E(r["text"])} ({E(r["step"])})</b>'
-            f'<small>{E(what)}</small></div></div>')
 
 
 def h_stopped(s):
@@ -3065,7 +3056,7 @@ def h_questions(model, matrix=None, cases_=None, live=False):
     return side, "".join(dlgs), lst
 
 
-def render(model, matrix, live=False):
+def render(model, matrix, live=False, progress=""):
     data = json.dumps(dict({k: model[k] for k in ("title", "sub", "state", "planHash", "signed", "phases", "items")}, matrix=matrix), ensure_ascii=False)
     data = data.replace("</", "<\\/").replace("<!--", "<\\!--")
     e = html.escape
@@ -3077,13 +3068,12 @@ def render(model, matrix, live=False):
             '<meta charset="utf-8">\n'   # the fragment is written to disk by the pipeline: opened from the folder, the arrows and dots are mojibake without it
             '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
             '<meta name="claude:viewport-fit-sides" content="cover">\n'
-            f"<style>{CSS}</style>\n"
+            f"<style>{CSS}{cockpitprogress.CSS}</style>\n"
             '<div class="wrap">\n  <header class="head">\n    <div>\n      <div class="eyebrow">Upgrade cockpit</div>\n'
             f"      <h1>{e(model['title'])}</h1>\n      <div class=\"ver\">{e(sub_)}</div>\n"
             "    </div>\n"
             f"    {h_ladder(matrix.get('ladder'))}\n  </header>\n"
-            f"  {h_brief(matrix['brief'], qlist, live)}\n"
-            f"  {h_stopped(model.get('stopped'))}{h_running(model.get('running'))}\n"
+            f"  {h_brief(matrix['brief'], qlist, live, progress, h_stopped(model.get('stopped')))}\n"
             '  <details class="card fold" id="fold" open><summary><b>Matrix and proof</b> <span>every item by stage (Triage, Plan, Upgrade, Test), the readiness checks, test results and history. Open by default; tap to fold it away.</span></summary>\n'
             '  <div class="layout">\n  <div class="main">\n'
             '  <details class="card more"><summary>Counts by kind (tap one to mark its rows)</summary>\n'
@@ -3104,4 +3094,4 @@ def render(model, matrix, live=False):
             '<div class="shade" id="shade" hidden></div>\n'
             '<aside class="drawer" id="drawer" hidden role="dialog" aria-modal="true" aria-label="Details">\n'
             '  <button class="x" id="dClose" type="button" aria-label="Close">×</button>\n  <div id="dBody"></div>\n</aside>\n\n'
-            f"<script>\nconst D={data};\n{JS}</script>\n")
+            f"<script>\nconst D={data};\n{JS}{cockpitprogress.JS}</script>\n")

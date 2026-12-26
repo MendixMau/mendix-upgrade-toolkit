@@ -62,11 +62,16 @@ r2w() { local B2=$T/r2/work; mkdir -p "$B2/rung2/state"; W=$B2/rung2; cp "$here/
   printf '{"route": ["9.24.23.37735", "10.24.0.73019", "11.12.5"]}\n' > "$B2/ladder.json"
   for s in fetch triage baseline basewalk propose convert update build after; do echo done > "$W/state/$s.done"; done
   printf 'afterwalk\t%s\t%s\n' "$(( $(date +%s) - 120 ))" "$$" > "$W/state/running"; }
-# the brief on top of the page (cockpit clarity): its text, one element per line
+# the brief on top of the page (cockpit clarity): its text, one element per line. While something waits for a person the page draws it in two
+# parts (that card first, the progress of the run, then the rest); this reads both in one fixed order: status, broken, not measured, do this now, who
 brief_text() { python3 - "$T/out.html" <<'PY'
 import html, re, sys
 h = open(sys.argv[1]).read()
-b = re.search(r'<section class="brief".*?</section>', h, re.S).group(0)
+b = re.findall(r'<section class="brief".*?</section>', h, re.S)
+if len(b) == 2:
+    bl = re.search(r'<div class="bl">.*?</div></div>\n', b[1], re.S).group(0)
+    b = [b[0].replace('<div class="act', bl + '<div class="act', 1), b[1].replace(bl, "")]
+b = "\n".join(b)
 b = re.sub(r'</(p|div|b|span|li|summary|button)>', '\n', b)
 print(html.unescape("\n".join(x.strip() for x in re.sub(r'<[^>]+>', '', b).splitlines() if x.strip())))
 PY
@@ -265,7 +270,8 @@ PY
             sedi 's/ASSUMED/CONFIRMED/g' "$W/DECISIONS.md"; ck >/dev/null && brief_text | grep -A1 '^Who changed what'
             printf '\nSigned-off: Ana 2026-01-02\n' >> "$W/PROPOSAL.md"; ck >/dev/null && brief_text | grep -A1 '^Who changed what' ;;
   brief-live-bits) ck >/dev/null; grep -c 'resolve\[data-q\]' "$T/out.html" | sed 's/^/resolve wired on a copy: /'
-            grep -o '.nowrun small{display:none' "$T/out.html" | head -1 | sed 's/^/running bar detail: /'; grep -o 'nr.addEventListener("click"' "$T/out.html" | head -1 | sed 's/^/tap opens it: /' ;;
+            mkdir -p "$W/state"; printf 'basewalk\t%s\t%s\n' "$(date +%s)" "$$" > "$W/state/running"; ck > /dev/null
+            grep -o '<details class="ptech"><summary>[^<]*' "$T/out.html" | sed 's/.*>/running step detail, folded: /' ;;
   pending-signed) sedi 's/ASSUMED (unattended)/CONFIRMED/g;s/ASSUMED/CONFIRMED/g' "$W/DECISIONS.md"; printf '\nSigned-off: Ana 2026-01-02\n' >> "$W/PROPOSAL.md"
             echo "chat: $(dec pending | grep -E '^[A-Za-z:0-9_-]+  ' | awk '{print $1}' | sort | paste -sd' ' -)"
             python3 - "$B" "$W" <<'PY'
@@ -521,17 +527,18 @@ PY
          s1=$(curl -s "$u/stamp"); echo "heartbeat written: $([ -f "$T/.cockpit-seen" ] && echo True || echo False)"
          sleep 1; touch "$T/COCKPIT-view.html"; s2=$(curl -s "$u/stamp")
          echo "stamp moved after a change: $([ -n "$s1" ] && [ "$s1" != "$s2" ] && echo True || echo False)"; kill $sp ;;
-  running) # the "Running now" bar: own pid = running, a dead pid or no file = hidden; /status serves the same; a running step never masks a bad state (the fixture has no gate, so "bad" stays)
+  running) # the running step under Now: own pid = running, a dead pid or no file = not running; /status serves the same; a running step never masks a bad state (the fixture has no gate, so "bad" stays)
          mkdir -p "$W/state" "$W/logs"; printf '+ python3 /x/bin/runapp.py start old\nstarting the old app on db_x\n' > "$W/logs/basewalk.log"
          printf 'basewalk\t%s\t%s\n' "$(( $(date +%s) - 300 ))" "$$" > "$W/state/running"; ck > /dev/null
-         echo "bar: $(grep -o '<div class="nowrun" id="nowrun" aria-live="polite"><span class="pulse"></span><div><b>[^<]*</b><small>[^<]*' "$T/out.html" | sed 's/.*<b>//; s/<\/b><small>/ | /')"
+         now_() { grep -o 'data-part="now">.*' "$T/out.html" | sed 's/<h3>Now<\/h3>//; s/data-part="now">//; s/<[^>]*>/ /g; s/  */ /g'; }
+         echo "now: $(now_)"
          echo "state: $(grep -o '"state": {[^}]*}' "$T/out.html")"
          echo "$W" > "$T/.cockpit-work"; python3 "$B/cockpitserve.py" --dir "$T" --idle-exit 20 & sp=$!
          for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$T/.cockpit-port" ] && break; sleep 0.3; done
          echo "status: $(curl -s "http://127.0.0.1:$(cat "$T/.cockpit-port")/status")"; kill $sp
          printf 'basewalk\t%s\t999999\n' "$(date +%s)" > "$W/state/running"; ck > /dev/null
-         echo "dead pid: hidden $(grep -c '<div class="nowrun" id="nowrun" hidden' "$T/out.html")"
-         rm "$W/state/running"; ck > /dev/null; echo "no file: hidden $(grep -c '<div class="nowrun" id="nowrun" hidden' "$T/out.html")" ;;
+         echo "dead pid: $(now_)"
+         rm "$W/state/running"; ck > /dev/null; echo "no file: $(now_)" ;;
   status-idle) # /status is never null: no .cockpit-work = idle/no-work-dir; a rung with no live step = idle/no-step-running; a running step keeps the old payload (no state key)
          mkdir -p "$W/state" "$W/logs"; sv() { python3 "$B/cockpitserve.py" --dir "$T" --idle-exit 20 & sp=$!
            for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$T/.cockpit-port" ] && break; sleep 0.3; done; curl -s "http://127.0.0.1:$(cat "$T/.cockpit-port")/status"; kill $sp; wait $sp 2> /dev/null; rm -f "$T/.cockpit-port"; }
@@ -540,7 +547,7 @@ PY
          echo "$W" > "$T/.cockpit-work"; rm -f "$W/state/running"; js "$(sv)" "no step"
          printf 'basewalk\t%s\t%s\n' "$(( $(date +%s) - 120 ))" "$$" > "$W/state/running"; js "$(sv)" "step running"
          python3 "$B/cockpitpage.py" --work "$W" --out "$T/live.html" --standalone --live > /dev/null
-         echo "live page hides on idle: $(grep -c 'r.state==="idle"' "$T/live.html")" ;;
+         echo "live page leaves the minutes on idle: $(grep -c 'r.state==="idle"' "$T/live.html")" ;;
   stopped) # a judgment stop (cold test WM1): a red bar with each NEEDS-JUDGMENT.md section and the rerun command, one
          # needs-you row per section, and the matrix cell lists every section; no NEEDS-JUDGMENT.md = no bar
          printf '# NEEDS JUDGMENT: step basewalk, exit 11\n\nwork: %s\nRule: the items below are pending, not passed: ..., then rerun:\n\n    upgrade-pipeline.sh --work W --from basewalk\n\n## The smoke walk SKIPPED microflow steps (exit 11)\n\nRerun with UPG_SMOKE_MICROFLOWS=1.\n\n## Role Anonymous has no walk (exit 11)\n\nfile: x\n\n```\nAnonymous: none\n```\n' "$W" > "$W/NEEDS-JUDGMENT.md"; ck > /dev/null
