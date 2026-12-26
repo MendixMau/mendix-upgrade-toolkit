@@ -14296,6 +14296,10 @@ ctl setup-docker-hang-no-timeout-fallback-catch 0 '^elapsed ok$' '^rc=1$' 'docke
 ctl setup-docker-image-inspect-hang-catch 0 '^elapsed ok$' '^rc=1$' 'docker did not answer in 2 s: is the daemon hung\?' '!could not pull' -- bash $DH images
 ctl setup-docker-fallback-leaves-no-orphan-sleep-catch 0 '^leftover sleep 7919: 0$' '^rc3=3$' '^rc124=124$' '!BAD-true' -- bash $DH orphans
 ctl setup-docker-hang-plan-reports-pass 0 '^elapsed ok$' '^rc=0$' 'dockerd: did not answer in 2 s' -- bash $DH plan
+# issue #423: on macOS an option after a pkill pattern is one more pattern, and the line killed most of the user's apps
+ctl pkill-options-before-pattern-pass 0 '^pkill-order: [0-9]+ files, [1-9][0-9]* calls, 0 with' '!FAIL' -- python3 $TK/controls/pkill_order_control.py
+ctl pkill-options-before-pattern-good-pass 0 '^pkill-order: 1 files, 3 calls, 0 with' -- python3 $TK/controls/pkill_order_control.py $FX/pkill-order/good.sh
+ctl pkill-option-after-pattern-catch 1 'bad\.sh:2: pkill has [-]P after' 'bad\.sh:3: pgrep has [-]u after' '^pkill-order: 1 files, 3 calls, 2 with' -- python3 $TK/controls/pkill_order_control.py $FX/pkill-order/bad.sh
 # GM-10: the app's git tree is checked at the start of every step. A worktree of a deleted clone: clear message, exit 2.
 G10=$T/gm10; mkdir -p $G10/main $G10/shim
 for v in step1-adds guid-changed; do mkdir -p $G10/$v; cp $M/$v/App.mpr $G10/$v/; done

@@ -8,10 +8,11 @@
 TK=$(cd "$(dirname "$0")/.." && pwd); MODE=${1:?mode}; SETUP=${2:-$TK/bin/setup-container.sh}
 W=$(mktemp -d "${TMPDIR:-/tmp}/dockhang.XXXXXX"); trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/fake" "$W/path" "$W/h"
-# fake docker: sleeps forever (the images mode answers `info` and hangs on everything else)
+# fake docker: sleeps forever (the images mode answers `info` and hangs on everything else). It runs sleep by its path in $W,
+# so the cleanup below can match this folder and nobody else's `sleep 1000` (issue #423)
 if [ "$MODE" = images ]; then
-  printf '#!/bin/sh\n[ "$1" = info ] && exit 0\nexec sleep 1000\n' > "$W/fake/docker"
-else printf '#!/bin/sh\nexec sleep 1000\n' > "$W/fake/docker"; fi
+  printf '#!/bin/sh\n[ "$1" = info ] && exit 0\nexec "%s/path/sleep" 1000\n' "$W" > "$W/fake/docker"
+else printf '#!/bin/sh\nexec "%s/path/sleep" 1000\n' "$W" > "$W/fake/docker"; fi
 chmod +x "$W/fake/docker"
 # a PATH made of symlinks to exactly the tools setup uses, so "no timeout" is a real absence
 for c in true bash env sh sleep date mktemp rm kill pkill dirname basename head tr cat ls readlink seq zsh uname wc cut grep sed awk mkdir pwd python3 git; do
@@ -40,7 +41,7 @@ pid=$!
 ( sleep 15; pkill -P "$pid" 2>/dev/null; kill "$pid" 2>/dev/null ) >/dev/null 2>&1 & wd=$!
 rc=0; wait "$pid" 2>/dev/null || rc=$?
 pkill -P "$wd" 2>/dev/null; kill "$wd" 2>/dev/null; wait "$wd" 2>/dev/null
-pkill -f "$W/fake" 2>/dev/null; pkill -f 'sleep 1000' -P 1 2>/dev/null
+pkill -f "$W/" 2>/dev/null   # options before the pattern, always: macOS reads what follows a pattern as more patterns
 el=$(( $(date +%s) - start ))
 if [ "$el" -le 12 ]; then echo "elapsed ok"; else echo "elapsed $el s: setup hung"; fi
 echo "rc=$rc"; cat "$W/out"
