@@ -14148,13 +14148,13 @@ ctl cockpit-progress-plan-is-no-outcome-catch 0 'Went through the module updates
 ctl cockpit-progress-approval-says-nothing-catch 0 '^next: Next \| Writing the proposal$' '^tap propose: Step 5 of 14 \| Writing the proposal\. \| This is the next step\.$' '^predicts: no$' -- $CPC shape approval
 ctl cockpit-progress-log-text-not-quoted-catch 0 '^now: Now \| Writing the proposal .*Technical detail \| step propose · now in proposal\.py$' '^predicts: no$' -- $CPC shape signlog
 # a step the run's notes or its log call off is skipped, not done, and not counted; an earlier attempt's note does not call off the last one
-ctl cockpit-progress-switched-off-step-skipped-catch 0 '^steps:( done){5} skipped( done){5} skipped done now$' '^head: Step 14 of 14 \| 11 done · 2 skipped$' '^totals: strip 11, status 11$' 'Show all 11' '^tap convert: .*Skipped\. The app was already on this version' '^tap heal: .*Skipped\. It was switched off for this run' '!Converted the app' '!Looked at the test' '!REST' -- $CPC shape off
+ctl cockpit-progress-switched-off-step-skipped-catch 0 '^steps:( done){5} skipped( done){5} skipped done now$' '^head: Step 14 of 14 \| 11 done · 2 skipped$' '^status: Upgrade: 11 of 14 steps done, 2 skipped\. ' '^totals: strip done 11 skipped 2, status done 11 skipped 2$' 'Show all 11' '^tap convert: .*Skipped\. The app was already on this version' '^tap heal: .*Skipped\. It was switched off for this run' '!Converted the app' '!Looked at the test' '!REST' -- $CPC shape off
 ctl cockpit-progress-switched-off-in-the-log-catch 0 '^steps:( done){11} skipped now next$' '!Looked at the test' -- $CPC shape offlog
 ctl cockpit-progress-earlier-switch-off-not-read-pass 0 '^steps:( done){12} now next$' '^done: Just done \| Looked at the test differences: 1 difference' '!skipped\.' -- $CPC shape offbefore
 ctl cockpit-progress-passed-over-step-not-done-catch 0 '^steps:( done){11} open done done$' '^head: 13 of 14 steps done \| 1 not done$' '^tap heal: .*Not done\. Its last attempt ended with exit 4\.' '!skipped$' '!Skipped' '^next: Next \| The last step is done' -- $CPC shape passedover
 ctl cockpit-progress-rebuilt-names-no-last-step-pass 0 '^next: Next \| The later steps are done already$' '!This is the last step' -- $CPC shape rebuilt
 # the strip and the status sentence count the same steps: a skipped step and one that runs again are not done in either
-ctl cockpit-progress-rebuilt-step-not-counted-done-catch 0 '^head: Step 8 of 14 \| 13 done$' '^status: Upgrade: 13 of 14 steps done\.' '^totals: strip 13, status 13$' -- $CPC shape rebuilt
+ctl cockpit-progress-rebuilt-step-not-counted-done-catch 0 '^head: Step 8 of 14 \| 13 done$' '^status: Upgrade: 13 of 14 steps done\.' '^totals: strip done 13 skipped 0, status done 13 skipped 0$' -- $CPC shape rebuilt
 ctl cockpit-progress-totals-agree-in-every-state-catch 0 '^states compared: 2[0-9]$' '!DIFFERENT' -- $CPC totals
 ctl cockpit-progress-other-walk-not-shown-catch 0 '^now: Now \| Writing the proposal' '!user path' -- $CPC shape otherwalk
 # questions in the "Do this now" card come before the next step, whatever stopped the run

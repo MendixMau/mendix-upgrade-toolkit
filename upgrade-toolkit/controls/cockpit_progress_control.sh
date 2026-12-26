@@ -3,7 +3,7 @@
 # on a made-up run stopped in step 4 of 14. Every case reads the page cockpitpage.py wrote, so it also runs (and fails) on a toolkit without the block.
 #   shape VIEW     one state of the run (the cases below): the text of the block, where it stands on the page, and "predicts", which is
 #                  whether the block says anything about approval, a person being needed or nobody being needed, a deploy or time left
-#   totals         every state of "shape": the steps done in the strip and in the status sentence are the same number
+#   totals         every state of "shape": the steps done and skipped in the strip and in the status sentence are the same numbers
 #   live           a step finishes while the server runs: the served page before and after, and the stamp it carries
 #   click          the same in a browser: 390 and 1280 wide, what is visible without scrolling, tap targets, and the page left open
 #   livestop       a page left open while the run goes from a running step to a stop for a person, written again before the tab first asks for the
@@ -44,7 +44,8 @@ m = re.search(r'id="prog".*?</section>', body, re.S)
 bad = re.findall(r"(?i)needs? (?:you|a person)|nobody|no one|nothing needed|approv\w*|sign\w*|unless|deploy|(?:min|minute) left|time left|expected duration", line(m.group(0)) if m else "")
 print("predicts: " + (("yes " + ", ".join(bad)) if bad else "no" if m else "no block"))
 m = re.search(r'<p class="status">(.*?)</p>', body, re.S); print("status: " + (line(m.group(1)) if m else "nothing"))
-n = re.search(r"(\d+) of 14 steps done", m.group(1) if m else ""); print(f"totals: strip {len(re.findall(chr(34) + 'pt done' + chr(34), body))}, status {n.group(1) if n else 'counts checks'}")
+n = re.search(r"(\d+) of 14 steps done(?:, (\d+) skipped)?", m.group(1) if m else ""); tiles = lambda k: len(re.findall(f'"pt {k}"', body))
+print(f"totals: strip done {tiles('done')} skipped {tiles('skipped')}, status " + (f"done {n.group(1)} skipped {n.group(2) or 0}" if n else "counts checks"))
 at = {n: body.find(t) for n, t in (("progress", 'id="prog"'), ("broken", "Broken for your users"), ("act", "Do this now</b>"))}
 print("order: " + " ".join(sorted((n for n in at if at[n] >= 0), key=at.get)))
 print("act minutes: " + (re.search(r"This step (?:has run|just)[^/]*", line(body)) or [""])[0].replace(" | ", " ")[:40])
@@ -113,7 +114,7 @@ case ${1:-} in
     ck; text ;;
   totals) n=0; for v in $(sed -n '/^  shape)$/,/^    esac$/p' "$0" | sed -n 's/^      \([a-z0-9|]*\)) .*/\1/p' | tr '|' ' '); do
       l=$(bash "$0" shape "$v" | grep '^totals: '); n=$((n + 1))
-      case $l in *", status counts checks") ;; *) [ "$(echo "$l" | sed 's/.*strip \([0-9]*\), .*/\1/')" = "$(echo "$l" | sed 's/.*status //')" ] || echo "DIFFERENT $v: $l" ;; esac
+      case $l in *", status counts checks") ;; *) [ "$(echo "$l" | sed 's/.*strip \(.*\), status .*/\1/')" = "$(echo "$l" | sed 's/.*status //')" ] || echo "DIFFERENT $v: $l" ;; esac
     done; echo "states compared: $n" ;;
   live) run_ basewalk 245; jp $((now - 30)); serve
     say() { curl -s "$u/" > "$T/out.html"; text | grep '^done\|^now' | paste -sd'|' - | sed "s/^/$1: /"

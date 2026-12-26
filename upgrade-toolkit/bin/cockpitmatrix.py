@@ -1769,8 +1769,9 @@ def brief(work, model, rows, g, tl):
     if mp:
         prog = f"{mp.group(1)} of {mp.group(2)} checks closed ({mp.group(3)}%)"
     else:
-        n = cockpitprogress.n_done(cockpitprogress.state(work))   # the same count as the strip on top of the page
-        prog = f"{n} of {len(cp.STEP_ORDER)} steps done"
+        S = cockpitprogress.state(work)   # the same counts as the strip on top of the page
+        off = cockpitprogress.skipped_say(S)
+        prog = f"{cockpitprogress.n_done(S)} of {len(cp.STEP_ORDER)} steps done" + (f", {off}" if off else "")
     ov = cp.parse_gate(gs)["overall"]
     sinfo = model.get("stopped") or {}
     failed = model.get("failed")   # the last attempt failed with no stop file (cockpitpage.failed_step)

@@ -201,6 +201,12 @@ def n_done(S):
     return sum(1 for s in STEPS if S["st"][s] == "done")
 
 
+def skipped_say(S):
+    """'2 skipped', the same words in the strip and in the status sentence; "" when no step was skipped."""
+    n = sum(1 for s in STEPS if S["st"][s] == "skipped")
+    return f"{n} skipped" if n else ""
+
+
 # ---- markup ----
 MARK = {"done": "✓", "now": "", "paused": "II", "failed": "!", "next": "", "later": "", "open": "", "skipped": "–"}
 
@@ -246,7 +252,7 @@ def h_strip(work, S):
     nd, no = n_done(S), sum(1 for s in STEPS if S["st"][s] == "open")
     tile = "diff" if S["at"] == "apidirect" else S["at"]
     head = f"Step {STEPS.index(tile) + 1} of {len(STEPS)}" if tile else f"All {len(STEPS)} steps done" if nd == len(STEPS) else f"{nd} of {len(STEPS)} steps done"
-    sub = " · ".join(x for x in (f"{nd} done" if tile else "", f"{len(S['skip'])} skipped" if S["skip"] else "", f"{no} not done" if no else "", S["ver"]) if x)
+    sub = " · ".join(x for x in (f"{nd} done" if tile else "", skipped_say(S), f"{no} not done" if no else "", S["ver"]) if x)
     return f'<div class="ph"><h2>{head}</h2><span>{E(sub)}</span></div><div class="ps">{"".join(out)}</div>{"".join(panels)}'
 
 
