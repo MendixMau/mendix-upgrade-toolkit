@@ -6,7 +6,9 @@
 # Prints "elapsed ok" when setup returned within 12 s of a 2 s UPG_DOCKER_TIMEOUT, then "rc=<setup exit code>" and setup's output.
 # The control's own guard kills setup after 15 s, so a setup that still hangs (origin/main) FAILS here instead of hanging the suite.
 TK=$(cd "$(dirname "$0")/.." && pwd); MODE=${1:?mode}; SETUP=${2:-$TK/bin/setup-container.sh}
-W=$(mktemp -d "${TMPDIR:-/tmp}/dockhang.XXXXXX"); trap 'rm -rf "$W"' EXIT
+# no temp folder: stop here. With an empty $W the cleanup below would be `pkill -f /`, which matches nearly every process
+W=$(mktemp -d "${TMPDIR:-/tmp}/dockhang.XXXXXX") && [ -n "$W" ] || { echo "control error: no temp folder"; exit 9; }
+trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/fake" "$W/path" "$W/h"
 # fake docker: sleeps forever (the images mode answers `info` and hangs on everything else). It runs sleep by its path in $W,
 # so the cleanup below can match this folder and nobody else's `sleep 1000` (issue #423)

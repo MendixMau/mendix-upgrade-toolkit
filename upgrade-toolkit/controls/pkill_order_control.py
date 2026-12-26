@@ -3,7 +3,7 @@
 
 macOS stops reading options at the first pattern: `pkill -f 'sleep 1000' -P 1` there kills every process of the user
 with a "1" in its command line. Without FILE it reads every *.sh and *.py of the toolkit except controls/fixtures.
-Whole-line comments are skipped. Exit 0 none, 1 at least one (file:line), 2 nothing was read.
+Comments are skipped. It reads a call on one line, not a list of arguments in Python or a call after `\\`. Exit 0 none, 1 at least one (file:line), 2 nothing was read.
 """
 import os
 import re
@@ -13,14 +13,19 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CALL = re.compile(r"(?<![\w./-])(?:[\w./-]*/)?(pkill|pgrep)(?=[ \t])")
 # one shell word: quoted and unquoted parts glued together; a separator, a redirect or the line end stops the call
 WORD = re.compile(r"""[ \t]+((?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s;|&()<>"'`\\])+)""")
+REDIRECT = re.compile(r"""[ \t]*[0-9]*(?:&>>?|[<>]>?&?)[ \t]*[^\s;|&()<>]*""")
 TAKES_VALUE = set("PuUgGtFsd")
 
 
 def option_after_pattern(line, pos):
     seen = False
     while True:
+        r = REDIRECT.match(line, pos)
+        if r:
+            pos = r.end()
+            continue
         m = WORD.match(line, pos)
-        if not m:
+        if not m or m.group(1).startswith("#"):
             return None
         word, pos = m.group(1), m.end()
         if not (word.startswith("-") and len(word) > 1):
@@ -29,7 +34,7 @@ def option_after_pattern(line, pos):
             return word
         elif word == "--":
             return None  # everything after it is a pattern on both systems
-        elif len(word) == 2 and word[1] in TAKES_VALUE:
+        elif not word.startswith("--") and word[-1] in TAKES_VALUE:
             m = WORD.match(line, pos)
             pos = m.end() if m else pos
 
