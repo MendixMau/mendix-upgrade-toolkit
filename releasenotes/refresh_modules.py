@@ -105,7 +105,10 @@ def ask(todo):
 
 def check(recs, known):
     changes = {(r["content_id"], r["version"]) for r in recs if r.get("record") == "change"}
-    versions = {(r["content_id"], r["version"]) for r in recs if r.get("record") == "version"}
+    vers = [(r["content_id"], r["version"]) for r in recs if r.get("record") == "version"]
+    versions = set(vers)
+    if len(vers) != len(versions):
+        raise Refused("two version records for " + ", ".join(sorted({f"{c} {v}" for c, v in vers if vers.count((c, v)) > 1})))
     for n, r in enumerate(recs, 1):
         key, where = (r["content_id"], r["version"]), f"record {n} ({r['content_id']} {r['version']})"
         if r.get("record") == "version":
@@ -185,6 +188,7 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except Refused as e:
+    except (Refused, KeyError, ValueError) as e:
+        e = e if isinstance(e, Refused) else f"a record is not readable or misses a field ({type(e).__name__}: {e})"
         print(f"refresh_modules.py: refused, nothing written: {e}", file=sys.stderr)
         sys.exit(2)

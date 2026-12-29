@@ -1136,10 +1136,10 @@ Module, Mendix, Platform, [marketplace](https://marketplace.mendix.com/link/comp
 | version | type | change | affected | replaced by |
 |---|---|---|---|---|
 | 4.7.1 | fix | Fixed the top bar resizing and the page scrollbar flickering on Windows while typing in a text area (Dojo client, responsive top bar layout); apps that applied the overflow: hidden workaround in their theme can remove it. | top bar, overflow: hidden, Dojo client |  |
-| 4.7.0 | fix | Wide logos are no longer squeezed: --brand-logo-height sets the height and the width follows. Apps that sized the logo in the open sidebar or top bar with --brand-logo-width must set the size on the logo image instead. | --brand-logo-height, --brand-logo-width, logo | --brand-logo-height |
+| 4.7.0 | migration-step | Wide logos are no longer squeezed: --brand-logo-height sets the height and the width follows. Apps that sized the logo in the open sidebar or top bar with --brand-logo-width must set the size on the logo image instead. | --brand-logo-height, --brand-logo-width, logo | --brand-logo-height |
 | 4.7.0 | fix | The example neutral theme inverts the sidebar logo so the default logo tile stays visible; apps with their own logo remove that rule. | neutral theme, sidebar logo |  |
 | 4.7.0 | fix | The login page template uses logo.svg; apps whose theme/web/login.html still points to logo.png can change it, or keep their own logo.png. | theme/web/login.html, logo.png, logo.svg | logo.svg |
-| 4.7.0 | fix | The example neutral and dark themes used --font-color-base, which Atlas Core does not define. Apps with a theme copied from them replace var(--font-color-base) with var(--font-color-default). | --font-color-base, neutral theme, dark theme | --font-color-default |
+| 4.7.0 | migration-step | The example neutral and dark themes used --font-color-base, which Atlas Core does not define. Apps with a theme copied from them replace var(--font-color-base) with var(--font-color-default). | --font-color-base, neutral theme, dark theme | --font-color-default |
 | 4.7.0 | migration-step | The 'Previous look' block of 4.6 missed three lines. Apps that use it add --topbar-border-color and --navsidebar-border-color: var(--border-color-default), and --navsidebar-spacing: var(--spacing-medium). | Previous look, --topbar-border-color, --navsidebar-border-color, --navsidebar-spacing |  |
 | 4.6.0 | breaking | The default theme is now Atlas Neutral. Everything an app did not set in theme/web/custom-variables.scss changes: brand colors, system font instead of Poppins, neutral page and border colors, smaller corners, soft labels, neutral default buttons, 32px logo. | Atlas Neutral, theme/web/custom-variables.scss, Poppins, brand colors |  |
 | 4.6.0 | breaking | Navigation bars no longer follow --brand-primary: each layout has one primary bar (dark by default) and may have one secondary bar (light by default). | --brand-primary, navigation bars, Atlas_SideBar, Atlas_Default, Atlas_TopBar | --bar-primary-*, --bar-secondary-* |
@@ -1161,7 +1161,7 @@ Module, Mendix, Platform, [marketplace](https://marketplace.mendix.com/link/comp
 | 4.0.0 | breaking | Atlas major changes. Atlas 4 fully utilizes CSS variables instead of SASS variables. |  |  |
 | 3.22.1 | fix | Fixed the top bar resizing and the page scrollbar flickering on Windows while typing in a text area (Dojo client, responsive top bar layout); apps that applied the overflow: hidden workaround in their theme can remove it. | top bar, overflow: hidden, Dojo client |  |
 | 3.22.0 | improvement | Renamed design properties to their Atlas Core 4 names; existing values are migrated automatically. Container: Align content to Align content (deprecated), Shade Light and Dark to 200 and 600. Text: Color Brand Secondary and White to Default and Contrast. | design properties, Align content, Shade, Color |  |
-| 3.21.0 | improvement | The language selector retrieves the current user from the system user instead of the Administration module. | language selector, Administration module, System.User | System.User |
+| 3.21.0 | improvement | The language selector retrieves the current user from the system user instead of the Administration module. | language selector, Administration module |  |
 | 3.20.0 | breaking | Replaced Language selector widget with Combobox widget in layouts acting like language selector. | Language selector, Combobox | Combobox |
 | 3.17.0 | requirement | Updated Studio Pro minimum version to 10.21 to support Mendix 11. |  |  |
 | 3.16.3 | improvement | Changed import order of custom variable to make it work with CSS variables. | custom variable, CSS variables |  |
@@ -3187,7 +3187,7 @@ Module, Mendix, Platform, [marketplace](https://marketplace.mendix.com/link/comp
 
 | version | type | change | affected | replaced by |
 |---|---|---|---|---|
-| 3.11.10 | fix | The pagination text now follows the theme's default font color, so $caption-color no longer applies to it; to keep a custom pagination color, set color on .pagination-bar in your theme. | Data Grid 2, Gallery, $caption-color, .pagination-bar | .pagination-bar |
+| 3.11.10 | migration-step | The pagination text now follows the theme's default font color, so $caption-color no longer applies to it; to keep a custom pagination color, set color on .pagination-bar in your theme. | Data Grid 2, Gallery, $caption-color, .pagination-bar | .pagination-bar |
 | 3.11.9 | fix | Fixed the "Refresh time (in seconds)" property having no effect; the gallery now reloads its data periodically where it is set. | Gallery, Refresh time (in seconds) |  |
 | 3.11.6 | fix | Fixed custom pagination ignoring 'Position of pagination' setting and always rendering below grid. | Datagrid |  |
 | 3.11.6 | fix | Fixed exporting date column to Excel writing previous calendar day or adding unshown time; now matches grid display. | Datagrid |  |
@@ -6618,7 +6618,7 @@ Module, Mendix, Deprecated, [marketplace](https://marketplace.mendix.com/link/co
 
 | version | type | change | affected | replaced by |
 |---|---|---|---|---|
-| 10.7.0 | deprecation | MendixSSO is End of Life as of 1 November 2026; no updates or support after this release. Migrating to OpenID Connect SSO (OIDC SSO) as soon as possible is strongly recommended. | MendixSSO | OIDC SSO |
+| 10.7.0 | removal | MendixSSO is End of Life as of 1 November 2026; no updates or support after this release. Migrating to OpenID Connect SSO (OIDC SSO) as soon as possible is strongly recommended. | MendixSSO | OIDC SSO |
 | 10.7.0 | security | Removed the dependency on the Netty library (io.netty:netty-codec-http 4.2.17.Final was bundled). | io.netty:netty-codec-http |  |
 | 10.7.0 | requirement | Added the library net.minidev:json-smart 2.6.1. | net.minidev:json-smart |  |
 | 10.6.2 | requirement | Upgraded io.netty:netty-codec-http to 4.2.17.Final and org.apache.httpcomponents.client5:http-client-version to 5.6.3 | io.netty:netty-codec-http, org.apache.httpcomponents.client5:http-client-version |  |
