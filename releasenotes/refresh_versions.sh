@@ -6,7 +6,7 @@
 #
 # DOCS is a clone (sparse is enough) of github.com/mendix/docs holding content/en/docs/releasenotes/studio-pro/{9,10,11}.
 # PY is the python with the anthropic package (default python3). Needs ANTHROPIC_API_KEY.
-# The Marketplace steps (fetch_marketplace.py, extract_modules.py) are not part of this script yet.
+# The Marketplace module tables have their own script: refresh_modules.py (see README.md).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$HERE")"

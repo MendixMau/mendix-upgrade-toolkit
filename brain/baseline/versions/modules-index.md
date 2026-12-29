@@ -52,7 +52,7 @@
 | [ArcGIS - Demo Project (DEPRECATED)](modules/arcgis-demo-project-deprecated.md) | Module | Deprecated | 2.1.0 | 8.6.4 | 4 | 8 |
 | [ArcGIS Widget (DEPRECATED)](modules/arcgis-widget-deprecated.md) | Widget | Deprecated | 1.3.0 | 8.6.4 | 6 | 5 |
 | [Asset Manager App](modules/asset-manager-app.md) | Sample | Deprecated | 3.12.10 | 8.14.0 | 88 | 35 |
-| [Atlas Core](modules/atlas-core.md) | Module | Platform | 4.5.0 | 11.0.0 | 77 | 26 |
+| [Atlas Core](modules/atlas-core.md) | Module | Platform | 4.8.0 | 11.0.0 | 86 | 47 |
 | [Atlas Design System](modules/atlas-design-system.md) | Starter App | Platform | 2.0.0 | 11.6.0 | 7 | 8 |
 | [Atlas Extension](modules/atlas-extension.md) | Module | Community | 1.0.1 | 9.18.3 | 2 | 0 |
 | [Atlas Native Content](modules/atlas-native-content.md) | Module | Platform | 3.2.1 | 10.21.0 | 5 | 2 |
@@ -114,7 +114,7 @@
 | [DALL-E 2 Connector](modules/dall-e-2-connector.md) | Module | Community | 1.0.0 | 9.21.0 | 1 | 1 |
 | [Data Importer](modules/data-importer.md) | Module | Platform | 1.6.3 | 10.24.11 | 18 | 11 |
 | [Data Protection for Mendix](modules/data-protection-for-mendix.md) | Module | Partner | 4.0.0 | 11.6.6 | 3 | 2 |
-| [Data Widgets](modules/data-widgets.md) | Module | Platform | 3.11.7 | 10.24.0 | 136 | 73 |
+| [Data Widgets](modules/data-widgets.md) | Module | Platform | 3.11.11 | 10.24.0 | 140 | 75 |
 | [Database Connector](modules/database-connector.md) | Module | Platform | 7.0.5 | 10.24.11 | 28 | 37 |
 | [Database Scrambler](modules/database-scrambler.md) | Module | Deprecated | 2.1.2 | 10.0.0 | 3 | 1 |
 | [DatabaseReplication](modules/databasereplication.md) | Module | Platform | 9.3.2 | 10.24.11 | 35 | 36 |
@@ -236,7 +236,7 @@
 | [Mendix Google Material Icons 2024 (Rounded, Outline, Sharp and Filled versions)](modules/mendix-google-material-icons-2024-rounded-outline-sharp-and-filled-versions.md) | Module | Community | 1.0.0 | 9.24.12 | 1 | 0 |
 | [Mendix Mini Surveys](modules/mendix-mini-surveys.md) | Module | Platform | 4.0.1 | 10.21.0 | 4 | 4 |
 | [Mendix Service Console](modules/mendix-service-console.md) | Service | Platform | 4.8.3 | 8.18.34 | 26 | 63 |
-| [MendixSSO](modules/mendixsso.md) | Module | Deprecated | 10.6.2 | 10.24.0 | 32 | 76 |
+| [MendixSSO](modules/mendixsso.md) | Module | Deprecated | 10.7.0 | 10.24.0 | 33 | 79 |
 | [Menu Helper](modules/menu-helper.md) | Widget | Community | 2.0.0 | 9.5.0 | 2 | 2 |
 | [Microflow Scheduled Event Manager](modules/microflow-scheduled-event-manager.md) | Module | Deprecated | 1.6.1 | 9.0.5 | 7 | 9 |
 | [Microflow Timer](modules/microflow-timer.md) | Widget | Deprecated | 4.0.4 | 7.13.1 | 5 | 1 |
@@ -255,7 +255,7 @@
 | [Mx Model Reflection](modules/mx-model-reflection.md) | Module | Platform | 9.1.0 | 10.24.0 | 14 | 23 |
 | [MxValidator](modules/mxvalidator.md) | Module | Deprecated | 1.0.0 | 9.24.0 | 1 | 0 |
 | [MxWebhookSignatureValidation](modules/mxwebhooksignaturevalidation.md) | Module | Community | 1.0.0 | 9.24.0 | 1 | 1 |
-| [Nanoflow Commons](modules/nanoflow-commons.md) | Module | Platform | 7.4.0 | 11.12.3 | 49 | 48 |
+| [Nanoflow Commons](modules/nanoflow-commons.md) | Module | Platform | 8.0.1 | 11.17.0 | 53 | 57 |
 | [Native Mobile Resources](modules/native-mobile-resources.md) | Module | Platform | 12.5.0 | 11.12.3 | 164 | 215 |
 | [Native parallax scroll view](modules/native-parallax-scroll-view.md) | Widget | Deprecated | 1.0.0 | 9.0.5 | 1 | 0 |
 | [Native Status bar](modules/native-status-bar.md) | Widget | Deprecated | 1.1.0 | 9.12.14 | 2 | 0 |
@@ -401,7 +401,7 @@
 | [what3words](modules/what3words.md) | Module | Community | 1.0.0 | 9.22.0 | 1 | 0 |
 | [Wizard widget](modules/wizard-widget.md) | Widget | Community | 1.0.0 | 9.0.5 | 1 | 0 |
 | [WizardSteps](modules/wizardsteps.md) | Widget | Community | 1.0.1 | 8.12.0 | 2 | 1 |
-| [Workflow Commons](modules/workflow-commons.md) | Module | Platform | 4.11.1 | 11.13.0 | 55 | 128 |
+| [Workflow Commons](modules/workflow-commons.md) | Module | Platform | 4.13.0 | 11.18.0 | 57 | 135 |
 | [Workflow Extension module](modules/workflow-extension-module.md) | Module | Community | 2.0.0 | 9.4.0 | 2 | 1 |
 | [Workstation Client](modules/workstation-client.md) | Service | Platform | 4.2.1 | 9.24.11 | 12 | 5 |
 | [Workstation Client Linux ARM64](modules/workstation-client-linux-arm64.md) | Service | Platform | 4.2.1 | 9.24.11 | 13 | 4 |

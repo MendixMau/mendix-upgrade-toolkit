@@ -23,14 +23,22 @@ feature, security), `upgrade_relevant, area, affected[], text, tickets[], fixed_
 ## Provenance
 
 Records with `"model": "claude-haiku-4-5-20251001"` came from `extract_sp.py`. Records with `"model": "session-agent"` (the
-17 patches 9.24.45, 9.24.46, 10.24.27 to 10.24.29, 11.6.12, 11.6.13, 11.12.6 to 11.12.9, 11.15.0 (1 record), 11.16.0, 11.16.1,
-11.17.0, 11.17.1, 11.18.0; 472 records) were written by
+19 patches 9.24.45, 9.24.46, 10.24.27 to 10.24.30, 11.6.12 to 11.6.14, 11.12.6 to 11.12.9, 11.15.0 (1 record), 11.16.0, 11.16.1,
+11.17.0, 11.17.1, 11.18.0; 528 records) were written by
 an AI agent session reading each bullet, following the `SYSTEM` prompt of `extract_sp.py`, because no API key was available.
 Each comes from a real bullet with its real anchor. The change_type on Improvements and Fixes bullets is a judgment call;
 Breaking, Deprecation and Known Issues types follow the section heading. Extraction is unreviewed.
 
-## Not here yet
+## Marketplace module tables
 
-The Marketplace module tables (`fetch_marketplace.py`, `extract_modules.py`, `module-changes.jsonl`, the module matrix) are not
-part of this change; the modules refresh follows in a second PR. Until then `build_matrix.py` run here produces empty module
-tables; refresh only the Studio Pro tables from this folder.
+`refresh_modules.py` keeps `../brain/baseline/versions/modules/*.md`, `modules-compat.md`, `modules-index.md` and `SUMMARY.md` up to date:
+
+1. `python3 refresh_modules.py gaps` lists every module table that is behind the Marketplace (needs `MENDIX_PAT`).
+2. `python3 refresh_modules.py fetch 117187 116540` adds the missing versions of these modules to `module-changes-new.jsonl` and prints their release notes.
+3. A person or an agent session reads the notes and adds one change record per bullet (record shape: `refresh_modules.py --help`).
+4. `python3 refresh_modules.py apply` writes them into the tables. It refuses a version nobody read, and running it again changes nothing.
+
+Module records carry the module's Marketplace link as `source`; the release notes are on that page, per version.
+
+The tables were first built by `fetch_marketplace.py` and `extract_modules.py` into `module-changes.jsonl`. Those are not in the repo, so
+`build_matrix.py` run here still produces empty module tables: never copy its module files into the brain.
