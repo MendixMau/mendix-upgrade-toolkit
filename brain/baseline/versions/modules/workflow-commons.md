@@ -6,6 +6,8 @@ Module, Mendix, Platform, [marketplace](https://marketplace.mendix.com/link/comp
 
 | version | published | min Mendix |
 |---|---|---|
+| 4.13.0 | 2026-12-18 | 11.18.0 |
+| 4.12.0 | 2026-10-29 | 11.16.0 |
 | 4.11.1 | 2026-10-02 | 11.13.0 |
 | 4.11.0 | 2026-07-28 | 11.13.0 |
 | 4.10.0 | 2026-05-29 | 11.11.0 |
@@ -50,6 +52,13 @@ Module, Mendix, Platform, [marketplace](https://marketplace.mendix.com/link/comp
 
 | version | type | change | affected | replaced by |
 |---|---|---|---|---|
+| 4.13.0 | requirement | Upgraded module to Mendix 11.18.0 | Mendix |  |
+| 4.13.0 | requirement | Updated Data Widgets module compatibility to v3.11.11 | Data Widgets |  |
+| 4.13.0 | requirement | Updated Atlas Core module compatibility to v4.7.1 | Atlas Core |  |
+| 4.12.0 | requirement | Upgraded module to Mendix 11.16.0 | Mendix |  |
+| 4.12.0 | requirement | Updated Data Widgets module compatibility to v3.11.7 | Data Widgets |  |
+| 4.12.0 | requirement | Updated Atlas Core module compatibility to v4.6.0 | Atlas Core |  |
+| 4.12.0 | requirement | Updated Atlas Web Content module compatibility to v4.4.0 | Atlas Web Content |  |
 | 4.11.0 | requirement | Upgraded module to Mendix 11.13.0 | Mendix |  |
 | 4.11.0 | requirement | Updated Data Widgets module compatibility to v3.11.2 | Data Widgets |  |
 | 4.11.0 | requirement | Updated Atlas Core module compatibility to v4.3.7 | Atlas Core |  |

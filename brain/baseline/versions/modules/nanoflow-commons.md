@@ -6,6 +6,9 @@ Module, Mendix, Platform, [marketplace](https://marketplace.mendix.com/link/comp
 
 | version | published | min Mendix |
 |---|---|---|
+| 8.0.1 | 2026-11-25 | 11.17.0 |
+| 7.4.2 | 2026-11-23 | 11.12.5 |
+| 7.4.1 | 2026-11-17 | 11.12.5 |
 | 7.4.0 | 2026-09-22 | 11.12.3 |
 | 7.3.0 | 2026-09-02 | 11.12.3 |
 | 7.2.1 | 2026-07-22 | 11.12.0 |
@@ -14,6 +17,7 @@ Module, Mendix, Platform, [marketplace](https://marketplace.mendix.com/link/comp
 | 7.0.0 | 2026-05-12 | 11.10.0 |
 | 6.3.1 | 2026-03-05 | 11.7.0 |
 | 6.3.0 | 2026-02-18 | 11.7.0 |
+| 6.2.4 | 2026-11-17 | 11.6.0 |
 | 6.2.3 | 2026-09-02 | 11.6.0 |
 | 6.2.2 | 2026-03-05 | 11.6.0 |
 | 6.2.1 | 2026-02-18 | 11.3.0 |
@@ -50,6 +54,15 @@ Module, Mendix, Platform, [marketplace](https://marketplace.mendix.com/link/comp
 
 | version | type | change | affected | replaced by |
 |---|---|---|---|---|
+| 8.0.1 | requirement | Added mendix-native as a dependency to provide the native file system. | mendix-native |  |
+| 8.0.1 | migration-step | Migrated the geolocation actions from @react-native-community/geolocation to react-native-nitro-geolocation. | geolocation actions, @react-native-community/geolocation | react-native-nitro-geolocation |
+| 8.0.1 | security | Bumped brace-expansion to v5.0.12 to fix a denial-of-service vulnerability. | brace-expansion |  |
+| 8.0.1 | requirement | Updated react-native from version v0.84.1 to v0.88.0. | react-native |  |
+| 8.0.1 | requirement | Updated react-native-nitro-modules from version v0.36.1 to v0.36.2. | react-native-nitro-modules |  |
+| 8.0.1 | requirement | Updated react-native-nitro-geolocation from version v1.4.3 to v2.0.3; fixes an Android startup crash (cannot locate symbol "__cxa_init_primary_exception") caused by an NDK mismatch. | react-native-nitro-geolocation, Android, __cxa_init_primary_exception |  |
+| 7.4.2 | requirement | Updated react-native-nitro-modules to 0.37.0. | react-native-nitro-modules |  |
+| 7.4.1 | requirement | Added mendix-native as a dependency to provide the native file system. | mendix-native |  |
+| 7.4.1 | security | Bumped brace-expansion to v5.0.12 to fix a denial-of-service vulnerability. | brace-expansion |  |
 | 7.4.0 | migration-step | Migrated geolocation actions from @react-native-community/geolocation to react-native-nitro-geolocation. | geolocation actions, react-native-community/geolocation, react-native-nitro-geolocation |  |
 | 7.3.0 | fix | Removed visible changes in NC and NMR modules during first build of app. | NC module, NMR module |  |
 | 7.2.0 | improvement | Close offline database connection before navigating between pages with OpenURL nanoflow action. | offline database connection, OpenURL nanoflow action |  |

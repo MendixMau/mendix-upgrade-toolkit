@@ -1,0 +1,20 @@
+[
+ {
+  "versionNumber": "10.7.0",
+  "minSupportedMendixVersion": "10.24.0",
+  "publicationDate": "2026-11-23T11:42:04.776Z",
+  "releaseNotes": "<p style=\"text-align: left;\"><strong>Important notice: end of life&nbsp;</strong></p><p style=\"text-align: left;\">As of 1 November 2026, the MendixSSO module is End of Life (EOL).&nbsp;</p><p style=\"text-align: left;\">This release is provided as a courtesy to customers who have not yet migrated their apps to OpenID Connect SSO (OIDC SSO).&nbsp;</p><p style=\"text-align: left;\">No further updates or support will be provided after this release.&nbsp;</p><p style=\"text-align: left;\">Siemens strongly recommends migrating to OIDC SSO as soon as possible.&nbsp;<br></p><p style=\"text-align: left;\"><strong>Security</strong></p><p style=\"text-align: left;\">- Removed the dependency on the Netty library (previously bundled:<span style=\"font-family: Arial, Helvetica, sans-serif; font-size: inherit; color: inherit;\">io.netty:netty-codec-http 4.2.17.Final).</span><br></p><p style=\"text-align: left;\"><strong>Library management&nbsp;</strong></p><p style=\"text-align: left;\">Added&nbsp;</p><p style=\"text-align: left;\">- net.minidev:json-smart 2.6.1&nbsp;</p><p style=\"text-align: left;\">Removed&nbsp;</p><p style=\"text-align: left;\">- io.netty:netty-codec-http&nbsp;</p>"
+ },
+ {
+  "versionNumber": "10.6.2",
+  "minSupportedMendixVersion": "10.24.0",
+  "publicationDate": "2026-08-25T11:20:06.004Z",
+  "releaseNotes": "<p><span style=\"background-color: rgb(255, 255, 255); white-space: normal; color: rgb(0, 0, 0);\">Library Management:</span></p><p><span style=\"background-color: rgb(255, 255, 255); white-space: normal; color: rgb(0, 0, 0);\">Upgraded:</span></p><p><span style=\"background-color: rgb(255, 255, 255); white-space: normal; color: rgb(0, 0, 0);\">-io.netty:netty-codec-http to version 4.2.17.Final</span></p><p><span style=\"background-color: rgb(255, 255, 255); white-space: normal; color: rgb(0, 0, 0);\">-org.apache.httpcomponents.client5:http-client-version to version 5.6.3</span></p><p><br /></p><p><br /></p>"
+ },
+ {
+  "versionNumber": "10.6.1",
+  "minSupportedMendixVersion": "10.24.0",
+  "publicationDate": "2026-05-11T12:29:29.011Z",
+  "releaseNotes": "<ul style=\"list-style-type:disc\"><li>netty-codec-http library is upgraded to version 4.2.12.Final</li><li>The decryptUsingLegacyAlgorithm method is removed to improve the module&#39;s security posture</li><li>Multi domain platform session support is improved</li></ul>"
+ }
+]

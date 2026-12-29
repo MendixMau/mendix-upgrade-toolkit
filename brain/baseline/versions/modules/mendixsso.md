@@ -6,6 +6,7 @@ Module, Mendix, Deprecated, [marketplace](https://marketplace.mendix.com/link/co
 
 | version | published | min Mendix |
 |---|---|---|
+| 10.7.0 | 2026-11-23 | 10.24.0 |
 | 10.6.2 | 2026-08-25 | 10.24.0 |
 | 10.6.1 | 2026-05-11 | 10.24.0 |
 | 10.6.0 | 2026-02-26 | 10.24.0 |
@@ -41,6 +42,9 @@ Module, Mendix, Deprecated, [marketplace](https://marketplace.mendix.com/link/co
 
 | version | type | change | affected | replaced by |
 |---|---|---|---|---|
+| 10.7.0 | deprecation | MendixSSO is End of Life as of 1 November 2026; no updates or support after this release. Migrating to OpenID Connect SSO (OIDC SSO) as soon as possible is strongly recommended. | MendixSSO | OIDC SSO |
+| 10.7.0 | security | Removed the dependency on the Netty library (io.netty:netty-codec-http 4.2.17.Final was bundled). | io.netty:netty-codec-http |  |
+| 10.7.0 | requirement | Added the library net.minidev:json-smart 2.6.1. | net.minidev:json-smart |  |
 | 10.6.2 | requirement | Upgraded io.netty:netty-codec-http to 4.2.17.Final and org.apache.httpcomponents.client5:http-client-version to 5.6.3 | io.netty:netty-codec-http, org.apache.httpcomponents.client5:http-client-version |  |
 | 10.6.1 | requirement | netty-codec-http library upgraded to version 4.2.12.Final | netty-codec-http |  |
 | 10.6.1 | removal | decryptUsingLegacyAlgorithm method removed to improve module security posture | decryptUsingLegacyAlgorithm |  |
