@@ -6,6 +6,10 @@ Module, Mendix, Platform, [marketplace](https://marketplace.mendix.com/link/comp
 
 | version | published | min Mendix |
 |---|---|---|
+| 3.11.11 | 2026-12-08 | 10.24.0 |
+| 3.11.10 | 2026-11-19 | 10.24.0 |
+| 3.11.9 | 2026-11-17 | 10.24.0 |
+| 3.11.8 | 2026-10-29 | 10.24.0 |
 | 3.11.7 | 2026-10-06 | 10.24.0 |
 | 3.11.6 | 2026-09-21 | 10.24.0 |
 | 3.11.5 | 2026-09-17 | 10.24.0 |
@@ -50,6 +54,8 @@ Module, Mendix, Platform, [marketplace](https://marketplace.mendix.com/link/comp
 
 | version | type | change | affected | replaced by |
 |---|---|---|---|---|
+| 3.11.10 | migration-step | The pagination text now follows the theme's default font color, so $caption-color no longer applies to it; to keep a custom pagination color, set color on .pagination-bar in your theme. | Data Grid 2, Gallery, $caption-color, .pagination-bar | .pagination-bar |
+| 3.11.9 | fix | Fixed the "Refresh time (in seconds)" property having no effect; the gallery now reloads its data periodically where it is set. | Gallery, Refresh time (in seconds) |  |
 | 3.11.6 | fix | Fixed custom pagination ignoring 'Position of pagination' setting and always rendering below grid. | Datagrid |  |
 | 3.11.6 | fix | Fixed exporting date column to Excel writing previous calendar day or adding unshown time; now matches grid display. | Datagrid |  |
 | 3.11.5 | fix | Fixed top bar not stacking content vertically in narrow containers. | Datagrid |  |

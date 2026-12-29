@@ -103,17 +103,27 @@ def explain(qn, lines, widget=""):
 MESSAGES = "MessageDefinitions$MessageDefinitionCollection"
 
 
-def same_content(a, b, coll):
+def level_opened(o, n):
+    """Did the conversion turn the export level of the app's documents from Hidden to API? `mx convert` 11.18.0 does it to every document (#428:
+    763 of 763 on Purchase Request); an earlier copy, converted another way, has the new documents still Hidden. Judged by the documents that are in
+    both models under the same name, never by the version: more than half of the Hidden ones are API now."""
+    new = {(d.qn, d.type): d.data.get("ExportLevel") for d in n.all_docs}
+    now = [new[(d.qn, d.type)] for d in o.all_docs if d.data.get("ExportLevel") == "Hidden" and (d.qn, d.type) in new]
+    return bool(now) and sum(x == "API" for x in now) * 2 > len(now)
+
+
+def same_content(a, b, coll, opened=False):
     """Definition a of the collection coll against document b, apart from what the conversion writes itself: ids and the type name. Two settings
-    a document has and a definition had not (Excluded, ExportLevel) are the collection's own."""
+    a document has and a definition had not (Excluded, ExportLevel) are the collection's own; opened: level_opened()."""
     def bare(x, top=False):
         if isinstance(x, dict):
             return {k: bare(v) for k, v in x.items() if k != "$ID" and not (top and k in ("$Type", "Excluded", "ExportLevel"))}
         return [bare(v) for v in x] if isinstance(x, list) else x
-    return bare(a, True) == bare(b, True) and all(b.get(k) == coll.get(k) for k in ("Excluded", "ExportLevel"))
+    return bare(a, True) == bare(b, True) and b.get("Excluded") == coll.get("Excluded") and (
+        b.get("ExportLevel") == coll.get("ExportLevel") or opened and (coll.get("ExportLevel"), b.get("ExportLevel")) == ("Hidden", "API"))
 
 
-def split_messages(d, new):
+def split_messages(d, new, opened=False):
     """(keys of the documents the collection d became, [what is not there]); new = {(qn, type): doc} of the final model."""
     mod, name = d.qn.split(".", 1)
     folder = (d.folder + "/" if d.folder else "") + name
@@ -125,7 +135,7 @@ def split_messages(d, new):
                     and k[1] != MESSAGES and y.folder == folder), None)
         if key is None:
             lost.append("%s is missing" % x.get("Name"))
-        elif not same_content(x, new[key].data, d.data):
+        elif not same_content(x, new[key].data, d.data, opened):
             lost.append("%s is different" % x.get("Name"))
         else:
             found.append(key)
@@ -139,16 +149,19 @@ def ledger(o, n, lines):
     nd = {(d.qn, d.type): d for d in n.all_docs}
     rows = []   # (kind, who, document, widget, what, why)
     new_docs = set(nd) - set(od)
+    opened = level_opened(o, n)
     for qn, t in sorted(set(od) - set(nd)):
         if t != MESSAGES and qn in {k[0] for k in nd}:   # a definition may carry its collection's name: judged below
             continue   # same name, other document type: not a removal
         mod, name = qn.split(".", 1)
         what = t.split("$", 1)[-1]
         if t == MESSAGES:
-            found, lost = split_messages(od[(qn, t)], nd)
+            found, lost = split_messages(od[(qn, t)], nd, opened)
             if found and not lost:
                 new_docs -= set(found)
-                rows.append(("MOVED", who(qn), qn, "", "%s -> folder with %d message definition(s), same content" % (what, len(found)), None))
+                level = {nd[k].data.get("ExportLevel") for k in found} - {od[(qn, t)].data.get("ExportLevel")}
+                rows.append(("MOVED", who(qn), qn, "", "%s -> folder with %d message definition(s), same content%s" % (what, len(found),
+                             "; export level Hidden to API, as on the app's other documents" if level else ""), None))
                 continue
             if lost:
                 what += "; " + ", ".join(lost)

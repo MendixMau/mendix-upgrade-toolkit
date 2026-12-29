@@ -5427,6 +5427,16 @@ PYEOF
 for x in old new lost; do python3 $here/lib/mkmodel.py $T/md-twin-$x.json $T/m/md-twin-$x > /dev/null; done
 ctl changeledger-message-definition-own-name-moved-pass 0 'MOVED +run +MendixSSO\.AppRolesMessages .*folder with 2 message' '!REMOVED' -- python3 $B/changeledger.py $T/m/md-twin-old $T/m/md-twin-new --decisions $CLD/decisions-part.md
 ctl changeledger-message-definition-own-name-lost-catch 1 'REMOVED +run +MendixSSO\.AppRolesMessages \(MessageDefinitionCollection; AppRolesResponse is missing\) UNEXPLAINED' -- python3 $B/changeledger.py $T/m/md-twin-old $T/m/md-twin-lost --decisions $CLD/decisions-part.md
+# #428: `mx convert` 11.18.0 turns every document from Hidden to API, the moved definitions too; the pair (and two constants beside it) is captured from
+# Purchase Request before and after `mx convert`. One definition that alone became API is a change somebody made
+MXO=$(model message-definitions-mxconvert-old); MXN=$(model message-definitions-mxconvert-new)
+ctl changeledger-message-definitions-export-level-moved-catch 0 'MOVED +run +MendixSSO\.AppRolesMessages .*same content; export level Hidden to API, as on the app.s other documents' 'MOVED +run +MendixSSO\.TokenRefreshMessageDefinitions ' '!REMOVED' -- python3 $B/changeledger.py $MXO $MXN --decisions $CLD/decisions-part.md
+python3 -c "import json, sys
+s = json.load(open('$FX/models/message-definitions-mxconvert-new.json'))
+for d in s['modules'][0]['docs']:
+    if d['name'] != 'AppRolesResponse': d['data']['ExportLevel'] = 'Hidden'
+json.dump(s, open('$T/md-one-api.json', 'w'))"; python3 $here/lib/mkmodel.py $T/md-one-api.json $T/m/md-one-api > /dev/null
+ctl changeledger-message-definition-alone-api-unexplained-catch 1 'REMOVED +run +MendixSSO\.AppRolesMessages \(MessageDefinitionCollection; AppRolesResponse is different\) UNEXPLAINED' 'MOVED +run +MendixSSO\.TokenRefresh.*same content\)$' -- python3 $B/changeledger.py $MXO $T/m/md-one-api --decisions $CLD/decisions-part.md
 ctl changeledger-same-pass 0 '0 documents removed, 0 widgets removed, 0 widgets replaced, 0 documents added' 'PASS: every removal' \
     -- python3 $B/changeledger.py $LO $LO --decisions $CLD/decisions-part.md
 ctl changeledger-missing-input-error 2 'does not exist' -- python3 $B/changeledger.py $LO $T/nowhere
@@ -7199,6 +7209,23 @@ cp -R $RB $RI/brain-mig; echo '| 3.1.0 | migration-step | Replace snippet Snip_O
 ctl release-impact-migration-step-catch 0 'Module TaskQueueHelpers \(2\.0\.2 to 3\.1\.0, 3 rows' '\| 3\.1\.0 \| migration-step \| Replace snippet Snip_Old with Snip_New' 'module rows also: migration-step' -- sh -c "python3 $B/release_impact.py --brain $RI/brain-mig --from 10.12.9 --to 10.24.16 --plan $FX/release-impact/plan.txt --out $RI/mig.md && cat $RI/mig.md"
 ctl release-impact-migration-step-narrowed-pass 0 'Module TaskQueueHelpers \(2\.0\.2 to 3\.1\.0, 2 rows' '!migration-step' -- sh -c "python3 $B/release_impact.py --brain $RI/brain-mig --from 10.12.9 --to 10.24.16 --plan $FX/release-impact/plan.txt --types requirement,removal --out $RI/mig2.md && cat $RI/mig2.md"
 # R370-1 (review of #370): 11.18 has no Breaking Changes section; its behaviour changes are Fixes. The default also takes
+# GH-429: releasenotes/refresh_modules.py brings the brain's module tables up to date. The fixture is the MendixSSO table as it was before the refresh
+# and three rows of the real Marketplace answer; the refreshed table is the one in the brain
+RM=$here/../../releasenotes; RMF=$FX/brain-refresh; cp -R $RMF $T/rm; cp -R $RMF $T/rm-unread; cp -R $RMF $T/rm-compat; grep '"version", ' $RMF/records.jsonl > $T/rm-unread/records.jsonl
+sed -i.bak 's/netty-codec-http library upgraded to version 4\.2\.12/edited by hand/' $T/rm-compat/versions/modules-compat.md
+rmgaps="import json, sys; sys.path[:0] = ['$RM', '$B']; import marketplace, refresh_modules as r; marketplace.versions = lambda cid: json.load(open('$RMF/marketplace-%s.json' % cid))"
+ctl refresh-modules-gaps-catch 1 '^MendixSSO \(111349\): table ends at 10\.6\.2, 1 version\(s\) missing: 10\.7\.0$' -- python3 -c "$rmgaps; sys.argv[1:] = ['gaps', '--versions-dir', '$RMF/versions']; sys.exit(r.main())"
+ctl refresh-modules-fetch-notes-catch 0 '^--- MendixSSO 10\.7\.0$' 'the MendixSSO module is End of Life' '"version": "10\.7\.0", "published": "2026-11-23", "min_mendix": "10\.24\.0"' -- python3 -c "$rmgaps; sys.argv[1:] = ['fetch', '111349', '--versions-dir', '$RMF/versions', '--records', '$T/rm-fetched.jsonl']; r.main(); print(open('$T/rm-fetched.jsonl').read())"
+ctl refresh-modules-apply-twice-catch 0 '^MendixSSO: 1 version\(s\), 3 upgrade row\(s\) added, newest 10\.7\.0$' '^MendixSSO: 0 version\(s\), 0 upgrade row\(s\) added' '^- Modules: 1 items, 33 versions, 79 upgrade rows$' '^same table$' -- bash -c "
+  python3 $RM/refresh_modules.py apply --versions-dir $T/rm/versions --records $RMF/records.jsonl; cp -R $T/rm/versions $T/rm/once
+  python3 $RM/refresh_modules.py apply --versions-dir $T/rm/versions --records $RMF/records.jsonl; diff -r $T/rm/once $T/rm/versions && grep Modules: $T/rm/versions/SUMMARY.md
+  grep '^| 10\.7\.0 ' $T/rm/versions/modules/mendixsso.md > $T/rm/a; grep '^| 10\.7\.0 ' $here/../../brain/baseline/versions/modules/mendixsso.md | cmp - $T/rm/a && echo same table"
+ctl refresh-modules-unread-version-refused-catch 0 'refused, nothing written: record 1 \(111349 10\.7\.0\): no change record and no no_notes' '^exit 2$' '^untouched$' -- bash -c "
+  python3 $RM/refresh_modules.py apply --versions-dir $T/rm-unread/versions --records $T/rm-unread/records.jsonl 2>&1; echo exit \$?; diff -r $RMF/versions $T/rm-unread/versions && echo untouched"
+ctl refresh-modules-other-compat-table-refused-catch 2 'refused, nothing written: mendixsso\.md: modules-compat\.md or modules-index\.md does not hold the same table' -- python3 $RM/refresh_modules.py apply --versions-dir $T/rm-compat/versions --records $RMF/records.jsonl
+# the brain itself: every record of module-changes-new.jsonl is in the tables
+cp -R $here/../../brain/baseline/versions $T/rm-brain
+ctl refresh-modules-brain-in-step-pass 0 '^in step$' '!: [1-9][0-9]* version' -- bash -c "python3 $RM/refresh_modules.py apply --versions-dir $T/rm-brain && diff -r $here/../../brain/baseline/versions/modules $T/rm-brain/modules && diff $here/../../brain/baseline/versions/modules-compat.md $T/rm-brain/modules-compat.md && echo in step"
 # every Studio Pro row flagged upgrade_relevant in <brain>/../releasenotes/sp-changes.jsonl and every known issue of the
 # target; a "do not upgrade" known issue is row 1 and listed under STOP. fixtures/brain-relevant: real 11.18 wording.
 RR=$FX/brain-relevant
