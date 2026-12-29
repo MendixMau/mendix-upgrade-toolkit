@@ -343,8 +343,8 @@ def data_id(w, model, item):
     return ids[0] if len(ids) == 1 else item
 
 
-NO_NAME = set("hereby plan upgrade not nothing never if unless when".split())   # no person's name holds one of these
-NO_NAME_ALONE = NO_NAME | set("yes ok okay the this but and go no ahead sure fine good approved agreed i sign".split())   # "Ok Min" is a name, "go ahead" is not
+NO_NAME = set("hereby plan upgrade not nothing never if unless when but except".split())   # no person's name holds one of these, nor a digit
+NO_NAME_ALONE = NO_NAME | set("yes ok okay the this and go no ahead sure fine good approved agreed i sign".split())   # "Ok Min" is a name, "go ahead" is not
 SIGN_WORDS = set("yes ok okay hereby the this upgrade plan and".split())   # what may stand beside "I sign" and the name
 
 
@@ -355,7 +355,7 @@ def words(s):
 def signs(by, said):
     """Are these typed words a signature of `by`? The whole name, "I sign", and nothing that could be a condition or a question."""
     name, left = words(by), words(said)
-    if not name or NO_NAME & set(name) or NO_NAME_ALONE >= set(name):
+    if not name or NO_NAME & set(name) or NO_NAME_ALONE >= set(name) or re.search(r"\d", str(by)):
         return False
     bare = "".join(c for c in unicodedata.normalize("NFC", str(said)) if c == "\ufe0f" or unicodedata.category(c)[0] != "M")   # the vowel signs of Hindi, Thai and others are letters here
     if re.search(r"[^\w\s.,;:!·()'\"`´‘’“”‐-―-]", bare):   # a question mark in any script, an emoji
