@@ -5426,6 +5426,16 @@ PYEOF
 for x in old new lost; do python3 $here/lib/mkmodel.py $T/md-twin-$x.json $T/m/md-twin-$x > /dev/null; done
 ctl changeledger-message-definition-own-name-moved-pass 0 'MOVED +run +MendixSSO\.AppRolesMessages .*folder with 2 message' '!REMOVED' -- python3 $B/changeledger.py $T/m/md-twin-old $T/m/md-twin-new --decisions $CLD/decisions-part.md
 ctl changeledger-message-definition-own-name-lost-catch 1 'REMOVED +run +MendixSSO\.AppRolesMessages \(MessageDefinitionCollection; AppRolesResponse is missing\) UNEXPLAINED' -- python3 $B/changeledger.py $T/m/md-twin-old $T/m/md-twin-lost --decisions $CLD/decisions-part.md
+# #428: `mx convert` 11.18.0 turns every document from Hidden to API, the moved definitions too; the pair (and two constants beside it) is captured from
+# Purchase Request before and after `mx convert`. One definition that alone became API is a change somebody made
+MXO=$(model message-definitions-mxconvert-old); MXN=$(model message-definitions-mxconvert-new)
+ctl changeledger-message-definitions-export-level-moved-catch 0 'MOVED +run +MendixSSO\.AppRolesMessages .*same content; export level Hidden to API, as on the app.s other documents' 'MOVED +run +MendixSSO\.TokenRefreshMessageDefinitions ' '!REMOVED' -- python3 $B/changeledger.py $MXO $MXN --decisions $CLD/decisions-part.md
+python3 -c "import json, sys
+s = json.load(open('$FX/models/message-definitions-mxconvert-new.json'))
+for d in s['modules'][0]['docs']:
+    if d['name'] != 'AppRolesResponse': d['data']['ExportLevel'] = 'Hidden'
+json.dump(s, open('$T/md-one-api.json', 'w'))"; python3 $here/lib/mkmodel.py $T/md-one-api.json $T/m/md-one-api > /dev/null
+ctl changeledger-message-definition-alone-api-unexplained-catch 1 'REMOVED +run +MendixSSO\.AppRolesMessages \(MessageDefinitionCollection; AppRolesResponse is different\) UNEXPLAINED' 'MOVED +run +MendixSSO\.TokenRefresh.*same content\)$' -- python3 $B/changeledger.py $MXO $T/m/md-one-api --decisions $CLD/decisions-part.md
 ctl changeledger-same-pass 0 '0 documents removed, 0 widgets removed, 0 widgets replaced, 0 documents added' 'PASS: every removal' \
     -- python3 $B/changeledger.py $LO $LO --decisions $CLD/decisions-part.md
 ctl changeledger-missing-input-error 2 'does not exist' -- python3 $B/changeledger.py $LO $T/nowhere
