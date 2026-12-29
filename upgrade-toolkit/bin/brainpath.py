@@ -11,7 +11,7 @@ setup-container.sh before the rename carry the old path). Drop OLD_NAME and this
 
 `--describe` prints one line, always exit 0, for triage and the gate summary (DV-3): `brain: <path> (from UPG_BRAIN|local.env|tools
 folder|shipped toolkit brain)`, or `brain: none found (looked: ...) - set UPG_BRAIN=<path>`. The search order is unchanged; this only says what it found.
-`--describe --to VERSION`, at the start of a run, adds a line starting `brain: OLD` when the tables do not reach the target, and a line starting
+`--describe --to VERSION[,VERSION]`, at the start of a run, adds, per version, a line starting `brain: OLD` when the tables do not reach the target, and a line starting
 `toolkit: OLD` when this clone does not hold the newest commit of its main branch (GH-429: a run on an 11.18.0 app read a brain that ended at 11.16.1,
 43 commits behind; main had the rows). It asks the clone's own remote with git ls-remote, changes nothing, and says nothing when there is no git or no answer; UPG_TOOLKIT_CHECK=0 leaves the question out.
 
@@ -21,6 +21,7 @@ release-note check never ran unless a person had set UPG_BRAIN.
 import glob
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -112,7 +113,7 @@ def table_age(brain, to):
         text = Path(brain, "baseline", "versions", f"studio-pro-upgrade-{want[0]}.md").read_text(encoding="utf-8")
     except OSError:
         text = ""
-    try:   # a patch without a row an upgrader must know is in the records only
+    try:   # a patch without a row an upgrader must know is in the records only; never the toolkit's own records for another brain
         text += Path(brain).resolve().parent.joinpath("releasenotes", "sp-changes.jsonl").read_text(encoding="utf-8")
     except OSError:
         pass
@@ -130,6 +131,7 @@ def clone_age(root=_REPO):
     """The `toolkit: OLD` line when the clone does not hold the newest commit of its remote's main branch, else None. Reads only."""
     def git(*a):
         r = subprocess.run(["git", "-C", str(root), *a], capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL,
+                           start_new_session=True,   # ssh asks for a passphrase on /dev/tty itself: without a terminal it cannot
                            env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
         return r.returncode, r.stdout.strip()
     if os.environ.get("UPG_TOOLKIT_CHECK") == "0":
@@ -144,8 +146,8 @@ def clone_age(root=_REPO):
         rc, n = git("rev-list", "--count", f"HEAD..{sha}")   # only when the commit was already fetched
     except (OSError, subprocess.SubprocessError):
         return None
-    return (f"toolkit: OLD: this clone is {n + ' commit(s) ' if rc == 0 else ''}behind main, and the shipped brain with it. "
-            f"Before the run starts: git -C {root} pull --ff-only origin main. Never update in the middle of a run")
+    return (f"toolkit: OLD: this clone is {n + ' commit(s) ' if rc == 0 else ''}behind main, and so is the brain it ships. "
+            f"Before the run starts: git -C {shlex.quote(str(root))} pull --ff-only origin main. Never update in the middle of a run")
 
 
 def main(argv):
@@ -153,7 +155,7 @@ def main(argv):
         print(describe())
         to = argv[argv.index("--to") + 1] if "--to" in argv[:-1] else None
         path = find()[0] if to else None
-        for line in ((table_age(path, to) if path else None), clone_age()) if to else ():
+        for line in [table_age(path, t) for t in to.split(",") if path] + [clone_age()] if to else ():
             if line:
                 print(line)
         sys.exit(0)

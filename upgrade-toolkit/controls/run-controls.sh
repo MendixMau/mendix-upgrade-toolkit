@@ -10479,8 +10479,13 @@ git -C $AG/old fetch -q
 ctl brainpath-age-commit-count-catch 0 '^toolkit: OLD: this clone is 1 commit\(s\) behind main' -- age old 11.16.1
 git -C $AG/new remote set-url origin $AG/nowhere
 ctl brainpath-age-no-answer-silent-pass 0 '^brain: .*/new/brain' '!OLD' '!fatal' -- age new 11.18.0
-mkdir -p $AG/new/sub && cp -R $AG/up/upgrade-toolkit $AG/up/brain $AG/new/sub/
-ctl brainpath-age-copy-in-other-repo-silent-pass 0 '^brain: .*/new/sub/brain' '!toolkit: OLD' -- age new/sub 11.18.0
+mkdir -p $AG/old/sub && cp -R $AG/up/upgrade-toolkit $AG/up/brain $AG/old/sub/   # inside a clone that is behind and gets an answer
+ctl brainpath-age-copy-in-other-repo-silent-pass 0 '^brain: .*/old/sub/brain' '!toolkit: OLD' -- age old/sub 11.18.0
+# ssh asks for a passphrase on the terminal, not on stdin: git and what it starts run in a session without one
+printf '#!/bin/sh\necho "ssh session $(python3 -c "import os; print(os.getsid(0))")" > %s/ssh.txt\nexit 1\n' $AG > $AG/ssh.sh; chmod +x $AG/ssh.sh
+git -C $AG/new remote set-url origin ssh://nobody@localhost/x
+ctl brainpath-age-ssh-has-no-terminal-catch 0 '^ssh session [0-9]+$' '^other session$' '!toolkit: OLD' -- sh -c "env -u UPG_BRAIN -u UPG_BRAIN_SHIPPED UPG_TOOLKIT_CHECK=1 GIT_SSH_COMMAND=$AG/ssh.sh HOME=$BPH/empty python3 $AG/new/upgrade-toolkit/bin/brainpath.py --describe --to 11.18.0; cat $AG/ssh.txt; [ \"ssh session \$(python3 -c 'import os; print(os.getsid(0))')\" = \"\$(cat $AG/ssh.txt)\" ] || echo other session"
+ctl brainpath-age-two-rungs-catch 0 'nothing on Studio Pro 11\.12\.9 ' 'nothing on Studio Pro 11\.18\.1 \(the last one before it is 11\.18\.0\)' -- age new 11.12.9,11.18.1
 gbr() ( export HOME="$BPH/empty" UPG_BRAIN_SHIPPED=0; unset UPG_BRAIN; gcase "$@" )
 gbrset() ( export HOME="$BPH/empty" UPG_BRAIN=$RB; gcase "$@" )
 ctl gate-summary-brain-none-catch 0 'Overall: \*\*PASS\*\*' '^brain: none found \(looked: UPG_BRAIN unset' -- gbr brn
@@ -10566,8 +10571,8 @@ else skip brain-index-lists-every-note-once-pass 'no brain/internal/upgrade in t
 # a brainpath.py that crashes must not stop triage (the pipeline runs under set -Eeuo pipefail)
 TKB=$B; mkdir -p $BPH/crash; printf 'import sys\nsys.exit(3)\n' > $BPH/crash/brainpath.py
 ctl pipeline-triage-brain-crash-continues-catch 0 '^continued$' 'brain: not reported' -- bash -c "set -Eeuo pipefail; B=$BPH/crash; WORK=\$(mktemp -d); DRY=0; say() { printf '%s\n' \"\$*\"; }; eval \"\$(sed -n '/# DV-3: which company brain/,/brain.txt/p' \${PIPE:-$TKB/cloud/upgrade-pipeline.sh})\"; echo continued"
-# GH-429: the two OLD lines go into the run's notes, asked for the last target of the ladder
-ctl pipeline-triage-old-brain-noted-catch 0 '^note brain: OLD for this run: it holds nothing on Studio Pro 11\.18\.0' '^note toolkit: OLD: this clone is' -- env -u UPG_BRAIN -u UPG_BRAIN_SHIPPED UPG_TOOLKIT_CHECK=1 HOME="$BPH/empty" bash -c "set -Eeuo pipefail; B=$AG/old/upgrade-toolkit/bin; WORK=\$(mktemp -d); DRY=0; TARGET=11.12.8.1; TARGET2=11.18.0.1; say() { printf '%s\n' \"\$*\"; }; note() { echo \"note \$*\"; }; eval \"\$(sed -n '/# DV-3: which company brain/,/done < .*brain.txt/p' $TKB/cloud/upgrade-pipeline.sh)\""
+# GH-429: the two OLD lines go into the run's notes, asked for both targets of the ladder
+ctl pipeline-triage-old-brain-noted-catch 0 '^note brain: OLD for this run: it holds nothing on Studio Pro 11\.12\.9' '^note brain: OLD for this run: it holds nothing on Studio Pro 11\.18\.0' '^note toolkit: OLD: this clone is' -- env -u UPG_BRAIN -u UPG_BRAIN_SHIPPED UPG_TOOLKIT_CHECK=1 HOME="$BPH/empty" bash -c "set -Eeuo pipefail; B=$AG/old/upgrade-toolkit/bin; WORK=\$(mktemp -d); DRY=0; TARGET=11.12.9.1; TARGET2=11.18.0.1; say() { printf '%s\n' \"\$*\"; }; note() { echo \"note \$*\"; }; eval \"\$(sed -n '/# DV-3: which company brain/,/done < .*brain.txt/p' $TKB/cloud/upgrade-pipeline.sh)\""
 ctl gate-changes-ledger-written-pass 0 '^Changes: 5 ' -- sh -c "head -3 $GI/w/CHANGES.md | tail -1"
 ctl gate-changes-accept-files-pass 0 '\| ALLOW \| x \| \(no reason written\)' '\| SMOKE_SHOT_ACCEPT \| x \|' '\| LOG_ALLOW \| x \|' '!\| JOURNEY_SHOT_ACCEPT' -- sh -c "grep -E 'ALLOW|ACCEPT' $GI/w/CHANGES.md"
 # stepupdate and the pipeline: the toolkit's own commits carry the trailers

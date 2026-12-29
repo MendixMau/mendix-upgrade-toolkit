@@ -6,7 +6,7 @@ Paths: `B=$TK/bin` (`TK` = the folder that holds SKILL.md, see there),
 `EA=$UPG_SCANNER` (the optional upgrade scanner's folder; also read from `UPG_SCANNER=` in `~/.config/upgrade-toolkit/local.env`),
 `BR=$(python3 $B/brainpath.py)` (company brain, plain markdown: $UPG_BRAIN, UPG_BRAIN= in local.env, else the ~/Mendix/*-brain
 with version tables, else the brain this repo ships (`brain`); the scripts find it the same way).
-Run `python3 $B/brainpath.py --describe --to <target>` once and quote its first line (`brain: <path> (from ...)` or
+Run `python3 $B/brainpath.py --describe --to <target>` (two rungs: `--to <first>,<second>`) once and quote its first line (`brain: <path> (from ...)` or
 `brain: none found (looked: ...)`) in your first triage message and in `$W/brain.txt` (DV-3; the pipeline writes it there).
 A line `brain: OLD` or `toolkit: OLD` below it means this run would miss release notes: say it to the person before anything changes, with the update
 command it names. Update only before the run starts, never in the middle. If it cannot be updated, read the notes it names on docs.mendix.com yourself (GH-429).

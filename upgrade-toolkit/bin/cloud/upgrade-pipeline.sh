@@ -1464,9 +1464,9 @@ Decide, in writing: (a) wrap it in a host app (an app with a home page, a theme 
   # impact map of the old app alone (always-on journey set, steps/journeys.md)
   must python3 "$B/impact_map.py" "$WORK/original.mpr" "$WORK/original.mpr" --out "$WORK/impact-base.json"
   # DV-3: which company brain this run uses (or that none was found), once, from the same script the gate summary asks
-  # GH-429: and whether it is older than the target, or this toolkit clone is behind main (a line with OLD goes into the run's notes too)
-  if [ "$DRY" = 1 ]; then say "+ brainpath.py --describe --to ${TARGET2:-$TARGET}"; else
-    python3 "$B/brainpath.py" --describe --to "${TARGET2:-$TARGET}" 2>&1 | tee "$WORK/brain.txt" || say "brain: not reported (brainpath.py failed)"; fi
+  # GH-429: and whether it is older than a target of the ladder, or this toolkit clone is behind main (a line with OLD goes into the run's notes too)
+  if [ "$DRY" = 1 ]; then say "+ brainpath.py --describe --to $TARGET${TARGET2:+,$TARGET2}"; else
+    python3 "$B/brainpath.py" --describe --to "$TARGET${TARGET2:+,$TARGET2}" 2>&1 | tee "$WORK/brain.txt" || say "brain: not reported (brainpath.py failed)"; fi
   [ "$DRY" = 1 ] || while IFS= read -r l; do case $l in "brain: OLD"* | "toolkit: OLD"*) note "$l" ;; esac; done < "$WORK/brain.txt"
   # AGO1: an owner's keep on the NOT PICKED stop writes the plan here, before the release impact reads module-jumps.txt
   [ "$DRY" = 1 ] || [ -f "$WORK/plan.txt" ] || modplan_keep_apply || true
