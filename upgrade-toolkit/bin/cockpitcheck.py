@@ -11,7 +11,7 @@ Rules (each line of output names one):
   wait-no-ask      a row whose plan cell asks for an approval ("Not approved yet", "Needs your OK") while the plan is signed
                    and Blocked on you does not hold that item
   stop-no-ask      the red stop bar says the run waits for you, and Blocked on you is empty
-  stop-and-running the stop bar and the "Running now" bar at the same time
+  stop-and-running the stop bar and a running step at the same time
   ask-no-evidence  a plan question card that lists no element, file or finding behind it (evidence.py found nothing)
   count-mismatch   a Blocked on you card that "for you now" does not list while the run is stopped for a person
   keep-recommended a module card that recommends keeping the old version without a reason and an end date (an edit is no

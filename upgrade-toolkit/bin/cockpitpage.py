@@ -1240,15 +1240,15 @@ def build_model(work):
             "stopped": stopinfo, "failed": {"step": failed[0], "code": failed[1], "cmd": failed[2], "log": failed[3]} if failed else None}
 
 
-# --live: poll the server's status (the "Running now" bar, in place) and stamp, reload on change and keep the scroll place; an open drawer holds the reload until it closes
+# --live: poll the server's status (the minutes, count and tool of the running step, in place, only while it is the step this page shows) and stamp, reload on change from the stamp this page was served with and keep the scroll place; an open drawer holds the reload until it closes
 LIVE_JS = """<script>window.UPG_LIVE=true;</script><script>
-(function(){var k="cockpit-scroll",s=null,due=false;
+(function(){var k="cockpit-scroll",s=window.UPG_STAMP||null,due=false;
 try{var y=sessionStorage.getItem(k);if(y!==null){sessionStorage.removeItem(k);window.scrollTo(0,+y);}}catch(e){}
-function reload(){try{sessionStorage.setItem(k,String(window.scrollY));}catch(e){}location.reload();}
-function run(r){var b=document.getElementById("nowrun");if(!b)return;if(!r||r.state==="idle"){b.hidden=true;return;}
-var w=[r.mins?r.mins+" min":"just started"];if(r.tool)w.push("now in "+r.tool);if(r.said)w.push(r.said);
-b.querySelector("b").textContent="Running now: "+r.text+" ("+r.step+")";b.querySelector("small").textContent=w.join(" \u00b7 ");b.hidden=false;}
-setInterval(function(){fetch("status",{cache:"no-store"}).then(function(r){return r.json();}).then(run).catch(function(){});},3000);
+function reload(){if(window.upgKeep)window.upgKeep();try{sessionStorage.setItem(k,String(window.scrollY));}catch(e){}location.reload();}
+function set(n,t){document.querySelectorAll("[data-live-"+n+"]").forEach(function(e){if(e.textContent!==t)e.textContent=t;});}
+function run(r){var p=document.getElementById("prog");if(!r||r.state==="idle"||!p||p.dataset.running!==r.step)return;
+set("mins",r.mins?r.mins+" min":"less than a minute");set("count",r.count?" \u00b7 "+r.count:"");set("tool",r.tool?" \u00b7 now in "+r.tool:"");}
+function ask(){fetch("status",{cache:"no-store"}).then(function(r){return r.json();}).then(run).catch(function(){});}ask();setInterval(ask,3000);
 setInterval(function(){var dr=document.getElementById("drawer"),qo=document.querySelector("dialog.qdlg[open]");if(due){if((!dr||dr.hidden)&&!qo)reload();return;}
 fetch("stamp",{cache:"no-store"}).then(function(r){return r.text();}).then(function(t){if(s===null)s=t;else if(t!==s){due=true;if((!dr||dr.hidden)&&!qo)reload();}}).catch(function(){});},3000);})();
 (function(){var root=document.documentElement,names=function(){return document.querySelectorAll("input.byname");};
@@ -1288,12 +1288,12 @@ def main():
     if not os.path.isdir(a.work):
         print(f"cockpitpage: no work folder {a.work}", file=sys.stderr)
         return 2
-    import cockpitmatrix
+    import cockpitmatrix, cockpitprogress
     model = build_model(a.work)
     matrix = cockpitmatrix.build(a.work, model)
-    page = cockpitmatrix.render(model, matrix, live=a.live)
+    page = cockpitmatrix.render(model, matrix, live=a.live, progress=cockpitprogress.section(a.work, a.live, matrix["brief"]["act"]))
     if a.standalone:
-        page = '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">\n' + page.replace("<style>", "<style>", 1).replace("\n<div class=\"wrap\">", "\n</head><body>\n<div class=\"wrap\">", 1) + (LIVE_JS if a.live else "") + "</body></html>\n"
+        page = '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">\n' + page.replace("<style>", "<style>", 1).replace("\n<div class=\"wrap\">", "\n</head><body>\n<div class=\"wrap\">", 1) + (LIVE_JS + f"<script>{cockpitprogress.LIVE_JS}</script>\n" if a.live else "") + "</body></html>\n"
     tmp = a.out + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         f.write(page)

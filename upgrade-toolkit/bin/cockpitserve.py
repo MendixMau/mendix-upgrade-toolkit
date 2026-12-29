@@ -4,12 +4,14 @@
   cockpitserve.py --dir D [--port N] [--idle-exit SECONDS]
 
 A file opened from disk cannot see that it changed; this tiny server can. It binds 127.0.0.1 on a free port (--port N: that one, so an open tab keeps working after a restart) and serves:
-  /          D/COCKPIT-view.html (cockpitpage.py --standalone --live writes it)
+  /          D/COCKPIT-view.html (cockpitpage.py --standalone --live writes it), with the change stamp of exactly this version in it: a page
+             that is written again before the tab first asks for /stamp is seen as changed too
   /status    the step running now (cockpitpage.running on the rung named in D/.cockpit-work): step, minutes, the script it
-             is in and its last line; the page fills its "Running now" bar from it every few seconds, without a reload.
+             is in, its last line and the count of user paths it has walked ("count", or ""); the page keeps the minutes, the count and
+             the script of the running step from it, without a reload.
              Never null: with nothing to report it says why, {"state": "idle", "reason": "no-work-dir"} (D/.cockpit-work
              is missing or empty: the pipeline has named no rung) or {"state": "idle", "reason": "no-step-running"}
-             (the rung has no live step). A running step has no "state" key; the page hides its bar on state idle.
+             (the rung has no live step). A running step has no "state" key.
   /stamp     the page's change stamp (mtime in ns); the page polls it every few seconds and reloads when it moves.
              Every /stamp request also touches D/.cockpit-seen: the pipeline reads that heartbeat to know a tab is open,
              and opens the page again at the next step when no tab has asked for a while (cockpit_live in upgrade-pipeline.sh).
@@ -28,6 +30,7 @@ import argparse, http.server, json, os, subprocess, sys, tempfile, threading, ti
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cockpitpage  # noqa: E402
+import cockpitprogress  # noqa: E402
 import signer  # noqa: E402
 
 VIEW = "COCKPIT-view.html"
@@ -102,6 +105,8 @@ def main():
             elif path == "/status":   # the step running now in the rung the pipeline named (.cockpit-work), else an idle object that says why (DV-14)
                 work = (cockpitpage.rd(os.path.join(d, ".cockpit-work")) or "").strip()
                 run = cockpitpage.running(work) if work else None
+                if run:
+                    run["count"] = cockpitprogress.live_count(work, run)
                 body = json.dumps(run or {"state": "idle", "reason": "no-step-running" if work else "no-work-dir"}).encode()
                 ctype = "application/json"
             elif path == "/who":
@@ -109,8 +114,8 @@ def main():
                 body = json.dumps({"name": name, "ask": not signer.is_name(name)}).encode()
                 ctype = "application/json"
             elif path in ("/", "/" + VIEW) and os.path.exists(view):
-                with open(view, "rb") as f:
-                    body = f.read()
+                with open(view, "rb") as f:   # the stamp of the file that is open here, not of one written since
+                    body = f.read().replace(b"window.UPG_LIVE=true;", b'window.UPG_LIVE=true;window.UPG_STAMP="%d";' % os.fstat(f.fileno()).st_mtime_ns, 1)
                 ctype = "text/html; charset=utf-8"
             else:
                 self.send_error(404)
