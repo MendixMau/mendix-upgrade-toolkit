@@ -127,6 +127,7 @@ unset UPG_EXTRA UPG_ENV_FILE UPG_CA UPG_DRYRUN UPG_NAME
 # .../copilot-chat/debugCommand") split it, and 11 controls failed exit 127 on a healthy toolkit (2026-11-17)
 PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -v ' ' | paste -sd: -); export PATH
 export UPG_COCKPIT_OPEN=0   # a control run never opens browser tabs (the live-cockpit controls turn it on with a stub opener)
+export UPG_TOOLKIT_CHECK=0   # a control run never asks GitHub whether this clone is behind main (the brainpath-age controls ask local repos)
 # Two suites on one machine share the mig-pg container: with fixed database names one run dropped the other's fixture
 # mid-control and 3 park/smoke-users controls FAILed on healthy branches (2026-11-19). Each run has its own names.
 export CTLDB=$$
@@ -10466,6 +10467,20 @@ ctl brainpath-gf10-shipped-catch 0 '/brain \(from shipped toolkit brain\)$' '!co
 ctl brainpath-gf10-shipped-plain-pass 0 '/brain$' '!company-brain-test' -- env -u UPG_BRAIN -u UPG_BRAIN_SHIPPED HOME="$BPH/empty" python3 $B/brainpath.py
 ctl brainpath-gf10-upg-brain-first-pass 0 "^brain: $RB \\(from UPG_BRAIN\\)\$" -- env -u UPG_BRAIN_SHIPPED HOME="$BPH/empty" UPG_BRAIN=$RB python3 $B/brainpath.py --describe
 ctl brainpath-gf10-home-brain-first-pass 0 '^brain: .*/Mendix/acme-brain \(from tools folder\)$' -- env -u UPG_BRAIN -u UPG_BRAIN_SHIPPED HOME="$BPH/h3" python3 $B/brainpath.py --describe
+# GH-429: at the start of a run, is the brain older than the target, and is this clone behind the main branch of its own remote? Local repos, no network
+AG=$BPH/age; mkdir -p $AG/up/upgrade-toolkit/bin $AG/up/brain/baseline/versions; cp $B/brainpath.py $AG/up/upgrade-toolkit/bin/
+printf '| version | date |\n|---|---|\n| 11.16.1 | x |\n| 11.12.8 | x |\n' > $AG/up/brain/baseline/versions/studio-pro-upgrade-11.md
+(cd $AG/up && git init -q -b main . && git add . && git commit -qm one && cd .. && git clone -q up old && cd up && echo '| 11.18.0 | x |' >> brain/baseline/versions/studio-pro-upgrade-11.md && git commit -qam two && cd .. && git clone -q up new)
+age() { env -u UPG_BRAIN -u UPG_BRAIN_SHIPPED UPG_TOOLKIT_CHECK=1 HOME="$BPH/empty" python3 $AG/$1/upgrade-toolkit/bin/brainpath.py --describe --to $2; }
+ctl brainpath-age-old-brain-and-clone-catch 0 '^brain: .*/old/brain \(from shipped' '^brain: OLD for this run: it holds nothing on Studio Pro 11\.18\.0 \(the last one before it is 11\.16\.1\)' '^toolkit: OLD: this clone is behind main.*git -C .*/old pull --ff-only origin main' -- age old 11.18.0.12345
+ctl brainpath-age-patch-inside-line-catch 0 'nothing on Studio Pro 11\.12\.9 \(the last one before it is 11\.12\.8\)' '!toolkit: OLD' -- age new 11.12.9
+ctl brainpath-age-current-pass 0 '^brain: .*/new/brain' '!OLD' -- age new 11.18.0
+git -C $AG/old fetch -q
+ctl brainpath-age-commit-count-catch 0 '^toolkit: OLD: this clone is 1 commit\(s\) behind main' -- age old 11.16.1
+git -C $AG/new remote set-url origin $AG/nowhere
+ctl brainpath-age-no-answer-silent-pass 0 '^brain: .*/new/brain' '!OLD' '!fatal' -- age new 11.18.0
+mkdir -p $AG/new/sub && cp -R $AG/up/upgrade-toolkit $AG/up/brain $AG/new/sub/
+ctl brainpath-age-copy-in-other-repo-silent-pass 0 '^brain: .*/new/sub/brain' '!toolkit: OLD' -- age new/sub 11.18.0
 gbr() ( export HOME="$BPH/empty" UPG_BRAIN_SHIPPED=0; unset UPG_BRAIN; gcase "$@" )
 gbrset() ( export HOME="$BPH/empty" UPG_BRAIN=$RB; gcase "$@" )
 ctl gate-summary-brain-none-catch 0 'Overall: \*\*PASS\*\*' '^brain: none found \(looked: UPG_BRAIN unset' -- gbr brn
@@ -10551,6 +10566,8 @@ else skip brain-index-lists-every-note-once-pass 'no brain/internal/upgrade in t
 # a brainpath.py that crashes must not stop triage (the pipeline runs under set -Eeuo pipefail)
 TKB=$B; mkdir -p $BPH/crash; printf 'import sys\nsys.exit(3)\n' > $BPH/crash/brainpath.py
 ctl pipeline-triage-brain-crash-continues-catch 0 '^continued$' 'brain: not reported' -- bash -c "set -Eeuo pipefail; B=$BPH/crash; WORK=\$(mktemp -d); DRY=0; say() { printf '%s\n' \"\$*\"; }; eval \"\$(sed -n '/# DV-3: which company brain/,/brain.txt/p' \${PIPE:-$TKB/cloud/upgrade-pipeline.sh})\"; echo continued"
+# GH-429: the two OLD lines go into the run's notes, asked for the last target of the ladder
+ctl pipeline-triage-old-brain-noted-catch 0 '^note brain: OLD for this run: it holds nothing on Studio Pro 11\.18\.0' '^note toolkit: OLD: this clone is' -- env -u UPG_BRAIN -u UPG_BRAIN_SHIPPED UPG_TOOLKIT_CHECK=1 HOME="$BPH/empty" bash -c "set -Eeuo pipefail; B=$AG/old/upgrade-toolkit/bin; WORK=\$(mktemp -d); DRY=0; TARGET=11.12.8.1; TARGET2=11.18.0.1; say() { printf '%s\n' \"\$*\"; }; note() { echo \"note \$*\"; }; eval \"\$(sed -n '/# DV-3: which company brain/,/done < .*brain.txt/p' $TKB/cloud/upgrade-pipeline.sh)\""
 ctl gate-changes-ledger-written-pass 0 '^Changes: 5 ' -- sh -c "head -3 $GI/w/CHANGES.md | tail -1"
 ctl gate-changes-accept-files-pass 0 '\| ALLOW \| x \| \(no reason written\)' '\| SMOKE_SHOT_ACCEPT \| x \|' '\| LOG_ALLOW \| x \|' '!\| JOURNEY_SHOT_ACCEPT' -- sh -c "grep -E 'ALLOW|ACCEPT' $GI/w/CHANGES.md"
 # stepupdate and the pipeline: the toolkit's own commits carry the trailers

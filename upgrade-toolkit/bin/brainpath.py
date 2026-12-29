@@ -11,12 +11,17 @@ setup-container.sh before the rename carry the old path). Drop OLD_NAME and this
 
 `--describe` prints one line, always exit 0, for triage and the gate summary (DV-3): `brain: <path> (from UPG_BRAIN|local.env|tools
 folder|shipped toolkit brain)`, or `brain: none found (looked: ...) - set UPG_BRAIN=<path>`. The search order is unchanged; this only says what it found.
+`--describe --to VERSION`, at the start of a run, adds a line starting `brain: OLD` when the tables do not reach the target, and a line starting
+`toolkit: OLD` when this clone does not hold the newest commit of its main branch (GH-429: a run on an 11.18.0 app read a brain that ended at 11.16.1,
+43 commits behind; main had the rows). It asks the clone's own remote with git ls-remote, changes nothing, and says nothing when there is no git or no answer; UPG_TOOLKIT_CHECK=0 leaves the question out.
 
 Cold test WM1: the default was the literal text ~/Mendix/<company>-brain, which never matches a folder, so the
 release-note check never ran unless a person had set UPG_BRAIN.
 """
 import glob
 import os
+import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -97,9 +102,60 @@ def describe():
     return "brain: none found (looked: " + ", ".join(looked) + ") - set UPG_BRAIN=<path>"
 
 
-if __name__ == "__main__":
-    if "--describe" in sys.argv[1:]:
+def table_age(brain, to):
+    """The `brain: OLD` line when the tables hold no row at or above the target in its own minor line (11.18 for 11.18.0), else None."""
+    want = tuple(int(x) for x in re.findall(r"\d+", to)[:3])
+    if len(want) < 2:
+        return None
+    want += (0,) * (3 - len(want))
+    try:
+        text = Path(brain, "baseline", "versions", f"studio-pro-upgrade-{want[0]}.md").read_text(encoding="utf-8")
+    except OSError:
+        text = ""
+    try:   # a patch without a row an upgrader must know is in the records only
+        text += Path(brain).resolve().parent.joinpath("releasenotes", "sp-changes.jsonl").read_text(encoding="utf-8")
+    except OSError:
+        pass
+    rows = {tuple(map(int, m)) for m in re.findall(r'(?:^\| |"version": ")(\d+)\.(\d+)\.(\d+)', text, re.M)}
+    line = [r for r in rows if r[:2] == want[:2]]
+    if line and max(line) >= want:
+        return None
+    ends = max(line or [r for r in rows if r < want], default=None)
+    return (f"brain: OLD for this run: it holds nothing on Studio Pro {'.'.join(map(str, want))}"
+            + (f" (the last one before it is {'.'.join(map(str, ends))})" if ends else "")
+            + ". Read the release notes above that on docs.mendix.com/releasenotes/studio-pro/, or update the brain before the run")
+
+
+def clone_age(root=_REPO):
+    """The `toolkit: OLD` line when the clone does not hold the newest commit of its remote's main branch, else None. Reads only."""
+    def git(*a):
+        r = subprocess.run(["git", "-C", str(root), *a], capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL,
+                           env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+        return r.returncode, r.stdout.strip()
+    if os.environ.get("UPG_TOOLKIT_CHECK") == "0":
+        return None
+    try:
+        if Path(git("rev-parse", "--show-toplevel")[1] or os.devnull).resolve() != Path(root).resolve():
+            return None   # a copy without its own .git, for example inside somebody else's repository
+        rc, out = git("ls-remote", "origin", "refs/heads/main")
+        sha = out.split()[0] if rc == 0 and out else ""
+        if not sha or git("merge-base", "--is-ancestor", sha, "HEAD")[0] == 0:
+            return None
+        rc, n = git("rev-list", "--count", f"HEAD..{sha}")   # only when the commit was already fetched
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return (f"toolkit: OLD: this clone is {n + ' commit(s) ' if rc == 0 else ''}behind main, and the shipped brain with it. "
+            f"Before the run starts: git -C {root} pull --ff-only origin main. Never update in the middle of a run")
+
+
+def main(argv):
+    if "--describe" in argv:
         print(describe())
+        to = argv[argv.index("--to") + 1] if "--to" in argv[:-1] else None
+        path = find()[0] if to else None
+        for line in ((table_age(path, to) if path else None), clone_age()) if to else ():
+            if line:
+                print(line)
         sys.exit(0)
     path, how = find()
     if path:
@@ -107,3 +163,7 @@ if __name__ == "__main__":
         sys.exit(0)
     print(how, file=sys.stderr)
     sys.exit(1)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
