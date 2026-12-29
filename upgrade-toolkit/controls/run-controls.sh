@@ -13557,14 +13557,17 @@ ctl decisions-add-unknown-item-catch 2 'unknown item' -- $CK add-bad
 ctl decisions-signoff-chat-refused-catch 0 'not signed: a sign-off in chat needs --plan CODE' 'rc=2' 'ledger untouched' -- $CK signoff-chat
 ctl decisions-signoff-chat-never-signs-pass 0 '^0$' -- $CK signoff-chat-apply
 # the plan signed in the chat: the person's own words, for the plan they saw, once; everything else is refused and writes nothing
-ctl decisions-sign-chat-pass 0 '^To sign, type: I sign, ' '--plan aaaaaaaa' '^decisions: the plan is signed by Ana Jansen in chat \(plan aaaaaaaa\)' 'already signed in the ledger' 'chat sign-off, plan aaaaaaaa' '^Signed-off: Ana Jansen DATE$' '^signed$' '^Already signed by Ana Jansen' 'already signed by Ana Jansen on ' -- $CK sign-good
+ctl decisions-sign-chat-pass 0 '^To sign, type: I sign, ' '--plan [0-9a-f]{8} ' '^decisions: the plan is signed by Ana Jansen in chat \(plan [0-9a-f]{8}\)' 'already signed in the ledger' 'chat sign-off, plan aaaaaaaa' '^Signed-off: Ana Jansen DATE$' '^signed$' '^Already signed by Ana Jansen' 'already signed by Ana Jansen on ' -- $CK sign-good
 ctl decisions-sign-chat-words-catch 0 '^ok \[I sign - Ana Jansen\.\] decisions: the plan is signed' '^ok \[yes, .*signed by' '^ok \[Ana Jansen, .*signed by' '^no \[go ahead\] .*is not a signature of Ana Jansen.*ledger untouched' '^no \[I do not sign, .*ledger untouched' '^no \[I sign if .*ledger untouched' '^no \[should .*ledger untouched' '!^no .*signed by' '!^ok .*not signed' -- $CK sign-words
 ctl decisions-sign-chat-code-and-name-catch 0 'needs --plan CODE' 'bbbbbbbb is not the code of the plan as it is now' "'agent \(auto\)' is not a person's name" '!signed by' '!^[1-9]' -- $CK sign-code
+ctl decisions-sign-chat-odd-names-catch 0 '^no \[the plan\] .*ledger untouched' '^no \[Go Ahead\] .*ledger untouched' '^no \[nothing\] .*ledger untouched' '^no \[Not\] .*ledger untouched' '^ok \[Zoë .*signed by Zoë' '^ok \[Will Go\] .*signed by Will Go' -- $CK sign-names
+ctl decisions-sign-chat-other-text-same-inputs-catch 0 '^before: .*is not the code of the plan as it is now.*ledger untouched' 'sign-off ignored' '^0$' '^answer changed: .*is not the code of the plan' -- $CK sign-text
+ctl decisions-summary-shows-every-risk-pass 0 '^      risk: HIGH data risk: a wrong key makes stored secrets' '^items 18 risks 18 of 18$' '^  P-5 .*: keep the old key \(by Cleo Vos\)$' -- $CK sign-risk
 ctl decisions-sign-chat-unattended-catch 0 'this run is unattended, so nobody is in the chat' '^This run is unattended: sign with the page button' 'this run is auto, so nobody' '!signed by' -- $CK sign-alone
 ctl decisions-sign-chat-own-question-first-catch 0 '^First: 1 question needs your own answer$' '^Answer that question first' "not signed: this question needs the person's own answer first: P-1 " '^ledger untouched$' '^  P-1 .*replace with the Marketplace equivalent \(by Ana\)' '^decisions: the plan is signed by Ana Jansen' -- $CK sign-own
 ctl decisions-sign-chat-paused-catch 0 'PAUSED by the owner' '^ledger untouched$' -- $CK sign-paused
 ctl decisions-sign-chat-changed-plan-ignored-catch 0 'sign-off ignored' '^0$' -- $CK sign-changed
-ctl decisions-sign-chat-forged-row-ignored-catch 0 'sign-off ignored' '^0$' '!^1$' '!line written' -- $CK sign-forged
+ctl decisions-sign-chat-forged-row-ignored-catch 0 'go ahead.* lines 0$' '^\[del r\["said"\]\] lines 0$' '^\[del r\["shown"\]\] lines 0$' 'agent \(auto\).* lines 0$' 'import.* lines 0$' '^\[pass\] lines 1$' -- $CK sign-forged
 ctl decisions-import-idempotent-pass 0 'imported 1 row' 'imported 0 row' '"by": "Cleo"' '"source": "page"' -- $CK import
 ctl decisions-apply-writes-by-who-via-what-catch 0 'by Ana via chat: intended' 'P-1 \| Gridmod \| module \| replace with the Marketplace equivalent.*DECIDED' -- $CK apply
 ctl decisions-apply-idempotent-pass 0 'same after second apply' '^2$' -- $CK apply-idem

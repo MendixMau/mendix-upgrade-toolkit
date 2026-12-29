@@ -8,7 +8,7 @@
   decisions.py summary --work W          the plan in plain words, to show before a person signs in chat
   decisions.py add     --work W --item signoff --choice sign --by NAME --source chat --plan CODE --said "WORDS THE PERSON TYPED"
 
-Row: {item, choice, by, at, source: page|chat, reason?, plan_hash? (sign-off only), said? (sign-off in chat only)}. The last row per item wins; older rows stay.
+Row: {item, choice, by, at, source: page|chat, reason?, plan_hash? (sign-off only), said?, shown? (sign-off in chat only)}. The last row per item wins; older rows stay.
 An answer on an item that is no longer open but was answered before (a stop the chat answer already closed while the page still
 showed it, TCR-15) is not "unknown": the same choice is kept as a confirmation row (confirms, consumed), another one is refused
 with who answered first. One other choice is taken: a person's "fix" (or "repair") on an accepted regression or data row takes the accept back;
@@ -25,7 +25,7 @@ apply turns the ledger into what the pipeline already reads, every line ending i
   - the sign-off: PROPOSAL.md section 6 gets `Signed-off: NAME date`;
   - a "send" answer on the learnings card (learnings:<hash>) runs submit-learnings.sh on <work>/learnings once (send_learnings).
 
-SIGN-OFF RULE. Only the person signs; the agent records it. Two ways, both tied to the plan the person saw (its hash; a changed plan
+SIGN-OFF RULE. Only the person signs; the agent records it. Two ways, both tied to the plan the person saw (its hash, and in chat also its text; a changed plan
 clears the sign-off):
   - the cockpit page: `import` carries the row from the page's signoffs collection. A row whose name is still an opaque viewer id
     (u_...) is not written: give import --names FILE ({"u_...": "Name"}).
@@ -42,7 +42,7 @@ A sign-off is never a step approval here: proposal.py approves the steps that no
 
 Exit: 0 ok, 2 usage or refused input.
 """
-import argparse, contextlib, datetime, fnmatch, io, json, os, re, subprocess, sys, unicodedata
+import argparse, contextlib, datetime, fnmatch, hashlib, io, json, os, re, subprocess, sys, unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cockpitpage  # noqa: E402
@@ -343,6 +343,7 @@ def data_id(w, model, item):
     return ids[0] if len(ids) == 1 else item
 
 
+NO_NAME = set("yes ok okay hereby the this upgrade plan not nothing never if unless when but ahead".split())   # no person's name holds one of these
 SIGN_WORDS = set("yes ok okay hereby the this upgrade plan and".split())   # what may stand beside "I sign" and the name
 
 
@@ -353,10 +354,15 @@ def words(s):
 def signs(by, said):
     """Are these typed words a signature of `by`? The whole name, "I sign", and nothing that could be a condition or a question."""
     name, left = words(by), words(said)
-    if not name or "?" in str(said):
+    if not name or NO_NAME & set(name) or name in (["go"], ["no"]):
+        return False
+    if re.search(r"[^\w\s.,;:!()'\"`´‘’“”‐-―-]", unicodedata.normalize("NFC", str(said))):   # a question mark in any script, an emoji
         return False
     for part in (name, ["i", "sign"]):
         i = next((n for n in range(len(left)) if left[n:n + len(part)] == part), None)
+        if i is None and part[0] == "i" and left[:3] == ["i", ",", "sign"]:   # "I, NAME, sign"
+            left[:3] = [","]
+            continue
         if i is None:
             return False
         left[i:i + len(part)] = [","]   # a mark, so that words around it never join
@@ -371,21 +377,42 @@ def alone(w):
 
 
 def plan_questions(w, model):
-    """(own, rest): the open plan questions that need a person's own answer, and those that signing answers with their recommendation."""
-    own, rest = [], []
-    for i in open_items(w, model):
+    """(own, rest, given): the open plan questions that need a person's own answer, those that signing answers with their
+    recommendation, and those answered already, each as (item, answer in full, who)."""
+    own, rest, given = [], [], []
+    last, md = lastmap(load(w)), cockpitpage.parse_decisions_md(cockpitpage.rd(os.path.join(w, "DECISIONS.md")))
+    still = {i["id"] for i in open_items(w, model)}
+    for i in model["items"]:
         if i["kind"] != "plan-choice":
             continue
         rewrite = bool(i["options"]) and i["options"][0]["label"].lower().startswith(javaapi.REWRITE_OPTION)   # the Java rewrite: always an explicit answer
-        if not i.get("hidden") or (i.get("assumed") and (i.get("nowait") or rewrite)):
+        row = md.get(i["id"]) or []
+        if i["id"] in still and (not i.get("hidden") or (i.get("assumed") and (i.get("nowait") or rewrite))):
             own.append(i)
-        elif i.get("assumed"):   # else DECISIONS.md already holds an answer
+        elif i["id"] in last and i["id"] not in still:
+            r = last[i["id"]]
+            given.append((i, next((o["label"] for o in i["options"] if o["key"] == r.get("choice")), str(r.get("choice"))), str(r.get("by"))))
+        elif len(row) > 5 and not i.get("assumed"):   # DECISIONS.md holds the answer
+            given.append((i, row[2], row[4] if row[4] not in ("", "-") else "DECISIONS.md, no name"))
+        else:
             rest.append(i)
-    return own, rest
+    return own, rest, given
 
 
-def plan_code(model):
-    return (model["planHash"] or "")[:8]
+def digest(x):
+    return hashlib.sha256(json.dumps(x, sort_keys=True).encode()).hexdigest()
+
+
+def plan_shown(P, model):
+    """A hash over what the person signs: the plan inputs and every item of sections 2, 3 and 4 as written (not the answer lines, which the toolkit fills in)."""
+    return digest([model["planHash"], P["title"]] + [[i["text"], {k: v for k, v in i["sub"].items() if k != "answer"}] for k in ("sec2", "sec3", "sec4") for i in P[k]])
+
+
+def plan_code(w, P, model):
+    """The code the summary ends with: the plan as shown and the answers given so far. "" without a plan to sign."""
+    if not model["planHash"]:
+        return ""
+    return digest([plan_shown(P, model), [[i["id"], cockpitpage.short(t, 110), who] for i, t, who in plan_questions(w, model)[2]]])[:8]
 
 
 def cmd_sign(a):
@@ -406,31 +433,32 @@ def cmd_sign(a):
         die(f"not signed: \"{clean(a.said)}\" is not a signature of {by}. The person types it, nothing else added: I sign, {by}. An answer like \"go ahead\" does not sign, and a condition is an answer to a question first", 2)
     model = cockpitpage.build_model(w)
     P = cockpitpage.parse_proposal(cockpitpage.rd(os.path.join(w, "PROPOSAL.md")))
-    if not P["present"] or not plan_code(model):
-        die("not signed: there is no plan to sign (no PROPOSAL.md)", 2)
+    if not P["present"] or not model["planHash"]:
+        die("not signed: there is no plan to sign (no PROPOSAL.md, or one without its inputs-hash line: rerun the propose step)", 2)
     if P["signed"]:
         die(f"already signed by {P['signed'][0]} on {P['signed'][1]}", 2)
     if P["paused"]:
         die("not signed: the plan is PAUSED by the owner (they remove the Status line first)", 2)
-    if a.plan.lower() != plan_code(model):
-        die(f"not signed: {a.plan} is not the code of the plan as it is now. It changed, or the code was mistyped. {how}", 2)
-    own, _ = plan_questions(w, model)
+    own = plan_questions(w, model)[0]
     if own:
         die("not signed: " + ("this question needs" if len(own) == 1 else "these questions need") + " the person's own answer first: "
             + "; ".join(f"{i['id']} {i.get('ask') or i['title']}" for i in own) + f". Then show the summary again (decisions.py summary --work {w})", 2)
+    code, shown = plan_code(w, P, model), plan_shown(P, model)
+    if a.plan.lower() != code:
+        die(f"not signed: {a.plan} is not the code of the plan as it is now. It changed, or the code was mistyped. {how}", 2)
     rows = load(w)
-    if any(r.get("item") == "signoff" and r.get("plan_hash") == model["planHash"] and signed_row(r) for r in rows):
+    if any(r.get("item") == "signoff" and r.get("plan_hash") == model["planHash"] and signed_row(r, shown) for r in rows):
         print("decisions: this plan is already signed in the ledger; rerun the pipeline")
         return 0
-    rows.append({"item": "signoff", "choice": "sign", "by": by, "at": now(), "source": "chat", "plan_hash": model["planHash"], "said": clean(a.said)})
+    rows.append({"item": "signoff", "choice": "sign", "by": by, "at": now(), "source": "chat", "plan_hash": model["planHash"], "shown": shown, "said": clean(a.said)})
     save(w, rows)
-    print(f"decisions: the plan is signed by {by} in chat (plan {plan_code(model)}); rerun the pipeline to go on")
+    print(f"decisions: the plan is signed by {by} in chat (plan {code}); rerun the pipeline to go on")
     return 0
 
 
-def signed_row(r):
-    """Is a ledger row a sign-off that counts: from the page, or from the chat with the words that sign?"""
-    return r.get("source") == "page" or (r.get("source") == "chat" and signer.is_person(r.get("by"), "chat") and signs(r.get("by"), r.get("said")))
+def signed_row(r, shown):
+    """Is a ledger row a sign-off that counts: from the page, or from the chat with the words that sign and for the plan text as it is now?"""
+    return r.get("source") == "page" or (r.get("source") == "chat" and r.get("shown") == shown and signer.is_person(r.get("by"), "chat") and signs(r.get("by"), r.get("said")))
 
 
 def cmd_summary(a):
@@ -440,9 +468,20 @@ def cmd_summary(a):
     P = cockpitpage.parse_proposal(cockpitpage.rd(os.path.join(w, "PROPOSAL.md")))
     if not P["present"]:
         die("no PROPOSAL.md yet: there is no plan to sign", 2)
-    own, rest = plan_questions(w, model)
+    own, rest, given = plan_questions(w, model)
+    sub = {i.get("id"): i["sub"] for i in P["sec3"]}
     title = lambda i: i.get("ask") or i["title"]
-    label = lambda i, k: re.sub(r"^follow replacements\.tsv row \w+: ", "", next((o["label"] for o in i["options"] if o["key"] == k), k))
+    def advice(i):   # the recommendation in full, and its risk on a line of its own: a signer reads both
+        rec, _, risk = sub.get(i["id"], {}).get("recommendation", "").partition("; risk: ")
+        rec = re.sub(r"^follow replacements\.tsv row \w+: ", "", re.sub(r"\s*\[RA-[^\]]*\]", "", rec))
+        return rec or i["title"], risk
+    def show(i, head=""):
+        rec, risk = advice(i)
+        print(f"  {i['id']}  {title(i)}: {rec}" if not head else f"  {i['id']}  {title(i)}\n      {head}{rec}")
+        if risk:
+            print(f"      risk: {risk}{'…' if len(risk) >= 80 else ''}")   # the plan cuts a risk at 80 characters
+        for x in i.get("list") or []:
+            print(f"      - {x}")
     print("The upgrade plan" + (": " + P["title"].split(":", 1)[1].strip().replace("->", "to") if ":" in P["title"] else ""))
     print("Nothing in the app changes before a person signs.")
     warn = re.search(r"(?m)^\*\*Read this before you sign:.*$", cockpitpage.rd(os.path.join(w, "PROPOSAL.md")) or "")
@@ -451,19 +490,15 @@ def cmd_summary(a):
     if own:
         print(f"\nFirst: {len(own)} {'question needs' if len(own) == 1 else 'questions need'} your own answer")
         for i in own:
-            print(f"  {i['id']}  {title(i)}")
+            show(i, "we advise: ")
     if rest:
         print(f"\nSigning also accepts {'this recommendation' if len(rest) == 1 else f'these {len(rest)} recommendations'}. Say which one you want to change:")
         for i in rest:
-            print(f"  {i['id']}  {title(i)}: {label(i, i['rec'])}")
-            for x in i.get("list") or []:
-                print(f"      - {x}")
-    last = lastmap(load(w))
-    given = [(i, last[i["id"]]) for i in model["items"] if i["kind"] == "plan-choice" and i["id"] in last and not i.get("reopened")]
+            show(i)
     if given:
         print("\nAlready answered:")
-        for i, r in given:
-            print(f"  {i['id']}  {title(i)}: {label(i, r['choice'])} (by {r['by']})")
+        for i, text, who in given:
+            print(f"  {i['id']}  {title(i)}: {text} (by {who})")
     seen = {i["id"] for i in model["items"]} | {sid_of(w, i["id"]) for i in model["items"]}
     chose = [r for i in model["items"] if i["kind"] == "signoff" for r in i.get("assumed_rows") or [] if r["id"] not in seen]
     if chose:
@@ -474,18 +509,20 @@ def cmd_summary(a):
         if P[key]:
             print(f"\n{head}")
             for i in P[key]:
-                print(f"  - {cockpitpage.short(i['text'].replace('->', 'to'), 200)}")
+                print(f"  - {i['text'].replace('->', 'to')}")
     if P["signed"]:
         print(f"\nAlready signed by {P['signed'][0]} on {P['signed'][1]}.")
     elif P["paused"]:
         print("\nThe plan is PAUSED by the owner; nobody signs it now.")
+    elif not model["planHash"]:
+        print("\nThis plan has no inputs-hash line, so nobody can sign it here: rerun the propose step.")
     elif own:
         print(f"\nAnswer {'that question' if len(own) == 1 else 'those questions'} first. Then this summary comes back and you can sign.")
     elif alone(w):
         print(f"\nThis run is {alone(w)}: sign with the page button, or in section 6 of PROPOSAL.md.")
     else:
         print("\nTo sign, type: I sign, <your first and last name>")
-        print(f"(for the agent, after the person typed it: decisions.py add --work {w} --item signoff --choice sign --by NAME --source chat --plan {plan_code(model)} --said \"THEIR WORDS\")")
+        print(f"(for the agent, after the person typed it: decisions.py add --work {w} --item signoff --choice sign --by NAME --source chat --plan {plan_code(w, P, model)} --said \"THEIR WORDS\")")
     return 0
 
 
@@ -726,7 +763,8 @@ def apply_signoff(w, rows, model):
     if lines is None:
         return "no PROPOSAL.md"
     cur = model["planHash"]
-    ok = [r for r in sigs if signed_row(r) and r.get("plan_hash") == cur and cur]
+    shown = plan_shown(cockpitpage.parse_proposal("\n".join(lines)), model)
+    ok = [r for r in sigs if signed_row(r, shown) and r.get("plan_hash") == cur and cur]
     if not ok:
         return "sign-off ignored: not a signature, or the plan changed since (show the new plan and sign again)"
     r = ok[-1]

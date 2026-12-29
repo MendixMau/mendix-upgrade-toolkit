@@ -23,7 +23,7 @@ The chat is where a person answers; nobody has to open the cockpit or PROPOSAL.m
 1. `python3 $B/decisions.py summary --work $W` splits the plan: the questions that need the person's own answer, and the recommendations that signing accepts.
 2. Ask only the first group, one question per turn, in plain words: what it is about, why it matters for their app, what you advise. Options and
    evidence are in the item (`decisions.py pending`); no rule ids, file names or tool names. Record each with `decisions.py add` ([decide.md](decide.md)), then end the turn.
-3. Then show the summary in the chat, in plain words but complete: every recommendation with its id, so any one can still be changed. Ask: "Do you
+3. Then show the summary in the chat, in plain words but complete: every recommendation with its id and its risk, so any one can still be changed. Ask: "Do you
    accept these and sign? Then type: I sign, <your first and last name>". End the turn. Never offer the signature as a button.
 4. The person typed it: run the `decisions.py add --item signoff ...` line the summary ends with. `--by` is the name they typed, `--said` their message
    unchanged. It refuses "go ahead", a condition, a plan that changed since, an open question from step 1 and an unattended run: tell the person what is missing.
