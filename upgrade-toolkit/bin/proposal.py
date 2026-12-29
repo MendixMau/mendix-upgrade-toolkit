@@ -1370,7 +1370,7 @@ def render(F, hashval, changed_block, signoff_text):
         L += ["", "Advisory, not in this run (the target needs no React client; these are lines of advice and are not items to sign):", ""]
         L += [f"  - {it['text']}" for it in F.advisory]
     L += ["", "## 3. Needs your decision before we start", "",
-          "Answer each item in chat (steps/decide.md options); the toolkit records it in DECISIONS.md as the P-n line. "
+          "Answer in the chat; the toolkit records it in DECISIONS.md as the P-n line. "
           "Signing section 6 without an answer accepts the recommendation of that item"
           + (", except for " + ", ".join(it["id"] for it in F.items3 if it.get("by_name")) + ": without an answer of its own that stays open, and its modules "
              "stay on the old version." if any(it.get("by_name") for it in F.items3) else "."), ""]
