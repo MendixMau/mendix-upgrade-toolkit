@@ -473,10 +473,10 @@ PY
               sign-good) dec summary | tail -n 2; good; good; dec apply; dec apply > /dev/null; grep '^Signed-off:' "$W/PROPOSAL.md" | sed "s/$(date -u +%Y)-.*/DATE/"; python3 "$B/proposal.py" --status --work "$W"; dec summary | tail -n 1; good | head -n 1 ;;
               sign-words) for x in "I sign - Ana Jansen." "yes, i sign the plan. ana jansen" "Ana Jansen, I sign" "I, Ana Jansen, sign"; do rm -f "$W/decisions.json"; echo "ok [$x] $(sg --by "Ana Jansen" --plan "$C" --said "$x" | head -n 1)"; done
                  rm -f "$W/decisions.json"; for x in "go ahead" "I sign" "Ana Jansen" "I sign, Ana" "I do not sign, Ana Jansen" "I sign if P-1 is kept, Ana Jansen" "should I sign, Ana Jansen?" "I will not. I sign nothing, Ana Jansen" "I design, Ana Jansen" "I sign, Ana Jansen？" "I sign, Ana Jansen 👎"; do echo "no [$x] $(sg --by "Ana Jansen" --plan "$C" --said "$x" | tr '\n' ' ')"; done ;;
-              sign-names) for n in "the plan" "Go Ahead" "nothing" "Not"; do echo "no [$n] $(sg --by "$n" --plan "$C" --said "I sign $n" | tr '\n' ' ')"; done
-                 for n in "Zoë van der Berg-O'Neill" "Will Go"; do rm -f "$W/decisions.json"; echo "ok [$n] $(sg --by "$n" --plan "$C" --said "I sign, $n" | head -n 1)"; done ;;
+              sign-names) for n in "the plan" "Go Ahead" "nothing" "Not" "Sure" "I sign"; do echo "no [$n] $(sg --by "$n" --plan "$C" --said "I sign $n" | tr '\n' ' ')"; done
+                 for n in "Zoë van der Berg-O'Neill" "Will Go" "Ok Min" "अनिल शर्मा"; do rm -f "$W/decisions.json"; echo "ok [$n] $(sg --by "$n" --plan "$C" --said "I sign, $n" | head -n 1)"; done ;;
               sign-text) cp "$W/PROPOSAL.md" "$T/P.md"; t() { sedi 's/^  - recommendation: use design properties/  - recommendation: delete all theme data/' "$W/PROPOSAL.md"; }
-                 t; echo "before: $(good | tr '\n' ' ')"; cp "$T/P.md" "$W/PROPOSAL.md"; good > /dev/null; t; dec apply; cnt '^Signed-off:' "$W/PROPOSAL.md"
+                 t; echo "before: $(good | tr '\n' ' ')"; cp "$T/P.md" "$W/PROPOSAL.md"; good > /dev/null; t; dec apply; cnt '^Signed-off:' "$W/PROPOSAL.md"; cp "$T/P.md" "$W/PROPOSAL.md"; dec apply > /dev/null; t; echo "text after the line: $(dec apply | head -n 1)"
                  cp "$T/P.md" "$W/PROPOSAL.md"; rm -f "$W/decisions.json"; dec add --item P-1 --choice o2 --by Ana --source chat > /dev/null; echo "answer changed: $(good | head -n 1)" ;;
               sign-risk) cp "$here/fixtures/cockpit/chk-unattended/PROPOSAL.md" "$W/PROPOSAL.md"; cp "$here/fixtures/cockpit/chk-unattended/DECISIONS.md" "$W/DECISIONS.md"
                  dec summary > "$T/s"; grep -A 1 '^  P-5 ' "$T/s"; echo "items $(grep -c '^  P-' "$T/s") risks $(grep -c '^      risk: ' "$T/s") of $(cnt '^- \[P-' "$W/PROPOSAL.md")"

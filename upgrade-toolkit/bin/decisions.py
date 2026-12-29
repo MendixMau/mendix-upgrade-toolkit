@@ -343,7 +343,8 @@ def data_id(w, model, item):
     return ids[0] if len(ids) == 1 else item
 
 
-NO_NAME = set("yes ok okay hereby the this upgrade plan not nothing never if unless when but ahead".split())   # no person's name holds one of these
+NO_NAME = set("hereby plan upgrade not nothing never if unless when".split())   # no person's name holds one of these
+NO_NAME_ALONE = NO_NAME | set("yes ok okay the this but and go no ahead sure fine good approved agreed i sign".split())   # "Ok Min" is a name, "go ahead" is not
 SIGN_WORDS = set("yes ok okay hereby the this upgrade plan and".split())   # what may stand beside "I sign" and the name
 
 
@@ -354,9 +355,10 @@ def words(s):
 def signs(by, said):
     """Are these typed words a signature of `by`? The whole name, "I sign", and nothing that could be a condition or a question."""
     name, left = words(by), words(said)
-    if not name or NO_NAME & set(name) or name in (["go"], ["no"]):
+    if not name or NO_NAME & set(name) or NO_NAME_ALONE >= set(name):
         return False
-    if re.search(r"[^\w\s.,;:!()'\"`´‘’“”‐-―-]", unicodedata.normalize("NFC", str(said))):   # a question mark in any script, an emoji
+    bare = "".join(c for c in unicodedata.normalize("NFC", str(said)) if c == "\ufe0f" or unicodedata.category(c)[0] != "M")   # the vowel signs of Hindi, Thai and others are letters here
+    if re.search(r"[^\w\s.,;:!·()'\"`´‘’“”‐-―-]", bare):   # a question mark in any script, an emoji
         return False
     for part in (name, ["i", "sign"]):
         i = next((n for n in range(len(left)) if left[n:n + len(part)] == part), None)
@@ -764,18 +766,18 @@ def apply_signoff(w, rows, model):
         return "no PROPOSAL.md"
     cur = model["planHash"]
     shown = plan_shown(cockpitpage.parse_proposal("\n".join(lines)), model)
+    i = next((n for n, x in enumerate(lines) if x.startswith("## 6.")), None)
+    if cur and any(r.get("plan_hash") == cur for r in sigs) and any(cockpitpage.SIGNED.match(x) for x in lines[i or 0:]):
+        return "already signed"
     ok = [r for r in sigs if signed_row(r, shown) and r.get("plan_hash") == cur and cur]
     if not ok:
         return "sign-off ignored: not a signature, or the plan changed since (show the new plan and sign again)"
     r = ok[-1]
     if re.match(r"^u_\S+$", r["by"]):
         return f"sign-off not written: '{r['by']}' is a viewer id, not a name (import --names FILE maps it)"
-    i = next((n for n, x in enumerate(lines) if x.startswith("## 6.")), None)
     if i is None:
         return "PROPOSAL.md has no section 6"
     sec = lines[i:]
-    if any(cockpitpage.SIGNED.match(x) for x in sec):
-        return "already signed"
     if any(x.startswith("Status: PAUSED") for x in sec):
         return "PAUSED by the owner: sign-off not written (remove the Status line first)"
     line = f"Signed-off: {r['by']} {r['at'][:10]}"
