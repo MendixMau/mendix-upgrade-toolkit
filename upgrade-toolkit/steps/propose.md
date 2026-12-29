@@ -19,9 +19,16 @@ writes the whole file. Propose shows the notes in an `## Agent notes` section an
 them. A choice you made on your own is not a note: it is a D row ([decide.md](decide.md)).
 
 ## Ask, then stop
-Ask one question per section-3 item in chat (options and evidence are in the item; same rules as
-[decide.md](decide.md)), write each answer as a `P-n` line in `$W/DECISIONS.md` (decide.md format), then end the turn.
-The person writes section 6: `Signed-off: <name> <yyyy-mm-dd>` or `Status: PAUSED <reason>`. An agent never writes it.
+The chat is where a person answers; nobody has to open the cockpit or PROPOSAL.md to go on.
+1. `python3 $B/decisions.py summary --work $W` splits the plan: the questions that need the person's own answer, and the recommendations that signing accepts.
+2. Ask only the first group, one question per turn, in plain words: what it is about, why it matters for their app, what you advise. Options and
+   evidence are in the item (`decisions.py pending`); no rule ids, file names or tool names. Record each with `decisions.py add` ([decide.md](decide.md)), then end the turn.
+3. Then show the summary in the chat, in plain words but complete: every recommendation with its id and its risk, so any one can still be changed. Ask: "Do you
+   accept these and sign? Then type: I sign, <your first and last name>". End the turn. Never offer the signature as a button.
+4. The person typed it: run the `decisions.py add --item signoff ...` line the summary ends with. `--by` is the name they typed, `--said` their message
+   unchanged. It refuses "go ahead", a condition, a plan that changed since, an open question from step 1 and an unattended run: tell the person what is missing.
+A person can also sign on the cockpit page, or write in section 6: `Signed-off: <name> <yyyy-mm-dd>` or `Status: PAUSED <reason>`. An agent never writes
+that line, and never adds a sign-off the person did not type in this chat. Bad: they say "looks good, go on" and you record "I sign, <their Git name>".
 Signing an item nobody answered accepts its recommendation (recorded as a P-n line, CONFIRMED, signer named).
 A plan that only shrinks after the sign-off (a hold-back: items removed, none added or changed) clears the sign-off like any changed plan: same action (the person signs section 6 again), same exit 14, unattended handling unchanged. Only the reading is lighter: PROPOSAL.md gets a `Held back since signed` block listing exactly the held-back items, so the person sees what differs from the plan they signed. The cockpit page does not show that block. An agent never writes the line. An added or changed item, or a PROPOSAL.md without a readable stored item set (written before GM-21), gets the `Changed since signed` block as before (GM-21).
 A regenerate that changes nothing signed keeps the sign-off (GH-217): the same versions, the same section-3 items with the same evidence, options and recommendations, the same section-4 items, and each module update from the same version to the same version. Moving updates between `plan-pre.txt` and `plan.txt` (a stop on 10.x before the convert) is such a regenerate: PROPOSAL.md keeps the person's section 6 as written and shows a `Re-planned since signed` block with the route change. Anything added, removed or changed still clears the sign-off. A recommendation or option that changed after the sign-off on an item nobody answered is never accepted in the signer's name: the sign-off is cleared and the item is asked again.
@@ -29,7 +36,7 @@ A regenerate that changes nothing signed keeps the sign-off (GH-217): the same v
 ## Gate
 | state | pipeline exit | next |
 |---|---|---|
-| unsigned | 14 | NEEDS-JUDGMENT.md points at PROPOSAL.md; sign, rerun the command at its top |
+| unsigned | 14 | NEEDS-JUDGMENT.md points at PROPOSAL.md; ask and sign as above, rerun the command at its top |
 | `Status: PAUSED` | 15 | the resume command is in NEEDS-JUDGMENT.md; remove the line, sign, rerun |
 | signed | 0 | carry on to convert |
 | plan input changed after the signature | 14 | PROPOSAL.md is rewritten with a "Changed since signed" block and the sign-off is cleared |

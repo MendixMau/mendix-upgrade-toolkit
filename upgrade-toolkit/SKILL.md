@@ -15,7 +15,7 @@ driven; the cockpit page is for the owner who wants to glance.
    "Do this now" line in your own words first, before any detail.
 2. Ask each open decision in the chat, one question with clickable options: `AskUserQuestion` on Claude Code, numbered
    markdown elsewhere, with "something else" always available. List them with `python3 $B/decisions.py pending --work $W`;
-   put the recommended option first; then end your turn and wait for the answer. A sign-off is never taken from chat.
+   put the recommended option first; then end your turn and wait for the answer. The plan sign-off comes last and is typed, never a button: `steps/propose.md`, "Ask, then stop".
    Show every line `pending` lists under a question: the answer covers all of them.
 3. Record each answer: `python3 $B/decisions.py add --work $W --item ID --choice KEY --by NAME --source chat`.
 4. Rerun the command the stop file names (`NEEDS-JUDGMENT.md`).

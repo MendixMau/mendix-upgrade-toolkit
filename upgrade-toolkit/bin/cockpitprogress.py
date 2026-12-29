@@ -333,7 +333,7 @@ CSS = r"""
 .prog summary{cursor:pointer;font-size:13px;color:var(--accent);min-height:44px;display:flex;align-items:center}.prog summary:focus-visible{outline:2px solid var(--accent)}.prog .ptech small{display:block;overflow-wrap:anywhere}
 @keyframes nrp{0%,100%{opacity:1}50%{opacity:.25}}
 @media (prefers-reduced-motion:reduce){.prog .pulse{animation:none}.prog .pt{transition:none}}
-@media (max-width:900px){.prog{grid-template-columns:minmax(0,1fr);gap:12px;padding:14px}.prog .pt b{display:none}.prog .pdone li small{display:inline;margin-left:6px}}
+@media (max-width:900px){.prog{grid-template-columns:minmax(0,1fr);gap:12px;padding:14px}.prog .ps{gap:6px 8px}.prog .pg{flex:1 1 calc(var(--n)*76px)}.prog .pg ol{flex-wrap:wrap;margin-top:1px}.prog .pg li{flex:1 1 72px}.prog .pt{align-content:center;min-height:44px;padding:2px}.prog .pt b{font-size:11.5px;overflow-wrap:anywhere}.prog .pt.done small,.prog .pt.later small{display:none}.prog .pdone li small{display:inline;margin-left:6px}}
 """
 
 # tap a step to see what it did; the clock times in the reader's own time zone. Works on a copy of the page too

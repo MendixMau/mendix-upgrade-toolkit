@@ -93,7 +93,7 @@ DECISIONS.md line:
 Every item above is a step in `$W/steps.jsonl` (`S-n`; a plan item keeps its `P-n` as an alias, see [propose.md](propose.md)). An answer is also the approval of that step:
 - `decisions.py add --item S-n --choice approve|reject --by NAME --source chat` (or the P-n with its option key) writes the ledger row and the step approval together. `decisions.py import` does the same for page rows, and a second import adds nothing.
 - A step answered this way is not changed by a later plan sign-off. An `assumed` approval (unattended) is replaced by a person's answer.
-- The sign-off row is still never added from chat.
+- The plan sign-off is added from chat only with the words the person typed: [propose.md](propose.md), "Ask, then stop".
 
 ## Choice or log (which D row becomes a step the owner must see)
 Every row of AGENT-DECISIONS.md is one of two kinds. Decide before you open anything.

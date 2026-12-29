@@ -2037,8 +2037,9 @@ proposal_stop() { # proposal_stop RC: rc 14 / 15 end the run with NEEDS-JUDGMENT
   case "$1" in
     0) return 0 ;;
     14) nj_meta person "Do you approve the upgrade plan?" "approve" "approve|Approve and continue|Signs with your Git name; nothing in the app changes before this." "change|Change a choice first|Answer the plan questions, then approve."; nj_add 14 "Upgrade proposal awaits sign-off: read $WORK/PROPOSAL.md" "$(head -n 3 "$WORK/proposal.out" 2> /dev/null)
-Nothing in the app model has changed. Answer the questions under Blocked on you in the live cockpit and approve the plan there
-(the approval carries your Git name), or answer the section-3 items in chat (steps/decide.md) and approve on the page.
+Nothing in the app model has changed. In the chat: \`python3 $B/decisions.py summary --work $WORK\` shows the questions that need
+your own answer and what signing accepts; answer them, then type \"I sign\" and your name (steps/propose.md). Or answer and approve in the live cockpit
+(there the approval carries your Git name).
 To stop on purpose, write \`Status: PAUSED <reason>\` in PROPOSAL.md section 6. Then run the command at the top of this file."
        nj_meta info; nj_file 14 "PROPOSAL.md (head)" "$WORK/PROPOSAL.md" 30 ;;
     15) nj_meta info; nj_add 15 "Upgrade proposal PAUSED by the owner" "$(head -n 3 "$WORK/proposal.out" 2> /dev/null)

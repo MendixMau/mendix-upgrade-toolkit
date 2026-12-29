@@ -465,6 +465,33 @@ PY
             echo '{"decisions":[{"item":"P-1","choice":"rec","by":"Ana Jansen","at":"'$at'"}]}' > "$T/e.json"; dec import --json "$T/e.json" 2>&1; dec apply > /dev/null; grep '^P-1 ' "$W/DECISIONS.md" ;;
   add-bad)  dec add --item nope --choice x --by Ana --source chat ;;
   signoff-chat) dec add --item signoff --choice sign --by Ana --source chat; echo "rc=$?"; test ! -f "$W/decisions.json" && echo "ledger untouched" ;;
+  sign-*)  # the plan signed in the chat: every way that is no signature, then the real one
+            sg() { dec add --item signoff --choice sign --source chat "$@" 2>&1 | cut -c1-230; test -f "$W/decisions.json" && grep -c '"signoff"' "$W/decisions.json" || echo "ledger untouched"; }
+            code() { C=$(dec summary | sed -n 's/.* --plan \([0-9a-f]\{8\}\) .*/\1/p'); C=${C:-aaaaaaaa}; }; code
+            good() { sg --by "Ana Jansen" --plan "$C" --said "I sign, Ana Jansen"; }
+            case $case_ in
+              sign-good) dec summary | tail -n 2; good; good; dec apply; dec apply > /dev/null; grep '^Signed-off:' "$W/PROPOSAL.md" | sed "s/$(date -u +%Y)-.*/DATE/"; python3 "$B/proposal.py" --status --work "$W"; dec summary | tail -n 1; good | head -n 1 ;;
+              sign-words) for x in "I sign - Ana Jansen." "yes, i sign the plan. ana jansen" "Ana Jansen, I sign" "I, Ana Jansen, sign"; do rm -f "$W/decisions.json"; echo "ok [$x] $(sg --by "Ana Jansen" --plan "$C" --said "$x" | head -n 1)"; done
+                 rm -f "$W/decisions.json"; for x in "go ahead" "I sign" "Ana Jansen" "I sign, Ana" "I do not sign, Ana Jansen" "I sign if P-1 is kept, Ana Jansen" "should I sign, Ana Jansen?" "I will not. I sign nothing, Ana Jansen" "I design, Ana Jansen" "I sign, Ana Jansen？" "I sign, Ana Jansen 👎"; do echo "no [$x] $(sg --by "Ana Jansen" --plan "$C" --said "$x" | tr '\n' ' ')"; done ;;
+              sign-names) for n in "the plan" "Go Ahead" "nothing" "Not" "Sure" "I sign" "But keep P-1" "But keep Atlas" "Keep P-1"; do echo "no [$n] $(sg --by "$n" --plan "$C" --said "I sign $n" | tr '\n' ' ')"; done
+                 for n in "Zoë van der Berg-O'Neill" "Will Go" "Ok Min" "अनिल शर्मा"; do rm -f "$W/decisions.json"; echo "ok [$n] $(sg --by "$n" --plan "$C" --said "I sign, $n" | head -n 1)"; done ;;
+              sign-text) cp "$W/PROPOSAL.md" "$T/P.md"; t() { sedi 's/^  - recommendation: use design properties/  - recommendation: delete all theme data/' "$W/PROPOSAL.md"; }
+                 t; echo "before: $(good | tr '\n' ' ')"; cp "$T/P.md" "$W/PROPOSAL.md"; good > /dev/null; t; dec apply; cnt '^Signed-off:' "$W/PROPOSAL.md"; cp "$T/P.md" "$W/PROPOSAL.md"; dec apply > /dev/null; t; echo "text after the line: $(dec apply | head -n 1)"
+                 cp "$T/P.md" "$W/PROPOSAL.md"; rm -f "$W/decisions.json"; dec add --item P-1 --choice o2 --by Ana --source chat > /dev/null; echo "answer changed: $(good | head -n 1)" ;;
+              sign-risk) cp "$here/fixtures/cockpit/chk-unattended/PROPOSAL.md" "$W/PROPOSAL.md"; cp "$here/fixtures/cockpit/chk-unattended/DECISIONS.md" "$W/DECISIONS.md"
+                 dec summary > "$T/s"; grep -A 1 '^  P-5 ' "$T/s"; echo "items $(grep -c '^  P-' "$T/s") risks $(grep -c '^      risk: ' "$T/s") of $(cnt '^- \[P-' "$W/PROPOSAL.md")"
+                 sedi 's/^P-5 |.*/P-5 | R14 | module | keep the old key | asked | Cleo Vos | CONFIRMED | -/' "$W/DECISIONS.md"; dec summary | sed -n '/^Already answered/,/^$/p' ;;
+              sign-code) sg --by "Ana Jansen" --said "I sign, Ana Jansen"; sg --by "Ana Jansen" --plan bbbbbbbb --said "I sign, Ana Jansen"; sg --by "agent (auto)" --plan "$C" --said "I sign, agent (auto)" ;;
+              sign-alone) UPG_INTERVIEW_MODE=unattended; export UPG_INTERVIEW_MODE; good; dec summary | tail -n 1; unset UPG_INTERVIEW_MODE; echo "Interview mode: auto" > "$W/interview-mode.txt"; good ;;
+              sign-own) rm -f "$W/state/"{convert,update}.done; sedi 's/^  - recommendation: keep old version (kept list);/  - recommendation: hand to a named person;/' "$W/PROPOSAL.md"; dec summary | sed -n '/^First/,/^$/p;$p'; good
+                 dec add --item P-1 --choice o2 --by Ana --source chat > /dev/null; dec summary | sed -n '/^Already answered/,/^$/p'; code; good | head -n 1 ;;
+              sign-paused) sedi 's/^Status: open$/Status: PAUSED budget/' "$W/PROPOSAL.md"; good ;;
+              sign-changed) good > /dev/null; sedi 's/inputs-hash: a/inputs-hash: b/' "$W/PROPOSAL.md"; dec apply; cnt '^Signed-off:' "$W/PROPOSAL.md" ;;
+              sign-forged) good > /dev/null; cp "$W/decisions.json" "$T/good.json"   # the real row, then the same row with one thing wrong
+                 for x in 'r["said"]="go ahead"' 'del r["said"]' 'del r["shown"]' 'r["by"]="agent (auto)";r["said"]="I sign, agent (auto)"' 'r["source"]="import"' 'pass'; do
+                   python3 -c "import json,sys; d=json.load(open(sys.argv[1])); r=d[-1]; $x; json.dump(d,open(sys.argv[2],'w'))" "$T/good.json" "$W/decisions.json"
+                   dec apply > /dev/null; echo "[$x] lines $(cnt '^Signed-off:' "$W/PROPOSAL.md")"; done ;;
+            esac ;;
   signoff-chat-apply) dec add --item signoff --choice sign --by Ana --source chat >/dev/null 2>&1; dec apply; cnt '^Signed-off:' "$W/PROPOSAL.md" ;;
   import)   ovl; echo '{"decisions":[{"item":"'"$OV"'","choice":"accept","by":"u_1","at":"2026-01-02T00:00:00Z","source":"page"}],"signoffs":[]}' > "$T/e.json"
             echo '{"u_1":"Cleo"}' > "$T/n.json"; dec import --json "$T/e.json" --names "$T/n.json" && dec import --json "$T/e.json" --names "$T/n.json" && cat "$W/decisions.json" ;;

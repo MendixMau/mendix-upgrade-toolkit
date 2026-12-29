@@ -13554,8 +13554,20 @@ ctl decisions-step-agent-under-other-id-catch 0 '^S-1: approved by Ana Jansen vi
 ctl decisions-agent-never-replaces-person-catch 0 "^decisions: not saved: P-1: a person answered, 'o2' by Ana Jansen" '^rc=2$' "^decisions: skipped 'rec' by agent \(auto\) .*an agent never replaces that" '^P-1 .* by Ana Jansen via chat' -- $CK person-then-agent
 ctl decisions-import-same-second-chat-stands-catch 0 "^decisions: skipped 'rec' by Ana Jansen \(\S+\.900Z\) for 'P-1': given in the same second as the answer in chat, 'o2' by Ben de Wit via chat .*the chat answer stands" '^P-1 .* by Ben de Wit via chat' -- $CK same-second
 ctl decisions-add-unknown-item-catch 2 'unknown item' -- $CK add-bad
-ctl decisions-signoff-chat-refused-catch 0 'sign the plan with the page button' 'rc=2' 'ledger untouched' -- $CK signoff-chat
+ctl decisions-signoff-chat-refused-catch 0 'not signed: a sign-off in chat needs --plan CODE' 'rc=2' 'ledger untouched' -- $CK signoff-chat
 ctl decisions-signoff-chat-never-signs-pass 0 '^0$' -- $CK signoff-chat-apply
+# the plan signed in the chat: the person's own words, for the plan they saw, once; everything else is refused and writes nothing
+ctl decisions-sign-chat-pass 0 '^To sign, type: I sign, ' '--plan [0-9a-f]{8} ' '^decisions: the plan is signed by Ana Jansen in chat \(plan [0-9a-f]{8}\)' 'already signed in the ledger' 'chat sign-off, plan aaaaaaaa' '^Signed-off: Ana Jansen DATE$' '^signed$' '^Already signed by Ana Jansen' 'already signed by Ana Jansen on ' -- $CK sign-good
+ctl decisions-sign-chat-words-catch 0 '^ok \[I sign - Ana Jansen\.\] decisions: the plan is signed' '^ok \[yes, .*signed by' '^ok \[Ana Jansen, .*signed by' '^no \[go ahead\] .*is not a signature of Ana Jansen.*ledger untouched' '^no \[I do not sign, .*ledger untouched' '^no \[I sign if .*ledger untouched' '^no \[should .*ledger untouched' '!^no .*signed by' '!^ok .*not signed' -- $CK sign-words
+ctl decisions-sign-chat-code-and-name-catch 0 'needs --plan CODE' 'bbbbbbbb is not the code of the plan as it is now' "'agent \(auto\)' is not a person's name" '!signed by' '!^[1-9]' -- $CK sign-code
+ctl decisions-sign-chat-odd-names-catch 0 '^no \[the plan\] .*ledger untouched' '^no \[Go Ahead\] .*ledger untouched' '^no \[nothing\] .*ledger untouched' '^no \[Not\] .*ledger untouched' '^ok \[Zoë .*signed by Zoë' '^no \[Sure\] .*ledger untouched' '^no \[I sign\] .*ledger untouched' '^no \[But keep P-1\] .*ledger untouched' '^no \[But keep Atlas\] .*ledger untouched' '^no \[Keep P-1\] .*ledger untouched' '^ok \[Will Go\] .*signed by Will Go' '^ok \[Ok Min\] .*signed by Ok Min' '^ok \[अनिल शर्मा\] .*signed by अनिल' -- $CK sign-names
+ctl decisions-sign-chat-other-text-same-inputs-catch 0 '^before: .*is not the code of the plan as it is now.*ledger untouched' 'sign-off ignored' '^0$' '^text after the line: .*already signed' '^answer changed: .*is not the code of the plan' -- $CK sign-text
+ctl decisions-summary-shows-every-risk-pass 0 '^      risk: HIGH data risk: a wrong key makes stored secrets' '^items 18 risks 18 of 18$' '^  P-5 .*: keep the old key \(by Cleo Vos\)$' -- $CK sign-risk
+ctl decisions-sign-chat-unattended-catch 0 'this run is unattended, so nobody is in the chat' '^This run is unattended: sign with the page button' 'this run is auto, so nobody' '!signed by' -- $CK sign-alone
+ctl decisions-sign-chat-own-question-first-catch 0 '^First: 1 question needs your own answer$' '^Answer that question first' "not signed: this question needs the person's own answer first: P-1 " '^ledger untouched$' '^  P-1 .*replace with the Marketplace equivalent \(by Ana\)' '^decisions: the plan is signed by Ana Jansen' -- $CK sign-own
+ctl decisions-sign-chat-paused-catch 0 'PAUSED by the owner' '^ledger untouched$' -- $CK sign-paused
+ctl decisions-sign-chat-changed-plan-ignored-catch 0 'sign-off ignored' '^0$' -- $CK sign-changed
+ctl decisions-sign-chat-forged-row-ignored-catch 0 'go ahead.* lines 0$' '^\[del r\["said"\]\] lines 0$' '^\[del r\["shown"\]\] lines 0$' 'agent \(auto\).* lines 0$' 'import.* lines 0$' '^\[pass\] lines 1$' -- $CK sign-forged
 ctl decisions-import-idempotent-pass 0 'imported 1 row' 'imported 0 row' '"by": "Cleo"' '"source": "page"' -- $CK import
 ctl decisions-apply-writes-by-who-via-what-catch 0 'by Ana via chat: intended' 'P-1 \| Gridmod \| module \| replace with the Marketplace equivalent.*DECIDED' -- $CK apply
 ctl decisions-apply-idempotent-pass 0 'same after second apply' '^2$' -- $CK apply-idem
@@ -13573,9 +13585,9 @@ ctl decisions-step-import-rerun-adds-nothing-catch 0 'imported 0 row' '^steps fi
 ctl decisions-step-assumption-yields-pass 0 '^S-3: approved by Ana via page$' -- $CK step-assumed-yields
 ctl decisions-step-unknown-id-catch 0 "unknown item 'S-9'" '^rc=2$' '^ledger untouched$' -- $CK step-unknown
 ctl decisions-step-bad-choice-catch 0 'approve or reject' '^rc=2$' '^S-3: none by - via -$' -- $CK step-bad-choice
-ctl decisions-step-signoff-still-refused-pass 0 'sign the plan with the page button' '^rc=2$' '^steps untouched$' '^ledger untouched$' -- $CK step-signoff-refused
+ctl decisions-step-signoff-still-refused-pass 0 'not signed: a sign-off in chat needs --plan CODE' '^rc=2$' '^steps untouched$' '^ledger untouched$' -- $CK step-signoff-refused
 ctl decisions-step-apply-notes-step-pass 0 'S-3: a step, its approval is in steps.jsonl' '^S-3: approved by Ana via chat$' '^approvals after apply: 1$' -- $CK step-apply
-ctl decisions-pending-lists-ids-options-catch 0 'open items \(6\)' '^regression:overlay ' 'fix \(recommended\)' 'chat: decisions\.py add .*--source chat' 'sign the plan with the page button' -- $CK pending
+ctl decisions-pending-lists-ids-options-catch 0 'open items \(6\)' '^regression:overlay ' 'fix \(recommended\)' 'chat: decisions\.py add .*--source chat' 'then the person types: I sign, ' -- $CK pending
 ctl decisions-pending-no-rec-names-keys-catch 0 '--item stop:update:2 --choice <update\|accept> --by NAME' '!--choice  --by' -- $CK pending-norec
 ctl decisions-pending-drops-decided-pass 0 'open items \(5\)' '!^P-2 ' -- $CK pending-after
 ctl cockpit-words-no-plural-marker-pass 0 'plural-marker count: 0' 'raw gate text count: 0' 'Testing found 2 real problems, 4 things need you' -- $CK words

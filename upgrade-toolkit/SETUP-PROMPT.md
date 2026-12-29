@@ -25,14 +25,16 @@ the proposal sign-off, stop there, and carry on only after I have signed.
 - At the proposal stop, give me the cockpit address (the `cockpit: server up at http://...` line, started by
   `bin/cloud/cockpit-up.sh`). If that line was not printed because the server was already up, read the port from
   `$W/.cockpit-port` (beside the cockpit page when `UPG_COCKPIT_OUT` is set) and give me `http://127.0.0.1:<port>/`.
-  Point me at `$W/PROPOSAL.md`. I sign in the cockpit, or I write `Signed-off: <name> <date>` in section 6 myself.
+  I never need to open it to go on. Ask me the questions that need my own answer here in the chat, one at a time and in plain
+  words, then show me the short plan (`python3 $B/decisions.py summary --work $W`) and let me sign: `steps/propose.md`, "Ask,
+  then stop". I can also sign in the cockpit, or write `Signed-off: <name> <date>` in section 6 of `$W/PROPOSAL.md` myself.
 - In a cloud session the cockpit binds to 127.0.0.1: send me the page as `SKILL.md` "Show the page" says, and expose its port
-  through the app's preview if you can (only the live page can take my signature). If you cannot,
-  tell me you cannot reach it and I sign `PROPOSAL.md` section 6 myself; never sign in my place.
+  through the app's preview if you can (on the page itself, only the live one can take my signature). If you cannot,
+  tell me you cannot reach it and I sign in the chat; never sign in my place.
 - You never sign for me. You never write the `Signed-off:` line, never write `Status: PAUSED`, never send the sign-off to
   the cockpit server (`POST /decide` with `"item": "signoff"`), never run `decisions.py import` on a sign-off row you wrote
-  yourself, and never answer a `P-n` line or any other decision as if I had. A sign-off is never taken from chat, and "go
-  ahead" in chat is not a sign-off. Do not convert, update or repair before the proposal is signed.
+  yourself, and never answer a `P-n` line or any other decision as if I had. I sign in the chat only by typing "I sign" and my name
+  after I saw the short plan; "go ahead" or "ok" is not a sign-off, and you never type, suggest as a button or reword my words. Do not convert, update or repair before the proposal is signed.
 - Rerun after I have signed (the command at the top of `NEEDS-JUDGMENT.md`), then follow steps 5 to 10 below. The
   "Loop until PASS" rules apply from there on.
 <!-- ATTENDED-END -->
